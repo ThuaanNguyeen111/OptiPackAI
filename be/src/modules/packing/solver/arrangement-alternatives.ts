@@ -30,7 +30,8 @@ export type AlternativeKind =
   | 'less_fold'
   | 'rotate'
   | 'mirror'
-  | 'drop_material';
+  | 'drop_material'
+  | 'other_box';
 
 export type AlternativeVerdict = 'invalid' | 'worse' | 'tie' | 'better';
 
@@ -112,7 +113,7 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
         kind,
         title,
         verdict: 'tie',
-        reason: 'Hợp lệ và ngang bằng cách đang chọn ở mọi bậc — cũng là cách xếp tốt nhất; bộ giải giữ cách tìm thấy trước.',
+        reason: 'Đúng luật và ngang bằng cách đang chọn ở mọi tiêu chí — cũng là cách tốt nhất; bộ giải giữ cách tìm thấy trước.',
         violation_codes: [],
         fill_ratio: solved.fill_ratio,
         tier: null,
@@ -124,7 +125,7 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
       verdict: diff.sign > 0 ? 'worse' : 'better',
       reason:
         diff.sign > 0
-          ? `Hợp lệ nhưng kém hơn: ${text}.`
+          ? `Đúng luật nhưng kém hơn: ${text}.`
           : `Tốt hơn cách đang chọn: ${text} — bộ giải đã bỏ sót, nên tính lại kế hoạch.`,
       violation_codes: [],
       fill_ratio: solved.fill_ratio,
@@ -243,6 +244,31 @@ function foldLabel(count: number): string {
 
 function dimsKey(dx: number, dy: number, dz: number): string {
   return `${String(dx)}x${String(dy)}x${String(dz)}`;
+}
+
+/** Tối đa số thùng khác đưa vào danh sách — đủ thấy "đúng luật nhưng kém hơn", bảng so sánh thùng có đủ. */
+export const MAX_OTHER_BOXES = 5;
+
+/**
+ * Cách "đổi sang thùng khác" lấy từ bảng so sánh thùng đã lưu: chỉ thùng xếp được (có hạng, không phải thùng
+ * đang chọn) — đúng luật nhưng thua thùng đang chọn ở bậc ghi trong `verdict`.
+ */
+export function otherBoxAlternatives(
+  rows: readonly { box_code: string; box_name: string; is_chosen: boolean; rank: number | null; parcels?: number | null; fill_ratio: number | null; verdict: string }[],
+): ArrangementAlternative[] {
+  return rows
+    .filter((r) => !r.is_chosen && r.rank !== null)
+    .sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
+    .slice(0, MAX_OTHER_BOXES)
+    .map((r) => ({
+      kind: 'other_box',
+      title: `Dùng ${r.box_name}${r.parcels && r.parcels > 1 ? ` (tách ${String(r.parcels)} kiện)` : ''}`,
+      verdict: 'worse',
+      reason: `Đúng luật nhưng kém hơn: ${r.verdict.replace(/^Cần \d+ thùng\.\s*/, '').replace(/^Thua thùng [^:]+:\s*/, '')}`,
+      violation_codes: [],
+      fill_ratio: r.fill_ratio,
+      tier: null,
+    }));
 }
 
 /** Luật bị vi phạm, một câu ngắn theo mã lỗi validator (chi tiết từng món nằm ở violation_codes). */

@@ -524,7 +524,7 @@ export function planWeights(plan: PackingPlan | null): PlanWeights {
 /** AOFP-699 — cách xếp khác trong cùng thùng của 1 kiện và vì sao không chọn. */
 export type ArrangementVerdict = 'invalid' | 'worse' | 'tie' | 'better'
 export interface ArrangementAlternative {
-  kind: 'stack_on_fragile' | 'hard_on_soft' | 'less_fold' | 'rotate' | 'mirror' | 'drop_material'
+  kind: 'stack_on_fragile' | 'hard_on_soft' | 'less_fold' | 'rotate' | 'mirror' | 'drop_material' | 'other_box'
   title: string
   verdict: ArrangementVerdict
   reason: string

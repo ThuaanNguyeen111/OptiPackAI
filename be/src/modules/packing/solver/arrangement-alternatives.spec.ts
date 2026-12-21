@@ -1,7 +1,7 @@
 import { ProductCategory } from '../../../common/enums/product-category.enum';
 import { foldTimes } from '../../packaging/engine/units';
 import type { BoxSpec, PackingUnit, Placement } from '../../packaging/engine/types';
-import { arrangementAlternatives, type AlternativesInput } from './arrangement-alternatives';
+import { arrangementAlternatives, otherBoxAlternatives, type AlternativesInput } from './arrangement-alternatives';
 
 // Kiện thật AOFP-699: 3 hộp kính (dễ vỡ) + 1 đầm gập tư trong CTN-005 cắt còn 70 mm.
 const box: BoxSpec = {
@@ -140,5 +140,19 @@ describe('arrangementAlternatives (AOFP-699)', () => {
 
   it('kiện không có tọa độ: không dựng gì', () => {
     expect(arrangementAlternatives({ ...input(), placements: [] })).toEqual([]);
+  });
+
+  it('đổi thùng: lấy thùng xếp được từ bảng so sánh, ghi đúng luật nhưng kém hơn', () => {
+    const base = { is_chosen: false, parcels: 1, fill_ratio: 0.5 };
+    const rows = otherBoxAlternatives([
+      { ...base, box_code: 'CTN-005', box_name: 'Thùng 5', is_chosen: true, rank: 1, verdict: 'Thùng đang chọn.' },
+      { ...base, box_code: 'CTN-013', box_name: 'Thùng 13', rank: 3, parcels: 2, verdict: 'Cần 2 thùng. Thua thùng CTN-005: số kiện 2 so với 1.' },
+      { ...base, box_code: 'CTN-014', box_name: 'Thùng 14', rank: 2, verdict: 'Thua thùng CTN-005: độ lấp đầy 57% so với 62%.' },
+      { ...base, box_code: 'CTN-015', box_name: 'Thùng 15', rank: null, verdict: 'Không vừa.' },
+    ]);
+    expect(rows.map((r) => r.title)).toEqual(['Dùng Thùng 14', 'Dùng Thùng 13 (tách 2 kiện)']);
+    expect(rows[0]?.reason).toBe('Đúng luật nhưng kém hơn: độ lấp đầy 57% so với 62%.');
+    expect(rows[1]?.reason).toBe('Đúng luật nhưng kém hơn: số kiện 2 so với 1.');
+    expect(rows.every((r) => r.verdict === 'worse')).toBe(true);
   });
 });

@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import { CircleCheck, CircleMinus, CircleX, TriangleAlert } from 'lucide-react'
 import { getArrangementAlternatives } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
-import type { ArrangementAlternatives, ArrangementVerdict } from '../../types/packing-plan'
+import type { ArrangementAlternative, ArrangementAlternatives, ArrangementVerdict } from '../../types/packing-plan'
 import { Button } from '../ui/Button'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 
 const VERDICT: Record<ArrangementVerdict, { label: string; Icon: typeof CircleX; tone: string }> = {
   invalid: { label: 'Sai luật', Icon: CircleX, tone: 'text-danger' },
@@ -12,30 +13,61 @@ const VERDICT: Record<ArrangementVerdict, { label: string; Icon: typeof CircleX;
   better: { label: 'Tốt hơn — cần tính lại', Icon: TriangleAlert, tone: 'text-danger' },
 }
 
-/** Danh sách cách xếp thay thế (thuần, để test). */
+/** Bỏ chữ "Sai luật:" / "Đúng luật nhưng kém hơn:" ở đầu — cột Kết luận đã ghi nhãn. */
+function detail(reason: string): string {
+  return reason.replace(/^(Sai luật|Đúng luật nhưng kém hơn|Tốt hơn cách đang chọn):\s*/, '')
+}
+
+function Group({ title, rows }: { title: string; rows: ArrangementAlternative[] }) {
+  if (rows.length === 0) return null
+  return (
+    <>
+      <TableRow className="hover:bg-transparent">
+        <TableHead colSpan={2} scope="colgroup" className="h-8 text-ink-muted">
+          {title}
+        </TableHead>
+      </TableRow>
+      {rows.map((r, i) => {
+        const v = VERDICT[r.verdict]
+        return (
+          <TableRow key={i}>
+            <TableCell className="align-top text-ink">{r.title}</TableCell>
+            <TableCell className="align-top">
+              <span className={`inline-flex items-center gap-1 font-semibold ${v.tone}`}>
+                <v.Icon className="size-4 shrink-0" aria-hidden />
+                {v.label}
+              </span>
+              <span className="text-ink-muted">: {detail(r.reason)}</span>
+            </TableCell>
+          </TableRow>
+        )
+      })}
+    </>
+  )
+}
+
+/** Bảng cách xếp thay thế (thuần, để test): trong cùng thùng rồi tới đổi thùng. */
 export function AlternativesList({ data }: { data: ArrangementAlternatives }) {
   if (data.unavailableReason) return <p className="text-sm text-ink-muted">{data.unavailableReason}</p>
   if (data.rows.length === 0) return <p className="text-sm text-ink-muted">Không có cách xếp khác để so.</p>
+  const sameBox = data.rows.filter((r) => r.kind !== 'other_box')
+  const otherBox = data.rows.filter((r) => r.kind === 'other_box')
   return (
     <>
-      <ul className="space-y-2">
-        {data.rows.map((r, i) => {
-          const v = VERDICT[r.verdict]
-          return (
-            <li key={i} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-2">
-              <v.Icon className={`mt-0.5 size-4 ${v.tone}`} aria-hidden />
-              <div className="min-w-0">
-                <p className="text-sm text-ink">
-                  <span className={`font-semibold ${v.tone}`}>{v.label}</span> · {r.title}
-                </p>
-                <p className="text-xs leading-relaxed text-ink-muted">{r.reason}</p>
-              </div>
-            </li>
-          )
-        })}
-      </ul>
-      <p className="mt-2.5 border-t border-line pt-2 text-xs text-ink-subtle">
-        Thử ngay trong thùng đang chọn, cho qua bộ kiểm tra luật và chấm theo đúng thứ tự ưu tiên của bộ giải. Đổi sang thùng khác: xem bảng so sánh thùng.
+      <Table containerClassName="overflow-x-auto rounded-md border border-line">
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead scope="col" className="w-2/5">Cách xếp khác</TableHead>
+            <TableHead scope="col">Kết luận</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          <Group title="Trong cùng thùng" rows={sameBox} />
+          <Group title="Đổi sang thùng khác (đúng luật nhưng kém hơn)" rows={otherBox} />
+        </TableBody>
+      </Table>
+      <p className="mt-2 text-xs text-ink-subtle">
+        Mỗi cách được cho qua bộ kiểm tra luật rồi chấm theo đúng thứ tự ưu tiên của bộ giải. «Ngang bằng» nghĩa là cách xếp tốt nhất không chỉ có một.
       </p>
     </>
   )

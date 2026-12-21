@@ -95,7 +95,7 @@ import { formatGAsKg } from '../../common/utils/measure-format.util';
 import { type SolvePreference } from './solver/types';
 import { kgToGCeil, volumetricWeightG } from '../../common/utils/units';
 import { verifyParcel, type ParcelVerification } from './solver/verify-plan';
-import { arrangementAlternatives, type ArrangementAlternative } from './solver/arrangement-alternatives';
+import { arrangementAlternatives, otherBoxAlternatives, type ArrangementAlternative } from './solver/arrangement-alternatives';
 
 /**
  * Đệm hàng dễ vỡ của 1 kế hoạch (05/10/2026: lấy từ packing_settings lúc tính,
@@ -2159,16 +2159,19 @@ export class PackingPlanService {
     return {
       prefer,
       unavailable_reason: null,
-      rows: arrangementAlternatives({
-        box: boxSpecOf(parcel),
-        units: restored.ordered,
-        shaped: restored.shaped,
-        placements: restored.placements,
-        prefer,
-        chosenMaterials: parcel.materials,
-        materials,
-        charge,
-      }),
+      rows: [
+        ...arrangementAlternatives({
+          box: boxSpecOf(parcel),
+          units: restored.ordered,
+          shaped: restored.shaped,
+          placements: restored.placements,
+          prefer,
+          chosenMaterials: parcel.materials,
+          materials,
+          charge,
+        }),
+        ...otherBoxAlternatives(parcel.box_comparison?.rows ?? []),
+      ],
     };
   }
 
