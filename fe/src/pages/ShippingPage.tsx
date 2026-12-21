@@ -187,6 +187,27 @@ function platformsOfGroup(group: OrderGroup | null): string[] {
 
 type RecipientLine = { name: string; platforms: string[] }
 
+/** Mọi đơn có hàng trong kiện; dữ liệu cũ chưa có `orderIds` thì chỉ đơn chủ. */
+function orderIdsOfParcel(parcel: { orderId?: string | null; orderIds?: string[] }): string[] {
+  if (parcel.orderIds && parcel.orderIds.length > 0) return parcel.orderIds
+  return parcel.orderId ? [parcel.orderId] : []
+}
+
+/** Tên sàn của các đơn trong kiện, nối bằng " + " (kiện gộp AURELLE + Chợ Phiên). */
+function parcelPlatformLabel(
+  parcel: { orderId?: string | null; orderIds?: string[] },
+  group: OrderGroup | null,
+): string | null {
+  const codes = [
+    ...new Set(
+      orderIdsOfParcel(parcel)
+        .map((orderId) => group?.orders.find((order) => order.id === orderId)?.platform)
+        .filter((code): code is string => Boolean(code)),
+    ),
+  ]
+  return codes.length > 0 ? codes.map(platformName).join(' + ') : null
+}
+
 /**
  * Người nhận của vận đơn, mỗi người một dòng (theo kiện), kèm sàn của đơn khi nhóm gộp từ nhiều sàn.
  * Địa chỉ giao chỉ có một cho cả vận đơn.
@@ -199,12 +220,15 @@ function shipmentRecipients(
   // Cùng một người đặt ở 2 sàn thì chỉ một dòng, ghi cả hai sàn.
   const byName = new Map<string, RecipientLine>()
   for (const parcel of shipment.carrierParcels ?? []) {
-    const order = group?.orders.find((row) => row.id === parcel.orderId)
-    const name = (parcel.recipientName || order?.recipientName)?.trim()
-    if (!name) continue
-    const line = byName.get(name) ?? { name, platforms: [] }
-    if (withPlatform && order?.platform && !line.platforms.includes(order.platform)) line.platforms.push(order.platform)
-    byName.set(name, line)
+    // Kiện gộp có hàng của nhiều đơn: mỗi đơn là một người nhận (có thể cùng tên) trên một sàn.
+    for (const orderId of orderIdsOfParcel(parcel)) {
+      const order = group?.orders.find((row) => row.id === orderId)
+      const name = ((orderId === parcel.orderId ? parcel.recipientName : null) || order?.recipientName)?.trim()
+      if (!name) continue
+      const line = byName.get(name) ?? { name, platforms: [] }
+      if (withPlatform && order?.platform && !line.platforms.includes(order.platform)) line.platforms.push(order.platform)
+      byName.set(name, line)
+    }
   }
   const lines = [...byName.values()]
   return { lines, phone: shipment.toLocation?.phone?.trim() || null }
@@ -478,7 +502,8 @@ export function ShippingPage() {
       ? [
           ...new Set(
             (selected.shipment.carrierParcels ?? [])
-              .map((parcel) => detailGroup?.orders.find((order) => order.id === parcel.orderId)?.platform)
+              .flatMap((parcel) => orderIdsOfParcel(parcel))
+              .map((orderId) => detailGroup?.orders.find((order) => order.id === orderId)?.platform)
               .filter((code): code is string => Boolean(code)),
           ),
         ]
@@ -2055,7 +2080,7 @@ export function ShippingPage() {
                         const line = [
                           vi ? `Kiện ${String(parcel.parcelNo)}` : `Parcel ${String(parcel.parcelNo)}`,
                           recipientName,
-                          mixedPlatforms && groupOrder ? platformName(groupOrder.platform) : null,
+                          mixedPlatforms ? parcelPlatformLabel(parcel, detailGroup) : null,
                           vi ? `mã hãng ${carrierCode}` : `carrier ${carrierCode}`,
                         ]
                           .filter((part): part is string => Boolean(part))

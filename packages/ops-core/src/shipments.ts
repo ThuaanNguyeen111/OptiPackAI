@@ -81,6 +81,8 @@ export type Shipment = {
     bookingError: string | null
     recipientName?: string | null
     orderId?: string | null
+    /** Mọi đơn có hàng trong kiện (kiện gộp nhiều đơn); thiếu thì chỉ `orderId`. */
+    orderIds?: string[]
   }[]
   version: number
   createdAt: string | null
@@ -251,9 +253,15 @@ function mapCarrierParcels(raw: unknown): Shipment['carrierParcels'] {
         bookingError: pickString(row.bookingError, row.booking_error) || null,
         recipientName: pickString(row.recipientName, row.recipient_name) || null,
         orderId: pickString(row.orderId, row.order_id) || null,
+        orderIds: stringList(row.orderIds ?? row.order_ids),
       },
     ]
   })
+}
+
+/** Danh sách chuỗi không rỗng; không phải mảng thì undefined. */
+function stringList(value: unknown): string[] | undefined {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v.length > 0) : undefined
 }
 
 export function mapEvent(raw: unknown): ShipmentEvent | null {
