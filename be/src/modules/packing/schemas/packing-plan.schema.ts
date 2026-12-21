@@ -69,10 +69,10 @@ export class PlanBox {
   @Prop({ type: Number, required: true }) tare_g!: number;
   @Prop({ type: Number, required: true }) max_load_g!: number;
   @Prop({ type: Number, default: null }) price_vnd!: number | null;
-  /** (08/11/2026) Thùng cắt hạ: chiều cao lòng/ngoài GỐC; inner_mm/outer_mm là số sau cắt. null = không cắt. */
+  /** (08/11/2026) Thùng cắt hạ: chiều cao lòng/ngoài GỐC; inner_mm/outer_mm là số sau cắt. null = không cắt (từ 22/12/2026 luôn null, ADR 0005). */
   @Prop({ type: Number, default: null }) cut_from_inner_height_mm?: number | null;
   @Prop({ type: Number, default: null }) cut_from_outer_height_mm?: number | null;
-  /** ADR 0002 (13/11/2026) — sàn cắt hạ lúc tính; giữ để chỉnh tay/xếp lại không cắt thấp hơn. null = kế hoạch cũ. */
+  /** ADR 0002 — sàn cắt hạ lúc tính; chỉ kế hoạch lưu trước 22/12/2026 có (ADR 0005 bỏ cắt hạ). */
   @Prop({ type: Number, default: null }) min_cut_height_mm?: number | null;
 }
 export const PlanBoxSchema = SchemaFactory.createForClass(PlanBox);
@@ -270,7 +270,7 @@ export class PlanBoxComparisonRow {
   @Prop({ type: Number, default: null }) billable_weight_g!: number | null;
   @Prop({ type: Number, default: null }) packaging_cost_vnd!: number | null;
   @Prop({ type: Number, default: null }) fill_ratio!: number | null;
-  /** (21/12/2026) Số kiện carton dưới 80% / số thùng phải cắt hạ — 2 bậc ngay sau số kiện; vắng ở kế hoạch cũ. */
+  /** (21/12/2026) Số kiện carton dưới 80% — bậc ngay sau số kiện; `cuts` chỉ có ở kế hoạch lưu trước 22/12/2026. */
   @Prop({ type: Number, default: null }) low_fill?: number | null;
   @Prop({ type: Number, default: null }) cuts?: number | null;
   @Prop({ type: Number, default: null }) folds!: number | null;

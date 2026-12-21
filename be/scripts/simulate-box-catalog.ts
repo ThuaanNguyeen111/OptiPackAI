@@ -115,9 +115,6 @@ export function makeBox(spec: AddBox, catalog: BoxSpec[]): BoxSpec {
     price_vnd:
       spec.price_vnd ?? Math.max(0, Math.round(price(area) / 100) * 100),
     max_load_g: spec.max_load_g ?? near?.max_load_g ?? 10000,
-    ...(near?.min_cut_height_mm !== undefined && {
-      min_cut_height_mm: near.min_cut_height_mm,
-    }),
   };
 }
 

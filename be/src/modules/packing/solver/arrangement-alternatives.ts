@@ -9,7 +9,6 @@ import {
   objectiveOf,
   summarizePlacements,
   type ChargeRule,
-  cutBoxToLoad,
 } from './objective';
 import type { Objective, SolvedParcel, SolvePreference } from './types';
 import { variantsOf } from './solve-order';
@@ -52,7 +51,7 @@ export interface ArrangementAlternative {
   fill_ratio: number | null;
   /** Bậc đầu tiên khác cách đang chọn (null = sai luật hoặc ngang bằng). */
   tier: keyof Objective | null;
-  /** Thùng của cách này (đã cắt hạ theo chồng hàng) — null khi không có cách xếp 3D (bỏ vật tư, đổi thùng chưa giải). */
+  /** Thùng của cách này — null khi không có cách xếp 3D (bỏ vật tư, đổi thùng chưa giải). */
   box: BoxSpec | null;
   /** Tọa độ theo thứ tự bước (step 1..n); món bị dời được đặt sau cùng. */
   placements: Placement[];
@@ -63,7 +62,7 @@ export interface ArrangementAlternative {
 }
 
 export interface AlternativesInput {
-  /** Thùng GỐC trong danh mục (chưa cắt hạ): cách thay thế được cắt lại theo chồng hàng của nó. */
+  /** Thùng của kiện đúng như đã lưu; cách thay thế xếp trong cùng thùng này. */
   box: BoxSpec;
   /** Món gốc (chưa gập) theo thứ tự đặt. */
   units: PackingUnit[];
@@ -111,7 +110,7 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
       .map((i) => unorderedLayout[i])
       .filter((p): p is Placement => p !== undefined)
       .map((p, i) => ({ ...p, step: i + 1 }));
-    const scene = { box: cutBoxToLoad(box, layout), placements: layout, failed_step: null, failed_item_keys: [] };
+    const scene = { box, placements: layout, failed_step: null, failed_item_keys: [] };
     const violations = validateCandidate(units, box, layout);
     if (violations.length > 0) {
       const unitOf = new Map(units.map((u) => [u.item_key, u]));
@@ -168,7 +167,7 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
       violation_codes: [],
       fill_ratio: chosenSummary.fill_ratio,
       tier: null,
-      box: cutBoxToLoad(box, placements),
+      box,
       placements: placements.map((p, i) => ({ ...p, step: i + 1 })),
       failed_step: null,
       failed_item_keys: [],

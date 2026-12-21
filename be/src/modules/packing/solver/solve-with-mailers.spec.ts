@@ -33,8 +33,7 @@ describe('solveWithMailers — túi niêm phong trong bộ giải', () => {
     expect(p?.materials).toEqual([]);
     const boxOnly = solveOrder(units, sampleBoxes(), {});
     expect(boxOnly.parcels[0]?.box.code).toBe('BOX-M');
-    // (21/12/2026) Cắt hạ sát áo vẫn dưới 80% → giữ thùng M nguyên (bậc 4 kg); túi vẫn rẻ hơn.
-    expect(boxOnly.parcels[0]?.box.cut_from).toBeUndefined();
+    // Thùng M ở bậc 4 kg; túi rẻ hơn.
     expect(boxOnly.parcels[0]?.billable_weight_g).toBe(4000);
   });
 
@@ -113,7 +112,7 @@ describe('solveWithMailers — túi niêm phong trong bộ giải', () => {
   it('đơn trộn: tách túi + thùng khi rẻ hơn đủ ngưỡng', () => {
     // Thùng vừa khít hộp giày không còn chỗ cho áo → gộp phải dùng thùng lớn (bậc cước cao).
     const tight = priced(customBox('TIGHT', [340, 220, 130]), 0);
-    // Sàn rộng để kể cả khi cắt hạ, gộp chung vẫn ở bậc cước cao.
+    // Thùng to để gộp chung vẫn ở bậc cước cao.
     const big = priced(customBox('BIG', [600, 500, 300]), 0);
     const units = expandToUnits([tee(1), shoebox(1)]);
     const together = solveOrder(units, [tight, big], {});
@@ -173,7 +172,6 @@ describe('solveWithMailers — luật chọn bao bì theo tổ hợp hàng', () 
   });
 
   it('3 áo chồng dày 12 cm vượt giới hạn túi 8 cm → 1 thùng (không tách 2 túi)', () => {
-    // Không xét giá bao bì: BOX-L xếp phẳng + cắt hạ cho cân quy đổi thấp hơn BOX-M.
     const r = solve([ao(3)], MAILERS);
     expect(r.parcels).toHaveLength(1);
     expect(r.parcels[0]?.box.kind).not.toBe('mailer');
@@ -196,17 +194,16 @@ describe('solveWithMailers — luật chọn bao bì theo tổ hợp hàng', () 
   });
   it('kiện lấp đầy < 80% ghi lý do: hàng mềm thiếu túi niêm phong', () => {
     const notes = solve([polo(2)]).explanation.filter((e) => e.includes('< 80%'));
-    // (21/12/2026) Cắt hạ cũng không lên 80% → không cắt, thùng M nguyên đầy 23%.
     expect(notes).toEqual([expect.stringContaining('Kiện 1 (BOX-M) lấp đầy 23% < 80%')]);
     expect(notes[0]).toContain('kho chưa có túi niêm phong');
     // AC5 — lỗi do thiếu túi, không phải thiếu cỡ thùng → không gợi ý cỡ thùng.
     expect(solve([polo(2)]).parcels[0]?.fill_hint).toBeUndefined();
   });
-  it('audit F1 — 2 áo: chọn 1 thùng cắt hạ 2,5 kg cước, không gập (thắng thùng M 4 kg cước)', () => {
+  it('audit F1 — 2 áo: 1 thùng M nguyên, 4 kg cước (ADR 0005: không cắt thùng to xuống 2,5 kg nữa)', () => {
     const r = solve([ao(2)]);
     expect(r.parcels).toHaveLength(1);
-    expect(r.parcels[0]?.billable_weight_g).toBe(2500);
-    expect(r.parcels[0]?.placements.every((q) => q.folded !== true)).toBe(true);
+    expect(codes(r)).toEqual(['BOX-M']);
+    expect(r.parcels[0]?.billable_weight_g).toBe(4000);
   });
   it('AOFP-310 AC3 — không cỡ nào nhỏ hơn xếp vừa → không gợi ý, báo đã là thùng sát nhất', () => {
     // Khối 10,1 cm trong lòng 11 cm: đầy 77%, nhưng làm tròn lên cm thì cỡ sát nhất vẫn là 11×11×11.
