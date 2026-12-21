@@ -5,7 +5,6 @@ import { formatApiError } from '../../lib/api'
 import type { ArrangementAlternative, ArrangementAlternatives, ArrangementVerdict } from '../../types/packing-plan'
 import { IsoStackView } from './IsoStackView'
 import { Button } from '../ui/Button'
-import { PROOF_VERDICT } from './solver-trace'
 
 const VERDICT: Record<ArrangementVerdict, { label: string; Icon: typeof CircleX; tone: string }> = {
   chosen: { label: 'Tối ưu', Icon: ShieldCheck, tone: 'text-success' },
@@ -194,7 +193,6 @@ function Summary({ data }: { data: ArrangementAlternatives }) {
   const others = data.rows.filter((r) => r.kind !== 'chosen')
   const count = (v: ArrangementVerdict): number => others.filter((r) => r.verdict === v).length
   const better = count('better')
-  const proof = data.proof ? PROOF_VERDICT[data.proof] : null
   const parts = [
     count('invalid') ? `${String(count('invalid'))} sai luật` : '',
     count('worse') ? `${String(count('worse'))} kém hơn` : '',
@@ -208,7 +206,6 @@ function Summary({ data }: { data: ArrangementAlternatives }) {
         </p>
         <p className="text-xs text-ink-muted">
           Đã so {others.length} cách{parts.length ? `: ${parts.join(', ')}` : ''}
-          {proof ? ` · ${proof.title}` : ''}
         </p>
       </div>
     </div>

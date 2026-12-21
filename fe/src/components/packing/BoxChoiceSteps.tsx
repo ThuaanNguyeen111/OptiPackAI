@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
-import { ChevronRight, ShieldAlert, ShieldCheck } from 'lucide-react'
-import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, ProofLabel, SolvePreference } from '../../types/packing-plan'
+import { ChevronRight } from 'lucide-react'
+import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, SolvePreference } from '../../types/packing-plan'
 import { ArrangementAlternativesCard } from './ArrangementAlternativesCard'
 import { ChoiceExplanationCard } from './ChoiceExplanationCard'
-import { formatCompactCount, PREFER_LABEL, PROOF_VERDICT, proofRan, proofSteps, searchSteps, type TraceStep } from './solver-trace'
+import { formatCompactCount, PREFER_LABEL, proofSteps, searchSteps, type TraceStep } from './solver-trace'
 import { formatCm, formatGAsKg, mmToCm } from '../../utils/units'
 import { Button } from '../ui/Button'
 
@@ -258,7 +258,6 @@ export function BoxChoiceSteps({
 
           {proof.length > 0 ? (
             <Phase title="Kiểm chứng — có phương án nào tốt hơn không?">
-              {order && proofRan(order, prefer) ? <Verdict proof={order.proof ?? plan.proof ?? null} prefer={prefer} pending={plan.cpSatPending === true} /> : null}
               <RungList rungs={proof.map(toRung)} numbered={false} />
             </Phase>
           ) : null}
@@ -273,24 +272,6 @@ export function BoxChoiceSteps({
         <ChoiceExplanationCard groupId={plan.orderGroupId} planKey={`${plan.id}:${String(plan.version)}`} parcelNo={parcel.parcelNo} />
       </Phase>
     </div>
-  )
-}
-
-function Verdict({ proof, prefer, pending }: { proof: PackingPlan['proof']; prefer: SolvePreference; pending: boolean }) {
-  // Chỉ gọi khi phần chứng minh đã chạy (proofRan) — chế độ khác không có gì để kết luận.
-  if (!proof) return null
-  const proven = proof !== 'heuristic'
-  const v = PROOF_VERDICT[proof]
-  const detail = pending ? 'Đang kiểm thêm bằng CP-SAT…' : v.detail
-  const Icon = proven ? ShieldCheck : ShieldAlert
-  return (
-    <p className={`flex items-start gap-2 rounded-lg px-3 py-2 text-sm ${proven ? 'bg-success-soft text-ink' : 'bg-warning-soft text-ink'}`}>
-      <Icon className={`mt-0.5 size-4 shrink-0 ${proven ? 'text-success' : 'text-warning'}`} aria-hidden />
-      <span>
-        <b>{v.title}</b> · {PREFER_LABEL[prefer]}
-        <span className="block text-xs text-ink-muted">{detail}</span>
-      </span>
-    </p>
   )
 }
 
@@ -580,32 +561,5 @@ function RungList({ rungs, numbered = true }: { rungs: Rung[]; numbered?: boolea
         )
       })}
     </ol>
-  )
-}
-
-const CHIP: Record<ProofLabel, { vi: string; en: string }> = {
-  optimal_global: { vi: 'Tối ưu toàn cục', en: 'Proven optimal' },
-  optimal_in_model: { vi: 'Tối ưu (CP-SAT)', en: 'Optimal (CP-SAT)' },
-  heuristic: { vi: 'Chưa chứng minh', en: 'Not proven' },
-}
-
-/** Nhãn chứng minh gọn cạnh tiêu đề kế hoạch; bấm mở tab "Vì sao chọn" (khi có tab). */
-export function ProofChip({ proof, vi, onOpen }: { proof: ProofLabel; vi: boolean; onOpen?: () => void }) {
-  const proven = proof !== 'heuristic'
-  const Icon = proven ? ShieldCheck : ShieldAlert
-  const cls = `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${proven ? 'bg-success-soft text-success' : 'bg-warning-soft text-warning'}`
-  const body = (
-    <>
-      <Icon className="size-3.5" aria-hidden />
-      {CHIP[proof][vi ? 'vi' : 'en']}
-    </>
-  )
-  return onOpen ? (
-    <Button variant="ghost" size="sm" onClick={onOpen} className={`${cls} h-auto gap-1 hover:brightness-95`} aria-label={`${CHIP[proof][vi ? 'vi' : 'en']} — ${vi ? 'xem vì sao chọn thùng này' : 'see why this box'}`}>
-      {body}
-      <ChevronRight className="size-3.5" aria-hidden />
-    </Button>
-  ) : (
-    <span className={cls}>{body}</span>
   )
 }
