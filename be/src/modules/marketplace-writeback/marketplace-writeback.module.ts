@@ -17,6 +17,7 @@ import {
 } from './schemas/status-outbox.schema';
 import { MarketplaceWritebackService } from './marketplace-writeback.service';
 import { MarketplaceWritebackScheduler } from './marketplace-writeback.scheduler';
+import { OrderGroup, OrderGroupSchema } from '../order-groups/schemas/order-group.schema';
 
 // Chỉ ĐỌC Order/Shipment qua schema đăng ký lại (không import OrdersModule/ShipmentsModule
 // → không vòng phụ thuộc). Việc GHI hàng đợi nằm ở order-groups và shipments.
@@ -29,6 +30,7 @@ import { MarketplaceWritebackScheduler } from './marketplace-writeback.scheduler
       { name: ReturnRequest.name, schema: ReturnRequestSchema },
       { name: ProductMaster.name, schema: ProductMasterSchema }, // 21/10/2026 — danh sách SKU để đẩy tồn
       { name: MasterSku.name, schema: MasterSkuSchema }, // 22/10/2026 — SKU nội bộ vô hiệu → đẩy 0
+      { name: OrderGroup.name, schema: OrderGroupSchema }, // 21/12/2026 — nhóm mẫu (is_demo) không báo website
     ]),
     MarketplaceIntegrationModule,
     NotificationsModule, // AOFP-330 — báo Admin khi báo website dừng hẳn
