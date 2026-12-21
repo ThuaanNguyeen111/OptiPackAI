@@ -53,27 +53,48 @@ function visibleSteps(total: number, failed: number | null): Set<number> {
   return keep
 }
 
-/** Sơ đồ nhìn từ trên xuống: lòng thùng và vết từng món, đánh số theo bước; món sai tô đỏ. */
+/** Tầng = các món cùng độ cao đáy (làm tròn mm); món cùng tầng không chồng nhau nên đánh số rõ được. */
+function layersOf(placements: StepPlacement[]): number[] {
+  return [...new Set(placements.map((p) => Math.round(p.z)))].sort((a, b) => a - b)
+}
+
+/** Sơ đồ nhìn từ trên xuống theo từng tầng: tầng đang xem đánh số, tầng dưới mờ làm nền; món sai tô đỏ. */
 function TopView({ row }: { row: ArrangementAlternative }) {
   const inner = row.box?.innerMm
+  const layers = useMemo(() => layersOf(row.placements), [row.placements])
+  const failedZ = row.failedStep != null ? row.placements[row.failedStep - 1]?.z : undefined
+  const [picked, setPicked] = useState<number | null>(null)
   if (!inner) return null
+  const current = picked ?? (failedZ != null ? layers.indexOf(Math.round(failedZ)) : 0)
+  const z = layers[current] ?? 0
   const bad = new Set(row.failedItemKeys)
-  const label = Math.max(Math.min(inner.lengthMm, inner.widthMm) * 0.11, 8)
-  // Món thấp vẽ trước, món cao đè lên — giống mắt nhìn từ trên xuống.
-  const drawn = [...row.placements].sort((a, b) => a.z - b.z || a.step - b.step)
+  // Khung vẽ ôm cả món lòi ra ngoài lòng thùng (cách xếp sai) để thấy chỗ vượt.
+  const minX = Math.min(0, ...row.placements.map((p) => p.x))
+  const minY = Math.min(0, ...row.placements.map((p) => p.y))
+  const maxX = Math.max(inner.lengthMm, ...row.placements.map((p) => p.x + p.dx))
+  const maxY = Math.max(inner.widthMm, ...row.placements.map((p) => p.y + p.dy))
+  const pad = Math.max(maxX - minX, maxY - minY) * 0.03
+  const base = Math.min(inner.lengthMm, inner.widthMm) * 0.12
+  const below = row.placements.filter((p) => Math.round(p.z) < z)
+  const here = row.placements.filter((p) => Math.round(p.z) === z)
   return (
-    <figure className="w-32 shrink-0">
+    <figure className="w-40 shrink-0 space-y-1.5">
       <svg
-        viewBox={`-4 -4 ${String(inner.lengthMm + 8)} ${String(inner.widthMm + 8)}`}
+        viewBox={`${String(minX - pad)} ${String(minY - pad)} ${String(maxX - minX + pad * 2)} ${String(maxY - minY + pad * 2)}`}
         className="block w-full"
         role="img"
-        aria-label={`Nhìn từ trên xuống lòng thùng ${row.box?.code ?? ''}`}
+        aria-label={`Nhìn từ trên xuống lòng thùng ${row.box?.code ?? ''}, tầng ${String(current + 1)}/${String(layers.length)}`}
       >
         <rect width={inner.lengthMm} height={inner.widthMm} rx={6} className="fill-surface-sunken stroke-line-strong" strokeWidth={3} />
-        {drawn.map((p) => {
+        {below.map((p) => (
+          <rect key={p.itemKey} x={p.x} y={p.y} width={p.dx} height={p.dy} rx={3} className="fill-surface-alt stroke-line" strokeWidth={1.5} />
+        ))}
+        {here.map((p) => {
           const hit = bad.has(p.itemKey)
+          const size = Math.min(base, p.dx * 0.45, p.dy * 0.6)
           return (
             <g key={p.itemKey}>
+              <title>{`B${String(p.step)} ${p.sku}`}</title>
               <rect
                 x={p.x}
                 y={p.y}
@@ -88,7 +109,7 @@ function TopView({ row }: { row: ArrangementAlternative }) {
                 y={p.y + p.dy / 2}
                 dominantBaseline="central"
                 textAnchor="middle"
-                fontSize={label}
+                fontSize={size}
                 className={`font-semibold ${hit ? 'fill-danger' : 'fill-ink'}`}
               >
                 {p.step}
@@ -97,7 +118,26 @@ function TopView({ row }: { row: ArrangementAlternative }) {
           )
         })}
       </svg>
-      <figcaption className="mt-1 text-center text-xs text-ink-subtle">Nhìn từ trên xuống</figcaption>
+      <figcaption className="text-center text-xs text-ink-subtle">
+        Nhìn từ trên · tầng {current + 1}/{layers.length}
+      </figcaption>
+      {layers.length > 1 && (
+        <div className="flex flex-wrap justify-center gap-1" role="group" aria-label="Chọn tầng">
+          {layers.map((_, i) => (
+            <Button
+              key={i}
+              size="sm"
+              variant={i === current ? 'secondary' : 'ghost'}
+              aria-pressed={i === current}
+              aria-label={`Tầng ${String(i + 1)}`}
+              onClick={() => setPicked(i)}
+              className="h-6 min-w-6 px-1.5 text-xs tabular-nums"
+            >
+              {i + 1}
+            </Button>
+          ))}
+        </div>
+      )}
     </figure>
   )
 }
