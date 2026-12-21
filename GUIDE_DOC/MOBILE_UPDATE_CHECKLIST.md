@@ -262,6 +262,7 @@ Màn Danh mục / SKU (`features/admin/catalog_screen.dart`, `_replaceSku`) đan
 - `pick-item`: ô quét có ít hơn số cần (VD cần 25, ô còn 20) → BE trừ 20 (trước đây 409 `INSUFFICIENT_STOCK`, nhân viên phải sửa số tay). Response thêm `requestedQuantity`, `shortBy` (= 5).
 - Picking list mỗi dòng có thêm `pick_plan` [{ `bin_location_id`, `bin_code`, `zone_type` pick|reserve, `quantity`, `quantity_on_hand` }] — số còn phải lấy chia theo ô, đúng thứ tự nên đi (khu lấy hàng trước, rồi dự trữ) — và `pick_plan_shortfall` (kho không đủ).
 - Mobile hiện chưa phải sửa để không lỗi: sau khi gửi, tải lại picking list thì ô chính đã là ô kế còn hàng. Nên làm: hiện `pick_plan` ("Lấy lần lượt: KA…: 20 · KR… (dự trữ): 5") và khi `shortBy > 0` báo "Ô … đã hết, còn 5 — sang ô …" (web đã làm, `fe/src/utils/pick-plan.ts`).
+- ✅ 21/12/2026 — app React Native đã làm (PR #608): `readLine` đọc `pick_plan` / `pick_plan_shortfall` (máy chủ cũ thiếu thì coi như không chia ô), thẻ món đang lấy hiện «Lấy lần lượt: …»; hàng đợi giữ câu trả lời `pick-item`, `shortBy > 0` thì hiện khung vàng «Ô … chỉ còn 20 cái, đã trừ hết. Còn 5 cái: sang ô … rồi quét tiếp» (kho hết thì bảo báo thiếu) và chọn sẵn dòng đó. `mobile-rn/src/features/picking/`.
 
 ## 9. Việc BE chưa có — mobile chờ, không tự chế
 

@@ -97,9 +97,9 @@ export const picking = {
     assertOwner(owner);
     await outbox.enqueue(owner, write);
   },
-  dismiss: async (owner: string, entry: LocalPick) => {
+  dismiss: async (owner: string, entries: LocalPick | LocalPick[]) => {
     assertOwner(owner);
-    await outbox.dismiss(owner, entry);
+    await outbox.dismiss(owner, entries);
   },
   sync: (owner: string) => outbox.sync(
     owner,

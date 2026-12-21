@@ -19,6 +19,8 @@ export type PickGroup = {
 
 /** `primary`: ô chính của dòng (bin_location_id); còn lại là ô phụ (other_bins). */
 export type PickBin = { id: string; code: string; primary: boolean };
+/** Số còn phải lấy chia theo ô, đúng thứ tự nên đi (khu lấy hàng trước, rồi dự trữ) — `pick_plan` của BE. */
+export type PickPlanStep = { binId: string; code: string; reserve: boolean; quantity: number };
 export type PickLine = {
   sku: string;
   masterSku: string | null;
@@ -26,6 +28,9 @@ export type PickLine = {
   picked: number;
   bins: PickBin[];
   allocations: { orderCode: string; quantity: number }[];
+  plan: PickPlanStep[];
+  /** Phần còn thiếu mà các ô trong kho không đủ. */
+  shortfall: number;
 };
 
 export type PickDetail = { group: PickGroup; warehouseId: string | null; lines: PickLine[] };
@@ -89,7 +94,43 @@ export function readLine(value: unknown): PickLine {
         return orderCode && count ? [{ orderCode, quantity: count }] : [];
       })
     : [];
-  return { sku, masterSku: str(row.master_sku) || null, quantity, picked, bins, allocations };
+  // Máy chủ cũ chưa có `pick_plan`: coi như không chia ô.
+  const plan = Array.isArray(row.pick_plan)
+    ? row.pick_plan.map(readRecord).flatMap((step) => {
+        const count = int(step.quantity);
+        return isId(step.bin_location_id) && str(step.bin_code) && count
+          ? [{ binId: step.bin_location_id, code: str(step.bin_code), reserve: step.zone_type === 'reserve', quantity: count }]
+          : [];
+      })
+    : [];
+  const shortfall = int(row.pick_plan_shortfall) ?? 0;
+  return { sku, masterSku: str(row.master_sku) || null, quantity, picked, bins, allocations, plan, shortfall };
+}
+
+/** «KA-01: 20 · KR-01 (dự trữ): 5» — như formatPickPlan của web. Chỉ có 1 ô và kho đủ thì rỗng. */
+export function pickPlanText(line: Pick<PickLine, 'plan' | 'shortfall'>): string {
+  if (line.plan.length < 2 && line.shortfall === 0) return '';
+  const steps = line.plan.map((step) => `${step.code}${step.reserve ? ' (dự trữ)' : ''}: ${step.quantity}`).join(' · ');
+  return [steps, line.shortfall > 0 ? `kho còn thiếu ${line.shortfall}` : ''].filter(Boolean).join(' · ');
+}
+
+/** Kết quả `pick-item`: ô ít hơn số xin thì BE trừ hết ô, `shortBy` là số còn phải lấy ở ô khác. */
+export type PickResult = { taken: number; shortBy: number };
+
+/** Lượt đã ghi xong rồi: đọc không được câu trả lời thì bỏ qua câu báo, không làm hỏng vòng gửi. */
+export function readPickResult(value: unknown): PickResult | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const row = readRecord(value);
+  const taken = int(row.decrementedBy);
+  return taken === null ? null : { taken, shortBy: int(row.shortBy) ?? 0 };
+}
+
+/** Câu báo sau khi ô không đủ (như partialPickMessage của web). `next`: ô kế còn hàng, null là kho hết. */
+export function partialPickMessage(input: { bin: string; taken: number; shortBy: number; next: PickPlanStep | null }): string {
+  const { bin, taken, shortBy, next } = input;
+  return next
+    ? `Ô ${bin} chỉ còn ${taken} cái, đã trừ hết. Còn ${shortBy} cái: sang ô ${next.code}${next.reserve ? ' (khu dự trữ)' : ''} rồi quét tiếp.`
+    : `Ô ${bin} chỉ còn ${taken} cái, đã trừ hết. Còn thiếu ${shortBy} cái mà kho không còn ô nào có hàng: hãy báo thiếu.`;
 }
 
 /** Nhãn như web: GROUP_FULFILLMENT_STATUS_LABELS ở fe/src/types/order-groups.ts. */

@@ -10,14 +10,15 @@ export type Storage = {
   removeItem(key: string): Promise<void>;
 };
 
-type SyncResult = { sentGroups: Set<string>; waiting: boolean };
+/** `sent`: lượt vừa gửi được kèm câu trả lời của máy chủ (để báo ô không đủ). */
+type SyncResult<W> = { sentGroups: Set<string>; waiting: boolean; sent: { entry: LocalEntry<W>; response: unknown }[] };
 
 /**
  * Hàng đợi ghi khi mất mạng: mỗi lượt ghi là một bản ghi riêng (khoá `keyOf`), để thêm lần mới không ghi đè
  * lần đang đồng bộ. Dùng cho lượt quét lấy hàng và cho nhận hàng hoàn (`kind` tách vùng lưu).
  */
 export class Outbox<W extends { groupId: string }> {
-  private readonly running = new Map<string, Promise<SyncResult>>();
+  private readonly running = new Map<string, Promise<SyncResult<W>>>();
 
   constructor(
     private readonly storage: Storage,
@@ -50,11 +51,14 @@ export class Outbox<W extends { groupId: string }> {
     await this.storage.setItem(this.prefix(owner) + this.keyOf(write), JSON.stringify(entry));
   }
 
-  async dismiss(owner: string, entry: LocalEntry<W>): Promise<void> {
-    if (entry.error) await this.storage.removeItem(this.prefix(owner) + this.keyOf(entry));
+  /** Chỉ xoá lượt đã bị máy chủ từ chối; lượt còn chờ gửi giữ nguyên. */
+  async dismiss(owner: string, entries: LocalEntry<W> | LocalEntry<W>[]): Promise<void> {
+    for (const entry of Array.isArray(entries) ? entries : [entries]) {
+      if (entry.error) await this.storage.removeItem(this.prefix(owner) + this.keyOf(entry));
+    }
   }
 
-  sync(owner: string, send: (entry: W) => Promise<unknown>, maySend: () => boolean): Promise<SyncResult> {
+  sync(owner: string, send: (entry: W) => Promise<unknown>, maySend: () => boolean): Promise<SyncResult<W>> {
     const active = this.running.get(owner);
     if (active) return active;
     const next = this.drain(owner, send, maySend).finally(() => { this.running.delete(owner); });
@@ -62,25 +66,28 @@ export class Outbox<W extends { groupId: string }> {
     return next;
   }
 
-  private async drain(owner: string, send: (entry: W) => Promise<unknown>, maySend: () => boolean): Promise<SyncResult> {
+  private async drain(owner: string, send: (entry: W) => Promise<unknown>, maySend: () => boolean): Promise<SyncResult<W>> {
     const sentGroups = new Set<string>();
+    const sent: SyncResult<W>['sent'] = [];
     const entries = (await this.list(owner)).filter((entry) => !entry.error);
     for (const entry of entries) {
-      if (!maySend()) return { sentGroups, waiting: true };
+      if (!maySend()) return { sentGroups, waiting: true, sent };
       const key = this.prefix(owner) + this.keyOf(entry);
+      let response: unknown;
       try {
-        await send(entry);
+        response = await send(entry);
       } catch (error) {
         if (!(error instanceof ApiError) || error.isRetryable || error.isUnauthorized) {
-          return { sentGroups, waiting: true };
+          return { sentGroups, waiting: true, sent };
         }
         await this.storage.setItem(key, JSON.stringify({ ...entry, error: error.message, errorCode: error.errorCode }));
         continue;
       }
       await this.storage.removeItem(key);
       sentGroups.add(entry.groupId);
+      sent.push({ entry, response });
     }
-    return { sentGroups, waiting: false };
+    return { sentGroups, waiting: false, sent };
   }
 }
 
@@ -112,6 +119,30 @@ export function pickRejectionMessage(entry: Pick<LocalPick, 'error' | 'errorCode
     default:
       return 'Chưa thể xác nhận số món vừa lấy.';
   }
+}
+
+/** Lượt bị từ chối gộp theo SKU: quét lại cùng món nhiều lần chỉ ra một thẻ. */
+export type PickRejection = { sku: string; quantity: number; entries: LocalPick[]; message: string };
+
+export function groupRejections(entries: LocalPick[]): PickRejection[] {
+  const bySku = new Map<string, LocalPick[]>();
+  for (const entry of entries) {
+    if (!entry.error) continue;
+    bySku.set(entry.body.sku, [...(bySku.get(entry.body.sku) ?? []), entry]);
+  }
+  return [...bySku].map(([sku, list]) => ({
+    sku,
+    quantity: list.reduce((sum, entry) => sum + entry.body.scanned_quantity, 0),
+    entries: list,
+    // Lượt mới nhất nói đúng tình hình hiện tại nhất.
+    message: pickRejectionMessage(list[list.length - 1] ?? {}),
+  }));
+}
+
+/** Lượt bị từ chối không còn gì để đối chiếu: nhóm đã rời bước lấy hàng, hoặc đã sang lượt lấy khác. */
+export function staleRejections(entries: LocalPick[], groupId: string, round: number | null, stillPicking: boolean): LocalPick[] {
+  return entries.filter((entry) => entry.error && entry.groupId === groupId
+    && (!stillPicking || entry.body.expected_pick_round !== round));
 }
 
 export function pendingQuantity(entries: LocalPick[], detailId: string, round: number | null, sku: string): number {
