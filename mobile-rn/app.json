@@ -2,7 +2,7 @@
   "expo": {
     "name": "OptiPack",
     "slug": "optipack-mobile",
-    "version": "2026.12.19",
+    "version": "2026.12.21",
     "orientation": "portrait",
     "icon": "./assets/brand/optipack-mark.png",
     "userInterfaceStyle": "automatic",
