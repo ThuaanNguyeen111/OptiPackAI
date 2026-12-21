@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { FileText, Sparkles } from 'lucide-react'
 import { getChoiceExplanation } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
 import type { ChoiceExplanation } from '../../types/packing-plan'
@@ -16,7 +15,7 @@ function PointBody({ body }: { body: string }) {
   const lines = body.split('\n').filter((l) => l.trim() !== '')
   if (lines.length <= 1) return <p className="mt-0.5 text-sm leading-relaxed text-ink-muted">{body}</p>
   return (
-    <ul className="mt-1.5 space-y-1.5 border-l-2 border-line pl-3">
+    <ul className="mt-1 space-y-1">
       {lines.map((line, i) => {
         // "- " đầu dòng = ý con của dòng trên (BE: chi tiết của một bước) → thụt vào, chữ nhỏ hơn.
         const child = line.startsWith('- ')
@@ -68,7 +67,7 @@ export function ChoiceExplanationCard({ groupId, planKey, parcelNo }: { groupId:
 
   const current = state?.key === key ? state : null
   return (
-    <section className="rounded-lg border border-line bg-surface p-4" aria-busy={current == null} aria-label="Giải thích vì sao chọn">
+    <section aria-busy={current == null} aria-label="Giải thích vì sao chọn">
       {current == null ? (
         <div className="space-y-2.5" aria-hidden>
           <div className="h-4 w-11/12 animate-pulse rounded-md bg-surface-alt" />
@@ -86,10 +85,10 @@ export function ChoiceExplanationCard({ groupId, planKey, parcelNo }: { groupId:
       ) : (
         <>
           <p className="text-sm leading-relaxed font-medium text-ink">{current.data.summary}</p>
-          <ol className="mt-3.5 space-y-3">
+          <ol className="mt-2 divide-y divide-line border-y border-line">
             {current.data.points.map((p, i) => (
-              <li key={i} className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2.5">
-                <span className="mt-px grid size-6 place-items-center rounded-full bg-primary-soft text-xs font-semibold text-primary tabular-nums" aria-hidden>
+              <li key={i} className="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2 py-2.5">
+                <span className="text-sm font-semibold text-ink-subtle tabular-nums" aria-hidden>
                   {i + 1}
                 </span>
                 <div className="min-w-0">
@@ -99,17 +98,11 @@ export function ChoiceExplanationCard({ groupId, planKey, parcelNo }: { groupId:
               </li>
             ))}
           </ol>
-          <p className="mt-3.5 flex items-start gap-1.5 border-t border-line pt-2.5 text-xs text-ink-subtle">
+          <p className="mt-2 text-xs text-ink-subtle">
             {current.data.source === 'ai' ? (
-              <>
-                <Sparkles className="mt-px size-3.5 shrink-0" aria-hidden />
-                <span>AI diễn đạt lại từ số liệu bộ giải; mọi con số đã được đối chiếu với kế hoạch.</span>
-              </>
+              'AI diễn đạt lại từ số liệu bộ giải; mọi con số đã được đối chiếu với kế hoạch.'
             ) : (
-              <>
-                <FileText className="mt-px size-3.5 shrink-0" aria-hidden />
-                <span>Viết tự động từ số liệu bộ giải.</span>
-              </>
+              'Viết tự động từ số liệu bộ giải.'
             )}
           </p>
         </>
