@@ -1145,11 +1145,32 @@ export function MarketplaceOrdersView({
                                 {displayOrderNumber(order)}
                                 {/* Nhóm gộp nhiều sàn: dòng này chỉ là một đơn, nhóm còn các mã đơn khác. */}
                                 {grouped && meta?.multiPlatform && meta.members && meta.members.length > 1 ? (
-                                  <span className="ml-1.5 rounded-sm bg-surface-alt px-1.5 py-0.5 text-xs font-medium text-ink-muted">
-                                    {vi
-                                      ? `+${String(meta.members.length - 1)} mã khác`
-                                      : `+${String(meta.members.length - 1)} more`}
-                                  </span>
+                                  <Tooltip
+                                    content={
+                                      <span className="block max-w-72 space-y-0.5">
+                                        <span className="block font-medium">
+                                          {vi ? 'Các mã đơn khác trong nhóm' : 'Other order codes in this group'}
+                                        </span>
+                                        {meta.members
+                                          .filter((member) => member.id !== order.id)
+                                          .map((member) => (
+                                            <span key={member.id} className="block">
+                                              {platformName(member.platform)} · <span className="font-mono">{displayOrderNumber(member)}</span>
+                                              {isCanceledStatus(member.status) ? (vi ? ' (đã hủy)' : ' (canceled)') : ''}
+                                            </span>
+                                          ))}
+                                      </span>
+                                    }
+                                  >
+                                    <span
+                                      tabIndex={0}
+                                      className="ml-1.5 rounded-sm bg-surface-alt px-1.5 py-0.5 text-xs font-medium text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                                    >
+                                      {vi
+                                        ? `+${String(meta.members.length - 1)} mã khác`
+                                        : `+${String(meta.members.length - 1)} more`}
+                                    </span>
+                                  </Tooltip>
                                 ) : null}
                               </p>
                               <p className="text-xs text-ink-tertiary">
