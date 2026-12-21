@@ -230,11 +230,24 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+/** Mục con trong một câu hỏi lớn: bấm tiêu đề để ẩn/hiện, mặc định mở. */
 function Sub({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(true)
   return (
     <div className="space-y-1">
-      <h4 className="text-xs font-semibold text-ink-muted">{title}</h4>
-      {children}
+      <h4>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="h-auto w-full justify-start gap-1.5 px-0 py-1 text-sm font-semibold text-ink hover:bg-transparent hover:text-primary"
+        >
+          <ChevronDown className={`size-4 shrink-0 text-ink-subtle transition-transform ${open ? '' : '-rotate-90'}`} aria-hidden />
+          {title}
+        </Button>
+      </h4>
+      {open ? children : null}
     </div>
   )
 }

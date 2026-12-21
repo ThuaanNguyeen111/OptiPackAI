@@ -36,7 +36,8 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
     render(<ExplainSections data={data} />)
     expect(screen.getByRole('heading', { name: 'Vì sao thùng này?' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Vì sao xếp thế này?' })).toBeTruthy()
-    expect(screen.getByText('Thùng khác vừa hàng, nhưng kém hơn')).toBeTruthy()
+    const sub = screen.getByRole('button', { name: 'Thùng khác vừa hàng, nhưng kém hơn' })
+    expect(sub.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByText('Sai luật')).toBeTruthy()
     expect(screen.getAllByText('Kém hơn')).toHaveLength(2)
     // Dấu ✓ nằm cạnh cách đang chọn.
@@ -45,6 +46,16 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
     expect(screen.getByText(/DAM đè lên B1, bên trái: không được đặt lên hàng dễ vỡ\./)).toBeTruthy()
     expect(screen.getByText('Ngang bằng')).toBeTruthy()
     expect(screen.getByText(/độ lấp đầy 54% so với 62%/)).toBeTruthy()
+  })
+
+  it('bấm tiêu đề mục con để ẩn rồi hiện lại', () => {
+    render(<ExplainSections data={data} />)
+    const sub = screen.getByRole('button', { name: 'Thùng khác vừa hàng, nhưng kém hơn' })
+    fireEvent.click(sub)
+    expect(sub.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('Dùng Thùng CTN-014')).toBeNull()
+    fireEvent.click(sub)
+    expect(screen.getByText('Dùng Thùng CTN-014')).toBeTruthy()
   })
 
   it('chuỗi bước: cách đang chọn đi hết bước, cách sai tô đỏ đúng bước sai', () => {
@@ -70,10 +81,12 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
   it('bấm cả dòng để xem sơ đồ; chỉ cách có tọa độ mới bấm được', () => {
     render(<ExplainSections data={data} />)
     // Mở sẵn cách sai luật đầu tiên; chỉ 2 cách có tọa độ nên chỉ 2 dòng bấm được.
-    expect(screen.getByRole('button', { expanded: true }).textContent).toContain('Đặt DAM lên trên KINH')
-    expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(1)
+    // Chỉ xét nút dòng cách xếp (có aria-pressed), không tính tiêu đề mục con.
+    const rows = (expanded: boolean): HTMLElement[] => screen.getAllByRole('button', { pressed: expanded })
+    expect(rows(true).map((b) => b.textContent)).toEqual([expect.stringContaining('Đặt DAM lên trên KINH')])
+    expect(rows(false)).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: /Cách đang chọn/ }))
-    expect(screen.getByRole('button', { expanded: true }).textContent).toContain('Cách đang chọn')
+    expect(rows(true)[0]?.textContent).toContain('Cách đang chọn')
     expect(screen.getByRole('img', { name: /Sơ đồ khối CTN-005/ })).toBeTruthy()
     expect(screen.getByText(/Đặt đủ 3 bước/)).toBeTruthy()
   })
