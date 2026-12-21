@@ -89,9 +89,11 @@ export function nextStepFor(status: string, groupId: string, isAdmin: boolean): 
       return { label: ['Xem vận chuyển', 'View shipping'], path: `/app/shipping?groupId=${id}` }
     case 'returning':
     case 'returned':
+      // Trang Trả hàng mở đúng phiếu của nhóm (đúng tab trạng thái phiếu); nhóm không có phiếu
+      // (hãng hoàn về) thì trang đó chuyển sang Vận chuyển, đúng vận đơn.
       return {
         label: ['Mở trả hàng', 'Open returns'],
-        path: isAdmin ? '/app/admin/returns' : '/app/returns',
+        path: `${isAdmin ? '/app/admin/returns' : '/app/returns'}?groupId=${id}`,
       }
     default:
       return null

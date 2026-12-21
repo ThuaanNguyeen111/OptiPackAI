@@ -18,7 +18,7 @@ function countTooltipLines(group: OrderGroup, vi: boolean): string[] {
   if (canceled > 0) {
     lines.push(
       active === 0
-        ? vi ? `Đã hủy cả ${String(total)} đơn` : `All ${String(total)} orders canceled`
+        ? vi ? (total === 1 ? 'Đã hủy cả đơn' : `Đã hủy cả ${String(total)} đơn`) : `All ${String(total)} orders canceled`
         : vi ? `${String(active)}/${String(total)} đơn còn xử lý, ${String(canceled)} đơn đã hủy` : `${String(active)} of ${String(total)} orders active, ${String(canceled)} canceled`,
     )
   } else if (active >= 2) {

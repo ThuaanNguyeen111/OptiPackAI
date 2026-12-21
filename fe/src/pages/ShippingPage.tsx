@@ -59,7 +59,7 @@ import {
   compactAddress,
   quoteUnavailableText,
 } from '../lib/shipping-display'
-import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
+import { QUEUE_PAGE_SIZE, useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import { AddressAreaSelects } from '../components/shipping/AddressAreaSelects'
 import type { OrderGroup } from '../types/order-groups'
@@ -466,6 +466,7 @@ export function ShippingPage() {
   }, [rows, filterQuery])
 
   const queuePaging = useLocalQueuePagination(visibleRows)
+  const setQueuePageForJump = queuePaging.setPage
 
   const selected = useMemo(
     () => visibleRows.find((row) => row.key === selectedKey) ?? visibleRows[0] ?? null,
@@ -660,11 +661,62 @@ export function ShippingPage() {
 
   const urlGroupId = searchParams.get('groupId')
   const [urlGroupApplied, setUrlGroupApplied] = useState<string | null>(null)
+  // Dòng vừa mở từ link: chuyển tới trang (phân trang 10 dòng) có dòng đó.
+  const [jumpKey, setJumpKey] = useState<string | null>(null)
   if (urlGroupId && urlGroupApplied !== urlGroupId && packedGroups.some((group) => group.id === urlGroupId)) {
     setUrlGroupApplied(urlGroupId)
     setTab('packed')
     setSelectedKey(`packed:${urlGroupId}`)
+    setJumpKey(`packed:${urlGroupId}`)
   }
+
+  // Mở từ trang Nhóm đơn (?groupId=) khi nhóm đã có vận đơn (đã giao, đang giao, hoàn về…):
+  // sang đúng tab theo trạng thái vận đơn mới nhất của nhóm và chọn sẵn vận đơn đó.
+  useEffect(() => {
+    if (!urlGroupId || loading || urlGroupApplied === urlGroupId) return
+    if (packedGroups.some((group) => group.id === urlGroupId)) return
+    let cancelled = false
+    const loaded = shipments.find((shipment) => shipment.orderGroupId === urlGroupId) ?? null
+    void (async () => {
+      let hit = loaded
+      if (!hit) {
+        // Danh sách chỉ tải 100 vận đơn mới nhất: nhóm cũ hơn thì hỏi riêng theo nhóm.
+        hit = await listShipments({ order_group_id: urlGroupId, limit: 20 })
+          .then((res) => res.items[0] ?? null)
+          .catch(() => null)
+        if (hit && !cancelled) {
+          const found = hit
+          setShipments((list) => (list.some((row) => row.id === found.id) ? list : [...list, found]))
+        }
+      }
+      if (cancelled) return
+      setUrlGroupApplied(urlGroupId)
+      if (!hit) {
+        showToast(vi ? 'Nhóm này chưa có vận đơn.' : 'This group has no shipment yet.')
+        return
+      }
+      const shownTab = tabOfShipmentStatus(hit.status)
+      if (TABS.some((item) => item.id === shownTab)) setTab(shownTab)
+      setSelectedKey(`shp:${hit.id}`)
+      setJumpKey(`shp:${hit.id}`)
+    })()
+    return () => {
+      cancelled = true
+    }
+    // showToast đổi mỗi lần render; chỉ chạy lại khi link, danh sách hoặc trạng thái tải đổi.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlGroupId, loading, urlGroupApplied, packedGroups, shipments, vi])
+
+  useEffect(() => {
+    if (!jumpKey) return
+    const index = visibleRows.findIndex((row) => row.key === jumpKey)
+    if (index < 0) return
+    const id = window.setTimeout(() => {
+      setQueuePageForJump(Math.floor(index / QUEUE_PAGE_SIZE) + 1)
+      setJumpKey(null)
+    }, 0)
+    return () => window.clearTimeout(id)
+  }, [jumpKey, visibleRows, setQueuePageForJump])
 
   useEffect(() => {
     const ids = [...new Set(visibleRows.map(rowGroupId))]
