@@ -683,8 +683,8 @@ export function MarketplaceOrdersView({
                 onChange={(e) => onPlatformQueryChange(e.target.value)}
                 placeholder={
                   vi
-                    ? 'Tìm theo sàn (AURELLE, Chợ Phiên…)'
-                    : 'Search by platform (AURELLE, Chợ Phiên…)'
+                    ? 'Tìm mã đơn, mã nhóm, tên / SĐT người nhận, sàn (lazada, tiki…)'
+                    : 'Search order code, group code, recipient name / phone, platform'
                 }
                 className={
                   ops

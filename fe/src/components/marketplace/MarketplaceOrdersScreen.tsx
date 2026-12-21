@@ -42,15 +42,6 @@ export type MarketplaceOrdersScreenProps = {
   canPick?: boolean
 }
 
-/** Bỏ dấu, chữ thường: «cho phien» khớp «Chợ Phiên». */
-function foldText(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/gi, 'd')
-    .toLowerCase()
-}
-
 export function MarketplaceOrdersScreen({
   detailPath,
   marketplacePath = '/app/admin/marketplace',
@@ -74,8 +65,14 @@ export function MarketplaceOrdersScreen({
     () => searchParams.get('group')?.trim() ?? '',
   )
   const [searchTerm, setSearchTerm] = useState('')
-  // Ô tìm theo sàn (AURELLE, Chợ Phiên, Lazada…): đơn gộp nhiều sàn khớp khi có bất kỳ sàn nào trùng.
+  // 22/12/2026 — ô tìm thông minh: gửi lên BE (`q`) sau khi ngừng gõ 350 ms, tìm trong MỌI đơn: tên sàn, mã đơn,
+  // mã nhóm, tên / SĐT người nhận (bỏ dấu). Trước chỉ lọc tên sàn trong ~20 đơn đã tải nên gõ "tiki" không ra.
   const [platformQuery, setPlatformQuery] = useState('')
+  const [serverQuery, setServerQuery] = useState('')
+  useEffect(() => {
+    const timer = window.setTimeout(() => setServerQuery(platformQuery.trim()), 350)
+    return () => window.clearTimeout(timer)
+  }, [platformQuery])
   const [consolidateView, setConsolidateView] = useState<
     'all' | 'grouped' | 'standalone'
   >('all')
@@ -105,10 +102,11 @@ export function MarketplaceOrdersScreen({
     return {
       shop_id: shopFilter === 'all' ? undefined : shopFilter,
       progress,
+      q: serverQuery || undefined,
       consolidated_group_id: validGroup,
       consolidated_group_code: /^NG-\d{6}-[0-9A-F]{10}$/i.test(rawGroup) ? rawGroup : undefined,
     }
-  }, [groupId, shopFilter, statusFilter])
+  }, [groupId, shopFilter, statusFilter, serverQuery])
 
   const { session } = useAuth()
   const canSeeIncidents = session?.role === UserRole.ADMIN || session?.role === UserRole.STORE_OWNER
@@ -134,7 +132,7 @@ export function MarketplaceOrdersScreen({
   useEffect(() => {
     void ordersApi.load(listParams)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listParams.shop_id, listParams.progress, listParams.consolidated_group_id, listParams.consolidated_group_code])
+  }, [listParams.shop_id, listParams.progress, listParams.q, listParams.consolidated_group_id, listParams.consolidated_group_code])
 
   useEffect(() => {
     let cancelled = false
@@ -217,7 +215,6 @@ export function MarketplaceOrdersScreen({
 
   const visibleOrders = useMemo(() => {
     const q = searchTerm.trim().toLowerCase()
-    const platformKey = foldText(platformQuery.trim())
     const seenMultiGroups = new Set<string>()
     const rows: MarketplaceOrderListItem[] = []
 
@@ -244,13 +241,6 @@ export function MarketplaceOrdersScreen({
       const group = groupId.trim().toUpperCase()
       if (group && order.consolidatedGroupId?.toUpperCase() !== group && !order.consolidatedGroupCode?.toUpperCase().includes(group)) {
         continue
-      }
-
-      if (platformKey) {
-        const platformHay = foldText(
-          [order.platform, platformName(order.platform), ...(meta?.members ?? []).flatMap((m) => [m.platform, platformName(m.platform)])].join(' '),
-        )
-        if (!platformHay.includes(platformKey)) continue
       }
 
       if (q) {
@@ -284,7 +274,7 @@ export function MarketplaceOrdersScreen({
       rows.push(order)
     }
     return rows
-  }, [allOrders, consolidateView, groupId, groupMetaById, platformQuery, searchTerm])
+  }, [allOrders, consolidateView, groupId, groupMetaById, searchTerm])
 
   /** Số nhóm gộp cùng sàn. */
   const groupedCount = useMemo(() => groupMetaById.size, [groupMetaById])
