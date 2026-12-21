@@ -6,7 +6,7 @@ import { ApiError } from '@/lib/api/api-error';
 import { errorMessage } from '@/lib/errors';
 import { groupRejections, pendingQuantity, staleRejections, type LocalPick } from './pick-outbox';
 import {
-  activeLine, AlreadyPickedError, groupBucket, makePickWrite, remaining, resolvePickScan, withPending,
+  activeLine, AlreadyPickedError, groupBucket, makePickWrite, partialPickMessage, readPickResult, remaining, resolvePickScan, withPending,
   type PickDetail, type ScanMethod,
 } from './picking-model';
 import { picking } from './picking-repository';
@@ -41,6 +41,8 @@ export function usePickSession(owner: string, groupId: string) {
   const [justPicked, setJustPicked] = useState<JustPicked | null>(null);
   const [staged, setStaged] = useState<StagedScan | null>(null);
   const [miss, setMiss] = useState<ScanMiss | null>(null);
+  /** Ô vừa quét không đủ: «Ô … chỉ còn 20, đã trừ hết. Còn 5: sang ô …». Giữ tới lần xác nhận lấy kế. */
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -101,7 +103,7 @@ export function usePickSession(owner: string, groupId: string) {
     setDetail(result.value.data);
     setCached(result.value.cached);
     if (saved.status === 'rejected') throw saved.reason;
-    return { saved: saved.value, cached: result.value.cached };
+    return { saved: saved.value, cached: result.value.cached, detail: result.value.data };
   }, [groupId, owner]);
 
   const sync = useCallback(async () => {
@@ -111,8 +113,27 @@ export function usePickSession(owner: string, groupId: string) {
     try {
       while (syncAgain.current) {
         syncAgain.current = false;
+        const before = latest.current.detail;
         const result = await picking.sync(owner);
-        if (!result.waiting || result.sentGroups.has(groupId)) await reload();
+        if (!result.waiting || result.sentGroups.has(groupId)) {
+          const loaded = await reload();
+          // Ô không đủ: BE trừ hết ô. Báo ô vừa hết và ô kế (theo danh sách vừa tải), như web.
+          const shorts = result.sent.flatMap(({ entry, response }) => {
+            const got = entry.groupId === groupId ? readPickResult(response) : null;
+            return got && got.shortBy > 0 ? [{ entry, got }] : [];
+          });
+          const last = shorts[shorts.length - 1];
+          if (last) {
+            const { body } = last.entry;
+            const bin = before?.lines.find((line) => line.sku === body.sku)?.bins.find((item) => item.id === body.bin_location_id)?.code ?? body.sku;
+            const line = loaded.detail.lines.find((item) => item.sku === body.sku);
+            if (line && remaining(line) > 0) {
+              const next = line.plan.find((step) => step.binId !== body.bin_location_id) ?? null;
+              setNotice(partialPickMessage({ bin, taken: last.got.taken, shortBy: last.got.shortBy, next }));
+              setChosenSku(line.sku);
+            }
+          }
+        }
         if (result.waiting) {
           setCached(true);
           break;
@@ -257,11 +278,13 @@ export function usePickSession(owner: string, groupId: string) {
     if (!staged) return 'Quét mã ô kệ hoặc SKU trước.';
     setStaged(null);
     setMiss(null);
+    setNotice(null);
     return scan(staged.code, staged.method, quantity);
   }, [scan, staged]);
 
   return {
-    detail, group, lines, active, cached, pending, busy, error, feedback, justPicked, staged, miss, canScan, canChangeStatus,
+    detail, group, lines, active, cached, pending, busy, error, feedback, justPicked, staged, miss, notice, canScan, canChangeStatus,
+    dismissNotice: () => setNotice(null),
     check,
     confirm,
     rejected: groupRejections(groupEntries),

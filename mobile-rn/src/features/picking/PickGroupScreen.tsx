@@ -19,7 +19,7 @@ import { useHideNavBar } from '@/features/home/AppNavBar';
 import { cn } from '@/lib/cn';
 import { platformName } from '@/lib/platforms';
 import { useTheme } from '@/theme/theme';
-import { groupBucket, groupStatusLabels, groupStatusTones, remaining, type PickLine } from './picking-model';
+import { groupBucket, groupStatusLabels, groupStatusTones, pickPlanText, remaining, type PickLine } from './picking-model';
 import { usePickSession, type JustPicked, type PickSession, type ScanFeedback } from './use-pick-session';
 
 const FEEDBACK_BOX = { success: 'bg-success', danger: 'bg-danger', info: 'bg-info' } as const;
@@ -179,6 +179,14 @@ function SessionAlerts({ session }: { session: PickSession }): React.JSX.Element
   return (
     <>
       {session.error ? <Alert tone="danger">{session.error}</Alert> : null}
+      {session.notice ? (
+        <View accessibilityLiveRegion="polite">
+          <Alert tone="warning" title="Ô không đủ hàng">
+            <Text>{session.notice}</Text>
+            <Button size="md" variant="secondary" className="mt-2 self-start" onPress={session.dismissNotice}>Đã hiểu</Button>
+          </Alert>
+        </View>
+      ) : null}
       {session.rejected.map((item) => {
         const times = item.entries.length;
         return (
@@ -269,6 +277,12 @@ function ScanMode({ session, active, unassigned, isAdmin }: {
                 <View className="gap-1.5">
                   <LocationBadge large bin={bin} />
                   <Text accessibilityRole="header" className="font-mono text-lg">{active.sku}</Text>
+                  {pickPlanText(active) ? (
+                    <Text>
+                      <Text className="font-medium">Lấy lần lượt: </Text>
+                      <Text className="font-mono">{pickPlanText(active)}</Text>
+                    </Text>
+                  ) : null}
                   {others.length > 0 ? <Text className="text-ink-muted">Hết hàng thì lấy ở ô phụ {others.map((item) => item.code).join(', ')}</Text> : null}
                   {active.allocations.length > 1 ? (
                     <Text className="text-ink-muted">Chia cho {active.allocations.map((order) => `${order.orderCode} × ${order.quantity}`).join(', ')}</Text>

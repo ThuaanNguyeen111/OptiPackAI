@@ -3,7 +3,8 @@ import {
   groupRejections, PickOutbox, pendingQuantity, pickRejectionMessage, staleRejections, type LocalPick,
 } from '@/features/picking/pick-outbox';
 import {
-  activeLine, AlreadyPickedError, deadlineLabel, makePickWrite, matchPickScan, readGroup, readLine, resolvePickScan, withPending,
+  activeLine, AlreadyPickedError, deadlineLabel, makePickWrite, matchPickScan, partialPickMessage, pickPlanText, readGroup, readLine,
+  readPickResult, resolvePickScan, withPending,
   type PickDetail,
 } from '@/features/picking/picking-model';
 
@@ -155,4 +156,30 @@ it('lượt bị từ chối cùng SKU gộp 1 thẻ, bỏ một lần là sạc
   await queue.enqueue('picker-a', waiting);
   await queue.dismiss('picker-a', [...(card?.entries ?? []), waiting]);
   expect((await queue.list('picker-a')).map((entry) => entry.body.client_event_id)).toEqual(['evt-d']);
+});
+
+it('kế hoạch lấy theo ô (pick_plan) và câu báo ô không đủ, như web', () => {
+  const planned = readLine({
+    sku: 'QUAN', quantity: 25, picked_quantity: 0, bin_code: 'KA-01', bin_location_id: primaryBin,
+    other_bins: [{ bin_code: 'KR-01', bin_location_id: reserveBin }],
+    pick_plan: [
+      { bin_location_id: primaryBin, bin_code: 'KA-01', zone_type: 'pick', quantity: 20, quantity_on_hand: 20 },
+      { bin_location_id: reserveBin, bin_code: 'KR-01', zone_type: 'reserve', quantity: 5, quantity_on_hand: 9 },
+    ],
+    pick_plan_shortfall: 0,
+  });
+  expect(pickPlanText(planned)).toBe('KA-01: 20 · KR-01 (dự trữ): 5');
+  expect(pickPlanText({ plan: planned.plan.slice(0, 1), shortfall: 0 })).toBe('');
+  expect(pickPlanText({ plan: planned.plan.slice(0, 1), shortfall: 3 })).toBe('KA-01: 20 · kho còn thiếu 3');
+  // Máy chủ cũ chưa có pick_plan.
+  expect(line.plan).toEqual([]);
+  expect(line.shortfall).toBe(0);
+
+  expect(readPickResult({ sku: 'QUAN', decrementedBy: 20, remainingStock: 0, requestedQuantity: 25, shortBy: 5 })).toEqual({ taken: 20, shortBy: 5 });
+  expect(readPickResult({ sku: 'QUAN', decrementedBy: 2, remainingStock: 3 })).toEqual({ taken: 2, shortBy: 0 });
+  expect(readPickResult(undefined)).toBeNull();
+
+  expect(partialPickMessage({ bin: 'KA-01', taken: 20, shortBy: 5, next: planned.plan[1] ?? null }))
+    .toBe('Ô KA-01 chỉ còn 20 cái, đã trừ hết. Còn 5 cái: sang ô KR-01 (khu dự trữ) rồi quét tiếp.');
+  expect(partialPickMessage({ bin: 'KA-01', taken: 20, shortBy: 5, next: null })).toMatch(/hãy báo thiếu/);
 });

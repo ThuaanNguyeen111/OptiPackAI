@@ -31,7 +31,7 @@ const groupWith = (status: string) => readGroup({
   assignedStaffId: owner,
 });
 let mockServer: PickDetail = { group: groupWith('picking'), warehouseId, lines: [line] };
-const mockSend = jest.fn((write: PickWrite) => Promise.reject(new ApiError(`thiếu tồn ${write.body.sku}`, {
+const mockSend = jest.fn((write: PickWrite): Promise<unknown> => Promise.reject(new ApiError(`thiếu tồn ${write.body.sku}`, {
   status: 409, errorCode: 'ORD_GROUP_INSUFFICIENT_STOCK',
 })));
 
@@ -51,8 +51,8 @@ jest.mock('expo-router', () => {
 let mockUuid = 0;
 jest.mock('expo-crypto', () => ({ randomUUID: () => `evt-${String(++mockUuid)}` }));
 
-async function scanAndConfirm(session: { current: ReturnType<typeof usePickSession> }, quantity: number) {
-  await act(async () => { expect(session.current.check('A-01', 'barcode')).toBe(''); });
+async function scanAndConfirm(session: { current: ReturnType<typeof usePickSession> }, quantity: number, code = 'A-01') {
+  await act(async () => { expect(session.current.check(code, 'barcode')).toBe(''); });
   await waitFor(() => expect(session.current.staged?.sku).toBe(line.sku));
   await act(async () => { session.current.confirm(quantity); });
 }
@@ -94,4 +94,47 @@ it('quét bị từ chối nhiều lần chỉ ra 1 thẻ; bỏ là mất ngay; 
   expect(result.current.rejected).toEqual([]);
   expect(mockStorage.values.size).toBe(0);
   expect(result.current.canChangeStatus).toBe(true);
+});
+
+it('ô không đủ: máy chủ trừ hết ô, app báo còn bao nhiêu và chuyển sang ô kế (như web)', async () => {
+  mockStorage.values.clear();
+  const reserveBin = '444444444444444444444444';
+  const step = (bin: string, code: string, zone: 'pick' | 'reserve', quantity: number) => ({
+    bin_location_id: bin, bin_code: code, zone_type: zone, quantity, quantity_on_hand: quantity,
+  });
+  mockServer = {
+    group: groupWith('picking'), warehouseId,
+    lines: [readLine({
+      sku: line.sku, quantity: 25, picked_quantity: 0, bin_code: 'A-01', bin_location_id: '333333333333333333333333',
+      other_bins: [{ bin_code: 'KR-01', bin_location_id: reserveBin }],
+      pick_plan: [step('333333333333333333333333', 'A-01', 'pick', 20), step(reserveBin, 'KR-01', 'reserve', 5)],
+    })],
+  };
+  mockSend.mockImplementationOnce(async () => {
+    // Sau lần trừ, danh sách lấy hàng: đã lấy 20, ô chính là ô dự trữ còn hàng.
+    mockServer = {
+      ...mockServer,
+      lines: [readLine({
+        sku: line.sku, quantity: 25, picked_quantity: 20, bin_code: 'KR-01', bin_location_id: reserveBin,
+        pick_plan: [step(reserveBin, 'KR-01', 'reserve', 5)],
+      })],
+    };
+    return { sku: line.sku, decrementedBy: 20, remainingStock: 0, requestedQuantity: 25, shortBy: 5 };
+  });
+
+  const { result } = await renderHook(() => usePickSession(owner, groupId));
+  await waitFor(() => expect(result.current.canScan).toBe(true));
+  await scanAndConfirm(result, 25);
+
+  await waitFor(() => expect(result.current.notice).toBe(
+    'Ô A-01 chỉ còn 20 cái, đã trừ hết. Còn 5 cái: sang ô KR-01 (khu dự trữ) rồi quét tiếp.',
+  ));
+  expect(result.current.rejected).toEqual([]);
+  expect(result.current.active?.picked).toBe(20);
+  expect(result.current.active?.bins.find((bin) => bin.primary)?.code).toBe('KR-01');
+
+  // Lấy tiếp ở ô dự trữ: lần xác nhận kế xoá câu báo cũ.
+  mockSend.mockImplementationOnce(async () => ({ sku: line.sku, decrementedBy: 5, remainingStock: 0, requestedQuantity: 5, shortBy: 0 }));
+  await scanAndConfirm(result, 5, 'KR-01');
+  expect(result.current.notice).toBeNull();
 });
