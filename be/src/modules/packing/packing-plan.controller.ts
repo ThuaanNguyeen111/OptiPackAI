@@ -65,6 +65,7 @@ import {
 import { Features } from '../role-permissions/feature-scope';
 import { placementLayers } from '../packaging/engine/packing-guide';
 import { type SolvePreference } from './solver/types';
+import type { ArrangementAlternative } from './solver/arrangement-alternatives';
 
 interface DimsResponse {
   lengthMm: number;
@@ -167,6 +168,22 @@ export function toBoxComparisonResponse(c: PlanBoxComparison | null | undefined)
     summary: comparisonText(c.summary),
     generatedAt: c.generated_at,
   };
+}
+
+/** AOFP-699 — cách xếp khác trong cùng thùng của 1 kiện. */
+export interface ArrangementAlternativesResponse {
+  prefer: string;
+  /** null = đã dựng; có chuỗi = lý do không dựng được (kiện đóng tay, dữ liệu cũ). */
+  unavailableReason: string | null;
+  rows: {
+    kind: ArrangementAlternative['kind'];
+    title: string;
+    verdict: ArrangementAlternative['verdict'];
+    reason: string;
+    violationCodes: string[];
+    fillRatio: number | null;
+    tier: string | null;
+  }[];
 }
 
 /** AOFP-575 — kiểm lại kế hoạch đã lưu (Admin). */
@@ -1124,6 +1141,39 @@ export class PackingPlanController {
     const result = await this.choiceExplanation.explain(plan, parcelNo, { canRecompute });
     if (!result) throw new NotFoundException('Không dựng được giải thích cho kiện này.');
     return { source: result.source, model: result.model, fallbackReason: result.fallback_reason, summary: result.summary, points: result.points };
+  }
+
+  @Get('parcels/:parcelNo/alternatives')
+  @Roles(
+    UserRole.PACKAGING_STAFF,
+    UserRole.WAREHOUSE_STAFF,
+    UserRole.SHIPPING_COORDINATOR,
+    UserRole.STORE_OWNER,
+    UserRole.ADMIN,
+  )
+  @ApiOperation({
+    summary: 'Cách xếp khác trong cùng thùng và vì sao không chọn (AOFP-699).',
+    description:
+      'Chỉ đọc. Dựng từ kiện đã lưu: đè lên hàng dễ vỡ, hàng cứng lên đồ mềm, bớt gập, xoay, lật đối xứng, bỏ vật tư. Mỗi dòng qua validator và luật bậc của bộ giải: verdict = invalid (sai luật) | worse (thua ở bậc tier) | tie (ngang bằng) | better (bộ giải bỏ sót).',
+  })
+  async alternatives(
+    @Param('groupId') groupId: string,
+    @Param('parcelNo', ParseIntPipe) parcelNo: number,
+  ): Promise<ArrangementAlternativesResponse> {
+    const r = await this.planService.arrangementAlternatives(groupId, parcelNo);
+    return {
+      prefer: r.prefer,
+      unavailableReason: r.unavailable_reason,
+      rows: r.rows.map((x) => ({
+        kind: x.kind,
+        title: x.title,
+        verdict: x.verdict,
+        reason: x.reason,
+        violationCodes: x.violation_codes,
+        fillRatio: x.fill_ratio,
+        tier: x.tier,
+      })),
+    };
   }
 
   @Get('parcels/:parcelNo/guide/trace')

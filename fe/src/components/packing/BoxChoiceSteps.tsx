@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronRight, ShieldAlert, ShieldCheck } from 'lucide-react'
 import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, ProofLabel, SolvePreference } from '../../types/packing-plan'
+import { ArrangementAlternativesCard } from './ArrangementAlternativesCard'
 import { ChoiceExplanationCard } from './ChoiceExplanationCard'
 import { formatCompactCount, PREFER_LABEL, PROOF_VERDICT, proofRan, proofSteps, searchSteps, type TraceStep } from './solver-trace'
 import { formatCm, formatGAsKg, mmToCm } from '../../utils/units'
@@ -263,6 +264,10 @@ export function BoxChoiceSteps({
           ) : null}
         </>
       )}
+
+      <Phase title="Vì sao không xếp kiểu khác — cách xếp khác trong cùng thùng" collapsible defaultOpen={false}>
+        <ArrangementAlternativesCard groupId={plan.orderGroupId} planKey={`${plan.id}:${String(plan.version)}`} parcelNo={parcel.parcelNo} />
+      </Phase>
 
       <Phase title="Giải thích bằng lời" collapsible defaultOpen={false}>
         <ChoiceExplanationCard groupId={plan.orderGroupId} planKey={`${plan.id}:${String(plan.version)}`} parcelNo={parcel.parcelNo} />

@@ -520,3 +520,21 @@ export function planWeights(plan: PackingPlan | null): PlanWeights {
     boxSizes: parcels.map((p) => formatDimsMmAsCm(p.box.outerMm.lengthMm, p.box.outerMm.widthMm, p.box.outerMm.heightMm)),
   }
 }
+
+/** AOFP-699 — cách xếp khác trong cùng thùng của 1 kiện và vì sao không chọn. */
+export type ArrangementVerdict = 'invalid' | 'worse' | 'tie' | 'better'
+export interface ArrangementAlternative {
+  kind: 'stack_on_fragile' | 'hard_on_soft' | 'less_fold' | 'rotate' | 'mirror' | 'drop_material'
+  title: string
+  verdict: ArrangementVerdict
+  reason: string
+  violationCodes: string[]
+  fillRatio: number | null
+  tier: string | null
+}
+export interface ArrangementAlternatives {
+  prefer: string
+  /** null = đã dựng; có chuỗi = lý do không dựng được (kiện đóng tay, dữ liệu cũ). */
+  unavailableReason: string | null
+  rows: ArrangementAlternative[]
+}

@@ -95,6 +95,7 @@ import { formatGAsKg } from '../../common/utils/measure-format.util';
 import { type SolvePreference } from './solver/types';
 import { kgToGCeil, volumetricWeightG } from '../../common/utils/units';
 import { verifyParcel, type ParcelVerification } from './solver/verify-plan';
+import { arrangementAlternatives, type ArrangementAlternative } from './solver/arrangement-alternatives';
 
 /**
  * Đệm hàng dễ vỡ của 1 kế hoạch (05/10/2026: lấy từ packing_settings lúc tính,
@@ -2131,6 +2132,42 @@ export class PackingPlanService {
           unchecked_reason: unchecked,
           ...result,
         };
+      }),
+    };
+  }
+
+  /**
+   * AOFP-699 — cách xếp khác trong CÙNG thùng của 1 kiện và vì sao không chọn (sai luật /
+   * thua bậc / ngang bằng). Chỉ đọc; kiện đóng tay hoặc dữ liệu cũ thì trả lý do.
+   */
+  async arrangementAlternatives(
+    groupId: string,
+    parcelNo: number,
+  ): Promise<{ prefer: SolvePreference; unavailable_reason: string | null; rows: ArrangementAlternative[] }> {
+    const plan = await this.requireActivePlan(groupId);
+    const parcel = this.findParcel(plan, parcelNo);
+    const prefer = plan.solver.options.prefer;
+    if (parcel.manual_layout) return { prefer, unavailable_reason: 'Kiện đóng tay: không có cách xếp 3D để so.', rows: [] };
+    if (parcel.placements.length === 0) return { prefer, unavailable_reason: 'Kiện chưa có cách xếp 3D.', rows: [] };
+    const [allocations, materials, charge] = await Promise.all([
+      this.orderGroupsService.allocatePickedItemsToOrders(groupId),
+      this.materialService.planningData(),
+      this.chargeOf(plan),
+    ]);
+    const restored = restoreStoredParcel(parcel, expandAllocations(allocations, unitOptionsOf(plan)));
+    if (!restored) return { prefer, unavailable_reason: 'Tọa độ có món không còn trong đơn (dữ liệu cũ).', rows: [] };
+    return {
+      prefer,
+      unavailable_reason: null,
+      rows: arrangementAlternatives({
+        box: boxSpecOf(parcel),
+        units: restored.ordered,
+        shaped: restored.shaped,
+        placements: restored.placements,
+        prefer,
+        chosenMaterials: parcel.materials,
+        materials,
+        charge,
       }),
     };
   }
