@@ -1,18 +1,25 @@
 import type { ReactNode } from 'react'
 import type { CpSatCheck, ProofLabel } from '../../types/packing-plan'
 
-/** Trạng thái theo số thật: OPTIMAL chỉ khi đã loại hết mọi tổ hợp thùng có thể tốt hơn (optimal_global). */
-function cpSatLine(proof: ProofLabel | undefined, cpSat: string | undefined, checks: CpSatCheck[], checked: number | undefined): string {
+const seconds = (ms: number): string => (ms < 1000 ? `${String(ms)} ms` : `${(ms / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} giây`)
+
+/** Kết luận phần chứng minh bằng lời thường. "Tốt nhất" chỉ khi đã loại hết mọi bộ thùng có thể tốt hơn (optimal_global). */
+function proofSentences(proof: ProofLabel | undefined, cpSat: string | undefined, checks: CpSatCheck[], checked: number | undefined): string[] {
   const head =
     proof === 'optimal_global'
-      ? 'OPTIMAL · gap 0% — mọi tổ hợp thùng có thể tốt hơn đều đã bị loại.'
-      : 'FEASIBLE — phương án hợp lệ; chưa loại hết mọi tổ hợp có thể tốt hơn.'
-  if (cpSat === 'pending') return `${head} CP-SAT đang kiểm nốt ở nền.`
-  if (checks.length === 0) return head
+      ? 'Đã chứng minh là tốt nhất: mọi bộ thùng có thể cho kết quả tốt hơn đều đã bị loại.'
+      : 'Cách đang chọn hợp lệ, nhưng chưa chứng minh được là tốt nhất tuyệt đối — còn bộ thùng chưa loại hết.'
+  if (cpSat === 'pending') return [head, 'Máy đang kiểm thêm ở nền (công cụ CP-SAT của Google OR-Tools).']
+  if (checks.length === 0) return [head]
   const infeasible = checks.filter((c) => c.status === 'infeasible').length
   const feasible = checks.filter((c) => c.status === 'feasible').length
   const ms = checks.reduce((t, c) => t + c.wallMs, 0)
-  return `${head} CP-SAT kiểm ${String(checked ?? checks.length)} tổ hợp (${String(infeasible)} không xếp được, ${String(feasible)} xếp được) trong ${ms.toLocaleString('vi-VN')} ms.`
+  const total = checked ?? checks.length
+  const result =
+    feasible === 0
+      ? `cả ${String(infeasible)} bộ đều không xếp vừa hàng`
+      : `${String(infeasible)} bộ không xếp vừa, ${String(feasible)} bộ xếp vừa nhưng không hơn cách đang chọn`
+  return [head, `Để kiểm, máy dùng công cụ CP-SAT (Google OR-Tools) thử xếp hàng vào ${String(total)} bộ thùng có thể tốt hơn: ${result} (mất ${seconds(ms)}).`]
 }
 
 /** AOFP-699 — phần cho người hỏi sâu: trạng thái CP-SAT, BRKGA làm gì, từng bước loại dần. */
@@ -33,16 +40,20 @@ export function TechnicalDetails({
 }) {
   return (
     <div className="space-y-3">
-      <p className="text-sm text-ink">{cpSatLine(proof, cpSat, cpSatChecks, cpSatChecked)}</p>
+      <div className="space-y-1 text-sm text-ink">
+        {proofSentences(proof, cpSat, cpSatChecks, cpSatChecked).map((t) => (
+          <p key={t}>{t}</p>
+        ))}
+      </div>
       {brkga ? (
-        <ul className="list-disc space-y-0.5 pl-5 text-xs text-ink-muted">
-          <li>
-            Mỗi cách xếp BRKGA thử là một dãy số quyết định: thứ tự đặt món, chỗ đặt mỗi món trong vài chỗ tốt nhất, và loại thùng ưu tiên khi phải mở
-            kiện mới.
-          </li>
-          <li>Gập theo luật cố định, không do dãy số: để nguyên trước, hết chỗ mới gập đôi, rồi mới gập tư.</li>
-          <li>Mỗi thế hệ giữ 15% cách tốt nhất, thêm 15% cách ngẫu nhiên, còn lại lai từ cách tốt; dừng khi 30 thế hệ liền không hơn.</li>
-        </ul>
+        <div className="space-y-1 text-xs text-ink-muted">
+          <p className="font-semibold text-ink">Thuật toán di truyền BRKGA chạy thế nào</p>
+          <ul className="list-disc space-y-0.5 pl-5">
+            <li>Mỗi cách xếp được ghi thành một dãy số. Dãy này quyết định món nào đặt trước, mỗi món vào chỗ trống nào, và mở thùng loại nào khi cần thêm kiện.</li>
+            <li>Gập đồ không do dãy số mà theo luật cố định: để nguyên trước, hết chỗ mới gập đôi, rồi mới gập tư.</li>
+            <li>Mỗi vòng giữ 15% cách tốt nhất, thêm 15% cách ngẫu nhiên, phần còn lại ghép từ các cách tốt. 30 vòng liền không tìm được cách hơn thì dừng.</li>
+          </ul>
+        </div>
       ) : null}
       {children}
     </div>
