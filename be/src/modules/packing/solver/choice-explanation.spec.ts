@@ -146,15 +146,15 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     expect(body.split('\n').filter((l) => !l.startsWith('- '))).toEqual([
       'Bước 1 · Chọn để thử: 40 cách xếp được thử bằng thuật toán di truyền BRKGA.',
       'Bước 2 · Xếp đủ hàng: 40 → 40 (cách nào cũng xếp đủ).',
-      'Bước 3 · số kiện (tốt nhất 1 kiện): 40 → 38 — loại 2 cách kém hơn; cách hòa mới so tiếp tiêu chí sau.',
-      'Bước 4 · cân tính cước (tốt nhất 2,5 kg): 38 → 30 — loại 8 cách kém hơn; cách hòa mới so tiếp tiêu chí sau.',
-      'Bước 5 · chi phí bao bì: 30 → 5 — loại 25 cách kém hơn; cách hòa mới so tiếp tiêu chí sau.',
+      'Bước 3 · số kiện (tốt nhất 1 kiện): 40 → 38, bỏ 2 cách kém hơn (cách hòa đi tiếp sang tiêu chí sau).',
+      'Bước 4 · cân tính cước (tốt nhất 2,5 kg): 38 → 30, bỏ 8 cách kém hơn.',
+      'Bước 5 · chi phí bao bì: 30 → 5, bỏ 25 cách kém hơn.',
       'Bước 6 · Chọn 1: 5 → 1 — 5 cách giống hệt nhau ở mọi tiêu chí (cùng thùng, cùng số đo), giữ lần thử thứ 1: CTN-007.',
-      'Bước 7 · Kiểm phần không thử: không bộ thùng nào có thể cho kết quả tốt hơn CTN-007, kể cả cắt hạ thấp nhất → không tổ hợp không thử nào thắng được.',
-      'Kết quả: CTN-007 — trong mọi tổ hợp chắc chắn không có phương án tốt hơn.',
+      'Bước 7 · Kiểm phần không thử: không bộ thùng nào có thể cho kết quả tốt hơn CTN-007, kể cả cắt hạ thấp nhất → không cách xếp chưa thử nào thắng được.',
+      'Kết quả: CTN-007 — trong mọi cách xếp chắc chắn không có phương án tốt hơn.',
     ]);
     const ai = { summary: 'CTN-007 tốt nhất.', points: [{ title: 'Vì sao', body: 'x' }, { title: 'Tốt hơn?', body: 'y' }] };
-    expect(body).toContain('- 7 cách mồi (lần thử 1–7): xếp theo kinh nghiệm — 1. thể tích lớn trước;');
+    expect(body).toContain('- Thế hệ đầu: 40 cách = 7 cách mồi theo kinh nghiệm (thể tích lớn trước;');
     expect(withFixedPoints(ai, f).points.map((x) => x.title)).toEqual(['Từ 40 cách tới 1 phương án', 'Vì sao', 'Có phương án nào tốt hơn không', 'Chốt lại']);
   });
 
@@ -203,20 +203,20 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
       '- Cách đặt món B (QUAN-002): 6 hướng xoay khi để nguyên + 4 khi gập đôi = 10 cách.',
       '- Cách đặt món C (DEP-008): 2 hướng xoay khi để nguyên = 2 cách (không gập được).',
       '- Cách đặt cả đơn: bộ giải dùng chung lưới 14 cách cho mỗi món (mức của món nhiều cách nhất) → 14 × 14 × 14 = 2.744.',
-      expect.stringMatching(/^- Loại thùng: 15 loại trong danh mục \(CTN-001, .*CTN-015\)\.$/),
+      '- Loại thùng: 15 loại trong danh mục.',
       '- Nhân lại: 6 × 2.744 × 15 = 246.960 cách xếp.',
     ]);
     expect(body).toContain('Bước 2 · Chọn để thử: 246.960 → 40 cách xếp được thử bằng thuật toán di truyền BRKGA.');
     expect(body).toContain('- Vì sao không thử hết: mỗi cách phải dựng 3D thật rồi chấm điểm; thử hết chỉ làm khi tối đa 3 món và dưới 20.000 cách — đơn này 246.960 cách xếp, gấp 12 lần mức đó.');
-    expect(body).toContain('- Vì sao mỗi thế hệ 40 cách: 10 cách × 3 món = 30, dưới mức tối thiểu nên lấy 40.');
-    expect(body).toContain('- 33 cách ngẫu nhiên (lần thử 8–40):');
+    expect(body).toContain('- Thế hệ đầu: 40 cách (10 cách × 3 món, nâng lên mức tối thiểu 40) = 7 cách mồi theo kinh nghiệm');
+    expect(body).toContain('+ 33 cách ngẫu nhiên');
     expect(body).toContain('- Lai tạo: không cần — lần thử thứ 15 đã xếp được 1 kiện');
     expect(body).toContain('- Không thử: 246.920 cách xếp');
-    expect(body).toContain('có 12 bộ như vậy; phép đo nhanh loại 11 → còn 1; CP-SAT không chạy được (máy chủ CP-SAT không phản hồi) → còn 1 bộ chưa kiểm.');
+    expect(body).toContain('Có 12 bộ như vậy: phép đo nhanh loại 11, CP-SAT không chạy được (máy chủ CP-SAT không phản hồi) → còn 1 bộ chưa kiểm xong.');
     const bodyCanRecompute = choiceFacts(p, 1, { canRecompute: true })?.template.points[0]?.body ?? '';
     expect(bodyCanRecompute).toContain('(bật lại máy chủ CP-SAT rồi bấm Tính lại)');
     expect(body).not.toContain('CP-SAT loại 0');
-    expect(body).toContain('Kết quả: CTN-006 là tốt nhất trong 40 cách đã thử; còn bộ thùng có thể tốt hơn chưa loại được nên chưa chắc là tối ưu.');
+    expect(body).toContain('Kết quả: CTN-006 là tốt nhất trong 40 cách đã thử; còn 1 bộ thùng có thể tốt hơn chưa kiểm xong nên chưa khẳng định được là tối ưu.');
   });
 
   it('chứng minh: nói "có thể tốt hơn" là gì, ví dụ phép đo loại, CP-SAT kiểm bản cắt hạ, "trong mô hình" nghĩa là gì (đơn thật NG-261210-00A6902D68)', () => {
@@ -243,9 +243,9 @@ describe('choiceFacts — AOFP-597 vì sao chọn thùng bằng lời', () => {
     } as unknown as typeof plan;
     const body = factsOf(p).template.points.find((x) => x.title === 'Có phương án nào tốt hơn không')?.body ?? '';
     expect(body).toContain('hoặc cùng số kiện nhưng nếu cắt hạ thấp nhất thì cân tính cước có thể dưới 3 kg');
-    expect(body).toContain('Có 12 tổ hợp như vậy.');
-    expect(body).toContain('loại 11, còn 1 tổ hợp chưa loại được.\nVí dụ bị loại: CTN-015, CTN-013 — món DEP-008-TRANG-28 không vừa thùng nào trong tổ hợp; CTN-003 — tổng thể tích hàng vượt tổng lòng thùng.');
-    expect(body).toContain('CTN-007 cắt hạ đủ thấp để cân tính cước dưới 3 kg: chứng minh không xếp vừa.');
+    expect(body).toContain('Có 12 bộ thùng như vậy.');
+    expect(body).toContain('loại 11, còn 1 bộ chưa loại được.\nVí dụ bị loại: CTN-015, CTN-013 — món DEP-008-TRANG-28 không vừa thùng nào trong tổ hợp; CTN-003 — tổng thể tích hàng vượt tổng lòng thùng.');
+    expect(body).toContain('1 bộ không xếp vừa (CTN-007). Thùng cùng số kiện được thử ở bản cắt hạ đủ thấp để cân tính cước dưới 3 kg.');
     expect(body).toContain('"Trong mô hình" nghĩa là: mô hình CP-SAT cố ý chặt hơn luật xếp thật');
     // Câu AI thật đã sai: gộp phép đo + CP-SAT. Phải nêu đúng CTN-007, và gạch nối không ngắt vẫn nhận ra.
     const f = factsOf(p);
