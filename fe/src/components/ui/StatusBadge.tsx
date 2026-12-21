@@ -31,18 +31,21 @@ export function StatusBadge({
   locale = 'vi',
   className,
   icon,
+  label,
 }: {
   domain: StatusDomain
   status: string
   locale?: 'vi' | 'en'
   className?: string
   icon?: ReactNode
+  /** Chữ hiển thị thay cho nhãn mặc định của trạng thái (màu vẫn theo `status`). */
+  label?: string
 }) {
   const { labels, tone } = DOMAINS[domain]
   return (
     <Badge tone={tone(status)} className={className}>
       {icon}
-      {labels[status]?.[locale] ?? status}
+      {label ?? labels[status]?.[locale] ?? status}
     </Badge>
   )
 }

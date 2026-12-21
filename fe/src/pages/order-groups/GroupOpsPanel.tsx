@@ -107,7 +107,13 @@ export function GroupOpsPanel({
                       {/* 21/12/2026 — tên sàn dòng riêng để không bị cắt khi khung hẹp. */}
                       <p className="text-ink-muted">{platformName(order.platform)}</p>
                     </div>
-                    <StatusBadge domain="order" status={order.status} locale={locale} />
+                    {detail.fulfillmentStatus === 'returned' && order.status === 'delivered' ? (
+                      // Đơn giao thành công rồi khách trả, kho đã nhận hàng hoàn (nhóm Hoàn hàng):
+                      // sàn vẫn ghi "Đã giao" nên hiện theo nhóm.
+                      <StatusBadge domain="order" status="returned" locale={locale} label={vi ? 'Đã hoàn' : 'Returned'} />
+                    ) : (
+                      <StatusBadge domain="order" status={order.status} locale={locale} />
+                    )}
                   </div>
                   {order.recipientName && order.recipientName !== 'N/A' ? (
                     <p className="font-medium text-ink">{order.recipientName}</p>
