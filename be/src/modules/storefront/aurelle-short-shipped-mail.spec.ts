@@ -18,7 +18,7 @@ describe('buildShortShippedEmail (26/11/2026)', () => {
     const { subject, html } = buildShortShippedEmail(base);
     expect(subject).toBe('Đơn AUR-0001 được giao thiếu 1 sản phẩm');
     expect(html).toContain('Số tiền cần trả khi nhận hàng');
-    expect(html).toContain(`${(580000).toLocaleString('vi-VN')}₫`);
+    expect(html).toContain(`${(580000).toLocaleString('en-US')}₫`);
     expect(html).toContain('Quần jean ống rộng');
     expect(html).not.toContain('Áo thun');
     expect(html).toContain('Lan &lt;b&gt;');
