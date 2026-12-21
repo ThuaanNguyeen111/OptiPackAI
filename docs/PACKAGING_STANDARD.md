@@ -266,7 +266,7 @@ Mỗi đơn Lazada có mã vận đơn riêng; giữ nguyên hành vi hiện t�
 
 ## 9. Thay đổi kỹ thuật cần làm (sau khi duyệt)
 
-> Tiến độ (31/10/2026): **T1–T8 xong ở backend** (nhánh `feature/packaging-standard`); T9 (FE) chưa làm. Túi niêm phong mặc định **tắt** (`packing_settings.mailer_enabled = false`) tới khi xác nhận GHN nhận túi làm lớp ngoài; bật bằng `PUT /packing/settings` `{ "mailer_enabled": true }` sau khi chạy `npx ts-node scripts/seed-packaging-mailers.ts`. Kiện gộp (T6–T7) chưa qua bước chứng minh CP-SAT (chỉ BRKGA), và chỉ áp cho kế hoạch tính mới — kế hoạch cũ đọc `order_ids` rỗng như `[order_id]`, không cần migrate.
+> Tiến độ (31/10/2026): **T1–T8 xong ở backend** (nhánh `feature/packaging-standard`); T9 (FE) chưa làm. Túi niêm phong mặc định **tắt** (`packing_settings.mailer_enabled = false`) tới khi xác nhận GHN nhận túi làm lớp ngoài; bật bằng `PUT /packing/settings` `{ "mailer_enabled": true }` sau khi chạy `npx ts-node scripts/seed-packaging-mailers.ts`. Kiện gộp (T6–T7) chạy bước chứng minh CP-SAT như đơn lẻ (21/12/2026; trước đó chỉ BRKGA), và chỉ áp cho kế hoạch tính mới — kế hoạch cũ đọc `order_ids` rỗng như `[order_id]`, không cần migrate.
 
 | # | Thay đổi | Phạm vi |
 |---|---|---|
