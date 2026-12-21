@@ -27,7 +27,9 @@ import {
   sortedPlacements,
   stepLabel,
   actionNote,
+  placementToThree,
   sceneCorners,
+  type Vec3,
   MM,
   type SceneMode,
 } from '../../utils/packing-layout'
@@ -189,7 +191,19 @@ function ParcelGuidePlayer({
   const span = Math.max(outer.lengthMm, outer.widthMm, outer.heightMm) * MM
   // AOFP-350: MỘT khung toàn cảnh (thùng/túi + khu chuẩn bị) cho mọi bước, bấm tiếp thì camera đứng yên.
   // Muốn nhìn gần thì người dùng tự kéo / dùng nút phóng to.
-  const focus = useMemo<CameraFocus>(() => sceneCorners(outer, inner, mailer), [outer, inner, mailer])
+  // Khung hình ôm cả món lòi ra ngoài lòng thùng (cách xếp sai luật ở AOFP-699) — món nằm trong thùng không đổi khung.
+  const focus = useMemo<CameraFocus>(
+    () => [
+      ...sceneCorners(outer, inner, mailer),
+      ...placements.flatMap((p) => {
+        const { size, center } = placementToThree(p, inner)
+        return [-1, 1].flatMap((sx) =>
+          [-1, 1].flatMap((sy) => [-1, 1].map((sz): Vec3 => [center[0] + (sx * size[0]) / 2, center[1] + (sy * size[1]) / 2, center[2] + (sz * size[2]) / 2])),
+        )
+      }),
+    ],
+    [outer, inner, mailer, placements],
+  )
   const reach = Math.max(...focus.flat().map(Math.abs)) * 2
   const placementOrder = placement && shared ? tintOf?.(placement) : undefined
   const placementOrderAt =
@@ -449,7 +463,7 @@ export function Packing3DBoxViewer({
       }
     >
       <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center gap-3 border-b border-line bg-surface px-3 py-1.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-3 py-1.5">
         <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink" title={parcel ? `${label} — ${parcel.box.name}` : label}>
           {label}
           {sub ? <span className="ml-2 text-xs font-normal text-ink-muted">{sub}</span> : null}

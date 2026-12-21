@@ -216,7 +216,7 @@ function SharedViewer({ plan, parcelNo, row }: { plan: PackingPlan; parcelNo: nu
     const parcel = plan.parcels.find((p) => p.parcelNo === parcelNo)
     if (!parcel || !row.box) return null
     const orderOf = new Map((parcel.placements ?? []).map((p) => [p.itemKey, p.orderId]))
-    const alt = { ...parcel, box: row.box, fillRatio: row.fillRatio ?? undefined, placements: row.placements.map((p) => ({ ...p, orderId: orderOf.get(p.itemKey) ?? parcel.orderId })) }
+    const alt = { ...parcel, box: row.box, fillRatio: row.fillRatio ?? undefined, fillHint: null, placements: row.placements.map((p) => ({ ...p, orderId: orderOf.get(p.itemKey) ?? parcel.orderId })) }
     const { steps } = packStepsForParcel(alt, plan.itemProfiles, packOptionsFor(alt.materials))
     const failedAt = row.failedStep != null ? steps.findIndex((s) => s.kind === 'place' && s.item === (row.failedStep ?? 0) - 1) : -1
     return { plan: { ...plan, parcels: [alt] }, start: failedAt >= 0 ? failedAt : steps.length - 1 }
@@ -225,11 +225,11 @@ function SharedViewer({ plan, parcelNo, row }: { plan: PackingPlan; parcelNo: nu
   if (!view) return null
   const v = VERDICT[row.verdict]
   return (
-    <div className="space-y-2">
+    <div className="min-w-0 space-y-2">
       <div className="min-w-0">
-        <p className="flex items-center gap-1.5 text-sm font-medium text-ink">
-          <v.Icon className={`size-4 shrink-0 ${v.tone}`} aria-hidden />
-          <span className="truncate">{row.title}</span>
+        <p className="flex items-start gap-1.5 text-sm font-medium text-ink">
+          <v.Icon className={`mt-0.5 size-4 shrink-0 ${v.tone}`} aria-hidden />
+          <span className="min-w-0">{row.title}</span>
         </p>
         <p className="text-xs text-ink-muted">
           <span className={`font-semibold ${v.tone}`}>{v.label}</span>
@@ -302,9 +302,9 @@ export function ArrangementAlternativesCard({
         </div>
       ) : (
         <div className="@container">
-          <div className="grid gap-4 @3xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @3xl:items-start">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @3xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @3xl:items-start">
             {plan && viewing && (
-              <div className="@3xl:sticky @3xl:top-4">
+              <div className="min-w-0 @3xl:sticky @3xl:top-4">
                 <SharedViewer key={`${key}:${String(rows.indexOf(viewing))}`} plan={plan} parcelNo={parcelNo} row={viewing} />
               </div>
             )}
