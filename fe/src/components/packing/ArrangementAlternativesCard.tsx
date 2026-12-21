@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { CircleCheck, CircleMinus, CircleX, ShieldCheck, TriangleAlert } from 'lucide-react'
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Box, CircleCheck, CircleMinus, CircleX, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { getArrangementAlternatives } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
 import { packStepsForParcel } from '../../utils/packing-layout'
@@ -44,59 +44,126 @@ function whereOf(p: StepPlacement, all: StepPlacement[], innerLengthMm: number |
   return `${rest}, ${side}`
 }
 
-/** Gộp các bước liền nhau cùng mã thành một ô (B1–B15 ×15); bước sai luôn đứng riêng. */
-function runsOf(placements: StepPlacement[], failed: number | null): { from: number; to: number; sku: string }[] {
-  const runs: { from: number; to: number; sku: string }[] = []
-  placements.forEach((p, i) => {
-    const step = i + 1
-    const last = runs.at(-1)
-    if (last && last.sku === p.sku && step !== failed && last.to !== failed) last.to = step
-    else runs.push({ from: step, to: step, sku: p.sku })
-  })
-  return runs
+/** Danh sách dài thì chỉ giữ đầu, quanh bước sai và cuối; phần giữa thu thành một dòng bấm mở. */
+const COLLAPSE_OVER = 6
+
+function visibleSteps(total: number, failed: number | null): Set<number> {
+  const keep = new Set([1, 2, total])
+  if (failed != null) [failed - 1, failed, failed + 1].forEach((n) => n >= 1 && n <= total && keep.add(n))
+  return keep
 }
 
-/** Chuỗi bước: bước sai tô đỏ ✗, bước sau mờ; đi hết bước thì kết bằng ✓. Bên dưới là vị trí từng bước. */
-export function StepChain({ row }: { row: ArrangementAlternative }) {
-  if (row.placements.length === 0) return null
-  const failed = row.failedStep
-  const inner = row.box?.innerMm?.lengthMm
+/** Sơ đồ nhìn từ trên xuống: lòng thùng và vết từng món, đánh số theo bước; món sai tô đỏ. */
+function TopView({ row }: { row: ArrangementAlternative }) {
+  const inner = row.box?.innerMm
+  if (!inner) return null
+  const bad = new Set(row.failedItemKeys)
+  const label = Math.max(Math.min(inner.lengthMm, inner.widthMm) * 0.11, 8)
+  // Món thấp vẽ trước, món cao đè lên — giống mắt nhìn từ trên xuống.
+  const drawn = [...row.placements].sort((a, b) => a.z - b.z || a.step - b.step)
   return (
-    <div className="space-y-1">
-      <ol className="flex flex-wrap items-center gap-1 text-xs" aria-label="Các bước xếp">
-        {runsOf(row.placements, failed).map((r, i) => {
-          const bad = failed === r.from && r.from === r.to
-          const after = failed != null && r.from > failed
-          const count = r.to - r.from + 1
+    <figure className="w-32 shrink-0">
+      <svg
+        viewBox={`-4 -4 ${String(inner.lengthMm + 8)} ${String(inner.widthMm + 8)}`}
+        className="block w-full"
+        role="img"
+        aria-label={`Nhìn từ trên xuống lòng thùng ${row.box?.code ?? ''}`}
+      >
+        <rect width={inner.lengthMm} height={inner.widthMm} rx={6} className="fill-surface-sunken stroke-line-strong" strokeWidth={3} />
+        {drawn.map((p) => {
+          const hit = bad.has(p.itemKey)
           return (
-            <li key={r.from} className="flex items-center gap-1">
-              {i > 0 && <span className="text-ink-subtle" aria-hidden>→</span>}
-              <span
-                className={`rounded-md border px-1.5 py-0.5 ${
-                  bad ? 'border-danger bg-danger-soft font-semibold text-danger' : after ? 'border-line text-ink-subtle' : 'border-line text-ink'
-                }`}
-                aria-current={bad ? 'step' : undefined}
+            <g key={p.itemKey}>
+              <rect
+                x={p.x}
+                y={p.y}
+                width={p.dx}
+                height={p.dy}
+                rx={3}
+                className={hit ? 'fill-danger-soft stroke-danger' : 'fill-primary-soft stroke-primary'}
+                strokeWidth={hit ? 4 : 2}
+              />
+              <text
+                x={p.x + p.dx / 2}
+                y={p.y + p.dy / 2}
+                dominantBaseline="central"
+                textAnchor="middle"
+                fontSize={label}
+                className={`font-semibold ${hit ? 'fill-danger' : 'fill-ink'}`}
               >
-                {count > 1 ? `B${String(r.from)}–B${String(r.to)} ${r.sku} ×${String(count)}` : `B${String(r.from)} ${r.sku}`}
-                {bad ? ' ✗' : ''}
-              </span>
-            </li>
+                {p.step}
+              </text>
+            </g>
           )
         })}
-        {failed == null && <li className="font-semibold text-success">✓ hết bước</li>}
-      </ol>
-      <details className="text-xs">
-        <summary className="cursor-pointer text-ink-muted">Vị trí từng bước trong thùng</summary>
-        <ol className="mt-1 space-y-0.5">
-          {row.placements.map((p, i) => (
-            <li key={p.itemKey} className={i + 1 === failed ? 'font-semibold text-danger' : 'text-ink-muted'}>
-              B{i + 1} {p.sku}
-              {p.foldCount ? ` (gập ${p.foldCount === 1 ? 'đôi' : 'tư'})` : ''}: {whereOf(p, row.placements, inner)}
-              {i + 1 === failed ? ' ✗' : ''}
-            </li>
-          ))}
+      </svg>
+      <figcaption className="mt-1 text-center text-xs text-ink-subtle">Nhìn từ trên xuống</figcaption>
+    </figure>
+  )
+}
+
+/** Từng bước đặt món: số bước, mã hàng, nằm ở đâu. Bước sai tô đỏ, bước sau đó mờ. */
+export function StepChain({ row }: { row: ArrangementAlternative }) {
+  const [expanded, setExpanded] = useState(false)
+  if (row.placements.length === 0) return null
+  const failed = row.failedStep
+  const total = row.placements.length
+  const keep = expanded || total <= COLLAPSE_OVER ? null : visibleSteps(total, failed)
+  const inner = row.box?.innerMm?.lengthMm
+  const items: ReactNode[] = []
+  let hidden = 0
+  const flush = (at: number): void => {
+    if (hidden === 0) return
+    items.push(
+      <li key={`gap-${String(at)}`}>
+        <Button variant="ghost" size="sm" onClick={() => setExpanded(true)} className="h-7 w-full justify-start rounded-none px-2.5 text-xs font-normal text-ink-subtle">
+          … {hidden} bước nữa — hiện đủ
+        </Button>
+      </li>,
+    )
+    hidden = 0
+  }
+  row.placements.forEach((p, i) => {
+    const step = i + 1
+    if (keep && !keep.has(step)) {
+      hidden += 1
+      return
+    }
+    flush(step)
+    const bad = failed === step
+    const after = failed != null && step > failed
+    items.push(
+      <li
+        key={p.itemKey}
+        aria-current={bad ? 'step' : undefined}
+        className={`grid grid-cols-[2rem_minmax(0,1fr)] items-baseline gap-x-2 px-2.5 py-1.5 ${bad ? 'bg-danger-soft' : ''} ${after ? 'opacity-55' : ''}`}
+      >
+        <span className={`text-right font-semibold tabular-nums ${bad ? 'text-danger' : 'text-ink-subtle'}`}>B{step}</span>
+        <span className="min-w-0">
+          <span className={`block truncate font-medium ${bad ? 'text-danger' : 'text-ink'}`} title={p.sku}>
+            {p.sku}
+            {p.foldCount ? <span className="ml-1.5 font-normal text-ink-muted">gập {p.foldCount === 1 ? 'đôi' : 'tư'}</span> : null}
+          </span>
+          <span className={`block ${bad ? 'text-danger' : 'text-ink-muted'}`}>{whereOf(p, row.placements, inner)}</span>
+        </span>
+      </li>,
+    )
+  })
+  flush(total + 1)
+  return (
+    <div className="flex flex-wrap items-start gap-3">
+      <TopView row={row} />
+      <div className="min-w-56 flex-1">
+        <ol className="divide-y divide-line overflow-hidden rounded-md border border-line text-xs" aria-label="Các bước xếp">
+          {items}
         </ol>
-      </details>
+        {failed == null && (
+          <p className="mt-1.5 flex items-center gap-1 text-xs font-medium text-success">
+            <CircleCheck className="size-3.5 shrink-0" aria-hidden />
+            Đặt đủ {total} bước, không bước nào sai luật
+          </p>
+        )}
+      </div>
     </div>
   )
 }
@@ -104,29 +171,38 @@ export function StepChain({ row }: { row: ArrangementAlternative }) {
 function AlternativeRow({ row, onView }: { row: ArrangementAlternative; onView?: (row: ArrangementAlternative) => void }) {
   const v = VERDICT[row.verdict]
   const failedAt = row.failedStep != null ? row.placements[row.failedStep - 1] : undefined
-  const fill = row.fillRatio != null ? ` · đầy ${String(Math.round(row.fillRatio * 100))}%` : ''
   return (
-    <li className="space-y-1.5 border-t border-line py-2.5 first:border-t-0">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className="text-sm text-ink">
-          <span className={`mr-1.5 inline-flex items-center gap-1 font-semibold ${v.tone}`}>
-            <v.Icon className="size-4 shrink-0" aria-hidden />
-            {v.label}
-          </span>
-          {row.title}
-          <span className="text-ink-subtle">{fill}</span>
-        </p>
+    <li className="space-y-2.5 border-t border-line py-3 first:border-t-0 first:pt-1">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-0.5">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-ink">
+            <span className={`inline-flex items-center gap-1 text-xs font-semibold ${v.tone}`}>
+              <v.Icon className="size-4 shrink-0" aria-hidden />
+              {v.label}
+            </span>
+            <span>{row.title}</span>
+            {row.fillRatio != null && (
+              <span className="text-xs font-normal tabular-nums text-ink-subtle">đầy {Math.round(row.fillRatio * 100)}%</span>
+            )}
+          </p>
+          <p className="text-xs text-ink-muted">
+            {failedAt ? (
+              <>
+                <span className="font-medium text-danger">Sai ở bước {failedAt.step}</span>
+                {` — ${failedAt.sku} ${whereOf(failedAt, row.placements, row.box?.innerMm?.lengthMm)}: `}
+              </>
+            ) : null}
+            {detail(row.reason)}
+          </p>
+        </div>
         {onView && row.box && row.placements.length > 0 && (
-          <Button variant="secondary" size="sm" onClick={() => onView(row)}>
+          <Button variant="secondary" size="sm" className="shrink-0" onClick={() => onView(row)}>
+            <Box className="size-4" aria-hidden />
             Xem 3D
           </Button>
         )}
       </div>
       <StepChain row={row} />
-      <p className="text-xs text-ink-muted">
-        {failedAt ? `Sai ở bước ${String(failedAt.step)} (${failedAt.sku} ${whereOf(failedAt, row.placements, row.box?.innerMm?.lengthMm)}): ` : ''}
-        {detail(row.reason)}
-      </p>
     </li>
   )
 }
@@ -135,7 +211,7 @@ function Group({ title, rows, onView }: { title: string; rows: ArrangementAltern
   if (rows.length === 0) return null
   return (
     <div>
-      <h4 className="text-xs font-semibold text-ink-muted">{title}</h4>
+      <h4 className="mb-1 text-xs font-semibold text-ink-muted">{title}</h4>
       <ul>
         {rows.map((r, i) => (
           <AlternativeRow key={i} row={r} onView={onView} />

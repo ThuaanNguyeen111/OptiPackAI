@@ -36,7 +36,8 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
     expect(screen.getByText('Sai luật')).toBeTruthy()
     expect(screen.getAllByText('Kém hơn')).toHaveLength(2)
     expect(screen.getByText('Đổi sang thùng khác (đúng luật nhưng kém hơn)')).toBeTruthy()
-    expect(screen.getByText(/Sai ở bước 3 \(DAM đè lên B1, bên trái\): không được đặt lên hàng dễ vỡ\./)).toBeTruthy()
+    expect(screen.getByText('Sai ở bước 3')).toBeTruthy()
+    expect(screen.getByText(/DAM đè lên B1, bên trái: không được đặt lên hàng dễ vỡ\./)).toBeTruthy()
     expect(screen.getByText('Ngang bằng')).toBeTruthy()
     expect(screen.getByText(/độ lấp đầy 54% so với 62%/)).toBeTruthy()
   })
@@ -44,20 +45,23 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
   it('chuỗi bước: cách đang chọn đi hết bước, cách sai tô đỏ đúng bước sai', () => {
     render(<AlternativesList data={data} onView={() => undefined} />)
     expect(screen.getByText(/Cách đang chọn — Tốt nhất theo mô hình/)).toBeTruthy()
-    expect(screen.getAllByText('✓ hết bước')).toHaveLength(1)
-    const failed = screen.getAllByText((_, el) => el?.getAttribute('aria-current') === 'step')
+    expect(screen.getAllByText(/Đặt đủ 3 bước, không bước nào sai luật/)).toHaveLength(1)
+    const failed = screen.getAllByText((_, el) => el?.tagName === 'LI' && el.getAttribute('aria-current') === 'step')
     expect(failed).toHaveLength(1)
-    expect(failed[0]?.textContent).toBe('B3 DAM ✗')
+    expect(failed[0]?.textContent).toContain('B3DAM')
+    expect(screen.getAllByRole('img', { name: /Nhìn từ trên xuống/ })).toHaveLength(2)
     // Chỉ cách có tọa độ mới có nút Xem 3D.
     expect(screen.getAllByRole('button', { name: 'Xem 3D' })).toHaveLength(2)
   })
 
-  it('bước liền nhau cùng mã gộp một ô, bước sai đứng riêng', () => {
-    const same = [1, 2, 3, 4].map((n) => at(`c${String(n)}`, 'AO', n))
-    render(<AlternativesList data={{ ...data, rows: [{ ...data.rows[1]!, placements: same, failedStep: 3 }] }} />)
-    expect(screen.getByText('B1–B2 AO ×2')).toBeTruthy()
-    expect(screen.getByText('B3 AO ✗')).toBeTruthy()
-    expect(screen.getByText('B4 AO')).toBeTruthy()
+  it('danh sách dài thu gọn: giữ đầu, quanh bước sai, cuối; bấm mở đủ', () => {
+    const many = Array.from({ length: 15 }, (_, i) => at(`c${String(i + 1)}`, 'AO', i + 1))
+    render(<AlternativesList data={{ ...data, rows: [{ ...data.rows[1]!, placements: many, failedStep: 9 }] }} />)
+    expect(screen.getByText('B9')).toBeTruthy()
+    expect(screen.queryByText('B5')).toBeNull()
+    expect(screen.getAllByRole('button', { name: /bước nữa/ })).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: /5 bước nữa/ }))
+    expect(screen.getByText('B5')).toBeTruthy()
   })
 
   it('bấm Xem 3D gọi đúng cách xếp', () => {
