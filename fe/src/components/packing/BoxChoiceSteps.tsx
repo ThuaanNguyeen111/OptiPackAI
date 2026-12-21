@@ -319,6 +319,15 @@ const toRung = (st: TraceStep): Rung => ({
   dropped: [],
 })
 
+/** Tên thùng bỏ phần kích thước "300×200×150 mm lọt lòng" — kích thước đã có ở ô Lòng thùng. */
+function shortBoxName(name: string): string {
+  return name
+    .split('·')
+    .map((part) => part.trim())
+    .filter((part) => part && !/\d+\s*[×x]\s*\d+\s*[×x]\s*\d+/.test(part))
+    .join(' · ')
+}
+
 /** Kết luận (đầu tab): thùng được chọn và các con số quyết định. */
 function Result({
   row,
@@ -337,26 +346,46 @@ function Result({
 }) {
   const inner = parcel.box.innerMm
   const cutFrom = parcel.box.cutFromInnerHeightMm
-  const facts = [
-    inner ? `lòng ${cm(inner.lengthMm)} × ${cm(inner.widthMm)} × ${cm(inner.heightMm)} cm` : null,
-    inner && cutFrom != null ? `cắt hạ ${cm(cutFrom)} → ${cm(inner.heightMm)} cm (−${cm(cutFrom - inner.heightMm)} cm)` : null,
-    row.fillRatio != null ? `lấp đầy ${String(Math.round(row.fillRatio * 100))}%` : null,
-    row.billableWeightG != null ? `cân tính cước ${formatGAsKg(row.billableWeightG)}` : null,
-  ].filter(Boolean)
+  const stats: { label: string; value: string }[] = [
+    inner ? { label: 'Lòng thùng', value: `${cm(inner.lengthMm)} × ${cm(inner.widthMm)} × ${cm(inner.heightMm)} cm` } : null,
+    inner && cutFrom != null ? { label: 'Cắt hạ', value: `${cm(cutFrom)} → ${cm(inner.heightMm)} cm` } : null,
+    row.fillRatio != null ? { label: 'Lấp đầy', value: `${String(Math.round(row.fillRatio * 100))}%` } : null,
+    row.billableWeightG != null ? { label: 'Cân tính cước', value: formatGAsKg(row.billableWeightG) } : null,
+  ].filter((x): x is { label: string; value: string } => x != null)
+  const notes: { text: string; warn?: boolean }[] = [
+    ...secondaryReasons.map((s) => ({ text: `Các bậc chính hòa với ${s.boxCode}; xếp trên nhờ ${s.reason}.` })),
+    ...(tied.length > 0 ? [{ text: `Hòa mọi bậc với ${tied.map((r) => r.boxCode).join(', ')} — chọn theo thứ tự danh mục.` }] : []),
+    ...(missingTieReason.length > 0 ? [{ text: `Chưa lưu lý do phân định phụ với ${missingTieReason.map((r) => r.boxCode).join(', ')}.` }] : []),
+    ...(!matches ? [{ text: 'Đã đổi tay, không phải lựa chọn của bộ giải.', warn: true }] : []),
+  ]
   return (
     <section className="space-y-1.5">
       <h4 className="text-xs font-semibold tracking-wide text-ink-muted">Kết luận</h4>
-      <div className="rounded-lg bg-primary-soft px-3 py-2.5 text-sm text-ink">
-        Chọn {code(row)} <span className="text-ink-muted">{row.boxName}</span>
-        <span className="mt-0.5 block text-xs text-ink-muted">{facts.join(' · ')}</span>
-        {secondaryReasons.map((s) => (
-          <span key={s.boxCode} className="mt-0.5 block text-xs text-ink-muted">
-            Các bậc chính hòa nhau; xếp trên {s.boxCode} nhờ {s.reason}.
-          </span>
-        ))}
-        {tied.length > 0 ? <span className="mt-0.5 block text-xs text-ink-muted">Hòa mọi bậc với {tied.map((r) => r.boxCode).join(', ')} — chọn theo thứ tự danh mục.</span> : null}
-        {missingTieReason.length > 0 ? <span className="mt-0.5 block text-xs text-ink-muted">Chưa lưu lý do phân định phụ với {missingTieReason.map((r) => r.boxCode).join(', ')}.</span> : null}
-        {!matches ? <span className="mt-0.5 block text-xs text-warning">Đã đổi tay, không phải lựa chọn của bộ giải.</span> : null}
+      <div className="rounded-lg bg-primary-soft px-4 py-3 text-ink">
+        <p className="text-xs text-ink-muted">Chọn thùng</p>
+        <p className="flex flex-wrap items-baseline gap-x-2">
+          <span className="font-mono text-lg font-semibold">{row.boxCode}</span>
+          <span className="text-sm text-ink-muted">{shortBoxName(row.boxName)}</span>
+        </p>
+        {stats.length > 0 && (
+          <dl className="mt-2.5 flex flex-wrap gap-x-6 gap-y-2 border-t border-line pt-2.5">
+            {stats.map((st) => (
+              <div key={st.label}>
+                <dt className="text-xs text-ink-muted">{st.label}</dt>
+                <dd className="text-sm font-semibold whitespace-nowrap tabular-nums">{st.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {notes.length > 0 && (
+          <ul className="mt-2.5 space-y-0.5 border-t border-line pt-2 text-xs">
+            {notes.map((n) => (
+              <li key={n.text} className={n.warn ? 'text-warning' : 'text-ink-muted'}>
+                {n.text}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </section>
   )
