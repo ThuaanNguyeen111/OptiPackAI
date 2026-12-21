@@ -5,6 +5,7 @@ import { TikiOrderSyncService } from './tiki-order-sync.service';
 import { SyncLazadaOrdersQueryDto } from './dto/sync-lazada-orders-query.dto';
 import { ListOrdersQueryDto } from './dto/list-orders-query.dto';
 import { OrderStatus } from './enums/order-status.enum';
+import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
 import {
   aggregateOrderItems,
   AggregatedOrderItemView,
@@ -169,6 +170,20 @@ export class OrdersController {
       before: query.before ? new Date(query.before) : undefined,
       q: query.q,
       limit: query.limit ?? 20,
+      ...(query.progress
+        ? {
+          progress: {
+            groupIds: await this.groups.groupIdsByStatus(query.progress),
+            includeUngrouped: query.progress === GroupFulfillmentStatus.AWAITING_PACKAGING,
+            marketplaceStatus:
+              query.progress === GroupFulfillmentStatus.CANCELED
+                ? OrderStatus.CANCELED
+                : query.progress === GroupFulfillmentStatus.RETURNED
+                  ? OrderStatus.RETURNED
+                  : null,
+          },
+        }
+        : {}),
     });
 
     const groupMeta = await this.groups.getGroupListMeta(orders.map((order) => order.consolidated_group_id));

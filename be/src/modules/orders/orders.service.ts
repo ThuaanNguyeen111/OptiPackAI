@@ -58,7 +58,28 @@ export interface ListOrdersFilter {
   before?: Date; // cursor phân trang — xem giải thích ở listOrders()
   q?: string;
   limit: number;
+  /** 21/12/2026 — lọc theo bước xử lý trong kho (xem progressFilter ở OrdersController). */
+  progress?: { groupIds: Types.ObjectId[]; includeUngrouped: boolean; marketplaceStatus: OrderStatus | null };
 }
+
+/**
+ * 21/12/2026 — trạng thái SÀN được hiện thay cho bước kho ở cột Trạng thái (khớp `MARKETPLACE_OVERRIDES` trong
+ * fe/src/lib/fulfillment-progress.ts): đơn sàn đã hủy / hoàn / thất lạc… không lọc theo bước kho.
+ */
+export const MARKETPLACE_OVERRIDE_STATUSES: OrderStatus[] = [
+  OrderStatus.UNPAID,
+  OrderStatus.CANCELED,
+  OrderStatus.RETURNED,
+  OrderStatus.FAILED,
+  OrderStatus.LOST,
+  OrderStatus.LOST_BY_3PL,
+  OrderStatus.DAMAGED_BY_3PL,
+  OrderStatus.FAILED_DELIVERY,
+  OrderStatus.SHIPPED_BACK,
+  OrderStatus.SHIPPED_BACK_SUCCESS,
+  OrderStatus.SHIPPED_BACK_FAILED,
+  OrderStatus.PACKAGE_SCRAPPED,
+];
 
 /** 08/10/2026 (C1) — kết quả bổ sung Tỉnh/Quận/Phường cho đơn cũ. */
 export interface RecipientAreaBackfillSample {
@@ -808,6 +829,17 @@ export class OrdersService {
         { platform_order_number: prefix },
         { 'recipient.full_name': new RegExp(escaped, 'i') },
       ];
+    }
+
+    // 21/12/2026 — lọc theo bước kho (khớp cột): trạng thái sàn thường + nhóm ở đúng bước; với "Đã hủy"/"Hoàn hàng"
+    // gộp thêm đơn mà chính sàn đã hủy/hoàn (cột hiện nhãn sàn).
+    if (filter.progress) {
+      const { groupIds, includeUngrouped, marketplaceStatus } = filter.progress;
+      const byGroup: Record<string, unknown>[] = [{ consolidated_group_id: { $in: groupIds } }];
+      if (includeUngrouped) byGroup.push({ consolidated_group_id: null });
+      const branches: Record<string, unknown>[] = [{ status: { $nin: MARKETPLACE_OVERRIDE_STATUSES }, $or: byGroup }];
+      if (marketplaceStatus) branches.push({ status: marketplaceStatus });
+      query.$and = [...((query.$and as Record<string, unknown>[] | undefined) ?? []), { $or: branches }];
     }
 
     // +1 để biết có "trang sau" hay không mà KHÔNG cần thêm 1 lần

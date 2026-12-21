@@ -1,4 +1,6 @@
-import { OrdersService } from './orders.service';
+import { Types } from 'mongoose';
+import { MARKETPLACE_OVERRIDE_STATUSES, OrdersService } from './orders.service';
+import { OrderStatus } from './enums/order-status.enum';
 
 /** (16/11/2026) Mobile tìm đơn theo mã hoặc tên người nhận — BE lọc, không tải 100 đơn rồi lọc trên máy. */
 describe('OrdersService.listOrders — tìm theo q', () => {
@@ -47,5 +49,23 @@ describe('OrdersService.listOrders — tìm theo q', () => {
     await service.listOrders({ consolidatedGroupId: groupId, limit: 20 });
     expect(String(lastQuery.consolidated_group_id)).toBe(groupId);
     expect(lastQuery).not.toHaveProperty('is_consolidated');
+  });
+
+  // 21/12/2026 — lọc theo bước kho, khớp cột Trạng thái.
+  it('lọc theo bước kho: trạng thái sàn thường + nhóm đúng bước; giữ nguyên ô tìm q', async () => {
+    const g = new Types.ObjectId();
+    await service.listOrders({ q: 'An', limit: 20, progress: { groupIds: [g], includeUngrouped: false, marketplaceStatus: null } });
+    expect(lastQuery.$or).toBeDefined();
+    const [cond] = lastQuery.$and as { $or: Record<string, unknown>[] }[];
+    expect(cond?.$or).toEqual([{ status: { $nin: MARKETPLACE_OVERRIDE_STATUSES }, $or: [{ consolidated_group_id: { $in: [g] } }] }]);
+  });
+
+  it('«Chờ lấy hàng» gồm cả đơn chưa có nhóm; «Đã hủy» gồm cả đơn sàn đã hủy', async () => {
+    await service.listOrders({ limit: 20, progress: { groupIds: [], includeUngrouped: true, marketplaceStatus: null } });
+    const [waiting] = lastQuery.$and as { $or: { $or: Record<string, unknown>[] }[] }[];
+    expect(waiting?.$or[0]?.$or).toContainEqual({ consolidated_group_id: null });
+    await service.listOrders({ limit: 20, progress: { groupIds: [], includeUngrouped: false, marketplaceStatus: OrderStatus.CANCELED } });
+    const [canceled] = lastQuery.$and as { $or: Record<string, unknown>[] }[];
+    expect(canceled?.$or).toContainEqual({ status: OrderStatus.CANCELED });
   });
 });
