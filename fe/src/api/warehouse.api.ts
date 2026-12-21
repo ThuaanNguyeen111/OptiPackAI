@@ -35,6 +35,7 @@ import type {
   VnDistrictOption,
   VnProvinceOption,
   OrderAllocation,
+  PickPlanStep,
   WarehousePickingListItem,
   WarehouseRecord,
   WarehouseZoneRecord,
@@ -1158,6 +1159,26 @@ function mapOtherBins(raw: unknown): OtherBin[] {
   })
 }
 
+function mapPickPlan(raw: unknown): PickPlanStep[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((item) => {
+    const row = asRecord(item)
+    if (!row) return []
+    const binLocationId = pickString(row.bin_location_id, row.binLocationId)
+    const quantity = pickNumber(row.quantity)
+    if (!binLocationId || quantity <= 0) return []
+    return [
+      {
+        bin_location_id: binLocationId,
+        bin_code: pickString(row.bin_code, row.binCode),
+        zone_type: pickString(row.zone_type, row.zoneType) === 'reserve' ? 'reserve' : 'pick',
+        quantity,
+        quantity_on_hand: pickNumber(row.quantity_on_hand, row.quantityOnHand),
+      } satisfies PickPlanStep,
+    ]
+  })
+}
+
 function mapOrderAllocations(raw: unknown): OrderAllocation[] {
   if (!Array.isArray(raw)) return []
   return raw.flatMap((item) => {
@@ -1206,6 +1227,8 @@ function mapPickingListItem(raw: unknown): WarehousePickingListItem | null {
       row.order_allocations ?? row.orderAllocations,
     ),
     order_group_id: pickString(row.order_group_id, row.orderGroupId) || null,
+    pick_plan: mapPickPlan(row.pick_plan ?? row.pickPlan),
+    pick_plan_shortfall: pickNumber(row.pick_plan_shortfall, row.pickPlanShortfall),
   }
 }
 

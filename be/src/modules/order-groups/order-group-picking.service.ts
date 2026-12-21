@@ -68,6 +68,19 @@ export const CUSTOMER_CONFIRM_HOURS = 24;
  * các hàm điều chỉnh hàng đã lấy mà đóng gói dùng (adjustPickedUnits,
  * returnSurplusPickedUnits, takeReplacementUnit) ở lại core vì luồng huỷ đơn của core gọi chúng.
  */
+/**
+ * Kết quả quét lấy hàng. 21/12/2026: ô không đủ thì chỉ trừ phần có trong ô —
+ * `decrementedBy` < `requestedQuantity`, `shortBy` = số còn phải lấy ở ô khác.
+ * Lần gửi lại theo client_event_id chỉ có 3 field đầu.
+ */
+export interface PickItemResult {
+  sku: string;
+  decrementedBy: number;
+  remainingStock: number;
+  requestedQuantity?: number;
+  shortBy?: number;
+}
+
 @Injectable()
 export class OrderGroupPickingService {
   private readonly logger = new Logger(OrderGroupPickingService.name);
@@ -122,7 +135,7 @@ export class OrderGroupPickingService {
     binLocationId?: string, // K3
     actorId = 'system', // K3 — ghi sổ cái
     expectedPickRound?: number,
-  ): Promise<{ sku: string; decrementedBy: number; remainingStock: number }> {
+  ): Promise<PickItemResult> {
     // Idempotency TRƯỚC mọi kiểm tra khác — Mobile App gửi lại sau khi
     // mất mạng phải nhận lại kết quả CŨ, kể cả khi group đã sang trạng
     // thái khác do lần gửi đầu đã được xử lý.
@@ -177,7 +190,7 @@ export class OrderGroupPickingService {
       )
     ).get(sku);
 
-    let result: { sku: string; decrementedBy: number; remainingStock: number };
+    let result: PickItemResult;
     const session = await this.connection.startSession();
     try {
       result = await session.withTransaction(async () => {
@@ -241,18 +254,7 @@ export class OrderGroupPickingService {
         const warehouseObjectId = Types.ObjectId.isValid(warehouseId)
           ? new Types.ObjectId(warehouseId)
           : warehouseId;
-        // AOFP-327 — không lấy phần tồn đang giữ cho nhóm khác (nhóm giữ trước được giữ trước).
-        if (warehouseObjectId instanceof Types.ObjectId) {
-          await this.stockReservationService.assertNotReservedByOthers(
-            group._id,
-            { master: masterSku, platform: group.platform, shopId: group.shop_id, sku },
-            warehouseObjectId,
-            scannedQuantity,
-            session,
-          );
-        }
-        // Atomic check-and-decrement — điều kiện `quantity_on_hand: {$gte}` trong
-        // CÙNG 1 lệnh. Phạm vi tồn: kho + (SKU nội bộ | sàn+shop+SKU) [+ ô nếu chỉ định].
+        // Phạm vi tồn: kho + (SKU nội bộ | sàn+shop+SKU) [+ ô nếu chỉ định].
         const scope = {
           warehouse_id: warehouseObjectId,
           ...stockFilterFor(masterSku, group.platform, group.shop_id, sku),
@@ -260,24 +262,15 @@ export class OrderGroupPickingService {
             ? { bin_location_id: new Types.ObjectId(binLocationId) }
             : {}),
         };
-        // 15/10/2026 — không chỉ định ô → lấy ở ô có lô cũ nhất (FIFO theo ngày nhập).
-        const fifoId = binLocationId
-          ? null
-          : await this.core.pickFifoAssignmentId(
-              scope,
-              scannedQuantity,
-              session,
-            );
-        const doc = await this.skuBinAssignmentModel.findOneAndUpdate(
-          {
-            ...scope,
-            ...(fifoId ? { _id: fifoId } : {}),
-            quantity_on_hand: { $gte: scannedQuantity },
-          },
-          { $inc: { quantity_on_hand: -scannedQuantity } },
-          { returnDocument: 'after', session },
+        // 21/12/2026 — ô không đủ số cần lấy: trừ HẾT phần đang có trong ô, phần còn lại
+        // trả `shortBy` để nhân viên sang ô kế (trước đây báo không đủ tồn, phải sửa số tay).
+        const target = await this.findPickTarget(
+          scope,
+          scannedQuantity,
+          Boolean(binLocationId),
+          session,
         );
-        if (!doc) {
+        if (!target) {
           throw new AppException(
             ORD_GROUP_ERROR_CODES.INSUFFICIENT_STOCK,
             `SKU "${sku}" không đủ tồn kho tại kho "${warehouseId}" (cần ${String(scannedQuantity)}) — dùng POST .../fulfillment/report-missing để báo thiếu hàng.`,
@@ -285,12 +278,37 @@ export class OrderGroupPickingService {
             { sku, warehouseId, requestedQuantity: scannedQuantity },
           );
         }
+        const take = Math.min(target.quantity_on_hand, scannedQuantity);
+        // AOFP-327 — không lấy phần tồn đang giữ cho nhóm khác (nhóm giữ trước được giữ trước).
+        if (warehouseObjectId instanceof Types.ObjectId) {
+          await this.stockReservationService.assertNotReservedByOthers(
+            group._id,
+            { master: masterSku, platform: group.platform, shopId: group.shop_id, sku },
+            warehouseObjectId,
+            take,
+            session,
+          );
+        }
+        // Atomic check-and-decrement — điều kiện `quantity_on_hand: {$gte}` trong CÙNG 1 lệnh.
+        const doc = await this.skuBinAssignmentModel.findOneAndUpdate(
+          { _id: target._id, quantity_on_hand: { $gte: take } },
+          { $inc: { quantity_on_hand: -take } },
+          { returnDocument: 'after', session },
+        );
+        if (!doc) {
+          throw new AppException(
+            ORD_GROUP_ERROR_CODES.INSUFFICIENT_STOCK,
+            `SKU "${sku}" không đủ tồn kho tại kho "${warehouseId}" (cần ${String(take)}) — dùng POST .../fulfillment/report-missing để báo thiếu hàng.`,
+            HttpStatus.CONFLICT,
+            { sku, warehouseId, requestedQuantity: take },
+          );
+        }
 
         // 15/10/2026 — trừ lô theo FIFO (ngày nhập cũ nhất trước) trong ô vừa trừ tồn.
         const lotAllocations = await this.lots.consume(
           doc,
-          scannedQuantity,
-          doc.quantity_on_hand + scannedQuantity,
+          take,
+          doc.quantity_on_hand + take,
           session,
         );
 
@@ -306,8 +324,8 @@ export class OrderGroupPickingService {
               seller_sku: doc.seller_sku,
               master_sku: doc.master_sku ?? null,
               type: 'pick',
-              delta: -scannedQuantity,
-              quantity_before: doc.quantity_on_hand + scannedQuantity,
+              delta: -take,
+              quantity_before: doc.quantity_on_hand + take,
               quantity_after: doc.quantity_on_hand,
               reason_code: null,
               note: null,
@@ -332,7 +350,7 @@ export class OrderGroupPickingService {
               // dùng số lượng ĐẶT thay vì số đã quét. Nay lưu ObjectId (schema cũng đã sửa).
               order_group_id: group._id,
               seller_sku: sku,
-              scanned_quantity: scannedQuantity,
+              scanned_quantity: take,
               scan_method: scanMethod,
               client_event_id: clientEventId ?? null,
               remaining_stock_after: doc.quantity_on_hand,
@@ -349,14 +367,16 @@ export class OrderGroupPickingService {
         await this.stockReservationService.consume(
           groupId,
           stockKeyOf(masterSku, group.platform, group.shop_id, sku),
-          scannedQuantity,
+          take,
           session,
         );
 
         return {
           sku,
-          decrementedBy: scannedQuantity,
+          decrementedBy: take,
           remainingStock: doc.quantity_on_hand,
+          requestedQuantity: scannedQuantity,
+          shortBy: scannedQuantity - take,
         };
       });
     } catch (error: unknown) {
@@ -372,9 +392,43 @@ export class OrderGroupPickingService {
     }
 
     this.logger.log(
-      `Pick item: group ${groupId} (lượt ${String(round)}), SKU ${sku}, số lượng ${String(scannedQuantity)} (${scanMethod}) — còn lại ${String(result.remainingStock)}.`,
+      `Pick item: group ${groupId} (lượt ${String(round)}), SKU ${sku}, số lượng ${String(result.decrementedBy)}/${String(scannedQuantity)} (${scanMethod}) — còn lại ${String(result.remainingStock)}.`,
     );
     return result;
+  }
+
+  /**
+   * 21/12/2026 — chọn dòng tồn để trừ khi quét lấy hàng.
+   * - Có chỉ định ô: dòng còn hàng của ô đó (ô ít hơn số cần thì trừ hết ô, phần thiếu trả `shortBy`).
+   * - Không chỉ định ô: dòng đủ hàng có lô cũ nhất; không dòng nào đủ thì dòng còn hàng có lô cũ nhất.
+   */
+  private async findPickTarget(
+    scope: Record<string, unknown>,
+    quantity: number,
+    binChosen: boolean,
+    session: ClientSession,
+  ): Promise<{ _id: Types.ObjectId; quantity_on_hand: number } | null> {
+    const pick = (
+      filter: Record<string, unknown>,
+    ): Promise<{ _id: Types.ObjectId; quantity_on_hand: number } | null> =>
+      this.skuBinAssignmentModel
+        .findOne(filter)
+        .sort({ quantity_on_hand: -1 })
+        .select('_id quantity_on_hand')
+        .session(session)
+        .lean<{ _id: Types.ObjectId; quantity_on_hand: number }>()
+        .exec();
+    const inStock = { ...scope, quantity_on_hand: { $gt: 0 } };
+    if (binChosen) return pick(inStock);
+    const fullId = await this.core.pickFifoAssignmentId(scope, quantity, session);
+    const full = await pick({
+      ...scope,
+      ...(fullId ? { _id: fullId } : {}),
+      quantity_on_hand: { $gte: quantity },
+    });
+    if (full) return full;
+    const partialId = await this.core.pickFifoAssignmentId(scope, 1, session);
+    return pick({ ...inStock, ...(partialId ? { _id: partialId } : {}) });
   }
 
   /**

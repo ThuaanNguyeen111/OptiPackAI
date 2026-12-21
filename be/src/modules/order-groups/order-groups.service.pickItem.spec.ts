@@ -6,6 +6,14 @@ import { OrderGroupPickingService } from './order-group-picking.service';
 import { HttpStatus } from '@nestjs/common';
 import { AppException } from '../../common/exceptions/app-exception';
 
+/** 21/12/2026 — query giả cho findOne().sort().select().session().lean().exec() (chọn dòng tồn để trừ). */
+function binTarget(value: { _id: Types.ObjectId; quantity_on_hand: number } | null): Record<string, unknown> {
+  const q: Record<string, unknown> = {};
+  for (const k of ['sort', 'select', 'session', 'lean']) q[k] = () => q;
+  q.exec = () => Promise.resolve(value);
+  return q;
+}
+
 /** 13/11/2026 — lấy hàng đã dời sang OrderGroupPickingService; dựng nó từ đúng các mock của core. */
 /* eslint-disable @typescript-eslint/dot-notation -- đọc field private của core (TS chỉ cho qua ngoặc vuông) */
 function pickingFor(core: OrderGroupsService): OrderGroupPickingService {
@@ -54,6 +62,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
   let orderModel: { find: jest.Mock };
   let productMasterModel: { find: jest.Mock };
   let skuBinAssignmentModel: {
+    findOne: jest.Mock;
     findOneAndUpdate: jest.Mock;
     updateOne: jest.Mock;
   };
@@ -123,6 +132,10 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
     orderModel = { find: jest.fn() };
     productMasterModel = { find: jest.fn() };
     skuBinAssignmentModel = {
+      // Mặc định: dòng tồn đủ hàng (giữ _id nếu lọc theo _id — luồng FIFO).
+      findOne: jest.fn((filter: { _id?: Types.ObjectId }) =>
+        binTarget({ _id: filter._id ?? new Types.ObjectId(), quantity_on_hand: 999 }),
+      ),
       findOneAndUpdate: jest.fn(),
       updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     };
@@ -217,6 +230,8 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
       sku: 'SKU-DUNG',
       decrementedBy: 1,
       remainingStock: 9,
+      requestedQuantity: 1,
+      shortBy: 0,
     });
     const [docs, options] = pickEventModel.create.mock.calls[0] as [
       { pick_round: number }[],
@@ -258,7 +273,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
 
     await pickingFor(service).pickItem(groupId, warehouseId, 'SKU-TRUNG', 1, 'barcode');
 
-    const [filter] = skuBinAssignmentModel.findOneAndUpdate.mock.calls[0] as [
+    const [filter] = skuBinAssignmentModel.findOne.mock.calls[0] as [
       Record<string, unknown>,
     ];
     expect(filter).toMatchObject({
@@ -317,7 +332,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
 
     await pickingFor(fifoService).pickItem(groupId, warehouseId, 'SKU-LO', 2, 'barcode');
 
-    const [filter] = skuBinAssignmentModel.findOneAndUpdate.mock.calls[0] as [Record<string, unknown>];
+    const [filter] = skuBinAssignmentModel.findOne.mock.calls[0] as [Record<string, unknown>];
     expect(String(filter._id)).toBe(binOld._id.toString());
     expect(lotModel.updateOne).toHaveBeenCalledWith(
       { _id: lot._id, quantity_remaining: { $gte: 2 } },
@@ -644,7 +659,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
 
     await pickingFor(service).pickItem(groupId, new Types.ObjectId().toString(), 'ABC-123', 1, 'barcode');
 
-    expect((skuBinAssignmentModel.findOneAndUpdate.mock.calls[0] as [Record<string, unknown>])[0]).toMatchObject({ platform: 'lazada', shop_id: 'shop-1' });
+    expect((skuBinAssignmentModel.findOne.mock.calls[0] as [Record<string, unknown>])[0]).toMatchObject({ platform: 'lazada', shop_id: 'shop-1' });
   });
 
   it('K4b — SKU đã nối: trừ vào tồn CHUNG theo SKU nội bộ (không lọc theo sàn/shop nữa)', async () => {
@@ -659,7 +674,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
 
     await pickingFor(service).pickItem(groupId, new Types.ObjectId().toString(), 'ABC-123', 1, 'barcode');
 
-    const filter = (skuBinAssignmentModel.findOneAndUpdate.mock.calls[0] as [Record<string, unknown>])[0];
+    const filter = (skuBinAssignmentModel.findOne.mock.calls[0] as [Record<string, unknown>])[0];
     // Đã nối: $or [tồn gộp master_sku | unpooled đúng shop] — vẫn lấy được hàng Admin nhập trước sync-stock.
     expect(filter.$or).toEqual(
       expect.arrayContaining([
@@ -690,11 +705,66 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
 
     await pickingFor(service).pickItem(groupId, warehouseId, 'ABC-123', 1, 'barcode');
 
-    const filter = (skuBinAssignmentModel.findOneAndUpdate.mock.calls[0] as [Record<string, unknown>])[0];
+    const filter = (skuBinAssignmentModel.findOne.mock.calls[0] as [Record<string, unknown>])[0];
     expect(filter.warehouse_id).toBeInstanceOf(Types.ObjectId);
     expect(String(filter.warehouse_id)).toBe(warehouseId);
     const [events] = pickEventModel.create.mock.calls[0] as [{ order_group_id: unknown }[]];
     expect(events[0]?.order_group_id).toBeInstanceOf(Types.ObjectId);
     expect(String(events[0]?.order_group_id)).toBe(groupId);
+  });
+  it('21/12/2026 — ô chỉ định còn ít hơn số cần: trừ HẾT ô (20), trả shortBy 5 để sang ô kế', async () => {
+    mockGroup();
+    mockOrderedItems([{ sku: 'QUAN', quantity: 25 }]);
+    mockPickedEvents([]);
+    const assignmentId = new Types.ObjectId();
+    const binId = new Types.ObjectId();
+    skuBinAssignmentModel.findOne.mockReturnValue(binTarget({ _id: assignmentId, quantity_on_hand: 20 }));
+    skuBinAssignmentModel.findOneAndUpdate.mockResolvedValue({
+      _id: assignmentId,
+      quantity_on_hand: 0,
+      warehouse_id: new Types.ObjectId(warehouseId),
+      bin_location_id: binId,
+      platform: 'lazada',
+      shop_id: 'shop-1',
+      seller_sku: 'QUAN',
+    });
+    pickEventModel.create.mockResolvedValue([{}]);
+
+    const result = await pickingFor(service).pickItem(groupId, warehouseId, 'QUAN', 25, 'barcode', undefined, binId.toString());
+
+    expect(result).toEqual({ sku: 'QUAN', decrementedBy: 20, remainingStock: 0, requestedQuantity: 25, shortBy: 5 });
+    const [lookup] = skuBinAssignmentModel.findOne.mock.calls[0] as [Record<string, unknown>];
+    expect(String(lookup.bin_location_id)).toBe(binId.toString());
+    const [filter, update] = skuBinAssignmentModel.findOneAndUpdate.mock.calls[0] as [
+      Record<string, unknown>,
+      { $inc: { quantity_on_hand: number } },
+    ];
+    expect(filter).toEqual({ _id: assignmentId, quantity_on_hand: { $gte: 20 } });
+    expect(update.$inc.quantity_on_hand).toBe(-20);
+    const [events] = pickEventModel.create.mock.calls[0] as [{ scanned_quantity: number }[]];
+    expect(events[0]?.scanned_quantity).toBe(20);
+    const [movements] = inventoryMovementModel.create.mock.calls[0] as [{ delta: number }[]];
+    expect(movements[0]?.delta).toBe(-20);
+    expect(stockReservation.consume).toHaveBeenCalledWith(groupId, expect.anything(), 20, expect.anything());
+    expect(stockReservation.assertNotReservedByOthers).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      20,
+      expect.anything(),
+    );
+  });
+
+  it('21/12/2026 — ô chỉ định đã hết hàng → 409 INSUFFICIENT_STOCK, không trừ tồn', async () => {
+    mockGroup();
+    mockOrderedItems([{ sku: 'QUAN', quantity: 25 }]);
+    mockPickedEvents([]);
+    skuBinAssignmentModel.findOne.mockReturnValue(binTarget(null));
+
+    await expect(
+      pickingFor(service).pickItem(groupId, warehouseId, 'QUAN', 5, 'barcode', undefined, new Types.ObjectId().toString()),
+    ).rejects.toMatchObject({ errorCode: ORD_GROUP_ERROR_CODES.INSUFFICIENT_STOCK });
+    expect(skuBinAssignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(pickEventModel.create).not.toHaveBeenCalled();
   });
 });

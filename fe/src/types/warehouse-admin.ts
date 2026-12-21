@@ -155,6 +155,18 @@ export type WarehousePickingListItem = {
   order_allocations: OrderAllocation[]
   /** Chỉ có khi lấy chung nhiều nhóm (`?group_ids=`). */
   order_group_id?: string | null
+  /** 21/12/2026 — số còn phải lấy chia theo ô, đúng thứ tự nên đi (khu lấy hàng trước, rồi dự trữ). */
+  pick_plan: PickPlanStep[]
+  /** 21/12/2026 — phần còn thiếu mà các ô trong kho không đủ. */
+  pick_plan_shortfall: number
+}
+
+export type PickPlanStep = {
+  bin_location_id: string
+  bin_code: string
+  zone_type: 'pick' | 'reserve'
+  quantity: number
+  quantity_on_hand: number
 }
 
 /** Lô cũ nhất còn hàng trên ô — picking list trừ lô này trước. */

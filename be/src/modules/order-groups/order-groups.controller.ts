@@ -16,7 +16,7 @@ import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swa
 import type { ConsolidationReason } from './utils/consolidation-reason.util';
 import { OrderGroupsService, GroupOrderCounts, type GroupOrderView, type OpenIncident } from './order-groups.service';
 import { OrderGroupRegroupService } from './order-group-regroup.service';
-import { OrderGroupPickingService } from './order-group-picking.service';
+import { OrderGroupPickingService, type PickItemResult } from './order-group-picking.service';
 import { ListOrderGroupsQueryDto } from './dto/list-order-groups-query.dto';
 import { TransitionOrderGroupDto } from './dto/transition-order-group.dto';
 import { PickItemDto } from './dto/pick-item.dto';
@@ -597,7 +597,7 @@ export class OrderGroupsController {
     @Param('id') id: string,
     @Body() body: PickItemDto,
     @CurrentUser() user: AuthenticatedUser,
-  ): Promise<{ sku: string; decrementedBy: number; remainingStock: number }> {
+  ): Promise<PickItemResult> {
     return this.pickingService.pickItem(
       id,
       body.warehouse_id,

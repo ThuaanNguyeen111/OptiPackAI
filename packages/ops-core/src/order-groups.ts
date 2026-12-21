@@ -292,6 +292,10 @@ export type PickItemResult = {
   sku: string
   decrementedBy: number
   remainingStock: number
+  /** 21/12/2026 — số xin trừ; ô ít hơn thì BE trừ hết ô (`decrementedBy` < số này). */
+  requestedQuantity: number
+  /** 21/12/2026 — số còn phải lấy ở ô khác sau lần quét này (0 = đủ). */
+  shortBy: number
 }
 
 export type ReportMissingInput = {
