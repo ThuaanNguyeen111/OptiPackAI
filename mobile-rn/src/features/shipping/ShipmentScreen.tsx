@@ -17,7 +17,6 @@ import { openWeb } from '@/features/web/web-store';
 import { errorMessage } from '@/lib/errors';
 import { cn } from '@/lib/cn';
 import { useTheme } from '@/theme/theme';
-import { carrierBookingProblems } from '@optipack/ops-core/carrier-display';
 import { compactAddress } from '@optipack/ops-core/shipping-display';
 import {
   SHIPMENT_STATUS_LABELS,
@@ -26,7 +25,7 @@ import {
   type Shipment,
   type ShipmentEvent,
 } from '@optipack/ops-core/shipments';
-import { pickupSlots, retryNeedsReason, shipmentActions, type ShipmentAction } from './shipping-model';
+import { bookingProblems, pickupSlots, retryNeedsReason, shipmentActions, type ShipmentAction } from './shipping-model';
 import { shipping } from './shipping-repository';
 
 type Dialog = 'deliver' | 'fail' | 'retry' | 'pickup' | null;
@@ -90,7 +89,7 @@ export function ShipmentScreen({ id }: { id: string }): React.JSX.Element {
 
   const actions = role === undefined ? [] : shipmentActions(shipment, role);
   const clock = shipment.status === 'out_for_delivery' || shipment.status === 'awaiting_pickup' ? deliveryCountdown(shipment.dueAt, now, true) : null;
-  const problems = carrierBookingProblems(shipment, true);
+  const problems = bookingProblems(shipment);
   const address = shipment.toLocation
     ? compactAddress(shipment.toLocation.street, shipment.toLocation.wardName, shipment.toLocation.provinceName)
     : shipment.recipientAddress;

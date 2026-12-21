@@ -1,6 +1,7 @@
 import { UserRole } from '@/features/auth/auth-models';
 import { groupStatusLabels, type PickGroup } from '@/features/picking/picking-model';
-import { mapShipment, tabOfShipmentStatus, type QueueTab, type Shipment } from '@optipack/ops-core/shipments';
+import { carrierBookingProblems, humanCarrierError } from '@optipack/ops-core/carrier-display';
+import { SHIPMENT_TABS, mapShipment, tabOfShipmentStatus, type QueueTab, type Shipment } from '@optipack/ops-core/shipments';
 import { ApiError } from '@/lib/api/api-error';
 
 /** Thao tác hằng ngày trên một vận đơn ở app; việc hiếm (giao chung chuyến, sửa địa chỉ, huỷ ở hãng…) mở bản web. */
@@ -101,4 +102,25 @@ export function shippingStepFor(group: PickGroup, shipments: Shipment[]): GroupS
   const step = groupStatusLabels[group.status] ?? group.status;
   const next = group.status === 'canceled' ? 'Nhóm đã huỷ nên không tạo vận đơn.' : 'Đóng gói xong mới tạo được vận đơn và in nhãn.';
   return { kind: 'wait', text: `Nhóm ${group.code} đang ở bước «${step}». ${next}` };
+}
+
+/**
+ * Câu lỗi đặt hãng của vận đơn (Tổng quan đếm «Lỗi đặt vận đơn» theo `carrierBookingError`).
+ * Lỗi theo kiện đọc được thì dùng; không có thì lấy lỗi chung của vận đơn. Rỗng = không lỗi.
+ */
+export function bookingProblems(shipment: Shipment): string[] {
+  const problems = carrierBookingProblems(shipment, true);
+  if (problems.length > 0 || !shipment.carrierBookingError) return problems;
+  const reason = humanCarrierError(shipment.carrierBookingError);
+  const sentence = `Chưa tạo được vận đơn ${shipment.carrierName ?? 'ở hãng'}`;
+  return [reason ? `${sentence}: ${reason}` : sentence];
+}
+
+/** Màn Vận chuyển mở từ Tổng quan: `?tab=` chọn tab, `?issue=booking` chỉ hiện vận đơn đặt hãng lỗi. null = không có gì để áp. */
+export function readShippingParams(params: { tab?: string | string[]; issue?: string | string[] }): { tab: QueueTab; bookingOnly: boolean } | null {
+  const tab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
+  const issue = Array.isArray(params.issue) ? params.issue[0] : params.issue;
+  if (issue === 'booking') return { tab: 'awaiting_pickup', bookingOnly: true };
+  const known = SHIPMENT_TABS.find((option) => option.id === tab);
+  return known ? { tab: known.id, bookingOnly: false } : null;
 }
