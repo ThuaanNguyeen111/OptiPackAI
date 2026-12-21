@@ -16,6 +16,7 @@ import {
   describeDifference,
   DEFAULT_FEE_ESTIMATE,
   estimateFeeVnd,
+  FILL_TARGET,
   objectiveOf,
   summarizePlacements,
   type ChargeRule,
@@ -229,8 +230,8 @@ function resultOf(
 
 const vnd = (n: number): string => `${Math.round(n).toLocaleString('vi-VN')}đ`;
 
-/** (13/11/2026, user chốt) Mục tiêu lấp đầy — chỉ cảnh báo kèm lý do, không ràng buộc cứng. */
-export const FILL_TARGET = 0.8;
+/** Mục tiêu lấp đầy (objective.ts): kiện dưới mức này được ghi lý do; bậc low_fill/cuts xếp hạng theo nó. */
+export { FILL_TARGET };
 
 /** Ngân sách giải mã khi thử thùng gợi ý — kiện thường ít món, không cần nhiều. */
 const HINT_EVALUATIONS = 400;
@@ -371,6 +372,7 @@ function fullestOrCheaperSplit(
   const better =
     cheap.unplaced.length === 0 &&
     cheap.parcels.length > base.parcels.length &&
+    cheap.objective.low_fill <= base.objective.low_fill &&
     cheap.objective.fill > base.objective.fill &&
     cheap.objective.est_total_vnd < base.objective.est_total_vnd;
   if (!better) return base;

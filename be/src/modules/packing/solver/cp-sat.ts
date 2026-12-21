@@ -267,7 +267,9 @@ export async function upgradeWithCpSat(
           parcels: parcels.length,
           billable_g: candidate.billable_g,
           box_price_vnd: parcels.reduce((s, p) => s + (p.box.price_vnd ?? 0), 0),
-          ...(options.prefer === 'cheapest' ? {} : { volumetric_g: candidate.volumetric_g }),
+          ...(options.prefer === 'cheapest'
+            ? {}
+            : { volumetric_g: candidate.volumetric_g, low_fill: candidate.low_fill, cuts: candidate.cuts }),
         };
         const variants = units.map((u) => variantsOf(u));
         // Cùng luật bậc với lúc chứng minh: Đầy thùng nhất xét thêm độ lấp đầy.

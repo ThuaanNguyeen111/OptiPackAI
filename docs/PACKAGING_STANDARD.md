@@ -127,8 +127,8 @@ Quy tắc xếp trong cùng một thùng:
 
 - **Hàng cứng được nằm thẳng trên quần áo**, không lót gì ở giữa (AOFP-345, 26/11/2026, user chốt; bỏ luật 16/11 cấm hàng cứng nằm trên quần áo). Quần áo đặt lên hàng cứng vẫn hợp lệ. Hàng dễ vỡ vẫn không cho đặt gì lên.
 - Món có `max_stack_load_kg = null` (vd. túi xách form cứng) không bị đặt gì lên trên — luật có sẵn. Riêng quần áo (loại nằm phẳng) để trống thì coi như chịu được 5 kg (`SOFT_DEFAULT_STACK_LOAD_G`, 13/11/2026).
-- Mục tiêu lấp đầy 80% (`FILL_TARGET`, 13/11/2026) chỉ dùng để **cảnh báo**, không phải ràng buộc. Kiện lấp đầy dưới 80% được ghi thêm một câu vào `explanation` nêu lý do: kho chưa có túi niêm phong cho hàng mềm, hoặc nêu cỡ khối bao của chồng hàng để gợi ý nhập thùng sát hơn. Lý do có thể là kho chưa có túi niêm phong cho hàng mềm, hoặc là cỡ khối bao của chồng hàng (gợi ý nhập thùng sát hơn). Túi niêm phong không bị xét.
-- Cắt hạ thùng chỉ để giảm cước cho đơn kẹt giữa hai cỡ thùng. Không cắt thấp hơn lòng thùng thấp nhất của danh mục (`min_cut_height_mm`, hiện 10 cm theo BOX-XS từ 26/11/2026). Xem `docs/adr/0002-cat-ha-thung-co-san-chieu-cao.md`.
+- Mục tiêu lấp đầy 80% (`FILL_TARGET`, objective.ts). Từ 21/12/2026 (user chốt) nó là **bậc xếp hạng**, không chỉ cảnh báo: ngay sau số kiện, bộ giải xét **số kiện carton dưới 80%** (ít hơn thắng), rồi **số thùng phải cắt hạ** (ít hơn thắng), rồi mới tới độ lấp đầy / cân tính cước như cũ (chế độ Ít kiện nhất và Đầy thùng nhất). Kiện vẫn dưới 80% được ghi một câu vào `explanation` nêu lý do: kho chưa có túi niêm phong cho hàng mềm, hoặc cỡ khối bao của chồng hàng để gợi ý nhập thùng sát hơn. Túi niêm phong không bị xét.
+- Cắt hạ thùng là **lựa chọn cuối** (21/12/2026, user chốt): chỉ cắt khi bỏ được ≥ 5 cm **và** cắt xong đạt 80%. Thùng nguyên đạt 80% luôn thắng thùng cắt (kể cả thùng cắt đầy hơn); không có thùng nguyên nào đạt 80% thì thùng cắt đạt 80% thắng; cắt mà vẫn dưới 80% thì không cắt, dùng thùng nguyên. Không cắt thấp hơn lòng thùng thấp nhất của danh mục (`min_cut_height_mm`, hiện 10 cm theo BOX-XS từ 26/11/2026). Xem `docs/adr/0002-cat-ha-thung-co-san-chieu-cao.md`.
 - Gói đã cho vào túi zip, kể cả đã gập túi (`zip_bag_folded`), vẫn được engine gập thêm nếu bật `can_fold_in_half`: gập đôi, hoặc **gập tư** (gập đôi hai lần, AOFP-345) để nhét vào khe cạnh hàng cứng. Engine thử nguyên dạng trước, rồi gập đôi, rồi gập tư. Placement ghi `folded: true` và `fold_count: 2` khi gập tư. Số đo hồ sơ là của gói sau khi đã gập túi.
 - Quần áo luôn nằm phẳng — luật có sẵn (`FLAT_CATEGORIES`).
 
@@ -195,12 +195,126 @@ Mã thùng là `CTN-xxx`, đánh theo thể tích lòng nhỏ → lớn; thùng 
 | CTN-013 | — | 190 × 170 × 70 | 3 |
 | CTN-014 | — | 400 × 190 × 130 | 3 |
 | CTN-015 | — | 200 × 100 × 110 | 3 |
+| CTN-016 | — | 100 × 100 × 100 | 3 |
+| CTN-017 | — | 150 × 100 × 100 | 3 |
+| CTN-018 | — | 200 × 100 × 100 | 3 |
+| CTN-019 | — | 220 × 160 × 60 | 3 |
+| CTN-020 | — | 150 × 150 × 100 | 3 |
+| CTN-021 | — | 200 × 150 × 100 | 3 |
+| CTN-022 | — | 150 × 150 × 150 | 3 |
+| CTN-023 | — | 250 × 180 × 80 | 3 |
+| CTN-024 | — | 250 × 150 × 100 | 3 |
+| CTN-025 | — | 300 × 220 × 60 | 3 |
+| CTN-026 | — | 200 × 200 × 100 | 3 |
+| CTN-027 | — | 200 × 150 × 150 | 3 |
+| CTN-028 | — | 300 × 150 × 100 | 3 |
+| CTN-029 | — | 250 × 200 × 100 | 3 |
+| CTN-030 | — | 200 × 200 × 150 | 3 |
+| CTN-031 | — | 300 × 200 × 100 | 3 |
+| CTN-032 | — | 250 × 200 × 150 | 3 |
+| CTN-033 | — | 300 × 250 × 100 | 3 |
+| CTN-034 | — | 200 × 200 × 200 | 3 |
+| CTN-035 | — | 350 × 250 × 100 | 3 |
+| CTN-036 | — | 250 × 250 × 150 | 3 |
+| CTN-037 | — | 330 × 220 × 130 | 3 |
+| CTN-038 | — | 250 × 200 × 200 | 3 |
+| CTN-039 | — | 400 × 250 × 100 | 3 |
+| CTN-040 | — | 300 × 250 × 150 | 3 |
+| CTN-041 | — | 400 × 200 × 150 | 3 |
+| CTN-042 | — | 350 × 250 × 150 | 3 |
+| CTN-043 | — | 400 × 250 × 150 | 3 |
+| CTN-044 | — | 250 × 250 × 250 | 3 |
+| CTN-045 | — | 300 × 300 × 200 | 3 |
+| CTN-046 | — | 400 × 300 × 150 | 3 |
+| CTN-047 | — | 300 × 250 × 250 | 3 |
+| CTN-048 | — | 350 × 300 × 200 | 3 |
+| CTN-049 | — | 350 × 250 × 250 | 3 |
+| CTN-050 | — | 400 × 300 × 200 | 3 |
+| CTN-051 | — | 300 × 300 × 300 | 3 |
+| CTN-052 | — | 500 × 300 × 200 | 5 |
+| CTN-053 | — | 400 × 300 × 300 | 3 |
+| CTN-054 | — | 450 × 350 × 250 | 5 |
+| CTN-055 | — | 500 × 300 × 300 | 5 |
+| CTN-056 | — | 400 × 400 × 300 | 3 |
+| CTN-057 | — | 450 × 350 × 350 | 5 |
+| CTN-058 | — | 500 × 400 × 300 | 5 |
+| CTN-059 | — | 600 × 400 × 300 | 5 |
+| CTN-060 | — | 600 × 400 × 400 | 5 |
+| CTN-061 | — | 170 × 80 × 60 | 3 |
+| CTN-062 | — | 180 × 60 × 100 | 3 |
+| CTN-063 | — | 180 × 80 × 100 | 3 |
+| CTN-064 | — | 180 × 80 × 110 | 3 |
+| CTN-065 | — | 170 × 160 × 60 | 3 |
+| CTN-066 | — | 180 × 100 × 110 | 3 |
+| CTN-067 | — | 180 × 170 × 80 | 3 |
+| CTN-068 | — | 280 × 120 × 80 | 3 |
+| CTN-069 | — | 180 × 170 × 110 | 3 |
+| CTN-070 | — | 240 × 230 × 80 | 3 |
+| CTN-071 | — | 280 × 240 × 80 | 3 |
+| CTN-072 | — | 190 × 160 × 200 | 3 |
+| CTN-073 | — | 220 × 200 × 150 | 3 |
+| CTN-074 | — | 280 × 240 × 120 | 3 |
+| CTN-075 | — | 300 × 230 × 120 | 3 |
+| CTN-076 | — | 260 × 200 × 160 | 3 |
+| CTN-077 | — | 390 × 210 × 120 | 3 |
+| CTN-078 | — | 380 × 200 × 130 | 3 |
+| CTN-079 | — | 290 × 200 × 190 | 3 |
+| CTN-080 | — | 260 × 200 × 220 | 3 |
+| CTN-081 | — | 320 × 200 × 180 | 3 |
+| CTN-082 | — | 340 × 290 × 120 | 3 |
+| CTN-083 | — | 340 × 240 × 150 | 3 |
+| CTN-084 | — | 300 × 260 × 160 | 3 |
+| CTN-085 | — | 350 × 300 × 120 | 3 |
+| CTN-086 | — | 280 × 240 × 200 | 3 |
+| CTN-087 | — | 390 × 290 × 120 | 3 |
+| CTN-088 | — | 350 × 190 × 220 | 3 |
+| CTN-089 | — | 490 × 260 × 120 | 5 |
+| CTN-090 | — | 280 × 280 × 200 | 3 |
+| CTN-091 | — | 330 × 210 × 240 | 3 |
+| CTN-092 | — | 350 × 300 × 160 | 3 |
+| CTN-093 | — | 350 × 280 × 200 | 3 |
+| CTN-094 | — | 350 × 300 × 190 | 3 |
+| CTN-095 | — | 450 × 280 × 160 | 5 |
+| CTN-096 | — | 340 × 300 × 200 | 3 |
+| CTN-097 | — | 420 × 330 × 150 | 3 |
+| CTN-098 | — | 470 × 280 × 160 | 5 |
+| CTN-099 | — | 400 × 300 × 180 | 3 |
+| CTN-100 | — | 420 × 330 × 160 | 3 |
+| CTN-101 | — | 500 × 330 × 150 | 5 |
+| CTN-102 | — | 450 × 280 × 200 | 5 |
+| CTN-103 | — | 480 × 280 × 190 | 5 |
+| CTN-104 | — | 500 × 330 × 160 | 5 |
+| CTN-105 | — | 480 × 280 × 200 | 5 |
+| CTN-106 | — | 490 × 280 × 200 | 5 |
+| CTN-107 | — | 500 × 390 × 150 | 5 |
+| CTN-108 | — | 350 × 280 × 300 | 3 |
+| CTN-109 | — | 490 × 400 × 150 | 5 |
+| CTN-110 | — | 480 × 400 × 170 | 5 |
+| CTN-111 | — | 500 × 390 × 170 | 5 |
+| CTN-112 | — | 350 × 300 × 320 | 3 |
+| CTN-113 | — | 500 × 350 × 200 | 5 |
+| CTN-114 | — | 480 × 390 × 190 | 5 |
+| CTN-115 | — | 500 × 400 × 180 | 5 |
+| CTN-116 | — | 440 × 350 × 240 | 3 |
+| CTN-117 | — | 450 × 280 × 300 | 5 |
+| CTN-118 | — | 380 × 350 × 290 | 3 |
+| CTN-119 | — | 490 × 300 × 280 | 5 |
+| CTN-120 | — | 350 × 300 × 430 | 3 |
+| CTN-121 | — | 440 × 350 × 330 | 3 |
+| CTN-122 | — | 560 × 350 × 280 | 5 |
+| CTN-123 | — | 350 × 300 × 640 | 5 |
+| CTN-124 | — | 560 × 350 × 400 | 5 |
+| CTN-125 | — | 600 × 380 × 400 | 5 |
 
 CTN-002, CTN-004…CTN-008 là 6 cỡ chuẩn của AOFP-345. Đổi mã bằng `be/scripts/migrate-carton-codes.ts` (đổi ở mọi collection; câu chữ lịch sử giữ mã cũ). Tài liệu viết trước 27/11 còn dùng mã cũ.
 
 **Thùng nhỏ/dài cho đơn ít món (AOFP-347, 27/11/2026, user chốt).** CTN-012…014 đo bằng engine thật trên 915 kiện mẫu: kiện đạt lấp đầy ≥ 70% tăng từ 278 (30%) lên 418 (46%), trung vị 52% → 67%. Đơn kính + túi + quần dài trước đây vào CTN-001 46%, nay vào CTN-012 72%. Giá và khối lượng thùng là số ước theo diện tích giấy (giá ≈ 1.150 + 0,807 × cm² giấy, làm tròn 100 đ; khối lượng ≈ 0,0515 g/cm²) — thay bằng báo giá NCC khi có. Kế hoạch đang `ready` tính lại bằng `be/scripts/recompute-ready-plans.ts`.
 
 **CTN-015 cho túi xách nhỏ / 1 món dẹt (AOFP-508, 10/12/2026, user chốt).** Túi đeo vai ~180×60×100 mm (túi xách form cứng `box_required`) trước vào CTN-012 chỉ lấp 30%; CTN-015 200×100×110 lấp ~49%. Giá + khối lượng ước theo cùng công thức diện tích giấy.
+
+**Lên 125 thùng (22/12/2026, user chốt: phủ mọi trường hợp, đầy ≥ 80%, cắt hạ là lựa chọn cuối).** CTN-061…125 là 65 cỡ chọn tham lam từ các kiện vẫn dưới 80% khi cấm cắt hạ (106 đơn thật + 300 đơn sinh, danh mục 60 thùng): mỗi cỡ là thùng nhỏ nhất phủ được nhiều kiện chưa có thùng nguyên ≥ 80% nhất (68 cỡ, bỏ 3 cỡ trùng khi xoay). Cùng công thức giá, khối lượng, tải như đoạn dưới. Luật chọn thùng đi kèm: mục cắt hạ ở §5.1 và `docs/adr/0004-cat-ha-la-lua-chon-cuoi.md`.
+
+**Mở rộng lên 60 thùng (21/12/2026, user yêu cầu 50–70 loại).** CTN-016…060 là 45 cỡ phổ biến từ 100×100×100 tới 600×400×400 (vd 200×200×150), mã theo thể tích lòng tăng dần, không trùng thùng cũ kể cả khi xoay. Cạnh dài ≥ 450 mm dùng 5 lớp. Giá + khối lượng ước: 3 lớp theo công thức AOFP-347 trên diện tích lòng 2(DR+DC+RC) cm²; 5 lớp khớp theo CTN-010/011 (giá ≈ 370 + 0,741 × cm², khối lượng ≈ 0,0444 × cm² − 78 g). Tải: 3 lớp < 9 L là 5 kg, còn lại 10 kg; 5 lớp ≤ 50 L là 15 kg, lớn hơn 20 kg. Nạp bằng `be/scripts/seed-packaging-boxes.ts` (chỉ tạo mã chưa có, mỗi thùng mới nhập 50).
 
 ## 6. Đơn có cả hàng mềm và hàng cứng
 
