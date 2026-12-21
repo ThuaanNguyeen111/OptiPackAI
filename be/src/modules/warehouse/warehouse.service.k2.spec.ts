@@ -122,4 +122,40 @@ describe('WarehouseService — bố cục kho mới K2', () => {
 
     expect(list.map((i) => i.sku)).toEqual(['NEW-100', 'NEW-500', 'OLD', 'NONE']);
   });
+
+  it('21/12/2026 — pick_plan: cần 25, ô lấy hàng có 20 → lấy 20 ở ô lấy hàng rồi 5 ở ô dự trữ; thiếu thì báo shortfall', async () => {
+    const reserveZoneId = new Types.ObjectId();
+    const pickBin = { _id: new Types.ObjectId(), zone_id: zoneId, bin_code: 'KA-D1-P02-T01-1', pick_sequence: 100 };
+    const reserveBin = { _id: new Types.ObjectId(), zone_id: reserveZoneId, bin_code: 'KR-D1-P01-T01-1', pick_sequence: 5 };
+    orderGroupsService.getPickableItemsForGroup.mockResolvedValue({
+      items: [
+        { sku: 'QUAN', quantity: 25, picked_quantity: 0 },
+        { sku: 'AO', quantity: 50, picked_quantity: 10 },
+      ],
+    });
+    assignmentModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([
+      { _id: new Types.ObjectId(), seller_sku: 'QUAN', bin_location_id: reserveBin._id, quantity_on_hand: 200 },
+      { _id: new Types.ObjectId(), seller_sku: 'QUAN', bin_location_id: pickBin._id, quantity_on_hand: 20 },
+      { _id: new Types.ObjectId(), seller_sku: 'AO', bin_location_id: pickBin._id, quantity_on_hand: 30 },
+    ]) });
+    binModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([pickBin, reserveBin]) });
+    zoneModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([
+      { _id: zoneId, zone_code: 'KA', zone_type: 'pick' },
+      { _id: reserveZoneId, zone_code: 'KR', zone_type: 'reserve' },
+    ]) });
+
+    const list = await service.getEnrichedPickingList(warehouseId.toString(), new Types.ObjectId().toString());
+    const quan = list.find((i) => i.sku === 'QUAN');
+    const ao = list.find((i) => i.sku === 'AO');
+
+    expect(quan?.bin_code).toBe('KA-D1-P02-T01-1');
+    expect(quan?.pick_plan).toEqual([
+      expect.objectContaining({ bin_code: 'KA-D1-P02-T01-1', zone_type: 'pick', quantity: 20, quantity_on_hand: 20 }),
+      expect.objectContaining({ bin_code: 'KR-D1-P01-T01-1', zone_type: 'reserve', quantity: 5, quantity_on_hand: 200 }),
+    ]);
+    expect(quan?.pick_plan_shortfall).toBe(0);
+    // AO: cần 50, đã lấy 10 → còn 40; ô chỉ có 30 → thiếu 10.
+    expect(ao?.pick_plan).toEqual([expect.objectContaining({ bin_code: 'KA-D1-P02-T01-1', quantity: 30 })]);
+    expect(ao?.pick_plan_shortfall).toBe(10);
+  });
 });

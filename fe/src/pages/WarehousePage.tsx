@@ -101,6 +101,7 @@ import { displayRef } from '../utils/displayRef'
 import { formatDimsCm, formatKg } from '../utils/units'
 import { newClientEventId } from '../utils/client-event-id'
 import { createPickEventIds, matchPickScan, pickScanLabel } from '../utils/pick-scan'
+import { applyPickToLine, formatPickPlan, partialPickMessage } from '../utils/pick-plan'
 import { setVisibleInterval } from '../utils/visible-interval'
 import { listenGroupEvents } from '../lib/group-events'
 import { platformName } from '../lib/platforms'
@@ -140,6 +141,9 @@ type PickLine = {
   other_bins: WarehousePickingListItem['other_bins']
   oldest_lot: WarehousePickingListItem['oldest_lot']
   order_allocations: WarehousePickingListItem['order_allocations']
+  /** 21/12/2026 — số còn phải lấy chia theo ô (khu lấy hàng trước, rồi dự trữ). */
+  pick_plan: WarehousePickingListItem['pick_plan']
+  pick_plan_shortfall: number
   qtyPicked: number
   remainingStock: number | null
   /** AOFP-563 — khách đã đồng ý thiếu; Hoàn tất được khi qtyPicked >= quantity − số này. */
@@ -379,6 +383,9 @@ function mergeLines(
       order_allocations: Array.isArray(enriched.order_allocations)
         ? enriched.order_allocations
         : [],
+      pick_plan: Array.isArray(enriched.pick_plan) ? enriched.pick_plan : [],
+      pick_plan_shortfall:
+        typeof enriched.pick_plan_shortfall === 'number' ? enriched.pick_plan_shortfall : 0,
       // AOFP-327 — tiến độ theo server (đổi máy / tab mới / sau «Lấy lại» vẫn đúng); sessionStorage chỉ là đường lùi BE cũ.
       qtyPicked: typeof item.picked_quantity === 'number' ? item.picked_quantity : (saved?.qtyPicked ?? 0),
       remainingStock: saved?.remainingStock ?? null,
@@ -741,6 +748,8 @@ export function WarehousePage() {
 
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  /** 21/12/2026 — ô không đủ số cần lấy: báo đã trừ hết ô và sang ô nào (vàng, không phải lỗi). */
+  const [pickNotice, setPickNotice] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
   useEffect(() => setVisibleInterval(() => setNowMs(Date.now()), 30_000), [])
 
@@ -1580,6 +1589,7 @@ export function WarehousePage() {
     const eventKey = `${target.key}|${String(qty)}|${binId ?? ''}`
     setBusy(true)
     setActionError(null)
+    setPickNotice(null)
     try {
       const result = await pickOrderGroupItem(target.group_id, {
         sku: target.sku,
@@ -1591,15 +1601,20 @@ export function WarehousePage() {
       })
       pickEventIds.done(eventKey)
       liveGen.current += 1
-      const nextLines = lines.map((line) =>
-        line.key === target.key
-          ? {
-              ...line,
-              qtyPicked: line.qtyPicked + result.decrementedBy,
-              remainingStock: result.remainingStock,
-            }
-          : line,
-      )
+      // 21/12/2026 — ô không đủ thì BE trừ hết ô (shortBy > 0); ô chính hết hàng thì chuyển sang ô kế.
+      const picked = {
+        ...target,
+        qtyPicked: target.qtyPicked + result.decrementedBy,
+        remainingStock: result.remainingStock,
+      }
+      const applied = binId
+        ? applyPickToLine(picked, binId, result.decrementedBy, result.remainingStock)
+        : { line: picked, movedTo: null }
+      const movedTo = applied.line.qtyPicked < applied.line.quantity ? applied.movedTo : null
+      const advanced = movedTo
+        ? { ...applied.line, remainingStock: movedTo.quantity_on_hand }
+        : applied.line
+      const nextLines = lines.map((line) => (line.key === target.key ? advanced : line))
       setLines(nextLines)
       persistLinesProgress(nextLines)
       applyPickedQtyToTrays(target, result.decrementedBy)
@@ -1609,11 +1624,31 @@ export function WarehousePage() {
         if (updated.qtyPicked < updated.quantity) setCurrentQty(Math.max(1, updated.quantity - updated.qtyPicked))
         setScanInput('')
       }
-      showToast(
-        vi
-          ? `Đã trừ ${result.decrementedBy} × ${result.sku}. Tồn kệ còn ${result.remainingStock}.`
-          : `Picked ${result.decrementedBy} × ${result.sku}. Bin stock now ${result.remainingStock}.`,
-      )
+      if (result.shortBy > 0) {
+        setPickNotice(
+          partialPickMessage(
+            {
+              emptiedBin: (match && match.kind !== 'sku' ? match.code : target.bin_code) || target.sku,
+              taken: result.decrementedBy,
+              shortBy: result.shortBy,
+              movedTo,
+            },
+            vi,
+          ),
+        )
+      } else if (movedTo) {
+        showToast(
+          vi
+            ? `Đã trừ ${result.decrementedBy} × ${result.sku}. Ô này đã hết — lấy tiếp ở ô ${movedTo.bin_code}.`
+            : `Picked ${result.decrementedBy} × ${result.sku}. This bin is empty — continue at bin ${movedTo.bin_code}.`,
+        )
+      } else {
+        showToast(
+          vi
+            ? `Đã trừ ${result.decrementedBy} × ${result.sku}. Tồn kệ còn ${result.remainingStock}.`
+            : `Picked ${result.decrementedBy} × ${result.sku}. Bin stock now ${result.remainingStock}.`,
+        )
+      }
       return true
     } catch (err: unknown) {
       const code = getApiErrorCode(err)
@@ -2514,6 +2549,7 @@ export function WarehousePage() {
               ) : null}
 
               {actionError ? <Alert tone="danger">{actionError}</Alert> : null}
+              {pickNotice ? <Alert tone="warning">{pickNotice}</Alert> : null}
               {detailError ? <Alert tone="danger">{detailError}</Alert> : null}
 
               {detailLoading ? (
@@ -2577,6 +2613,19 @@ export function WarehousePage() {
                                 binCode={activeLine.bin_code}
                                 zoneCode={activeLine.zone_code}
                               />
+                              {activeLine.pick_plan.length > 1 || activeLine.pick_plan_shortfall > 0 ? (
+                                <p className="mt-1 text-xs text-ink">
+                                  <span className="font-medium">{vi ? 'Lấy lần lượt: ' : 'Pick in order: '}</span>
+                                  <span className="font-mono">{formatPickPlan(activeLine.pick_plan, vi)}</span>
+                                  {activeLine.pick_plan_shortfall > 0 ? (
+                                    <span className="text-warning">
+                                      {vi
+                                        ? ` · kho còn thiếu ${String(activeLine.pick_plan_shortfall)}`
+                                        : ` · ${String(activeLine.pick_plan_shortfall)} short in stock`}
+                                    </span>
+                                  ) : null}
+                                </p>
+                              ) : null}
                               {activeLine.oldest_lot ? (
                                 <p className="mt-1 text-xs text-ink-muted">
                                   {formatLotReceived(

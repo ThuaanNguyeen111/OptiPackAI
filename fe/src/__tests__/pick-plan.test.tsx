@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest'
+import { applyPickToLine, formatPickPlan, partialPickMessage, type PickPlanLine } from '../utils/pick-plan'
+
+// 21/12/2026 — cần 25, ô lấy hàng KA còn 20, ô dự trữ KR còn 200.
+function line(): PickPlanLine {
+  return {
+    bin_location_id: 'bin-ka',
+    bin_code: 'KA-D1-P02-T01-1',
+    zone_code: 'KA',
+    oldest_lot: null,
+    other_bins: [{ bin_location_id: 'bin-kr', bin_code: 'KR-D1-P01-T01-1', quantity_on_hand: 200, oldest_lot: null }],
+    pick_plan: [
+      { bin_location_id: 'bin-ka', bin_code: 'KA-D1-P02-T01-1', zone_type: 'pick', quantity: 20, quantity_on_hand: 20 },
+      { bin_location_id: 'bin-kr', bin_code: 'KR-D1-P01-T01-1', zone_type: 'reserve', quantity: 5, quantity_on_hand: 200 },
+    ],
+    pick_plan_shortfall: 0,
+  }
+}
+
+describe('applyPickToLine', () => {
+  it('ô chính hết sau khi trừ 20 → ô chính chuyển sang ô dự trữ, kế hoạch còn 5', () => {
+    const { line: next, movedTo } = applyPickToLine(line(), 'bin-ka', 20, 0)
+    expect(movedTo).toEqual({ bin_code: 'KR-D1-P01-T01-1', zone_type: 'reserve', quantity_on_hand: 200 })
+    expect(next.bin_location_id).toBe('bin-kr')
+    expect(next.zone_code).toBe('KR')
+    expect(next.other_bins).toEqual([])
+    expect(next.pick_plan).toEqual([expect.objectContaining({ bin_location_id: 'bin-kr', quantity: 5 })])
+  })
+
+  it('ô chính còn hàng → giữ ô chính, chỉ giảm số trong kế hoạch', () => {
+    const { line: next, movedTo } = applyPickToLine(line(), 'bin-ka', 8, 12)
+    expect(movedTo).toBeNull()
+    expect(next.bin_location_id).toBe('bin-ka')
+    expect(next.pick_plan[0]).toMatchObject({ quantity: 12, quantity_on_hand: 12 })
+  })
+
+  it('ô chính hết mà không còn ô nào có hàng → không đổi ô chính', () => {
+    const only = { ...line(), other_bins: [], pick_plan: line().pick_plan.slice(0, 1) }
+    const { line: next, movedTo } = applyPickToLine(only, 'bin-ka', 20, 0)
+    expect(movedTo).toBeNull()
+    expect(next.bin_location_id).toBe('bin-ka')
+    expect(next.pick_plan).toEqual([])
+  })
+})
+
+describe('formatPickPlan / partialPickMessage', () => {
+  it('ghi từng ô và số cần lấy', () => {
+    expect(formatPickPlan(line().pick_plan, true)).toBe('KA-D1-P02-T01-1: 20 · KR-D1-P01-T01-1 (dự trữ): 5')
+  })
+
+  it('nói rõ đã trừ hết ô và sang ô nào', () => {
+    expect(
+      partialPickMessage(
+        { emptiedBin: 'KA-D1-P02-T01-1', taken: 20, shortBy: 5, movedTo: { bin_code: 'KR-D1-P01-T01-1', zone_type: 'reserve', quantity_on_hand: 200 } },
+        true,
+      ),
+    ).toBe('Ô KA-D1-P02-T01-1 chỉ còn 20 cái — đã trừ hết. Còn 5 cái: sang ô KR-D1-P01-T01-1 (khu dự trữ) rồi quét tiếp.')
+  })
+})

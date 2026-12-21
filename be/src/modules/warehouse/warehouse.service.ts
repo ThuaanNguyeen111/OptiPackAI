@@ -261,6 +261,21 @@ export interface PickingListItem extends PickableItem {
   other_bins: { bin_location_id: string; bin_code: string; quantity_on_hand: number; oldest_lot: PickingLot | null }[]; // K3 — 1 SKU nhiều ô
   /** 15/10/2026 — lô cũ nhất còn hàng ở ô chính (FIFO theo ngày nhập); null = chưa có lô/chưa gán. */
   oldest_lot: PickingLot | null;
+  /**
+   * 21/12/2026 — số còn phải lấy chia theo ô, đúng thứ tự nên đi (khu lấy hàng trước, rồi khu dự trữ,
+   * lô cũ trước). VD cần 25, ô chính có 20 → [{ô chính, 20}, {ô dự trữ, 5}]. Rỗng khi đã lấy đủ.
+   */
+  pick_plan: PickPlanStep[];
+  /** 21/12/2026 — phần còn phải lấy mà các ô trong kho không đủ (0 = đủ). */
+  pick_plan_shortfall: number;
+}
+
+export interface PickPlanStep {
+  bin_location_id: string;
+  bin_code: string;
+  zone_type: 'pick' | 'reserve';
+  quantity: number;
+  quantity_on_hand: number;
 }
 
 /**
@@ -1117,8 +1132,26 @@ export class WarehouseService {
         ? binMap.get(assignment.bin_location_id.toString())
         : undefined;
       const zone = bin ? zoneMap.get(bin.zone_id.toString()) : undefined;
+      // 21/12/2026 — chia số còn phải lấy theo thứ tự ô đã sắp (khu lấy hàng → dự trữ, lô cũ trước).
+      let need = Math.max(0, item.quantity - item.picked_quantity);
+      const pickPlan: PickPlanStep[] = [];
+      for (const c of candidates) {
+        if (need <= 0) break;
+        if (c.quantity_on_hand <= 0) continue;
+        const qty = Math.min(need, c.quantity_on_hand);
+        pickPlan.push({
+          bin_location_id: c.bin_location_id.toString(),
+          bin_code: binMap.get(c.bin_location_id.toString())?.bin_code ?? '?',
+          zone_type: inReserve(c) === 1 ? 'reserve' : 'pick',
+          quantity: qty,
+          quantity_on_hand: c.quantity_on_hand,
+        });
+        need -= qty;
+      }
       return {
         ...item,
+        pick_plan: pickPlan,
+        pick_plan_shortfall: need,
         zone_code: zone?.zone_code ?? 'ZZZ', // xếp cuối nếu chưa gán — 'ZZZ' sort sau mọi zone_code thật (thường 1-2 ký tự)
         bin_code: bin?.bin_code ?? 'CHƯA GÁN VỊ TRÍ',
         pick_sequence: bin?.pick_sequence ?? null,

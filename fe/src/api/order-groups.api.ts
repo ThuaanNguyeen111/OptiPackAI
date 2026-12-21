@@ -262,6 +262,9 @@ export async function pickOrderGroupItem(
     sku,
     decrementedBy: pickNumber(row?.decrementedBy, row?.decremented_by),
     remainingStock: pickNumber(row?.remainingStock, row?.remaining_stock),
+    // 21/12/2026 — BE cũ / lần gửi lại không có 2 field này: coi như trừ đủ.
+    requestedQuantity: pickNumber(row?.requestedQuantity, input.scanned_quantity),
+    shortBy: pickNumber(row?.shortBy, 0),
   }
 }
 
