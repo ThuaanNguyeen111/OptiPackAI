@@ -49,8 +49,8 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
     const failed = screen.getAllByText((_, el) => el?.tagName === 'LI' && el.getAttribute('aria-current') === 'step')
     expect(failed).toHaveLength(1)
     expect(failed[0]?.textContent).toContain('B3DAM')
-    // Chỉ cách có tọa độ mới có nút Xem 3D.
-    expect(screen.getAllByRole('button', { name: 'Xem 3D' })).toHaveLength(2)
+    // Chỉ cách có tọa độ mới có nút xem sơ đồ.
+    expect(screen.getAllByRole('button', { name: 'Xem sơ đồ' })).toHaveLength(2)
   })
 
   it('danh sách dài thu gọn: giữ đầu, quanh bước sai, cuối; bấm mở đủ', () => {
@@ -63,20 +63,12 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
     expect(screen.getByText('B5')).toBeTruthy()
   })
 
-  it('hình phối cảnh theo tầng: mở sẵn tầng có bước sai, bấm đổi tầng', () => {
-    render(<AlternativesList data={{ ...data, rows: [data.rows[1]!] }} />)
-    expect(screen.getByRole('img', { name: /tầng 2\/2/ })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Tầng dưới' }))
-    expect(screen.getByRole('img', { name: /tầng 1\/2/ })).toBeTruthy()
-    expect((screen.getByRole('button', { name: 'Tầng dưới' }) as HTMLButtonElement).disabled).toBe(true)
-  })
-
   it('bấm Xem 3D gọi đúng cách xếp', () => {
     const onSelect = vi.fn()
     render(<AlternativesList data={data} select={{ selected: data.rows[0]!, onSelect }} />)
     // Cách đang xem trên khung 3D hiện "Đang xem", các cách khác "Xem 3D".
     expect(screen.getByRole('button', { name: 'Đang xem' }).getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(screen.getByRole('button', { name: 'Xem 3D' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Xem sơ đồ' }))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ kind: 'stack_on_fragile' }))
   })
 

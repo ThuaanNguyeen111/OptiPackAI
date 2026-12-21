@@ -16,12 +16,12 @@ type Controls = {
  * Đưa camera tới vùng của bước hiện tại, theo tỉ lệ khung thật nên khung hẹp vẫn thấy trọn.
  * Người dùng kéo xoay thì nhường lại ngay; sang bước khác mới chỉnh tiếp.
  */
-export function StepCamera({ focus, resetKey, quarter = 0 }: { focus: CameraFocus; resetKey: number; quarter?: number }): null {
+export function StepCamera({ focus, resetKey }: { focus: CameraFocus; resetKey: number }): null {
   const camera = useThree((state) => state.camera)
   const controls = useThree((state) => state.controls) as unknown as Controls | null
   const width = useThree((state) => state.size.width)
   const height = useThree((state) => state.size.height)
-  const goal = useMemo(() => goalFor(focus, width / Math.max(height, 1), quarter), [focus, width, height, quarter])
+  const goal = useMemo(() => goalFor(focus, width / Math.max(height, 1)), [focus, width, height])
   const remaining = useRef(0)
   const snap = useRef(true)
 

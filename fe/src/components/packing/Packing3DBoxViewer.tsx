@@ -9,8 +9,6 @@ import {
   Pause,
   Play,
   RotateCcw,
-  RotateCcwSquare,
-  RotateCwSquare,
   ZoomIn,
 } from 'lucide-react'
 import { Button } from '../ui/Button'
@@ -29,9 +27,7 @@ import {
   sortedPlacements,
   stepLabel,
   actionNote,
-  placementToThree,
   sceneCorners,
-  type Vec3,
   MM,
   type SceneMode,
 } from '../../utils/packing-layout'
@@ -101,9 +97,6 @@ function ModeMessage({
   )
 }
 
-/* eslint-disable-next-line no-restricted-syntax -- màu vật liệu của cảnh 3D */
-const VIOLATION_TINT = '#dc2626'
-
 /** Nút nổi trên cảnh 3D. */
 const stageButton =
   'bg-stage-3d-control text-stage-3d-ink hover:bg-stage-3d-control-hover hover:text-stage-3d-ink focus-visible:outline-stage-3d-ink'
@@ -118,14 +111,9 @@ function ParcelGuidePlayer({
   stepIndex,
   onStepIndexChange,
   showCaption,
-  highlightKeys,
-  layered = false,
 }: {
   plan: PackingPlan
   parcel: PackingPlanParcel
-  highlightKeys?: string[]
-  /** AOFP-699 — thanh chọn tầng: dựng hàng tới tầng N, giấu các tầng phía trên. */
-  layered?: boolean
   autoRotate: boolean
   vi: boolean
   onOpenDetail?: () => void
@@ -150,16 +138,12 @@ function ParcelGuidePlayer({
     [orderIds],
   )
   const tintOf = useMemo(() => {
-    // AOFP-699 — món vi phạm luật ở cách xếp bị loại: tô đỏ để thấy ngay món nào sai.
-    if (highlightKeys?.length) {
-      return (p: PackingPlacement): string | undefined => (highlightKeys.includes(p.itemKey) ? VIOLATION_TINT : undefined)
-    }
     if (!shared) return undefined
     return (p: PackingPlacement): string | undefined => {
       const at = orderIds?.indexOf(p.orderId ?? parcel.orderId ?? '') ?? -1
       return at >= 0 ? orderColor(at) : undefined
     }
-  }, [shared, orderIds, parcel.orderId, highlightKeys])
+  }, [shared, orderIds, parcel.orderId])
   const [localIndex, setLocalIndex] = useState(0)
   // Có onStepIndexChange thì bước do ngoài giữ (đồng bộ với danh sách bước chữ).
   const index = Math.min(steps.length - 1, Math.max(0, onStepIndexChange ? (stepIndex ?? 0) : localIndex))
@@ -173,26 +157,6 @@ function ParcelGuidePlayer({
   )
   const [playing, setPlaying] = useState(false)
   const [viewKey, setViewKey] = useState(0)
-  // Góc nhìn 0–3: mỗi lần xoay thêm 90° quanh thùng để thấy đủ 4 phía.
-  const [quarter, setQuarter] = useState(0)
-  // Tầng = các món cùng độ cao đáy (làm tròn mm), đếm từ đáy.
-  const layers = useMemo(() => [...new Set(placements.map((p) => Math.round(p.z)))].sort((a, b) => a - b), [placements])
-  const lastPlace = steps.reduce((at, s, i) => (s.kind === 'place' ? i : at), -1)
-  const [layer, setLayer] = useState<number | null>(null)
-  // Bấm bước khác thì thôi xem theo tầng.
-  const viewingLayer = layered && layer != null && index === lastPlace ? layer : null
-  const hiddenKeys = useMemo(
-    () =>
-      viewingLayer == null
-        ? undefined
-        : new Set(placements.filter((p) => Math.round(p.z) > (layers[viewingLayer] ?? Infinity)).map((p) => p.itemKey)),
-    [viewingLayer, placements, layers],
-  )
-  const showLayer = (n: number | null): void => {
-    setPlaying(false)
-    setLayer(n)
-    if (n != null && lastPlace >= 0) setIndex(() => lastPlace)
-  }
 
   const last = steps.length - 1
   const current = steps[index]
@@ -216,19 +180,7 @@ function ParcelGuidePlayer({
   const span = Math.max(outer.lengthMm, outer.widthMm, outer.heightMm) * MM
   // AOFP-350: MỘT khung toàn cảnh (thùng/túi + khu chuẩn bị) cho mọi bước, bấm tiếp thì camera đứng yên.
   // Muốn nhìn gần thì người dùng tự kéo / dùng nút phóng to.
-  // Khung hình ôm cả món lòi ra ngoài lòng thùng (cách xếp sai luật ở AOFP-699) — món nằm trong thùng không đổi khung.
-  const focus = useMemo<CameraFocus>(
-    () => [
-      ...sceneCorners(outer, inner, mailer),
-      ...placements.flatMap((p) => {
-        const { size, center } = placementToThree(p, inner)
-        return [-1, 1].flatMap((sx) =>
-          [-1, 1].flatMap((sy) => [-1, 1].map((sz): Vec3 => [center[0] + (sx * size[0]) / 2, center[1] + (sy * size[1]) / 2, center[2] + (sz * size[2]) / 2])),
-        )
-      }),
-    ],
-    [outer, inner, mailer, placements],
-  )
+  const focus = useMemo<CameraFocus>(() => sceneCorners(outer, inner, mailer), [outer, inner, mailer])
   const reach = Math.max(...focus.flat().map(Math.abs)) * 2
   const placementOrder = placement && shared ? tintOf?.(placement) : undefined
   const placementOrderAt =
@@ -265,10 +217,9 @@ function ParcelGuidePlayer({
               slipColors={slipColors}
               materials={parcel.materials}
               modelUrls={modelUrls}
-              hiddenKeys={hiddenKeys}
             />
           </Suspense>
-          <StepCamera focus={focus} resetKey={viewKey} quarter={quarter} />
+          <StepCamera focus={focus} resetKey={viewKey} />
           <OrbitControls
             key={viewKey}
             makeDefault
@@ -295,35 +246,10 @@ function ParcelGuidePlayer({
           </Button>
         ) : null}
         <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          onClick={() => setQuarter((q) => q - 1)}
-          className={stageButton}
-          title={vi ? 'Xoay trái 90°' : 'Turn left 90°'}
-          aria-label={vi ? 'Xoay trái 90°' : 'Turn left 90°'}
-        >
-          <RotateCcwSquare />
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          onClick={() => setQuarter((q) => q + 1)}
-          className={stageButton}
-          title={vi ? 'Xoay phải 90°' : 'Turn right 90°'}
-          aria-label={vi ? 'Xoay phải 90°' : 'Turn right 90°'}
-        >
-          <RotateCwSquare />
-        </Button>
-        <Button
             variant="ghost"
             size="sm"
             iconOnly
-            onClick={() => {
-              setQuarter(0)
-              setViewKey((k) => k + 1)
-            }}
+            onClick={() => setViewKey((k) => k + 1)}
             className={stageButton}
             title={vi ? 'Đặt lại góc nhìn' : 'Reset view'}
             aria-label={vi ? 'Đặt lại góc nhìn' : 'Reset view'}
@@ -334,33 +260,6 @@ function ParcelGuidePlayer({
       </div>
 
       <div className="shrink-0 border-t border-line bg-surface">
-        {layered && layers.length > 1 && lastPlace >= 0 ? (
-          <div className="flex flex-wrap items-center gap-1 border-b border-line px-3 py-1.5" role="group" aria-label={vi ? 'Xem theo tầng' : 'View by layer'}>
-            <span className="mr-1 text-xs font-medium text-ink-muted">{vi ? 'Xếp tới tầng' : 'Up to layer'}</span>
-            {layers.map((_, n) => (
-              <Button
-                key={n}
-                variant={viewingLayer === n ? 'primary' : 'ghost'}
-                size="sm"
-                aria-pressed={viewingLayer === n}
-                aria-label={vi ? `Tới tầng ${String(n + 1)}` : `Up to layer ${String(n + 1)}`}
-                onClick={() => showLayer(n)}
-                className="h-6 min-w-6 px-1.5 text-xs tabular-nums"
-              >
-                {n + 1}
-              </Button>
-            ))}
-            <Button
-              variant={viewingLayer == null ? 'secondary' : 'ghost'}
-              size="sm"
-              aria-pressed={viewingLayer == null}
-              onClick={() => showLayer(null)}
-              className="h-6 px-1.5 text-xs"
-            >
-              {vi ? 'Theo bước' : 'By step'}
-            </Button>
-          </div>
-        ) : null}
         {/* Lời bước dài/ngắn khác nhau: giới hạn chiều cao + cuộn để thẻ không phình che cảnh 3D. */}
         {showCaption ? (
         // Cao CỐ ĐỊNH (chữ dài thì cuộn): dải này co giãn theo câu từng bước làm khung 3D đổi cỡ → camera tính lại, nhích zoom.
@@ -480,14 +379,8 @@ export function Packing3DBoxViewer({
   stepIndex,
   onStepIndexChange,
   showCaption = true,
-  highlightKeys,
-  layered,
 }: {
   plan: PackingPlan | null
-  /** AOFP-699 — thanh chọn tầng trên cảnh 3D. */
-  layered?: boolean
-  /** AOFP-699 — itemKey các món tô đỏ (món sai luật ở cách xếp bị loại). */
-  highlightKeys?: string[]
   /** Kiện đang xem; không truyền = kiện đầu tiên. */
   parcelNo?: number | null
   onParcelChange?: (parcelNo: number) => void
@@ -544,7 +437,7 @@ export function Packing3DBoxViewer({
       }
     >
       <div className="flex h-full flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface px-3 py-1.5">
+      <div className="flex shrink-0 items-center gap-3 border-b border-line bg-surface px-3 py-1.5">
         <p className="min-w-0 flex-1 truncate text-sm font-semibold text-ink" title={parcel ? `${label} — ${parcel.box.name}` : label}>
           {label}
           {sub ? <span className="ml-2 text-xs font-normal text-ink-muted">{sub}</span> : null}
@@ -591,8 +484,6 @@ export function Packing3DBoxViewer({
             stepIndex={stepIndex}
             onStepIndexChange={onStepIndexChange}
             showCaption={showCaption}
-            highlightKeys={highlightKeys}
-            layered={layered}
           />
         ) : (
           <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-stage-3d-ink">

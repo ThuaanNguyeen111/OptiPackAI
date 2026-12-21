@@ -1024,7 +1024,6 @@ export function PackingScene({
   slipColors,
   materials,
   modelUrls,
-  hiddenKeys,
 }: {
   boxCode: string
   innerMm: PackingMm
@@ -1043,8 +1042,6 @@ export function PackingScene({
   materials?: { name: string; quantity: number; code?: string | null }[]
   /** 27/11/2026 — mô hình 3D Admin gắn cho thùng / túi / vật liệu chống sốc (trang Vật liệu đóng gói). */
   modelUrls?: PackagingModelUrls
-  /** AOFP-699 — món ẩn đi (xem theo tầng: giấu các tầng phía trên). */
-  hiddenKeys?: ReadonlySet<string>
 }): ReactNode {
   const counts = useMemo(() => materialCounts(materials), [materials])
   const looks = useMaterialLooks()
@@ -1115,7 +1112,7 @@ export function PackingScene({
           <PackingSlips colors={slipColors} inner={inner} top={stackTop} animate={current?.kind === 'slip'} index={index} />
         ) : null}
         {placements.map((placement, item) => {
-          const role = itemsHidden || hiddenKeys?.has(placement.itemKey) ? 'hidden' : itemRole(steps, index, item)
+          const role = itemsHidden ? 'hidden' : itemRole(steps, index, item)
           return (
             <PlacedItem
               key={placement.itemKey}

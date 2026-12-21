@@ -25,14 +25,4 @@ describe('goalFor — khung toàn cảnh chứa đủ thùng, nắp mở và khu
       }
     }
   })
-
-  it('AOFP-699: xoay 90° quanh thùng — 4 góc nhìn, góc 4 quay về góc đầu', () => {
-    const box: [number, number, number][] = [[-0.2, 0, -0.1], [0.2, 0, -0.1], [-0.2, 0.15, 0.1], [0.2, 0.15, 0.1]]
-    const [a, b, c, d] = [0, 1, 2, 4].map((q) => goalFor(box, 1.5, q).position)
-    // Mỗi góc đứng ở một phía khác nhau của thùng (dấu x, z đổi lần lượt).
-    expect([Math.sign(a!.x), Math.sign(a!.z)]).toEqual([1, 1])
-    expect([Math.sign(b!.x), Math.sign(b!.z)]).toEqual([1, -1])
-    expect([Math.sign(c!.x), Math.sign(c!.z)]).toEqual([-1, -1])
-    expect(d!.distanceTo(a!)).toBeCloseTo(0, 5)
-  })
 })

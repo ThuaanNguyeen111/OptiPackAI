@@ -1,16 +1,11 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Box, CircleCheck, CircleMinus, CircleX, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { getArrangementAlternatives } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
-import { packStepsForParcel } from '../../utils/packing-layout'
-import { packOptionsFor } from '../../utils/packing-materials'
-import type { ArrangementAlternative, ArrangementAlternatives, ArrangementVerdict, PackingPlan } from '../../types/packing-plan'
+import type { ArrangementAlternative, ArrangementAlternatives, ArrangementVerdict } from '../../types/packing-plan'
+import { IsoStackView } from './IsoStackView'
 import { Button } from '../ui/Button'
 import { PROOF_VERDICT } from './solver-trace'
-
-const Packing3DBoxViewer = lazy(() =>
-  import('./Packing3DBoxViewer').then((module) => ({ default: module.Packing3DBoxViewer })),
-)
 
 const VERDICT: Record<ArrangementVerdict, { label: string; Icon: typeof CircleX; tone: string }> = {
   chosen: { label: 'Tối ưu', Icon: ShieldCheck, tone: 'text-success' },
@@ -160,7 +155,7 @@ function AlternativeRow({ row, select }: { row: ArrangementAlternative; select?:
             onClick={() => select.onSelect(row)}
           >
             <Box className="size-4" aria-hidden />
-            {active ? 'Đang xem' : 'Xem 3D'}
+            {active ? 'Đang xem' : 'Xem sơ đồ'}
           </Button>
         )}
       </div>
@@ -210,19 +205,8 @@ function defaultViewRow(rows: ArrangementAlternative[]): ArrangementAlternative 
   return viewable.find((r) => r.verdict === 'invalid' && r.failedStep != null) ?? viewable[0] ?? null
 }
 
-/** Khung 3D dùng chung: phát lại cách đang xem, mở sẵn ở bước sai, tô đỏ món vi phạm. */
-function SharedViewer({ plan, parcelNo, row }: { plan: PackingPlan; parcelNo: number; row: ArrangementAlternative }) {
-  const view = useMemo(() => {
-    const parcel = plan.parcels.find((p) => p.parcelNo === parcelNo)
-    if (!parcel || !row.box) return null
-    const orderOf = new Map((parcel.placements ?? []).map((p) => [p.itemKey, p.orderId]))
-    const alt = { ...parcel, box: row.box, fillRatio: row.fillRatio ?? undefined, fillHint: null, placements: row.placements.map((p) => ({ ...p, orderId: orderOf.get(p.itemKey) ?? parcel.orderId })) }
-    const { steps } = packStepsForParcel(alt, plan.itemProfiles, packOptionsFor(alt.materials))
-    const failedAt = row.failedStep != null ? steps.findIndex((s) => s.kind === 'place' && s.item === (row.failedStep ?? 0) - 1) : -1
-    return { plan: { ...plan, parcels: [alt] }, start: failedAt >= 0 ? failedAt : steps.length - 1 }
-  }, [plan, parcelNo, row])
-  const [index, setIndex] = useState<number | null>(null)
-  if (!view) return null
+/** Khung sơ đồ dùng chung: cách đang xem, kết luận, sơ đồ khối 3D mở sẵn ở tầng có bước sai. */
+function SharedViewer({ row }: { row: ArrangementAlternative }) {
   const v = VERDICT[row.verdict]
   return (
     <div className="min-w-0 space-y-2">
@@ -236,16 +220,7 @@ function SharedViewer({ plan, parcelNo, row }: { plan: PackingPlan; parcelNo: nu
           {row.failedStep != null ? ` ở bước ${String(row.failedStep)}` : ''} · {detail(row.reason)}
         </p>
       </div>
-      <Suspense fallback={<div className="h-[380px] animate-pulse rounded-lg bg-surface-alt" />}>
-        <Packing3DBoxViewer
-          plan={view.plan}
-          parcelNo={parcelNo}
-          stepIndex={index ?? view.start}
-          onStepIndexChange={setIndex}
-          highlightKeys={row.failedItemKeys}
-          layered
-        />
-      </Suspense>
+      <IsoStackView row={row} />
     </div>
   )
 }
@@ -255,13 +230,10 @@ export function ArrangementAlternativesCard({
   groupId,
   planKey,
   parcelNo,
-  plan,
 }: {
   groupId: string
   planKey: string
   parcelNo: number
-  /** Có kế hoạch thì có khung 3D chung: bấm cách nào xem cách đó. */
-  plan?: PackingPlan
 }) {
   const key = `${planKey}:${String(parcelNo)}`
   const [state, setState] = useState<{ key: string; data: ArrangementAlternatives | null; error: string | null } | null>(null)
@@ -286,7 +258,7 @@ export function ArrangementAlternativesCard({
   const current = state?.key === key ? state : null
   const rows = current?.data?.rows ?? []
   const viewing = picked?.key === key ? picked.row : defaultViewRow(rows)
-  const select: Select | undefined = plan ? { selected: viewing, onSelect: (row) => setPicked({ key, row }) } : undefined
+  const select: Select = { selected: viewing, onSelect: (row) => setPicked({ key, row }) }
   return (
     <section className="rounded-lg border border-line bg-surface p-4" aria-busy={current == null} aria-label="Cách xếp khác bị loại">
       {current == null ? (
@@ -304,9 +276,9 @@ export function ArrangementAlternativesCard({
       ) : (
         <div className="@container">
           <div className="grid grid-cols-[minmax(0,1fr)] gap-4 @3xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @3xl:items-start">
-            {plan && viewing && (
+            {viewing && (
               <div className="min-w-0 @3xl:sticky @3xl:top-4">
-                <SharedViewer key={`${key}:${String(rows.indexOf(viewing))}`} plan={plan} parcelNo={parcelNo} row={viewing} />
+                <SharedViewer key={`${key}:${String(rows.indexOf(viewing))}`} row={viewing} />
               </div>
             )}
             <AlternativesList data={current.data} select={select} />
