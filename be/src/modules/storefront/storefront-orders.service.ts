@@ -29,8 +29,8 @@ import { CheckoutDto } from './dto/storefront.dto';
 import { AurelleWebhookPublisher } from './aurelle-webhook.publisher';
 import { toOpenApiStatus } from './aurelle-open-api.mapper';
 import { STOREFRONT_RETURN_LABELS } from './aurelle-return-api';
-import { DEFAULT_STORE_CODE } from './store-context';
-import { InjectStoreCode } from './store-collections';
+import { DEFAULT_STORE_CODE, storeCodes } from './store-context';
+import { InjectStoreCode, storeModel } from './store-collections';
 import { nextPublicOrderId, type CounterCollection } from './storefront-counter.util';
 import { calculateOrderTotal } from './storefront-pricing';
 import { sellableQuantity } from './storefront-stock.util';
@@ -204,10 +204,16 @@ export class StorefrontOrdersService {
 
   /**
    * 21/12/2026 — số thứ tự đơn kế tiếp của web này (đếm mọi đơn đã có + 1), để trang Thanh toán điền sẵn
-   * SĐT / số nhà demo: đơn thứ N → 0377111111 + (N − 1), 47/(10 + N). Mọi máy ra cùng số; mỗi web đếm riêng.
+   * SĐT / số nhà demo: đơn thứ N → 0377111111 + (N − 1), 47/(10 + N), tên theo N.
+   * 21/12/2026 (16:16, Thuận chốt) — N cộng đơn của TẤT CẢ các shop (AURELLE + Chợ Phiên…) để 2 sàn luôn
+   * hiện cùng tên/SĐT/địa chỉ; đặt ở sàn nào cũng làm N tăng cho cả hai.
    */
   async nextOrderSequence(): Promise<{ sequence: number }> {
-    return { sequence: (await this.orderModel.countDocuments({})) + 1 };
+    const connection = this.orderModel.db;
+    const counts = await Promise.all(storeCodes().map((store) => store === this.store
+      ? this.orderModel.countDocuments({})
+      : storeModel<StorefrontOrderDocument>(connection, store, StorefrontOrder.name).countDocuments({})));
+    return { sequence: counts.reduce((sum, count) => sum + count, 0) + 1 };
   }
 
   async list(customerId: string) {

@@ -46,11 +46,11 @@ describe('21/12/2026 — giá dấu phẩy + điền sẵn demo', () => {
     expect(formatVnd(80000)).toBe('80,000₫')
     expect(formatThousands(1250000)).toBe('1,250,000')
   })
-  it('đơn thứ N: SĐT + (N − 1), số nhà 47/(10 + N), tên bắt đầu bằng Thuận', () => {
-    expect(demoCheckoutPrefill(1, () => 0)).toEqual({ recipientName: 'Thuận Minh', phone: '0377111111', street: '47/11 Nguyễn Văn Đậu Phường Bình Lợi Trung Quận Bình Thạnh' })
-    const second = demoCheckoutPrefill(2, () => 0.99)
-    expect(second.phone).toBe('0377111112')
-    expect(second.street.startsWith('47/12 ')).toBe(true)
-    expect(second.recipientName.startsWith('Thuận ')).toBe(true)
+  it('đơn thứ N: SĐT + (N − 1), số nhà 47/(10 + N), tên theo N — cùng N luôn ra cùng thông tin', () => {
+    expect(demoCheckoutPrefill(1)).toEqual({ recipientName: 'Thuận Minh', phone: '0377111111', street: '47/11 Nguyễn Văn Đậu Phường Bình Lợi Trung Quận Bình Thạnh' })
+    expect(demoCheckoutPrefill(2)).toEqual({ recipientName: 'Thuận Anh', phone: '0377111112', street: '47/12 Nguyễn Văn Đậu Phường Bình Lợi Trung Quận Bình Thạnh' })
+    expect(demoCheckoutPrefill(3).recipientName).toBe('Thuận Khoa')
+    expect(demoCheckoutPrefill(31).recipientName).toBe('Thuận Minh')
+    expect(demoCheckoutPrefill(5)).toEqual(demoCheckoutPrefill(5))
   })
 })
