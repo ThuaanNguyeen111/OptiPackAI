@@ -29,3 +29,30 @@ describe('toShipmentResponse — carrierParcels[].orderIds', () => {
     expect(response.carrierParcels[0]?.orderIds).toEqual([chophien.toString()]);
   });
 });
+
+//!=============================================
+// 21/12/2026 — Hàng đợi Giao hàng hiện sàn của từng vận đơn (nhóm gộp đa sàn có từ 2 sàn).
+//!=============================================
+describe('toShipmentResponse — platforms', () => {
+  const doc = {
+    _id: new Types.ObjectId(),
+    order_group_id: new Types.ObjectId(),
+    shipment_code: 'SHP-261221-9A730F',
+    carrier_parcels: [],
+  } as unknown as ShipmentDocument;
+
+  it('trả các sàn của nhóm lấy từ người nhận', () => {
+    const response = toShipmentResponse(doc, {
+      name: 'An',
+      phone: null,
+      address: null,
+      codAmountVnd: 0,
+      platforms: ['aurelle', 'chophien'],
+    });
+    expect(response.platforms).toEqual(['aurelle', 'chophien']);
+  });
+
+  it('không có thông tin người nhận thì để trống', () => {
+    expect(toShipmentResponse(doc).platforms).toEqual([]);
+  });
+});

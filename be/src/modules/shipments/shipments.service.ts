@@ -234,6 +234,8 @@ export interface ShipmentRecipient {
   address: string | null;
   /** Tổng tiền thu hộ các đơn COD của nhóm (0 = khách đã trả trước). */
   codAmountVnd: number;
+  /** Các sàn có đơn còn hiệu lực trong nhóm (nhóm gộp đa sàn có từ 2 sàn), theo thứ tự đơn về. */
+  platforms: string[];
 }
 
 @Injectable()
@@ -281,6 +283,7 @@ export class ShipmentsService {
       const known = out.get(key);
       if (known) {
         known.codAmountVnd += cod;
+        if (order.platform && !known.platforms.includes(order.platform)) known.platforms.push(order.platform);
         continue;
       }
       const r = order.recipient;
@@ -288,7 +291,7 @@ export class ShipmentsService {
         .map((part) => part?.trim())
         .filter((part): part is string => !!part)
         .join(', ');
-      out.set(key, { name: r.full_name, phone: r.phone || null, address: address || null, codAmountVnd: cod });
+      out.set(key, { name: r.full_name, phone: r.phone || null, address: address || null, codAmountVnd: cod, platforms: order.platform ? [order.platform] : [] });
     }
     return out;
   }
