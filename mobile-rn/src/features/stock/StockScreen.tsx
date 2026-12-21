@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Keyboard, Pressable, View } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, Keyboard, Pressable, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { ChevronRight, ScanLine } from 'lucide-react-native';
 import { ScanCamera } from '@/components/ScanCamera';
@@ -42,6 +42,9 @@ export function StockScreen() {
   return <StockOverviewScreen key={owner} />;
 }
 
+/** Đang mở màn kho: hỏi lại tồn chừng này một lần (như màn Lấy hàng). */
+export const STOCK_LIVE_MS = 3_000;
+
 function StockOverviewScreen() {
   const { hex } = useTheme();
   const [overview, setOverview] = useState<StockOverview | null>(null);
@@ -49,15 +52,18 @@ function StockOverviewScreen() {
   const [loading, setLoading] = useState(true);
   const request = useRef(0);
 
-  const load = useCallback(async () => {
+  /** `quiet`: lần tự cập nhật ngầm — không hiện vòng tải, lỗi mạng thì giữ số cũ. */
+  const load = useCallback(async (quiet = false) => {
     const id = ++request.current;
-    setLoading(true);
-    setError('');
+    if (!quiet) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const result = await stock.overview();
       if (request.current === id) setOverview(result);
     } catch (err) {
-      if (request.current === id) {
+      if (request.current === id && !quiet) {
         setOverview(null);
         setError(errorMessage(err));
       }
@@ -68,7 +74,9 @@ function StockOverviewScreen() {
 
   useFocusEffect(useCallback(() => {
     void load();
-    return () => { request.current++; };
+    // Tồn đổi theo lượt lấy/nhập trên web hay máy khác: tự hỏi lại khi đang mở màn.
+    const timer = setInterval(() => { if (AppState.currentState === 'active') void load(true); }, STOCK_LIVE_MS);
+    return () => { clearInterval(timer); request.current++; };
   }, [load]));
 
   if (overview) return <StockList key={overview.warehouse.id} overview={overview} refreshing={loading} refresh={load} />;
@@ -119,7 +127,7 @@ function StockList({ overview, refreshing, refresh }: { overview: StockOverview;
   }, [overview.items]);
 
   const hasFilter = mode === 'bins' && occupancy !== 'all';
-  const current = hasFilter && filtered?.overview === overview && filtered.occupancy === occupancy ? filtered : undefined;
+  const current = hasFilter && filtered?.occupancy === occupancy ? filtered : undefined;
   const loadingFilter = hasFilter && !current;
   const term = query.trim().toUpperCase();
   const visible: Entry[] = mode === 'bins'
