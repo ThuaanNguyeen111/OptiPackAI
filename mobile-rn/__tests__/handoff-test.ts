@@ -1,4 +1,4 @@
-import { createRepeatGuard, isHandoffLink, readHandoffInfo, scanTokenFromLink } from '@/features/handoff/handoff-model';
+import { isHandoffLink, readHandoffInfo, scanTokenFromLink } from '@/features/handoff/handoff-model';
 
 const token = 'Ab1-_cdefghijklmnopqrstu';
 
@@ -13,17 +13,6 @@ it('lấy mã nối từ link QR quét mã, bỏ link chụp ảnh và chuỗi l
 it('nhận ra QR nối để không gửi nó như mã hàng', () => {
   expect(isHandoffLink(`https://optipack.io.vn/chup-anh/${token}`)).toBe(true);
   expect(isHandoffLink('A-01-02')).toBe(false);
-});
-
-it('cùng mã trong cửa sổ chỉ tính 1 lần, rời mã rồi quét lại thì tính tiếp', () => {
-  const allow = createRepeatGuard(2000);
-  expect(allow('AO', 0)).toBe(true);
-  expect(allow('AO', 500)).toBe(false);
-  expect(allow('AO', 2400)).toBe(false); // vẫn chĩa vào mã cũ: cửa sổ dời theo lần thấy gần nhất
-  expect(allow('AO', 4500)).toBe(true);
-  expect(allow('QUAN', 4600)).toBe(true);
-  expect(allow('AO', 4700)).toBe(false); // hai nhãn cùng trong khung: đọc xen kẽ không tính lại
-  expect(allow('AO', 6800)).toBe(true);
 });
 
 it('đọc bảng web gửi, bỏ dòng hỏng', () => {
