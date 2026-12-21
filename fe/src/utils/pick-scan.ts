@@ -8,6 +8,8 @@ export type PickScanLine = {
   bin_code: string
   bin_location_id: string | null
   other_bins: { bin_location_id: string; bin_code: string; quantity_on_hand: number }[]
+  /** 21/12/2026 — kế hoạch lấy theo ô (khu lấy hàng → dự trữ): quét mã một ô trong kế hoạch cũng khớp. */
+  pick_plan?: { bin_location_id: string; bin_code: string; quantity_on_hand: number }[]
 }
 
 export type PickScanMatch =
@@ -30,6 +32,10 @@ export function matchPickScan(line: PickScanLine, scanned: string): PickScanMatc
   const other = line.other_bins.find((bin) => norm(bin.bin_code) === needle)
   if (other) {
     return { kind: 'other_bin', code: other.bin_code, binLocationId: other.bin_location_id, quantityOnHand: other.quantity_on_hand }
+  }
+  const planned = line.pick_plan?.find((step) => step.bin_location_id !== line.bin_location_id && norm(step.bin_code) === needle)
+  if (planned) {
+    return { kind: 'other_bin', code: planned.bin_code, binLocationId: planned.bin_location_id, quantityOnHand: planned.quantity_on_hand }
   }
   if (`${norm(line.bin_code)} ${norm(line.sku)}` === needle) {
     return { kind: 'bin', code: line.bin_code, binLocationId: line.bin_location_id }
