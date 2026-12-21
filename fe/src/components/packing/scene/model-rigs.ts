@@ -102,6 +102,7 @@ export function clipPhases(clip: AnimationClip | undefined): ClipPhases {
 
 const _inv = new Matrix4()
 const _rel = new Matrix4()
+const _vertex = new Vector3()
 
 /** Hộp bao các mesh đang hiện, trong hệ của `root` (bỏ mesh bị co về 0). */
 export function measureVisible(root: Object3D): Box3 {
@@ -118,6 +119,10 @@ export function measureVisible(root: Object3D): Box3 {
       obj.skeleton.update()
       obj.computeBoundingBox()
       local = (obj.boundingBox ?? new Box3()).clone()
+    } else if (obj.morphTargetInfluences?.length) {
+      // GLTFLoader nới hộp bao theo độ dời morph lớn nhất về mọi phía (túi chống bụi rộng 39 cm thành 71 cm): đo từng đỉnh.
+      local = new Box3()
+      for (let i = 0; i < obj.geometry.attributes.position.count; i++) local.expandByPoint(obj.getVertexPosition(i, _vertex))
     } else {
       if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox()
       local = (obj.geometry.boundingBox ?? new Box3()).clone()
