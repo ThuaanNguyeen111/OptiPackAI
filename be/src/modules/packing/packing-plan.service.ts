@@ -58,7 +58,9 @@ import {
   type SolvedParcel,
 } from './solver';
 import { cutBoxToLoad, summarizePlacements, uncutBox } from './solver/objective';
-import { applyBoxPreference } from './solver/box-preference';
+import { runSolveBucket } from './solver/solve-bucket.runner';
+import { stockForAlternatives, unitsOfSolved } from './solver/solve-bucket';
+import type { BoxComparison } from './solver/box-comparison';
 import { PRODUCT_CATEGORY_LABELS, PRODUCT_CATEGORY_VALUES } from '../../common/enums/product-category.enum';
 import {
   MAX_CP_SAT_CHECKS_STORED,
@@ -71,7 +73,7 @@ import {
 } from './schemas/packing-plan.schema';
 import { PACKING_ERROR_CODES } from './packing.errors';
 import { freshParcelSession, isLiveParcel, renumberParcels, type Plain } from './utils/parcels.util';
-import { describeSuggestion, suggestStock } from './utils/stock-suggestion.util';
+import { describeSuggestion } from './utils/stock-suggestion.util';
 import {
   bucketAllocations,
   orderIdsOf,
@@ -343,7 +345,10 @@ function comparisonOf(
   catalog: BoxSpec[],
   options: CompareBoxesOptions,
 ): PlanBoxComparison {
-  const c = compareBoxes(units, catalog, solved, options);
+  return toPlanComparison(compareBoxes(units, catalog, solved, options));
+}
+
+function toPlanComparison(c: BoxComparison): PlanBoxComparison {
   return {
     prefer: c.prefer,
     weights: { ...c.weights },
@@ -352,28 +357,6 @@ function comparisonOf(
     summary: c.summary,
     generated_at: new Date(),
   };
-}
-
-/** Món gốc của 1 kiện vừa giải, theo thứ tự đặt. */
-function unitsOfSolved(solved: SolvedParcel, byKey: ReadonlyMap<string, PackingUnit>): PackingUnit[] {
-  return solved.placements.map((q) => byKey.get(q.item_key)).filter((u): u is PackingUnit => u !== undefined);
-}
-
-/**
- * Tồn trống cho THÙNG THAY THẾ của kiện `index`: tồn đầu vào trừ các kiện KHÁC trong
- * cùng danh sách đang dùng mã đó (kiện này đổi thùng thì trả lại thùng của chính nó).
- */
-function stockForAlternatives(
-  stock: ReadonlyMap<string, number> | undefined,
-  parcels: readonly { box: { code: string } }[],
-  index: number,
-): Map<string, number> | undefined {
-  if (!stock) return undefined;
-  const left = new Map(stock);
-  parcels.forEach((p, i) => {
-    if (i !== index) left.set(p.box.code, (left.get(p.box.code) ?? 0) - 1);
-  });
-  return left;
 }
 
 function fragileKeysOf(units: PackingUnit[]): Set<string> {
@@ -700,20 +683,31 @@ export class PackingPlanService {
         const fragileKeys = new Set(units.filter((u) => u.is_fragile).map((u) => u.item_key));
         const stockForOrder = new Map(remaining);
         const solveOptions = { availability: stockForOrder, materials, excludeBoxCodes: exclude, prefer, charge, fee: mailerOptions.fee };
-        let result = solveWithMailers(units, boxes, solveOptions, mailerOptions);
         // AOFP-490 — luật ưu tiên thùng học từ góp ý nhân viên (Admin đã duyệt), cùng tập loại sản phẩm.
         const types = [...new Set(units.map((u) => u.product_category).filter((c): c is string => typeof c === 'string' && c !== ''))];
         const preference = await this.guideMemory?.boxPreferenceFor(types);
-        if (preference) {
-          const label = types.map((t) => (isProductCategory(t) ? PRODUCT_CATEGORY_LABELS[t] : t)).join(' + ');
-          const tried = applyBoxPreference(units, boxes, solveOptions, mailerOptions, result, { boxCode: preference.boxCode, label });
-          result = tried.note ? { ...tried.result, explanation: [...tried.result.explanation, tried.note] } : tried.result;
-        }
+        const label = types.map((t) => (isProductCategory(t) ? PRODUCT_CATEGORY_LABELS[t] : t)).join(' + ');
+        // AOFP-681 — giải + so sánh thùng + gợi ý kho chạy trong worker thread, không chặn API.
+        const { result, comparisons, suggestion } = await runSolveBucket({
+          units,
+          boxes,
+          solveOptions,
+          mailerOptions,
+          preference: preference ? { boxCode: preference.boxCode, label } : null,
+          compare: {
+            materials,
+            charge,
+            fee: mailerOptions.fee,
+            prefer,
+            excludeBoxCodes: exclude,
+            mailers: mailerOptions.mailers,
+            mailerFit: mailerOptions.fit,
+          },
+        });
         for (const p of result.parcels) remaining.set(p.box.code, (remaining.get(p.box.code) ?? 0) - 1);
         const [head] = bucket;
         if (!head) continue;
         const parcelsOfOrder = new Map<string, number>();
-        const unitByKey = new Map(units.map((u) => [u.item_key, u]));
         for (const [index, p] of result.parcels.entries()) {
           // Đơn chủ = đơn sớm nhất (thứ tự bài) có hàng trong kiện.
           const owners = bucket.filter((a) => p.placements.some((q) => ownerByKey.get(q.item_key) === a));
@@ -729,16 +723,7 @@ export class PackingPlanService {
                     return owner ? new Types.ObjectId(owner.order_id) : null;
                   }
                 : undefined,
-            }, comparisonOf(p, unitsOfSolved(p, unitByKey), boxes, {
-              availability: stockForAlternatives(stockForOrder, result.parcels, index),
-              materials,
-              charge,
-              fee: mailerOptions.fee,
-              prefer,
-              excludeBoxCodes: exclude,
-              mailers: mailerOptions.mailers,
-              mailerFit: mailerOptions.fit,
-            })),
+            }, comparisons[index] ? toPlanComparison(comparisons[index]) : null),
           );
         }
 
@@ -748,14 +733,6 @@ export class PackingPlanService {
           result.open_candidates.length > 0 &&
           units.length <= (packer?.maxUnits ?? 0);
         const cpSat: CpSatState = !wantsCpSat ? 'skipped' : packer ? 'pending' : 'unavailable';
-        // Gợi ý kho thùng: chỉ khi kho thiếu thùng vừa hơn mới làm phương án xấu đi.
-        const suggestion = suggestStock(units, boxes, result, stockForOrder, {
-          materials,
-          excludeBoxCodes: exclude,
-          prefer,
-          charge,
-          fee: mailerOptions.fee,
-        });
         const explanation = [...result.explanation];
         if (suggestion) explanation.push(describeSuggestion(suggestion));
         // Audit 20/11/2026 (OPT-2): thùng tạo không nhập giá được lưu 0đ — báo để Admin nhập giá thật.
