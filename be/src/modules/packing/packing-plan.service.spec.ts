@@ -1070,6 +1070,31 @@ describe('PackingPlanService', () => {
         ).rejects.toMatchObject({ errorCode: 'PKG_BOX_OUT_OF_STOCK' });
       });
 
+      it('kiện gộp 2 đơn (mã món có tiền tố đơn sàn) → tách mỗi đơn 1 kiện được, trùng món giữa 2 dạng mã vẫn bị chặn', async () => {
+        const [a, b] = [new Types.ObjectId(), new Types.ObjectId()];
+        orderGroupsService.findOrderGroupById.mockImplementation(() => Promise.resolve({ ...group, platform: 'aurelle' }));
+        allocations = [
+          { order_id: a.toString(), platform_order_id: 'AUR-A', consolidation_key: 'k1', items: [tee(1)] },
+          { order_id: b.toString(), platform_order_id: 'AUR-B', consolidation_key: 'k1', items: [tee(1)] },
+        ];
+        const rejected = await rejectedPlan();
+        expect(rejected.parcels).toHaveLength(1);
+        const parcels = [
+          { order_id: a.toString(), box_code: 'BOX-L', item_keys: ['AUR-A/TEE#1'] },
+          { order_id: b.toString(), box_code: 'BOX-L', item_keys: ['AUR-B/TEE#1'] },
+        ];
+        await expect(
+          service.manualPack(
+            groupId,
+            { expected_version: rejected.version, parcels: [...parcels, { order_id: a.toString(), box_code: 'BOX-L', item_keys: ['TEE#1'] }], note: 'trùng' },
+            userId,
+          ),
+        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.MANUAL_PACK_INVALID });
+        const created = await service.manualPack(groupId, { expected_version: rejected.version, parcels, note: 'tách đơn' }, userId);
+        expect(created.parcels).toHaveLength(2);
+        expect(created.parcels.flatMap((p) => p.placements.map((q) => q.item_key)).sort()).toEqual(['AUR-A/TEE#1', 'AUR-B/TEE#1']);
+      });
+
       it('version cũ → xung đột', async () => {
         const rejected = await rejectedPlan();
         await expect(

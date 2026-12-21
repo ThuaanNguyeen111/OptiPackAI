@@ -15,6 +15,7 @@ import { PACKING_REASON_LABELS, type PackingPlan, type RejectReason } from '../.
 import {
   initialManualDraft,
   manualDraftProblem,
+  unitIndexOf,
   unitsOfPlan,
   type ManualParcelDraft,
   type ManualUnit,
@@ -255,29 +256,47 @@ function ManualPackForm({
   const nextId = (): number => Math.max(0, ...parcels.map((p) => p.id)) + 1
 
   return (
-    <div className="space-y-3 rounded-lg border border-line bg-surface p-3 text-sm">
+    <div className="min-w-0 space-y-3 rounded-lg border border-line bg-surface p-3 text-sm">
       <p className="text-xs text-ink-muted">
         {t(
-          'Nhập kiện thật đã đóng: mỗi món nằm đúng 1 kiện của đơn mình. Kế hoạch đóng tay cần NGƯỜI KHÁC chấp nhận.',
-          'Enter the real parcels: each item in exactly one parcel of its order. Someone else must approve a manual plan.',
+          'Ghi lại kiện đóng thật: chọn thùng cho từng kiện và xếp mỗi món vào đúng 1 kiện của đơn mình.',
+          'Record the real parcels: pick a box for each parcel and put every item in exactly one parcel of its order.',
         )}
       </p>
       {orders.map((order) => {
         const mine = parcels.filter((p) => p.orderId === order.orderId)
         const items = units.filter((u) => u.orderId === order.orderId)
         return (
-          <fieldset key={order.orderId} className="space-y-2 rounded-lg border border-line p-2">
+          <fieldset key={order.orderId} className="min-w-0 space-y-3 rounded-lg border border-line p-3">
             <legend className="px-1 text-xs font-semibold text-ink">
               {t('Đơn', 'Order')} {orders.indexOf(order) + 1}
               {order.recipientName ? ` · ${order.recipientName}` : ''}
             </legend>
+            {mine.length === 0 ? (
+              <p className="text-xs text-warning">
+                {t('Đơn này chưa có kiện. Thêm kiện rồi xếp món vào.', 'This order has no parcel yet. Add one, then assign its items.')}
+              </p>
+            ) : null}
             {mine.map((p, index) => (
-              <div key={p.id} className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-medium">{t('Kiện', 'Parcel')} {index + 1}/{mine.length}</span>
+              <div key={p.id} className="min-w-0 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-ink">{t('Kiện', 'Parcel')} {index + 1}/{mine.length}</span>
+                  <Button
+                    variant="link"
+                    size="sm"
+                    className="text-xs text-danger"
+                    onClick={() => {
+                      setParcels((all) => all.filter((x) => x.id !== p.id))
+                      setAssign((a) => Object.fromEntries(Object.entries(a).filter(([, v]) => v !== p.id)))
+                    }}
+                  >
+                    {t('Xoá kiện', 'Remove')}
+                  </Button>
+                </div>
                 <Select
                   aria-label={t(`Thùng kiện ${String(index + 1)}`, `Box of parcel ${String(index + 1)}`)}
                   controlSize="sm"
-                  wrapperClassName="w-72"
+                  wrapperClassName="w-full min-w-0"
                   placeholder={t('— Chọn thùng —', '— Pick a box —')}
                   value={p.boxCode}
                   onChange={(next) => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: next } : x)))}
@@ -290,17 +309,6 @@ function ManualPackForm({
                     })),
                   ]}
                 />
-                <Button
-                  variant="link"
-                  size="sm"
-                  className="text-xs text-danger"
-                  onClick={() => {
-                    setParcels((all) => all.filter((x) => x.id !== p.id))
-                    setAssign((a) => Object.fromEntries(Object.entries(a).filter(([, v]) => v !== p.id)))
-                  }}
-                >
-                  {t('Xoá kiện', 'Remove')}
-                </Button>
               </div>
             ))}
             <Button
@@ -311,32 +319,51 @@ function ManualPackForm({
             >
               {t('+ Thêm kiện cho đơn này', '+ Add parcel for this order')}
             </Button>
-            <ul className="space-y-1">
-              {items.map((u) => (
-                <li key={u.itemKey} className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs">{u.itemKey}</span>
-                  <Select
-                    aria-label={t(`Kiện của món ${u.itemKey}`, `Parcel of ${u.itemKey}`)}
-                    controlSize="sm"
-                    wrapperClassName="w-40"
-                    placeholder={t('— Kiện —', '— Parcel —')}
-                    value={assign[u.itemKey] === undefined ? '' : String(assign[u.itemKey])}
-                    onChange={(next) => setAssign((a) => ({ ...a, [u.itemKey]: Number(next) }))}
-                    options={mine.map((p, index) => ({ value: String(p.id), label: `${t('Kiện', 'Parcel')} ${index + 1}/${mine.length}` }))}
-                  />
-                </li>
-              ))}
-            </ul>
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-ink-muted">{t('Món của đơn', 'Items in this order')}</p>
+              <ul className="divide-y divide-line rounded-md border border-line">
+                {items.map((u) => {
+                  const unitNo = unitIndexOf(u.itemKey)
+                  return (
+                    <li key={u.itemKey} className="flex min-w-0 items-center gap-2 px-2 py-1.5">
+                      <span className="min-w-0 flex-1 break-all text-xs text-ink" title={u.itemKey}>
+                        {u.sku}
+                        {unitNo ? <span className="text-ink-muted"> · {t('món', 'unit')} {unitNo}</span> : null}
+                      </span>
+                      {mine.length === 0 ? (
+                        <span className="shrink-0 text-xs text-ink-muted">{t('Chưa có kiện', 'No parcel')}</span>
+                      ) : (
+                        <Select
+                          aria-label={t(`Kiện của món ${u.itemKey}`, `Parcel of ${u.itemKey}`)}
+                          controlSize="sm"
+                          wrapperClassName="w-28 shrink-0"
+                          placeholder={t('— Kiện —', '— Parcel —')}
+                          value={assign[u.itemKey] === undefined ? '' : String(assign[u.itemKey])}
+                          onChange={(next) => setAssign((a) => ({ ...a, [u.itemKey]: Number(next) }))}
+                          options={mine.map((p, index) => ({ value: String(p.id), label: `${t('Kiện', 'Parcel')} ${index + 1}/${mine.length}` }))}
+                        />
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
           </fieldset>
         )
       })}
       <Input
         controlSize="sm"
+        label={t('Lý do đóng thủ công', 'Manual packing reason')}
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        placeholder={t('Vì sao đóng thủ công (bắt buộc)', 'Why pack manually (required)')}
-        aria-label={t('Lý do đóng thủ công', 'Manual packing reason')}
+        placeholder={t('Ví dụ: thùng đề xuất bị móp, dùng thùng lớn hơn', 'E.g. the suggested box was dented, used a bigger one')}
       />
+      <p className="text-xs text-ink-muted">
+        {t(
+          'Lưu xong, nhóm về «Chờ chấp nhận kế hoạch». Một người khác phải chấp nhận thì mới đóng gói được.',
+          'After saving, the group returns to pending approval. Someone else must accept it before packing.',
+        )}
+      </p>
       {problem ? <p className="text-xs text-danger">{problem}</p> : null}
       <Button
         disabled={busy}
