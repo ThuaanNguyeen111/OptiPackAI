@@ -56,7 +56,8 @@ const ALERT_ITEMS: (QueueItem & { tone: AlertTone; icon: LucideIcon })[] = [
   { key: 'expressOverdue', vi: 'Hỏa tốc quá hạn', en: 'Express overdue', to: '/app/order-groups?express=1', tone: 'danger', icon: Zap },
   { key: 'deliveryFailed', vi: 'Giao thất bại', en: 'Delivery failed', to: '/app/shipping', tone: 'danger', icon: Truck },
   { key: 'carrierBookingErrors', vi: 'Lỗi đặt vận đơn', en: 'Booking errors', to: '/app/shipping', tone: 'danger', icon: AlertTriangle },
-  { key: 'marketplaceWritebackFailed', vi: 'Ghi ngược sàn lỗi', en: 'Write-back failed', to: '/app/orders', tone: 'danger', icon: AlertTriangle },
+  // 21/12/2026 — mở trang Kết nối sàn (khung "Báo website lỗi" có nút Gửi lại); ai không vào được trang đó thì về Đơn hàng.
+  { key: 'marketplaceWritebackFailed', vi: 'Ghi ngược sàn lỗi', en: 'Write-back failed', to: '/app/admin/marketplace', tone: 'danger', icon: AlertTriangle },
   { key: 'expressDueSoon', vi: 'Hỏa tốc sắp hạn', en: 'Express due soon', to: '/app/order-groups?express=1', tone: 'warning', icon: Clock },
   { key: 'partialNeedsReview', vi: 'Thiếu hàng cần duyệt', en: 'Partial review', to: '/app/order-groups?status=partial_needs_review', tone: 'warning', icon: AlertTriangle },
   { key: 'plansWithHeldParcels', vi: 'Kiện lệch cân', en: 'Held parcels', to: '/app/packing', tone: 'warning', icon: Boxes },
@@ -218,6 +219,8 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
   const { session, features } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const canReport = canAccessPath(session?.role ?? UserRole.STORE_OWNER, '/app/analytics', features)
+  const alertTarget = (to: string): string =>
+    canAccessPath(session?.role ?? UserRole.STORE_OWNER, to, features) ? to : '/app/orders'
   const onReport = reportOnly || (canReport && searchParams.get('tab') === 'report')
   const today = vnTodayKey()
 
@@ -401,7 +404,7 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                           variant="ghost"
                           key={item.key}
                           data-tone={item.tone}
-                          onClick={() => navigate(item.to)}
+                          onClick={() => navigate(alertTarget(item.to))}
                           className="h-auto dash-alert"
                         >
                           <Icon className="dash-alert-icon h-5 w-5" strokeWidth={2} aria-hidden />
