@@ -14,7 +14,9 @@ function proofSentences(proof: ProofLabel | undefined, cpSat: string | undefined
       ? 'Đã chứng minh là tốt nhất: mọi bộ thùng có thể cho kết quả tốt hơn đều bị loại chỉ bằng phép đo (thể tích, cân, kích thước) — đúng với mọi cách xếp.'
       : proof === 'optimal_in_model'
         ? 'Đã chứng minh là tốt nhất theo luật kiểm của CP-SAT: không bộ thùng nào có thể tốt hơn mà xếp vừa hàng.'
-        : 'Chưa chứng minh được là tốt nhất: còn bộ thùng có thể tốt hơn mà máy chưa kiểm xong.'
+        : cpSat === 'done' && checks.length > 0
+          ? 'Chưa chứng minh được là tốt nhất: máy hết thời gian kiểm trước khi xét xong mọi bộ thùng có thể tốt hơn — bấm Tính lại để kiểm lại.'
+          : 'Chưa chứng minh được là tốt nhất: còn bộ thùng có thể tốt hơn mà máy chưa kiểm xong.'
   if (cpSat === 'pending') return [head, 'Máy đang kiểm thêm ở nền (công cụ CP-SAT của Google OR-Tools).']
   if (checks.length === 0) return [head]
   const infeasible = checks.filter((c) => c.status === 'infeasible').length
