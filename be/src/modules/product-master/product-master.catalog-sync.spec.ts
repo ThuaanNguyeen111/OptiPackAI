@@ -10,7 +10,7 @@ import { MarketplacePlatform } from '../marketplace-integration/enums/platform.e
 //!=============================================
 describe('ProductMasterService — đồng bộ catalog', () => {
   const shopMongoId = new Types.ObjectId();
-  let productMasterModel: { find: jest.Mock; bulkWrite: jest.Mock };
+  let productMasterModel: { find: jest.Mock; bulkWrite: jest.Mock; countDocuments: jest.Mock; updateMany: jest.Mock };
   let lazadaAdapter: { listProductsPage: jest.Mock };
   let marketplace: {
     getConnectedShop: jest.Mock;
@@ -50,6 +50,9 @@ describe('ProductMasterService — đồng bộ catalog', () => {
       bulkWrite: jest
         .fn()
         .mockResolvedValue({ upsertedCount: 1, modifiedCount: 0 }),
+      // 21/12/2026 — ẩn SKU sàn không còn sau lần quét toàn bộ.
+      countDocuments: jest.fn().mockResolvedValue(0),
+      updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
     };
     lazadaAdapter = { listProductsPage: jest.fn() };
     marketplace = {

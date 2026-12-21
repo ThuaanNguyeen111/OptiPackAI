@@ -131,6 +131,14 @@ export class ProductMaster {
   @Prop({ type: String, enum: ['active', 'inactive'], default: null })
   marketplace_status?: 'active' | 'inactive' | null;
 
+  /**
+   * 21/12/2026 — lần đồng bộ TOÀN BỘ catalog gần nhất không còn thấy SKU này trên sàn
+   * (Lazada / Tiki xoá hẳn sản phẩm thì GetProducts không trả nữa, khác AURELLE trả
+   * `inactive`). Khi đó `marketplace_status` = 'inactive'; sàn trả lại SKU thì về null.
+   */
+  @Prop({ type: Date, default: null })
+  missing_on_marketplace_at?: Date | null;
+
   @Prop({ type: Boolean, default: false })
   retired?: boolean;
 
