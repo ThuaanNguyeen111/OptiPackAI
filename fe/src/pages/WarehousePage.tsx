@@ -30,9 +30,11 @@ import { UserRole } from '../types/auth'
 import {
   PICK_LIVE_MS,
   PICKED_HOLD_MS,
+  applyServerBins,
   applyServerPicked,
   pickListRowClass,
   pickProgressLabel,
+  type ServerBinKeys,
 } from '../lib/pick-list-display'
 import { ReportDamagedDialog, type DamagedCandidate, type DamagedSubmit } from '../components/warehouse/ReportDamagedDialog'
 import { listReturns } from '../api/returns.api'
@@ -1127,16 +1129,48 @@ export function WarehousePage() {
     void request.then((items: Array<PackableItem | WarehousePickingListItem>) => {
       if (asked !== liveGen.current) return
       const server = new Map<string, number>()
+      // 21/12/2026 — ô chính + kế hoạch theo ô của máy chủ (chỉ danh sách theo kho mới có): quét ở app làm ô kệ hết
+      // hàng thì máy chủ đã chuyển sang ô kế / khu dự trữ — web phải theo, không chỉ cập nhật số đã lấy.
+      const serverBins = new Map<string, Pick<PickLine, ServerBinKeys>>()
       for (const item of items) {
         const groupId = (item as WarehousePickingListItem).order_group_id || selectedId
         if (typeof item.picked_quantity === 'number') server.set(`${groupId}|${item.sku}`, item.picked_quantity)
+        const w = item as WarehousePickingListItem
+        if (hasBinRoute && typeof w.bin_code === 'string' && Array.isArray(w.pick_plan)) {
+          serverBins.set(`${groupId}|${item.sku}`, {
+            bin_location_id: typeof w.bin_location_id === 'string' ? w.bin_location_id : null,
+            bin_code: w.bin_code,
+            zone_code: typeof w.zone_code === 'string' ? w.zone_code : '',
+            other_bins: Array.isArray(w.other_bins) ? w.other_bins : [],
+            oldest_lot: w.oldest_lot ?? null,
+            pick_plan: w.pick_plan,
+            pick_plan_shortfall: typeof w.pick_plan_shortfall === 'number' ? w.pick_plan_shortfall : 0,
+          })
+        }
       }
-      const { lines: nextLines, bumped } = applyServerPicked(lines, server)
+      const { lines: pickedLines, bumped } = applyServerPicked(lines, server)
+      const binned = applyServerBins(pickedLines, serverBins)
+      const nextLines = binned.moved.length === 0
+        ? binned.lines
+        : binned.lines.map((line) => {
+          if (!binned.moved.some((m) => m.line.key === line.key)) return line
+          const first = line.pick_plan[0]
+          return { ...line, remainingStock: first && first.bin_location_id === line.bin_location_id ? first.quantity_on_hand : null }
+        })
       if (nextLines === lines) return
       setLines(nextLines)
       persistLinesProgress(nextLines)
       if (bumped && bumped.line.key === activeLine?.key) {
         celebrate(bumped.line, bumped.count, bumped.line.bin_code, nextLines, true)
+      }
+      const movedActive = binned.moved.find((m) => m.line.key === activeLine?.key)
+      if (movedActive) {
+        const reserve = movedActive.line.pick_plan[0]?.zone_type === 'reserve'
+        showToast(
+          vi
+            ? `Ô ${movedActive.fromBin} đã hết hàng — lấy tiếp ở ô ${movedActive.line.bin_code}${reserve ? ' (khu dự trữ)' : ''}.`
+            : `Bin ${movedActive.fromBin} is empty — continue at bin ${movedActive.line.bin_code}${reserve ? ' (reserve zone)' : ''}.`,
+        )
       }
     }, () => {})
   }
