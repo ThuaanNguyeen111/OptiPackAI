@@ -22,16 +22,19 @@ const T = {
   parcels: { label: 'Số kiện', get: (r) => r.parcels ?? null, best: 'min', fmt: (n) => `${String(n)} kiện` },
   billable: { label: 'Cân tính cước', get: (r) => r.billableWeightG, best: 'min', fmt: (n) => formatGAsKg(n) },
   packaging: { label: 'Chi phí bao bì', get: (r) => r.packagingCostVnd, best: 'min', fmt: null },
-  fill: { label: 'Độ lấp đầy', get: (r) => r.fillRatio, best: 'max', fmt: (n) => `${String(Math.round(n * 100))}%` },
+  lowFill: { label: 'Số kiện đầy dưới 80%', get: (r) => r.lowFill ?? null, best: 'min', fmt: (n) => `${String(n)} kiện` },
+  cuts: { label: 'Số thùng cắt hạ', get: (r) => r.cuts ?? null, best: 'min', fmt: (n) => `${String(n)} thùng` },
+  // Làm tròn 3 số lẻ như bộ giải (objective.ts r3) để hai thùng ngang nhau không bị coi là khác.
+  fill: { label: 'Độ lấp đầy', get: (r) => (r.fillRatio == null ? null : Math.round(r.fillRatio * 1000) / 1000), best: 'max', fmt: (n) => `${String(Math.round(n * 100))}%` },
   folds: { label: 'Số món gập', get: (r) => r.folds, best: 'min', fmt: (n) => `${String(n)} món` },
 } satisfies Record<string, Tier>
 
 /** Thứ tự bậc khớp RANK_ORDER của BoxComparisonTable (`fewest_parcels`/`fullest` đã bỏ chi phí bao bì). */
 const TIERS: Record<SolvePreference, Tier[]> = {
-  fewest_parcels: [T.parcels, T.billable, T.folds],
+  fewest_parcels: [T.parcels, T.lowFill, T.cuts, T.billable, T.folds],
   cheapest: [T.billable, T.packaging, T.parcels, T.folds],
   lowest_total_vnd: [T.parcels, T.billable, T.packaging, T.folds],
-  fullest: [T.parcels, T.fill, T.billable, T.folds],
+  fullest: [T.parcels, T.lowFill, T.cuts, T.fill, T.billable, T.folds],
 }
 
 type TieNote = { label: string; value: string | null }
@@ -64,6 +67,8 @@ export function ladder(rows: BoxComparisonRow[], prefer: SolvePreference) {
     const bestValue = tier.best === 'min' ? Math.min(...values) : Math.max(...values)
     const kept = pool.filter((r) => tier.get(r) === bestValue)
     const dropped = pool.filter((r) => tier.get(r) !== bestValue)
+    // Thùng hạng 1 mà thua ở bậc này: một bậc không có số trên bảng đã quyết định trước; phần còn lại nói bằng rankReason.
+    if (dropped.some((r) => r.isChosen && r.rank === 1)) break
     if (dropped.length === 0) {
       pendingTies.push({ label: tier.label, value: tier.fmt ? tier.fmt(bestValue) : null })
       continue
@@ -180,6 +185,7 @@ export function BoxChoiceSteps({
           secondaryReasons={funnel.ladder.secondaryReasons}
           missingTieReason={funnel.ladder.missingTieReason}
           matches={funnel.ladder.chosenMatches}
+          tiers={TIERS[prefer].filter((t) => cmp?.rows.some((r) => t.get(r) != null))}
           prefer={prefer}
         />
       ) : null}
@@ -356,8 +362,11 @@ function Result({
   secondaryReasons,
   missingTieReason,
   matches,
+  tiers,
   prefer,
 }: {
+  /** Các bậc có số liệu trong bảng (kế hoạch cũ thiếu vài bậc). */
+  tiers: Tier[]
   prefer: SolvePreference
   row: BoxComparisonRow
   parcel: PackingPlanParcel
@@ -375,7 +384,7 @@ function Result({
     row.billableWeightG != null ? { label: 'Cân tính cước', value: formatGAsKg(row.billableWeightG) } : null,
   ].filter((x): x is { label: string; value: string } => x != null)
   const notes: { text: string; warn?: boolean }[] = [
-    ...secondaryReasons.map((s) => ({ text: `Các bậc chính hòa với ${s.boxCode}; xếp trên nhờ ${s.reason}.` })),
+    ...secondaryReasons.map((s) => ({ text: `Xếp trên ${s.boxCode} nhờ ${s.reason}.` })),
     ...(tied.length > 0 ? [{ text: `Hòa mọi bậc với ${tied.map((r) => r.boxCode).join(', ')} — chọn theo thứ tự danh mục.` }] : []),
     ...(missingTieReason.length > 0 ? [{ text: `Chưa lưu lý do phân định phụ với ${missingTieReason.map((r) => r.boxCode).join(', ')}.` }] : []),
     ...(!matches ? [{ text: 'Đã đổi tay, không phải lựa chọn của bộ giải.', warn: true }] : []),
@@ -400,7 +409,7 @@ function Result({
         )}
         <p className="mt-2.5 border-t border-line pt-2 text-xs text-ink-muted">
           Mục tiêu · <span className="font-semibold text-ink">{PREFER_LABEL[prefer]}</span>:{' '}
-          {TIERS[prefer].map((t, n) => `${String(n + 1)}. ${t.label}`).join(' → ')}. So từ bậc 1; bậc sau chỉ xét khi bậc trước hòa.
+          {tiers.map((t, n) => `${String(n + 1)}. ${t.label}`).join(' → ')}. So từ bậc 1; bậc sau chỉ xét khi bậc trước hòa.
         </p>
         {notes.length > 0 && (
           <ul className="mt-2.5 space-y-0.5 border-t border-line pt-2 text-xs">

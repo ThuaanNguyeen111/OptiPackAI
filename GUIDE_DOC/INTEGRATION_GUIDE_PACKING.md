@@ -211,6 +211,7 @@ interface BoxComparison {               // 🆕 05/11/2026 — "vì sao thùng n
     score: number;                       // 0–10, 1 chữ số thập phân; 0 khi eligible = false
     criteria: { billable: number; packaging: number; fill: number; handling: number } | null;  // điểm con 0–10
     billableWeightG: number | null; packagingCostVnd: number | null; fillRatio: number | null;
+    lowFill: number | null; cuts: number | null;   // 🆕 22/12: số kiện carton đầy dưới 80% / số thùng cắt hạ, 2 bậc xếp hạng ngay sau số kiện; null = kế hoạch cũ
     folds: number | null; estimatedWeightG: number | null;
     available: number | null;            // thùng trống còn lại (đã trừ các kiện khác)
     verdict: string;                     // câu kết luận của dòng — hiện nguyên văn
