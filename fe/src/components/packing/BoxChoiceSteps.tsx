@@ -4,7 +4,6 @@ import type { BoxComparisonRow, PackingPlan, PackingPlanParcel, SolvePreference 
 import { ArrangementAlternativesCard } from './ArrangementAlternativesCard'
 import { ChoiceExplanationCard } from './ChoiceExplanationCard'
 import { SearchEffort } from './SearchEffort'
-import { TechnicalDetails } from './TechnicalDetails'
 import { formatCompactCount, PREFER_LABEL, searchSteps, type TraceStep } from './solver-trace'
 import { formatCm, formatGAsKg, mmToCm } from '../../utils/units'
 import { Button } from '../ui/Button'
@@ -225,28 +224,19 @@ export function BoxChoiceSteps({
 
       <div className="space-y-1 border-t border-line pt-4">
         {isManual ? null : (
-          <Phase title="Chi tiết kỹ thuật" collapsible defaultOpen={false}>
-            <TechnicalDetails
-              proof={order?.proof}
-              cpSat={order?.cpSat}
-              cpSatChecks={order?.cpSatChecks}
-              cpSatChecked={order?.cpSatChecked}
-              brkga={order?.strategy === 'brkga'}
-            >
-              <h5 className="text-xs font-semibold text-ink-muted">Từng bước loại dần</h5>
-              {steps.length > 0 ? (
-                <RungList rungs={steps} />
-              ) : (
-                <Muted>
-                  Kế hoạch tính trước khi bộ giải lưu vết (hoặc đã xếp tay).{canRecompute ? ' Tính lại để xem từng bước.' : ''}
-                </Muted>
-              )}
-              {steps.length > 0 && !cmp ? (
-                <Muted>
-                  Kiện này chưa có bảng so sánh thùng (kế hoạch cũ).{canRecompute ? ' Tính lại kế hoạch để thấy lý do chọn.' : ''}
-                </Muted>
-              ) : null}
-            </TechnicalDetails>
+          <Phase title="Từng bước loại dần" collapsible defaultOpen={false}>
+            {steps.length > 0 ? (
+              <RungList rungs={steps} />
+            ) : (
+              <Muted>
+                Kế hoạch tính trước khi bộ giải lưu vết (hoặc đã xếp tay).{canRecompute ? ' Tính lại để xem từng bước.' : ''}
+              </Muted>
+            )}
+            {steps.length > 0 && !cmp ? (
+              <Muted>
+                Kiện này chưa có bảng so sánh thùng (kế hoạch cũ).{canRecompute ? ' Tính lại kế hoạch để thấy lý do chọn.' : ''}
+              </Muted>
+            ) : null}
           </Phase>
         )}
 
