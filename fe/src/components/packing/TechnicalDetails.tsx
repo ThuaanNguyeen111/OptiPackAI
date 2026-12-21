@@ -3,12 +3,18 @@ import type { CpSatCheck, ProofLabel } from '../../types/packing-plan'
 
 const seconds = (ms: number): string => (ms < 1000 ? `${String(ms)} ms` : `${(ms / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} giây`)
 
-/** Kết luận phần chứng minh bằng lời thường. "Tốt nhất" chỉ khi đã loại hết mọi bộ thùng có thể tốt hơn (optimal_global). */
+/**
+ * Kết luận phần chứng minh bằng lời thường, đúng nghĩa 3 nhãn (BE solver/types.ts):
+ * optimal_global = loại hết chỉ bằng phép đo; optimal_in_model = CP-SAT loại hết nhưng theo luật chồng chặt hơn
+ * (packer/feasibility.py); heuristic = chưa kiểm xong.
+ */
 function proofSentences(proof: ProofLabel | undefined, cpSat: string | undefined, checks: CpSatCheck[], checked: number | undefined): string[] {
   const head =
     proof === 'optimal_global'
-      ? 'Đã chứng minh là tốt nhất: mọi bộ thùng có thể cho kết quả tốt hơn đều đã bị loại.'
-      : 'Cách đang chọn hợp lệ, nhưng chưa chứng minh được là tốt nhất tuyệt đối — còn bộ thùng chưa loại hết.'
+      ? 'Đã chứng minh là tốt nhất: mọi bộ thùng có thể cho kết quả tốt hơn đều bị loại chỉ bằng phép đo (thể tích, cân, kích thước) — đúng với mọi cách xếp.'
+      : proof === 'optimal_in_model'
+        ? 'Đã chứng minh là tốt nhất theo luật kiểm của CP-SAT: không bộ thùng nào có thể tốt hơn mà xếp vừa hàng.'
+        : 'Chưa chứng minh được là tốt nhất: còn bộ thùng có thể tốt hơn mà máy chưa kiểm xong.'
   if (cpSat === 'pending') return [head, 'Máy đang kiểm thêm ở nền (công cụ CP-SAT của Google OR-Tools).']
   if (checks.length === 0) return [head]
   const infeasible = checks.filter((c) => c.status === 'infeasible').length
@@ -19,7 +25,15 @@ function proofSentences(proof: ProofLabel | undefined, cpSat: string | undefined
     feasible === 0
       ? `cả ${String(infeasible)} bộ đều không xếp vừa hàng`
       : `${String(infeasible)} bộ không xếp vừa, ${String(feasible)} bộ xếp vừa nhưng không hơn cách đang chọn`
-  return [head, `Để kiểm, máy dùng công cụ CP-SAT (Google OR-Tools) thử xếp hàng vào ${String(total)} bộ thùng có thể tốt hơn: ${result} (mất ${seconds(ms)}).`]
+  return [
+    head,
+    `Cách kiểm: máy dùng công cụ CP-SAT (Google OR-Tools) thử xếp hàng vào ${String(total)} bộ thùng có thể tốt hơn — ${result} (mất ${seconds(ms)}).`,
+    ...(proof === 'optimal_in_model'
+      ? [
+          'Vì sao không ghi «tuyệt đối»: để kiểm cho nhanh, CP-SAT dùng luật chồng chặt hơn lúc xếp thật một chút (mỗi món chỉ kê trên tối đa 2 món, tính tải đè đủ cả khối). Một cách xếp lỏng hơn luật đó về lý thuyết vẫn có thể vừa, nên kết luận chỉ đúng trong luật kiểm này.',
+        ]
+      : []),
+  ]
 }
 
 /** AOFP-699 — phần cho người hỏi sâu: trạng thái CP-SAT, BRKGA làm gì, từng bước loại dần. */

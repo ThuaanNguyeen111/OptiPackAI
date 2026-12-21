@@ -111,8 +111,9 @@ describe('Chi tiết kỹ thuật bằng lời — AOFP-699', () => {
         brkga
       />,
     )
-    expect(screen.getByText(/chưa chứng minh được là tốt nhất tuyệt đối/)).toBeTruthy()
-    expect(screen.getByText(/thử xếp hàng vào 9 bộ thùng có thể tốt hơn: cả 9 bộ đều không xếp vừa hàng \(mất 6 giây\)/)).toBeTruthy()
+    expect(screen.getByText(/Đã chứng minh là tốt nhất theo luật kiểm của CP-SAT/)).toBeTruthy()
+    expect(screen.getByText(/Vì sao không ghi «tuyệt đối»/)).toBeTruthy()
+    expect(screen.getByText(/thử xếp hàng vào 9 bộ thùng có thể tốt hơn — cả 9 bộ đều không xếp vừa hàng \(mất 6 giây\)/)).toBeTruthy()
     expect(screen.queryByText(/FEASIBLE|OPTIMAL/)).toBeNull()
   })
 })
