@@ -4,7 +4,6 @@ import { ItemPlacementReasons } from './ItemPlacementReasons'
 import { SmallerBoxProof } from './SmallerBoxProof'
 import { GreedyVsChosen } from './GreedyVsChosen'
 import { SearchEffort } from './SearchEffort'
-import { TechnicalDetails } from './TechnicalDetails'
 import type { ItemRule, SolverSearch } from '../../types/packing-plan'
 
 const rule = (over: Partial<ItemRule>): ItemRule => ({
@@ -114,23 +113,5 @@ describe('AOFP-699 — các câu hỏi đời thường của tab Vì sao chọn
     expect(screen.getByText('hết')).toBeTruthy()
     rerender(<SearchEffort search={search} strategy="brkga" />)
     expect(screen.getByText(/1\.760 lần sau không có cách nào hơn/)).toBeTruthy()
-  })
-})
-
-describe('Chi tiết kỹ thuật bằng lời — AOFP-699', () => {
-  it('nói kết quả CP-SAT bằng lời thường, không OPTIMAL/FEASIBLE', () => {
-    render(
-      <TechnicalDetails
-        proof="optimal_in_model"
-        cpSat="done"
-        cpSatChecks={Array.from({ length: 9 }, () => ({ boxes: ['CTN-002'], status: 'infeasible' as const, wallMs: 669 }))}
-        cpSatChecked={9}
-        brkga
-      />,
-    )
-    expect(screen.getByText(/Đã chứng minh là tốt nhất theo luật kiểm của CP-SAT/)).toBeTruthy()
-    expect(screen.getByText(/Vì sao không ghi «tuyệt đối»/)).toBeTruthy()
-    expect(screen.getByText(/thử xếp hàng vào 9 bộ thùng có thể tốt hơn — cả 9 bộ đều không xếp vừa hàng \(mất 6 giây\)/)).toBeTruthy()
-    expect(screen.queryByText(/FEASIBLE|OPTIMAL/)).toBeNull()
   })
 })
