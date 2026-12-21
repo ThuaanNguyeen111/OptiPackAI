@@ -1,7 +1,7 @@
 import { UserRole } from '@/features/auth/auth-models';
 import { nativeRouteFor } from '@/features/notifications/notification-nav';
 import { Outbox } from '@/features/picking/pick-outbox';
-import { returnActions, readReturnList } from '@/features/returns/returns-model';
+import { RETURN_TABS, followReturnTab, returnActions, readReturnList, tabForStatus } from '@/features/returns/returns-model';
 import { findShipment, looksLikeGroupCode, pickupSlots, readShipmentList, retryNeedsReason, shipmentActions, shippingStepFor } from '@/features/shipping/shipping-model';
 import type { PickGroup } from '@/features/picking/picking-model';
 import {
@@ -103,6 +103,15 @@ describe('Trả hàng', () => {
     expect(returnActions(slip({ status: 'awaiting_receipt' }), UserRole.ADMIN)).toEqual(['cancel', 'warehouse']);
     expect(returnActions(slip({ status: 'awaiting_receipt' }), UserRole.WAREHOUSE_STAFF)).toEqual(['warehouse']);
     expect(returnActions(slip({ status: 'closed', type: 'exchange', replacementStatus: 'failed' }), UserRole.STORE_OWNER)).toEqual(['replacement']);
+  });
+
+  it('có tab Hãng đang hoàn về; xử lý phiếu xong danh sách sang tab trạng thái mới (đọc một lần)', () => {
+    expect(RETURN_TABS.map((tab) => tab.value)).toContain('carrier_returning');
+    expect(tabForStatus('awaiting_receipt')).toBe('awaiting_receipt');
+    expect(tabForStatus('la_la')).toBe('all');
+    followReturnTab.set('rejected');
+    expect(followReturnTab.take()).toBe('rejected');
+    expect(followReturnTab.take()).toBeNull();
   });
 
   it('đọc { items, total } của GET /returns', () => {

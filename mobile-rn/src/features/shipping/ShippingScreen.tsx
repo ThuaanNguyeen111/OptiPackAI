@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ChevronRight, ExternalLink, ScanLine, Search, Truck } from 'lucide-react-native';
 import { ScanCamera } from '@/components/ScanCamera';
 import { Alert } from '@/components/ui/Alert';
@@ -24,7 +24,7 @@ import {
   type QueueTab,
   type Shipment,
 } from '@optipack/ops-core/shipments';
-import { findShipment, looksLikeGroupCode, shippingStepFor, type GroupShippingStep } from './shipping-model';
+import { bookingProblems, findShipment, looksLikeGroupCode, readShippingParams, shippingStepFor, type GroupShippingStep } from './shipping-model';
 import { shipping } from './shipping-repository';
 
 const TABS = SHIPMENT_TABS.map((tab) => ({ value: tab.id, label: tab.vi }));
@@ -56,7 +56,28 @@ export function ShippingScreen(): React.JSX.Element {
   const [scanning, setScanning] = useState(false);
   const [looking, setLooking] = useState(false);
   const [notice, setNotice] = useState('');
+  /** Mở từ ô «Lỗi đặt vận đơn» ở Tổng quan: chỉ hiện vận đơn đặt hãng lỗi. */
+  const [bookingOnly, setBookingOnly] = useState(false);
   const loadId = useRef(0);
+  const params = useLocalSearchParams<{ tab?: string; issue?: string }>();
+
+  // Áp tab/bộ lọc Tổng quan gửi sang một lần cho mỗi bộ tham số, rồi xoá tham số để lần chạm sau vẫn áp lại.
+  const applied = useRef('');
+  useEffect(() => {
+    const key = `${String(params.tab ?? '')}|${String(params.issue ?? '')}`;
+    const wanted = readShippingParams(params);
+    if (!wanted) {
+      applied.current = '';
+      return;
+    }
+    if (key === applied.current) return;
+    applied.current = key;
+    setRows(null); // màn đang được mở (focus) nên useFocusEffect sẽ tải lại
+    setTab(wanted.tab);
+    setBookingOnly(wanted.bookingOnly);
+    setQuery('');
+    router.setParams({ tab: undefined, issue: undefined });
+  }, [params]);
 
   const load = useCallback(async () => {
     const request = ++loadId.current;
@@ -127,20 +148,28 @@ export function ShippingScreen(): React.JSX.Element {
   const q = query.trim().toUpperCase();
   const groups = rows?.tab === 'packed' ? rows.groups.filter((group) => !q || group.code.toUpperCase().includes(q)) : [];
   const shipments = rows && rows.tab !== 'packed'
-    ? rows.shipments.filter((row) => !q || [row.shipmentCode, row.trackingCode, row.orderGroupCode].some((v) => (v ?? '').toUpperCase().includes(q)))
+    ? rows.shipments
+      .filter((row) => !bookingOnly || bookingProblems(row).length > 0)
+      .filter((row) => !q || [row.shipmentCode, row.trackingCode, row.orderGroupCode].some((v) => (v ?? '').toUpperCase().includes(q)))
     : [];
 
   const header = (
     <View className="gap-3">
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {notice ? <Alert tone="info">{notice}</Alert> : null}
+      {bookingOnly ? (
+        <Alert tone="danger" title="Vận đơn đặt hãng lỗi">
+          <Text>Bấm vào vận đơn để xem lý do và tạo lại ở hãng.</Text>
+          <Button variant="secondary" size="md" onPress={() => setBookingOnly(false)}>Xem cả tab Chờ hãng lấy</Button>
+        </Alert>
+      ) : null}
     </View>
   );
   const empty = loading ? <ListSkeleton /> : (
     <View className="items-center gap-3 px-8 py-14">
       <Truck size={40} color={hex['ui-ink-tertiary']} strokeWidth={1.75} />
       <Text className="text-center text-base text-ink-muted">
-        {error ? 'Kéo xuống để tải lại.' : q ? 'Không thấy mã này trong tab đang mở.' : EMPTY[tab]}
+        {error ? 'Kéo xuống để tải lại.' : q ? 'Không thấy mã này trong tab đang mở.' : bookingOnly ? 'Không còn vận đơn nào đặt hãng lỗi.' : EMPTY[tab]}
       </Text>
       {q ? <Button size="md" variant="secondary" loading={looking} onPress={() => void lookUp(query)}>Tìm mã nhóm hoặc mã trên nhãn</Button> : null}
     </View>
@@ -149,7 +178,7 @@ export function ShippingScreen(): React.JSX.Element {
   return (
     <View className="flex-1">
       <View className="gap-3 pb-1 pt-4">
-        <ScrollTabs value={tab} options={TABS} onChange={(value) => { setTab(value); setRows(null); }} />
+        <ScrollTabs value={tab} options={TABS} onChange={(value) => { setTab(value); setRows(null); setBookingOnly(false); }} />
         <View className="flex-row items-center gap-2 px-4">
           <View className="flex-1">
             <Input
@@ -248,6 +277,7 @@ function ShipmentRow({ shipment }: { shipment: Shipment }): React.JSX.Element {
   const sla = deliverySlaBadge(shipment.dueAt, shipment.isOverdue === true || isShipmentDeliveryOverdue(shipment), true);
   const status = SHIPMENT_STATUS_LABELS[shipment.status]?.vi ?? 'Khác';
   const parcels = shipment.carrierParcels?.length ?? 0;
+  const problems = bookingProblems(shipment);
   return (
     <Pressable accessibilityRole="button" onPress={() => openShipment(shipment.id)} className="active:opacity-70">
       <Card className="flex-row items-center gap-3 p-4">
@@ -260,7 +290,13 @@ function ShipmentRow({ shipment }: { shipment: Shipment }): React.JSX.Element {
             <Badge tone="ship">{status}</Badge>
             {sla && sla.tone !== 'ok' ? <Badge tone={sla.tone === 'overdue' ? 'danger' : 'warning'}>{sla.label}</Badge> : null}
             {shipment.carrierIncidentLabel ? <Badge tone="danger">{shipment.carrierIncidentLabel}</Badge> : null}
+            {problems.length > 0 ? <Badge tone="danger">Lỗi đặt vận đơn</Badge> : null}
           </View>
+          {problems.length > 0 ? (
+            <Text numberOfLines={3} className="text-sm text-danger">
+              {problems.length > 1 ? `${problems[0]} (và ${problems.length - 1} kiện khác)` : problems[0]}
+            </Text>
+          ) : null}
         </View>
         <ChevronRight size={20} color={hex['ui-ink-subtle']} />
       </Card>

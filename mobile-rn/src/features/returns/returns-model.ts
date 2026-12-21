@@ -5,6 +5,8 @@ import { mapReturnRequest, type ReturnRequest } from '@optipack/ops-core/returns
 /** Tab của danh sách phiếu trả (như web). `all` = không lọc. */
 export const RETURN_TABS = [
   { value: 'requested', label: 'Chờ duyệt' },
+  // Vận đơn giao thất bại hãng đang hoàn về (không phải phiếu RMA, không cần duyệt) — khớp web AOFP-674.
+  { value: 'carrier_returning', label: 'Hãng đang hoàn về' },
   { value: 'awaiting_receipt', label: 'Chờ hàng về' },
   { value: 'received', label: 'Kho đã nhận' },
   { value: 'closed', label: 'Đã đóng' },
@@ -13,6 +15,18 @@ export const RETURN_TABS = [
   { value: 'all', label: 'Tất cả' },
 ] as const;
 export type ReturnTab = (typeof RETURN_TABS)[number]['value'];
+
+/** Tab của một trạng thái phiếu (phiếu vừa duyệt/từ chối/hủy thì danh sách sang tab đó); trạng thái lạ thì Tất cả. */
+export function tabForStatus(status: string): ReturnTab {
+  return RETURN_TABS.find((tab) => tab.value === status)?.value ?? 'all';
+}
+
+/** Màn chi tiết vừa đổi trạng thái phiếu: lần sau danh sách hiện, nhảy sang tab này (đọc một lần). */
+let followTab: ReturnTab | null = null;
+export const followReturnTab = {
+  set(status: string): void { followTab = tabForStatus(status); },
+  take(): ReturnTab | null { const tab = followTab; followTab = null; return tab; },
+};
 
 export type ReturnAction = 'approve' | 'reject' | 'cancel' | 'replacement' | 'warehouse';
 

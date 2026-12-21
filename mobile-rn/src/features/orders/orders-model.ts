@@ -1,3 +1,4 @@
+import { platformName } from '@/lib/platforms';
 import { UserRole } from '@/features/auth/auth-models';
 import { ApiError } from '@/lib/api/api-error';
 import { sellerCanCancel, type MarketplaceOrderDetail, type MarketplaceOrderListItem } from '@optipack/ops-core/orders';
@@ -29,3 +30,18 @@ export function canCancelOrder(order: MarketplaceOrderDetail, role: UserRole): b
 }
 
 export const CANCEL_REASONS = ['Khách đổi ý', 'Hết hàng', 'Sai giá / sai thông tin'];
+
+/**
+ * Sàn của đơn; đơn thuộc nhóm gộp đa sàn thì ghi thêm sàn các đơn khác trong nhóm ("AURELLE + Chợ Phiên", khớp web AOFP-664/665).
+ * `others` = các đơn đang có trong tay (trang danh sách, hoặc đơn cùng nhóm ở màn chi tiết); đơn khác nhóm bị bỏ qua.
+ */
+export function orderPlatformsLabel(
+  order: { id: string; platform: string; consolidatedGroupId: string | null },
+  others: { id: string; platform: string; consolidatedGroupId: string | null }[],
+): string {
+  const own = order.platform.trim().toLowerCase();
+  const rest = order.consolidatedGroupId
+    ? others.filter((row) => row.id !== order.id && row.consolidatedGroupId === order.consolidatedGroupId).map((row) => row.platform.trim().toLowerCase())
+    : [];
+  return [...new Set([own, ...rest].filter(Boolean))].map(platformName).join(' + ');
+}

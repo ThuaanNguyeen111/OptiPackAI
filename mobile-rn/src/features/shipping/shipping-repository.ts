@@ -3,6 +3,7 @@ import { readGroup, type PickGroup } from '@/features/picking/picking-model';
 import { uploadProofPhotos } from '@/features/proof-photos/proof-photos';
 import { mapEvent, type QueueTab, type Shipment, type ShipmentEvent } from '@optipack/ops-core/shipments';
 import { mapGroupQuote, type ShippingGroupQuote } from '@optipack/ops-core/shipping-quote';
+import { readRecipients, type RecipientPreview } from '@optipack/ops-core/shipping-recipients';
 import { readList } from '@/lib/api/response';
 import { readShipment, readShipmentList } from './shipping-model';
 
@@ -34,6 +35,10 @@ export const shipping = {
   async findGroup(code: string): Promise<PickGroup | null> {
     const rows = readList(await api.get('/order-groups', { query: { q: code.trim(), limit: 5 } })).map(readGroup);
     return rows[0] ?? null;
+  },
+  /** Địa chỉ hệ thống sẽ gửi hãng cho từng đơn của nhóm. */
+  async recipients(groupId: string): Promise<RecipientPreview[]> {
+    return readRecipients(await api.get(`/shipping/recipients/${encodeURIComponent(groupId)}`));
   },
   async ofGroup(groupId: string): Promise<Shipment[]> {
     return readShipmentList(await api.get('/shipments', { query: { order_group_id: groupId, limit: 10 } }));

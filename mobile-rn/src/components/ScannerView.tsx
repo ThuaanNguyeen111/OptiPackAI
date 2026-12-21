@@ -6,11 +6,12 @@ import { StatusBar } from 'expo-status-bar';
 import { CameraOff, Flashlight, FlashlightOff, type LucideIcon } from 'lucide-react-native';
 import { Button } from '@/components/ui/Button';
 import { Text } from '@/components/ui/Text';
-import { createRepeatGuard } from '@/features/handoff/handoff-model';
 import { cn } from '@/lib/cn';
-import { insideFrame } from '@/lib/scan-frame';
+import { createSteadyGate, insideFrame } from '@/lib/scan-frame';
 
-const SAME_CODE_MS = 2000;
+/** Mã phải nằm yên trong khung chừng này mới nhận; mất dấu quá LOST_MS thì đếm lại (AOFP-680). */
+const HOLD_MS = 1000;
+const LOST_MS = 600;
 const ASIDE_MS = 1500;
 /** Chiều cao khung ngắm (khớp `h-28` / `h-64` bên dưới). */
 const FRAME_HEIGHT = { wide: 112, square: 256 };
@@ -43,7 +44,8 @@ const CORNERS = [
 ];
 
 /**
- * Camera quét liên tục, dùng chung cho mọi chỗ quét. Chĩa mãi vào một mã chỉ báo một lần.
+ * Camera quét liên tục, dùng chung cho mọi chỗ quét. Mã phải nằm yên trong khung ~1 giây mới nhận (lia qua thì bỏ),
+ * nhận xong nghỉ 1,5 giây, chĩa mãi vào một mã chỉ báo một lần — xem `createSteadyGate`.
  * Mã kệ/SKU nằm ngang nên khung ngắm dẹt; QR thì khung vuông.
  */
 /** Màu góc khung ngắm khi vừa đọc được mã. */
@@ -70,7 +72,20 @@ export function ScannerView({ onScan, paused = false, frameTone = null, square =
   const [permission, requestPermission] = useCameraPermissions();
   const [failed, setFailed] = useState(false);
   const [torch, setTorch] = useState(false);
-  const allow = useRef(createRepeatGuard(SAME_CODE_MS));
+  const gate = useRef(createSteadyGate({ holdMs: HOLD_MS, lostMs: LOST_MS, rearmMs: 1000, restMs: 1500 }));
+  // Đang giữ một mã: khung đổi màu + nhắc «Giữ yên…». Chỉ render lại khi bật/tắt, không theo từng khung hình.
+  const [holding, setHolding] = useState(false);
+  const holdingOn = useRef(false);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showHolding = (on: boolean) => {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = on ? setTimeout(() => showHolding(false), LOST_MS) : null;
+    if (holdingOn.current !== on) {
+      holdingOn.current = on;
+      setHolding(on);
+    }
+  };
+  useEffect(() => () => { if (holdTimer.current) clearTimeout(holdTimer.current); }, []);
   const [middle, setMiddle] = useState<number | null>(null);
   // Thấy mã nhưng nằm ngoài khung: số lần tăng để gia hạn lời nhắc.
   const [aside, setAside] = useState(0);
@@ -95,13 +110,22 @@ export function ScannerView({ onScan, paused = false, frameTone = null, square =
           onMountError={() => setFailed(true)}
           onBarcodeScanned={({ data, bounds }) => {
             const code = data.trim();
-            if (!code || paused) return;
-            if (!insideFrame(bounds, frame)) {
+            if (!code) return;
+            const inside = insideFrame(bounds, frame);
+            if (paused) {
+              // Vẫn báo cho cổng để mã vừa nhận còn đang chĩa không bị nhận lại khi chạy tiếp.
+              if (inside) gate.current.see(code, Date.now(), true);
+              showHolding(false);
+              return;
+            }
+            if (!inside) {
               setAside((count) => count + 1);
               return;
             }
             setAside(0);
-            if (allow.current(code, Date.now())) onScan(code);
+            const result = gate.current.see(code, Date.now());
+            showHolding(result === 'holding');
+            if (result === 'accept') onScan(code);
           }}
         />
       ) : null}
@@ -124,12 +148,17 @@ export function ScannerView({ onScan, paused = false, frameTone = null, square =
       >
         {ready ? (
           <View pointerEvents="none" className={cn('justify-center', square ? 'h-64 w-64' : 'h-28 w-full max-w-sm')}>
-            {aside > 0 ? (
+            {aside > 0 || (holding && !paused) ? (
               <Text accessibilityLiveRegion="polite" className="self-center rounded-md bg-black/60 px-3 py-2 text-center text-base font-medium text-white">
-                Đưa nhãn vào giữa khung
+                {aside > 0 ? 'Đưa nhãn vào giữa khung' : 'Giữ yên…'}
               </Text>
             ) : null}
-            {CORNERS.map((corner) => <View key={corner} className={cn('absolute h-8 w-8', frameTone ? FRAME_TONE[frameTone] : 'border-white', corner)} />)}
+            {CORNERS.map((corner) => (
+              <View
+                key={corner}
+                className={cn('absolute h-8 w-8', frameTone ? FRAME_TONE[frameTone] : holding && !paused ? FRAME_TONE.info : 'border-white', corner)}
+              />
+            ))}
           </View>
         ) : permission ? (
           <View className="items-center gap-3">

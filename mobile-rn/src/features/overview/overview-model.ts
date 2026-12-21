@@ -25,8 +25,8 @@ export type Tile = { key: QueueKey; label: string; path: string };
 export const URGENT_TILES: { danger: Tile[]; warning: Tile[] } = {
   danger: [
     { key: 'expressOverdue', label: 'Hỏa tốc quá hạn', path: '/app/order-groups' },
-    { key: 'deliveryFailed', label: 'Giao thất bại', path: '/app/shipping' },
-    { key: 'carrierBookingErrors', label: 'Lỗi đặt vận đơn', path: '/app/shipping' },
+    { key: 'deliveryFailed', label: 'Giao thất bại', path: '/app/shipping?tab=delivery_failed' },
+    { key: 'carrierBookingErrors', label: 'Lỗi đặt vận đơn', path: '/app/shipping?tab=awaiting_pickup&issue=booking' },
     { key: 'marketplaceWritebackFailed', label: 'Ghi ngược sàn lỗi', path: '/app/orders' },
   ],
   warning: [
@@ -48,11 +48,11 @@ export const STAGE_CARDS: { title: string; tone: 'pick' | 'pack' | 'ship' | 'ret
     { key: 'plansAwaitingPacking', label: 'Chờ đóng gói', path: '/app/packing' },
   ] },
   { title: 'Giao hàng', tone: 'ship', rows: [
-    { key: 'readyToShip', label: 'Chờ giao', path: '/app/shipping' },
-    { key: 'shipmentsInFlight', label: 'Đang giao', path: '/app/shipping' },
+    { key: 'readyToShip', label: 'Chờ giao', path: '/app/shipping?tab=packed' },
+    { key: 'shipmentsInFlight', label: 'Đang giao', path: '/app/shipping?tab=out_for_delivery' },
   ] },
   { title: 'Hoàn và hủy', tone: 'return', rows: [
-    { key: 'returningToWarehouse', label: 'Đang hoàn kho', path: '/app/shipping' },
+    { key: 'returningToWarehouse', label: 'Đang hoàn kho', path: '/app/shipping?tab=returning_to_warehouse' },
     { key: 'ordersAwaitingCancelConfirm', label: 'Chờ xác nhận hủy', path: '/app/orders' },
     { key: 'returnsToReview', label: 'Phiếu trả chờ duyệt', path: '/app/returns' },
     { key: 'returnsToReceive', label: 'Phiếu trả chờ nhận', path: '/app/returns' },

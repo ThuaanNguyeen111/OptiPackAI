@@ -11,10 +11,10 @@ import { Text } from '@/components/ui/Text';
 import { openWeb } from '@/features/web/web-store';
 import { errorMessage } from '@/lib/errors';
 import { formatVnd, formatWhen } from '@/lib/format';
-import { platformName } from '@/lib/platforms';
 import { useTheme } from '@/theme/theme';
 import { ORDER_STATUS_LABELS, displayOrderNumber, type MarketplaceOrderListItem } from '@optipack/ops-core/orders';
 import { orders } from './orders-repository';
+import { orderPlatformsLabel } from './orders-model';
 
 export const openOrder = (id: string) => router.push({ pathname: '/order/[id]', params: { id } });
 
@@ -108,13 +108,13 @@ export function OrdersScreen(): React.JSX.Element {
             <Button variant="ghost" size="md" onPress={() => openWeb('/app/orders')}>Đồng bộ, lọc theo shop: mở bản đầy đủ</Button>
           </View>
         )}
-        renderItem={({ item }) => <OrderRow order={item} />}
+        renderItem={({ item }) => <OrderRow order={item} platforms={orderPlatformsLabel(item, rows ?? [])} />}
       />
     </View>
   );
 }
 
-function OrderRow({ order }: { order: MarketplaceOrderListItem }): React.JSX.Element {
+function OrderRow({ order, platforms }: { order: MarketplaceOrderListItem; platforms: string }): React.JSX.Element {
   const { hex } = useTheme();
   return (
     <Pressable accessibilityRole="button" onPress={() => openOrder(order.id)} className="active:opacity-70">
@@ -125,7 +125,7 @@ function OrderRow({ order }: { order: MarketplaceOrderListItem }): React.JSX.Ele
             <Text className="font-medium tabular-nums">{formatVnd(order.totalAmount)}</Text>
           </View>
           <Text numberOfLines={1} className="text-ink-muted">
-            {[platformName(order.platform), order.recipientName, order.recipientCity, `${order.itemCount} SP`].filter(Boolean).join(' · ')}
+            {[platforms, order.recipientName, order.recipientCity, `${order.itemCount} SP`].filter(Boolean).join(' · ')}
           </Text>
           <View className="flex-row flex-wrap items-center gap-2">
             <Badge>{ORDER_STATUS_LABELS[order.status]?.vi ?? order.status}</Badge>

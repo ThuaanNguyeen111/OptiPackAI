@@ -14,7 +14,8 @@ import { errorMessage } from '@/lib/errors';
 import { cn } from '@/lib/cn';
 import { platformName } from '@/lib/platforms';
 import { useTheme } from '@/theme/theme';
-import { quoteUnavailableText } from '@optipack/ops-core/shipping-display';
+import { compactAddress, quoteUnavailableText } from '@optipack/ops-core/shipping-display';
+import { dedupeRecipients, type RecipientPreview } from '@optipack/ops-core/shipping-recipients';
 import type { ShippingGroupQuote, ShippingServiceQuote } from '@optipack/ops-core/shipping-quote';
 import { formatVnd } from './shipping-model';
 import { shipping } from './shipping-repository';
@@ -30,6 +31,8 @@ export function CreateShipmentScreen({ groupId }: { groupId: string }): React.JS
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  /** null = đang tải; lỗi thì để trống, không chặn tạo vận đơn. */
+  const [recipients, setRecipients] = useState<RecipientPreview[] | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -44,6 +47,8 @@ export function CreateShipmentScreen({ groupId }: { groupId: string }): React.JS
         setPicked(usable ? keyOf(usable) : null);
       })
       .catch((err: unknown) => { if (active) setError(errorMessage(err)); });
+    shipping.recipients(groupId)
+      .then((rows) => { if (active) setRecipients(rows); }, () => { if (active) setRecipients([]); });
     return () => { active = false; };
   }, [groupId, attempt]);
 
@@ -79,6 +84,7 @@ export function CreateShipmentScreen({ groupId }: { groupId: string }): React.JS
         <Text className="font-mono text-lg">{group.code}</Text>
         <Text className="text-ink-muted">{[platformName(group.platform), `${group.orderCount} đơn`].join(' · ')}</Text>
       </Card>
+      <DeliverTo recipients={recipients} />
       {error ? <Alert tone="danger">{error}</Alert> : null}
       <Text accessibilityRole="header" className="text-base font-semibold">Chọn hãng và dịch vụ</Text>
       <View accessibilityRole="radiogroup" className="gap-2">
@@ -119,5 +125,22 @@ export function CreateShipmentScreen({ groupId }: { groupId: string }): React.JS
       <Button loading={busy} disabled={!picked} onPress={() => void create()}>Tạo vận đơn & in nhãn</Button>
       <Button variant="ghost" size="md" onPress={() => openWeb('/app/shipping')}>Sửa địa chỉ, giao chung chuyến: mở bản đầy đủ</Button>
     </ScrollView>
+  );
+}
+
+/** Khớp web AOFP-656: người điều phối phải thấy kiện giao tới đâu trước khi tạo vận đơn (nhất là hỏa tốc). */
+function DeliverTo({ recipients }: { recipients: RecipientPreview[] | null }): React.JSX.Element | null {
+  if (recipients !== null && recipients.length === 0) return null;
+  return (
+    <Card className="gap-2 p-4">
+      <Text className="text-base font-semibold">Giao tới</Text>
+      {recipients === null ? <Text className="text-ink-muted">Đang tải địa chỉ giao…</Text> : dedupeRecipients(recipients).map((row) => (
+        <View key={row.orderId} className="gap-0.5 border-t border-line pt-2">
+          <Text>{compactAddress(row.street, row.wardName, row.provinceName) || row.address || 'Chưa có địa chỉ'}</Text>
+          <Text className="text-ink-muted">{[row.name, row.phone, row.isDemo ? 'Địa chỉ mô phỏng' : ''].filter(Boolean).join(' · ')}</Text>
+          {row.errorMessage ? <Alert tone="danger">{row.errorMessage}</Alert> : null}
+        </View>
+      ))}
+    </Card>
   );
 }

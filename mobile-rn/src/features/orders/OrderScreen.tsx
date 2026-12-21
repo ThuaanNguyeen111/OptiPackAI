@@ -13,9 +13,8 @@ import { useAuth } from '@/features/auth/auth-store';
 import { openWeb } from '@/features/web/web-store';
 import { errorMessage } from '@/lib/errors';
 import { formatVnd, formatWhen } from '@/lib/format';
-import { platformName } from '@/lib/platforms';
 import { ORDER_STATUS_LABELS, displayOrderNumber, type MarketplaceOrderDetail, type MarketplaceOrderListItem } from '@optipack/ops-core/orders';
-import { CANCEL_REASONS, canCancelOrder } from './orders-model';
+import { CANCEL_REASONS, canCancelOrder, orderPlatformsLabel } from './orders-model';
 import { orders } from './orders-repository';
 
 export function OrderScreen({ id }: { id: string }): React.JSX.Element {
@@ -80,7 +79,7 @@ export function OrderScreen({ id }: { id: string }): React.JSX.Element {
           <Badge>{ORDER_STATUS_LABELS[order.status]?.vi ?? order.status}</Badge>
           {order.deliveryOption === 'express' ? <Badge tone="warning">Hỏa tốc</Badge> : null}
         </View>
-        <Field label="Sàn" value={platformName(order.platform)} />
+        <Field label="Sàn" value={orderPlatformsLabel(order, siblings)} />
         <Field label="Nhóm đơn" value={order.consolidatedGroupCode ?? ''} mono />
         <Field label="Tổng" value={formatVnd(order.totalAmount)} />
         <Field label="Ghi nhận" value={formatWhen(order.createdAt)} />

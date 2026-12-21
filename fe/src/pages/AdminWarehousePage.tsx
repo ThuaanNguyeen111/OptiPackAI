@@ -2589,9 +2589,9 @@ function AssignTab({
           e.preventDefault()
           if (!suggestCategory.trim() || !api.selectedWarehouse) return
           void suggestBins(api.selectedWarehouse.id, {
-            category_code: suggestCategory.trim(),
-            size: suggestSize.trim() || undefined,
-            color_code: suggestColor.trim() || undefined,
+            category_code: suggestCategory.trim().toUpperCase(),
+            size: suggestSize.trim().toUpperCase() || undefined,
+            color_code: suggestColor.trim().toUpperCase() || undefined,
           })
             .then((rows) => {
               setSuggestions(
@@ -2610,17 +2610,17 @@ function AssignTab({
           required
           placeholder={vi ? 'Mã danh mục cấp 2' : 'Level-2 category code'}
           value={suggestCategory}
-          onChange={(e) => setSuggestCategory(e.target.value)}
+          onChange={(e) => setSuggestCategory(e.target.value.toUpperCase())}
         />
         <Input
           placeholder="Size"
           value={suggestSize}
-          onChange={(e) => setSuggestSize(e.target.value)}
+          onChange={(e) => setSuggestSize(e.target.value.toUpperCase())}
         />
         <Input
           placeholder={vi ? 'Mã màu' : 'Color code'}
           value={suggestColor}
-          onChange={(e) => setSuggestColor(e.target.value)}
+          onChange={(e) => setSuggestColor(e.target.value.toUpperCase())}
         />
         <Button type="submit" variant="secondary">
           {vi ? 'Gợi ý ô' : 'Suggest bins'}
