@@ -2,7 +2,7 @@ import { formatGAsKg } from '../../../common/utils/measure-format.util';
 import type { PlanAdjustment, PlanBoxComparisonRow, PlanOrder, PlanParcel, PackingPlanStatus } from '../schemas/packing-plan.schema';
 import { volumetricWeightG } from '../../../common/utils/units';
 import { DEFAULT_BRKGA } from './brkga';
-import { DEFAULT_CHARGE_RULE, MIN_BOX_CUT_MM, billableWeightG } from './objective';
+import { DEFAULT_CHARGE_RULE, billableWeightG } from './objective';
 import { EXHAUSTIVE_MAX_EVALUATIONS, EXHAUSTIVE_MAX_UNITS, POPULATION_MAX, POPULATION_MIN, POPULATION_PER_UNIT, SEED_ORDERINGS, defaultEvaluations } from './solve-order';
 import type { SolvePreference } from './types';
 
@@ -78,7 +78,7 @@ const PROVEN_MODES: ReadonlySet<SolvePreference> = new Set(['fewest_parcels', 'f
 
 const cm = (mm: number): string => (mm / 10).toLocaleString('vi-VN');
 
-/** Cắt hạ: vì sao cắt (cân quy đổi/cước trước–sau tính lại theo luật của kế hoạch), luật cắt, cách cắt. null = không cắt. */
+/** Kế hoạch lưu trước 22/12/2026 (ADR 0005 bỏ cắt hạ). Cắt hạ: vì sao cắt (cân quy đổi/cước trước–sau tính lại theo luật của kế hoạch), luật cắt, cách cắt. null = không cắt. */
 function cutStory(plan: PlanLike, parcel: PlanLike['parcels'][number]): string[] | null {
   const { box } = parcel;
   const from = box.cut_from_inner_height_mm;
@@ -99,7 +99,7 @@ function cutStory(plan: PlanLike, parcel: PlanLike['parcels'][number]): string[]
     `Vì sao cắt: thùng ${box.code} cao lòng ${cm(from)} cm nhưng chồng hàng cao không quá ${cm(to)} cm, nên cắt bỏ ${cm(from - to)} cm (${cm(from)} − ${cm(to)}) vách trống phía trên.`,
     `Lợi ích: hãng tính cước theo max(cân thật ${formatGAsKg(parcel.estimated_weight_g)}, cân quy đổi) làm tròn lên bội số ${formatGAsKg(step)}. Cân quy đổi = (dài × rộng × cao ngoài cm) / ${n(divisor)}: trước cắt (${cm(outerL)} × ${cm(outerW)} × ${cm(outerFrom)}) / ${n(divisor)} = ${formatGAsKg(volBefore)}, sau cắt (${cm(outerL)} × ${cm(outerW)} × ${cm(outerTo)}) / ${n(divisor)} = ${formatGAsKg(volAfter)}; cân tính cước ${billBefore > billAfter ? `giảm từ ${formatGAsKg(billBefore)} xuống ${formatGAsKg(billAfter)}` : `vẫn ${formatGAsKg(billAfter)}${parcel.estimated_weight_g >= volAfter ? ` vì cân thật ${formatGAsKg(parcel.estimated_weight_g)} nặng hơn cân quy đổi, làm tròn lên ${formatGAsKg(billAfter)}` : ` do làm tròn lên bội số ${formatGAsKg(step)}`}`}; hàng cũng ít xô lệch, ít khoảng trống phải chèn.`,
     'Lưu ý: mọi số của kiện này (cân, cước, độ lấp đầy) đều tính theo thùng đã cắt.',
-    `Luật cắt hạ: chỉ cắt khi bỏ được từ ${cm(MIN_BOX_CUT_MM)} cm trở lên; chiều cao mới bằng đỉnh chồng hàng làm tròn lên cm${floor != null ? `, không thấp hơn ${cm(floor)} cm (lòng thùng thấp nhất trong danh mục) để vẫn gập được nắp và che chắn hàng` : ''}.`,
+    `Luật cắt hạ: chỉ cắt khi bỏ được từ 5 cm trở lên; chiều cao mới bằng đỉnh chồng hàng làm tròn lên cm${floor != null ? `, không thấp hơn ${cm(floor)} cm (lòng thùng thấp nhất trong danh mục) để vẫn gập được nắp và che chắn hàng` : ''}.`,
     `Cách cắt: đo từ đáy lòng thùng lên ${cm(to)} cm, kẻ vạch quanh 4 vách; rọc 4 góc từ miệng thùng xuống đúng vạch; miết gấp phần vách phía trên vạch vào trong làm nắp mới; xếp hàng rồi gập nắp và dán băng keo.`,
   ];
 }
@@ -311,7 +311,7 @@ const CP_SAT_RESULT: Record<string, string> = {
 function modelVerdict(order: PlanLike['orders'][number], chosenCode: string): string {
   const checked = (order.cp_sat_checks ?? [])
     .filter((c) => c.status === 'infeasible')
-    .map((c) => c.boxes.map((b) => (b === chosenCode ? `${b} (bản cắt hạ)` : b)).join(' + '));
+    .map((c) => c.boxes.map((b) => (b === chosenCode ? `${b} (xếp cách khác)` : b)).join(' + '));
   const rejected = order.search?.rejected_by_measure ?? 0;
   const head = rejected > 0 ? `kiểm nhanh loại ${n(rejected)} phương án, ` : '';
   if (checked.length === 0) return `${head}CP-SAT xác nhận các phương án còn lại không xếp vừa`;
@@ -330,8 +330,7 @@ function cpSatStory(order: PlanLike['orders'][number], used: number, below: stri
   const byStatus = new Map<string, string[]>();
   for (const c of checks) byStatus.set(c.status, [...(byStatus.get(c.status) ?? []), c.boxes.join(' + ')]);
   const parts = [...byStatus].map(([st, combos]) => `${n(combos.length)} bộ ${CP_SAT_RESULT[st] ?? st} (${combos.slice(0, 3).join(', ')}${combos.length > 3 ? '…' : ''})`);
-  // Cùng số kiện với kế hoạch: proof.ts gửi CP-SAT bản đã cắt hạ tới mức cước tụt bậc, không phải thùng nguyên.
-  const cutNote = checks.some((c) => c.boxes.length === used) ? ` Thùng cùng số kiện được thử ở bản cắt hạ đủ thấp để cân tính cước ${below}.` : '';
+  const cutNote = checks.some((c) => c.boxes.length === used) ? ` Thùng cùng số kiện chỉ tính khi cân tính cước ${below}.` : '';
   const left = (order.search?.open_after_measure ?? 0) - checks.length;
   return `CP-SAT (bộ giải ràng buộc của Google OR-Tools) thử xếp chính xác từng bộ còn lại: ${parts.join('; ')}${left > 0 ? `; còn ${n(left)} bộ chưa kịp kiểm` : ''}.${cutNote}`;
 }
@@ -456,7 +455,7 @@ function stepsStory(s: Search, strategy: string, prefer: SolvePreference, code: 
   }
   const infeasibleChecks = (order.cp_sat_checks ?? []).filter((c) => c.status === 'infeasible').length;
   const unchecked = proven ? 0 : order.cp_sat === 'done' ? Math.max(0, s.open_after_measure - infeasibleChecks) : s.open_after_measure;
-  if (cand === 0) step('Kiểm phần không thử', `không bộ thùng nào có thể cho kết quả tốt hơn ${code}, kể cả cắt hạ thấp nhất → không cách xếp chưa thử nào thắng được.`);
+  if (cand === 0) step('Kiểm phần không thử', `không bộ thùng nào có thể cho kết quả tốt hơn ${code} → không cách xếp chưa thử nào thắng được.`);
   else {
     step(
       'Kiểm phần không thử',
@@ -575,8 +574,10 @@ export function choiceFacts(plan: PlanLike, parcelNo: number, options: ChoiceOpt
       ? `Kiện ${String(parcelIndexInOrder)}/${String(used)} của đơn${order?.platform_order_id ? ` ${order.platform_order_id}` : ''}`
       : `Kiện ${String(parcelNo)}`;
 
+  // Bậc cắt hạ chỉ còn ở bảng so sánh lưu trước 22/12/2026.
+  const tiers = TIERS[prefer].filter((t) => t !== T.cuts || (parcel.box_comparison?.rows ?? []).some((r) => (r.cuts ?? 0) > 0));
   const lines: string[] = [
-    `Chế độ tối ưu: ${PREFER[prefer]}. Hai phương án được so theo thứ tự tiêu chí ${TIERS[prefer].map((t) => t.label).join(' → ')}; chỉ xét tiêu chí sau khi mọi tiêu chí trước hòa nhau.`,
+    `Chế độ tối ưu: ${PREFER[prefer]}. Hai phương án được so theo thứ tự tiêu chí ${tiers.map((t) => t.label).join(' → ')}; chỉ xét tiêu chí sau khi mọi tiêu chí trước hòa nhau.`,
     `${scopeLabel} trên tổng ${String(plan.parcels.length)} kiện dùng ${unit} ${code} (${parcel.box.name}).`,
   ];
   if (isShared) {
@@ -661,7 +662,7 @@ export function choiceFacts(plan: PlanLike, parcelNo: number, options: ChoiceOpt
       points.push({ title: `Vì sao đang dùng ${code}`, body: [funnel, ...tierLines, ...overrideLines].join('\n') });
     } else {
       let pool = usable;
-      for (const tier of TIERS[prefer]) {
+      for (const tier of tiers) {
         if (pool.length <= 1) break;
         const values = pool.map(tier.get).filter((v): v is number => v != null);
         if (values.length === 0) continue;
@@ -717,7 +718,7 @@ export function choiceFacts(plan: PlanLike, parcelNo: number, options: ChoiceOpt
           tierLines.push(`Chưa lưu lý do phân định ở các tiêu chí phụ (cân quy đổi, độ đều tải, trọng tâm) giữa ${code} và ${tiedRows.map((r) => r.box_code).join(', ')}.`);
         }
       } else if (deciding.length > 0) {
-        const lastTier = TIERS[prefer].find((t) => deciding.at(-1)?.startsWith(t.label));
+        const lastTier = tiers.find((t) => deciding.at(-1)?.startsWith(t.label));
         if (lastTier) tierLines.push(`Tiêu chí quyết định cuối cùng: ${lastTier.label}.`);
       }
       lines.push(...tierLines);
@@ -760,12 +761,12 @@ export function choiceFacts(plan: PlanLike, parcelNo: number, options: ChoiceOpt
       const cand = s.rejected_by_measure + s.open_after_measure;
       const chosenBill = used === 1 ? chosenRow?.billable_weight_g : null;
       const below = chosenBill != null ? `dưới ${formatGAsKg(chosenBill)}` : 'xuống bậc thấp hơn hiện tại';
-      if (cand === 0) proof.push('Không tổ hợp thùng/túi nào có thể tốt hơn, kể cả khi cắt hạ thấp nhất.');
+      if (cand === 0) proof.push('Không tổ hợp thùng/túi nào có thể tốt hơn.');
       else {
         proof.push(
           `Thế nào là "có thể tốt hơn": ${
             prefer === 'fewest_parcels'
-              ? `dùng ít kiện hơn; hoặc cùng số kiện nhưng nếu cắt hạ thấp nhất thì cân tính cước có thể ${below}; hoặc cùng cân tính cước mà cân quy đổi thấp hơn`
+              ? `dùng ít kiện hơn; hoặc cùng số kiện mà cân tính cước có thể ${below}; hoặc cùng cân tính cước mà cân quy đổi thấp hơn`
               : prefer === 'fullest'
                 ? 'dùng ít kiện hơn; hoặc cùng số kiện mà có thể đầy hơn'
                 : `cân tính cước có thể ${below}; hoặc cùng cước mà chi phí bao bì thấp hơn; hoặc cùng cả hai mà ít kiện hơn`
@@ -801,7 +802,7 @@ export function choiceFacts(plan: PlanLike, parcelNo: number, options: ChoiceOpt
       PROVEN_MODES.has(prefer)
         ? `Chứng minh: chưa chạy cho kế hoạch này (tính trước khi chế độ ${PREFER[prefer]} có phần chứng minh)${canRecompute ? ' — bấm Tính lại để chạy' : ''}; hiện chưa biết chắc.`
         : `Chứng minh: chế độ ${PREFER[prefer]} chưa có — ${criterion} không có phép tính giới hạn như số kiện, nên chưa biết chắc.`,
-      TIERS[prefer][0] === T.parcels && lb != null && used <= lb ? `Về số kiện thì chắc chắn: ${n(used)} kiện bằng số kiện tối thiểu, không thể ít hơn.` : '',
+      tiers[0] === T.parcels && lb != null && used <= lb ? `Về số kiện thì chắc chắn: ${n(used)} kiện bằng số kiện tối thiểu, không thể ít hơn.` : '',
       restText,
     ].filter(Boolean);
     lines.push(...body);
@@ -837,7 +838,7 @@ export function choiceFacts(plan: PlanLike, parcelNo: number, options: ChoiceOpt
 
   // Mục cuối: chốt chọn gì, số theo thứ tự tiêu chí (không in số tiền VND), chắc chắn tới đâu.
   const values = chosenRow
-    ? TIERS[prefer]
+    ? tiers
         .filter((t) => t !== T.folds && t.fmt != null)
         .flatMap((t) => {
           const v = t.get(chosenRow);

@@ -256,10 +256,10 @@ export function proofSteps(order: PlanOrder, prefer: SolvePreference, cpSatPendi
               ? 'Đã kiểm toàn bộ các thùng/túi khác: không loại nào ít kiện hơn hoặc đầy hơn được.'
               : prefer === 'cheapest'
                 ? 'Đã kiểm toàn bộ các thùng/túi khác: không loại nào nhẹ cước hơn, hoặc cùng cước mà chi phí bao bì thấp hơn, hoặc ít kiện hơn.'
-                : 'Đã kiểm toàn bộ các thùng/túi khác (kể cả khi cắt hạ thấp nhất): không loại nào ít kiện hơn, nhẹ cước hơn, hoặc cùng cước mà cân quy đổi thấp hơn.',
+                : 'Đã kiểm toàn bộ các thùng/túi khác: không loại nào ít kiện hơn, nhẹ cước hơn, hoặc cùng cước mà cân quy đổi thấp hơn.',
           ]
         : [
-            `Có ${n(candidates)} (= ${n(s.rejectedByMeasure)} + ${n(s.openAfterMeasure)}) phương án khác có khả năng thắng${fullest ? ' (ít kiện hơn, hoặc đầy hơn khi cắt hạ thấp nhất)' : ''}. Kiểm nhanh theo thể tích, cân, cỡ món, diện tích đáy${fullest ? '' : ', cước'} loại được ${n(s.rejectedByMeasure)} → còn ${n(candidates)} − ${n(s.rejectedByMeasure)} = ${n(s.openAfterMeasure)} cần kiểm tiếp.`,
+            `Có ${n(candidates)} (= ${n(s.rejectedByMeasure)} + ${n(s.openAfterMeasure)}) phương án khác có khả năng thắng${fullest ? ' (ít kiện hơn, hoặc đầy hơn)' : ''}. Kiểm nhanh theo thể tích, cân, cỡ món, diện tích đáy${fullest ? '' : ', cước'} loại được ${n(s.rejectedByMeasure)} → còn ${n(candidates)} − ${n(s.rejectedByMeasure)} = ${n(s.openAfterMeasure)} cần kiểm tiếp.`,
           ],
   })
   if (s.openAfterMeasure === 0) return steps

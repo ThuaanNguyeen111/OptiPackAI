@@ -128,8 +128,8 @@ Quy tắc xếp trong cùng một thùng:
 - **Hàng cứng được nằm thẳng trên quần áo**, không lót gì ở giữa (AOFP-345, 26/11/2026, user chốt; bỏ luật 16/11 cấm hàng cứng nằm trên quần áo). Quần áo đặt lên hàng cứng vẫn hợp lệ.
 - **Hàng dễ vỡ mặc định không cho đặt gì lên.** Từ 22/12/2026 (user chốt), SKU dễ vỡ có khai `max_stack_load_kg` (vd hộp kính cứng) được đỡ **quần áo** trong mức đó. Hàng cứng hay hàng dễ vỡ khác vẫn bị cấm, kể cả khi nằm lên qua một lớp quần áo. Kho chỉ khai khi hộp thật sự chịu được.
 - Món có `max_stack_load_kg = null` (vd. túi xách form cứng) không bị đặt gì lên trên — luật có sẵn. Riêng quần áo (loại nằm phẳng) để trống thì coi như chịu được 5 kg (`SOFT_DEFAULT_STACK_LOAD_G`, 13/11/2026).
-- Mục tiêu lấp đầy 80% (`FILL_TARGET`, objective.ts). Từ 21/12/2026 (user chốt) nó là **bậc xếp hạng**, không chỉ cảnh báo: ngay sau số kiện, bộ giải xét **số kiện carton dưới 80%** (ít hơn thắng), rồi **số thùng phải cắt hạ** (ít hơn thắng), rồi mới tới độ lấp đầy / cân tính cước như cũ (chế độ Ít kiện nhất và Đầy thùng nhất). Kiện vẫn dưới 80% được ghi một câu vào `explanation` nêu lý do: kho chưa có túi niêm phong cho hàng mềm, hoặc cỡ khối bao của chồng hàng để gợi ý nhập thùng sát hơn. Túi niêm phong không bị xét.
-- Cắt hạ thùng là **lựa chọn cuối** (21/12/2026, user chốt): chỉ cắt khi bỏ được ≥ 5 cm **và** cắt xong đạt 80%. Thùng nguyên đạt 80% luôn thắng thùng cắt (kể cả thùng cắt đầy hơn); không có thùng nguyên nào đạt 80% thì thùng cắt đạt 80% thắng; cắt mà vẫn dưới 80% thì không cắt, dùng thùng nguyên. Không cắt thấp hơn lòng thùng thấp nhất của danh mục (`min_cut_height_mm`, hiện 10 cm theo BOX-XS từ 26/11/2026). Xem `docs/adr/0002-cat-ha-thung-co-san-chieu-cao.md`.
+- Mục tiêu lấp đầy 80% (`FILL_TARGET`, objective.ts). Từ 21/12/2026 (user chốt) nó là **bậc xếp hạng**, không chỉ cảnh báo: ngay sau số kiện, bộ giải xét **số kiện carton dưới 80%** (ít hơn thắng), rồi mới tới độ lấp đầy / cân tính cước như cũ (chế độ Ít kiện nhất và Đầy thùng nhất). Kiện vẫn dưới 80% được ghi một câu vào `explanation` nêu lý do: kho chưa có túi niêm phong cho hàng mềm, hoặc cỡ khối bao của chồng hàng để gợi ý nhập thùng sát hơn. Túi niêm phong không bị xét.
+- Không cắt hạ thùng (22/12/2026, user chốt): bộ giải luôn dùng thùng đúng cỡ trong danh mục. Muốn đầy hơn thì nhập thêm cỡ thùng. Kế hoạch lưu trước ngày này có thể còn thùng đã cắt, vẫn đóng theo đúng kế hoạch đó. Xem `docs/adr/0005-bo-cat-ha-thung.md`.
 - Gói đã cho vào túi zip, kể cả đã gập túi (`zip_bag_folded`), vẫn được engine gập thêm nếu bật `can_fold_in_half`: gập đôi, hoặc **gập tư** (gập đôi hai lần, AOFP-345) để nhét vào khe cạnh hàng cứng. Engine thử nguyên dạng trước, rồi gập đôi, rồi gập tư. Placement ghi `folded: true` và `fold_count: 2` khi gập tư. Số đo hồ sơ là của gói sau khi đã gập túi.
 - Quần áo luôn nằm phẳng — luật có sẵn (`FLAT_CATEGORIES`).
 
@@ -306,6 +306,9 @@ Mã thùng là `CTN-xxx`, đánh theo thể tích lòng nhỏ → lớn; thùng 
 | CTN-123 | — | 350 × 300 × 640 | 5 |
 | CTN-124 | — | 560 × 350 × 400 | 5 |
 | CTN-125 | — | 600 × 380 × 400 | 5 |
+| CTN-126 | — | 180 × 170 × 100 | 3 |
+| CTN-127 | — | 300 × 230 × 70 | 3 |
+| CTN-128 | — | 560 × 340 × 150 | 5 |
 
 CTN-002, CTN-004…CTN-008 là 6 cỡ chuẩn của AOFP-345. Đổi mã bằng `be/scripts/migrate-carton-codes.ts` (đổi ở mọi collection; câu chữ lịch sử giữ mã cũ). Tài liệu viết trước 27/11 còn dùng mã cũ.
 
@@ -313,7 +316,9 @@ CTN-002, CTN-004…CTN-008 là 6 cỡ chuẩn của AOFP-345. Đổi mã bằng 
 
 **CTN-015 cho túi xách nhỏ / 1 món dẹt (AOFP-508, 10/12/2026, user chốt).** Túi đeo vai ~180×60×100 mm (túi xách form cứng `box_required`) trước vào CTN-012 chỉ lấp 30%; CTN-015 200×100×110 lấp ~49%. Giá + khối lượng ước theo cùng công thức diện tích giấy.
 
-**Lên 125 thùng (22/12/2026, user chốt: phủ mọi trường hợp, đầy ≥ 80%, cắt hạ là lựa chọn cuối).** CTN-061…125 là 65 cỡ chọn tham lam từ các kiện vẫn dưới 80% khi cấm cắt hạ (106 đơn thật + 300 đơn sinh, danh mục 60 thùng): mỗi cỡ là thùng nhỏ nhất phủ được nhiều kiện chưa có thùng nguyên ≥ 80% nhất (68 cỡ, bỏ 3 cỡ trùng khi xoay). Cùng công thức giá, khối lượng, tải như đoạn dưới. Luật chọn thùng đi kèm: mục cắt hạ ở §5.1 và `docs/adr/0004-cat-ha-la-lua-chon-cuoi.md`.
+**Lên 128 thùng (22/12/2026, AOFP-752, user chốt).** CTN-126…128 sát chồng hàng của các kiện thật còn dưới 80% sau khi bỏ cắt hạ thùng. Cùng công thức giá, khối lượng, tải; tải là số ước, cần nhà cung cấp xác nhận.
+
+**Lên 125 thùng (22/12/2026, user chốt: phủ mọi trường hợp, đầy ≥ 80%).** CTN-061…125 là 65 cỡ chọn tham lam từ các kiện vẫn dưới 80% khi cấm cắt hạ (106 đơn thật + 300 đơn sinh, danh mục 60 thùng): mỗi cỡ là thùng nhỏ nhất phủ được nhiều kiện chưa có thùng nguyên ≥ 80% nhất (68 cỡ, bỏ 3 cỡ trùng khi xoay). Cùng công thức giá, khối lượng, tải như đoạn dưới. Luật chọn thùng đi kèm: bậc "dưới 80%" ở §5.1 và `docs/adr/0004-cat-ha-la-lua-chon-cuoi.md`; không cắt hạ thùng (`docs/adr/0005-bo-cat-ha-thung.md`).
 
 **Mở rộng lên 60 thùng (21/12/2026, user yêu cầu 50–70 loại).** CTN-016…060 là 45 cỡ phổ biến từ 100×100×100 tới 600×400×400 (vd 200×200×150), mã theo thể tích lòng tăng dần, không trùng thùng cũ kể cả khi xoay. Cạnh dài ≥ 450 mm dùng 5 lớp. Giá + khối lượng ước: 3 lớp theo công thức AOFP-347 trên diện tích lòng 2(DR+DC+RC) cm²; 5 lớp khớp theo CTN-010/011 (giá ≈ 370 + 0,741 × cm², khối lượng ≈ 0,0444 × cm² − 78 g). Tải: 3 lớp < 9 L là 5 kg, còn lại 10 kg; 5 lớp ≤ 50 L là 15 kg, lớn hơn 20 kg. Nạp bằng `be/scripts/seed-packaging-boxes.ts` (chỉ tạo mã chưa có, mỗi thùng mới nhập 50).
 

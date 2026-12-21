@@ -296,10 +296,7 @@ export class PackagingBoxService {
 
   /** Thùng đang dùng có đủ số đo, đổi sang kiểu lõi của engine. */
   async listActiveSpecs(): Promise<BoxSpec[]> {
-    const specs = (await this.materialModel.find(PLANNABLE_BOX_FILTER).lean()).map(toBoxSpec);
-    // ADR 0002: không cắt hạ thùng nào thấp hơn thùng thấp nhất đang dùng.
-    const floor = Math.min(...specs.map((b) => b.inner.height_mm));
-    return specs.map((b) => ({ ...b, min_cut_height_mm: floor }));
+    return (await this.materialModel.find(PLANNABLE_BOX_FILTER).lean()).map(toBoxSpec);
   }
 
   /** AOFP-224 — túi niêm phong đang dùng có đủ số đo, đổi sang kiểu lõi của engine. */
@@ -309,7 +306,6 @@ export class PackagingBoxService {
   }
 
   async findActiveSpecByCode(code: string): Promise<BoxSpec> {
-    // Tra qua cả danh mục để thùng mang đúng sàn cắt hạ (danh mục thùng chỉ vài chục dòng).
     const box = (await this.listActiveSpecs()).find((b) => b.code === code);
     if (!box) {
       throw new AppException(

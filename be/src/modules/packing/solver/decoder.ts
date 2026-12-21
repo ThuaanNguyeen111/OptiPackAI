@@ -32,9 +32,9 @@ export interface DecodeContext {
   parcelBetter: (a: ParcelState, b: ParcelState) => boolean;
   /**
    * Điều kiện cần rẻ trước khi xếp thử khi co thùng: false = thùng `box` chắc chắn không thể tốt hơn `best`
-   * với hàng thể tích tối đa `maxVolume` / tối thiểu `minVolume` (mm³), khối lượng `weight` (g). Bỏ qua = luôn thử.
+   * với hàng thể tích tối đa `maxVolume` (mm³), khối lượng `weight` (g). Bỏ qua = luôn thử.
    */
-  mayBeat?: (box: BoxSpec, maxVolume: number, minVolume: number, weight: number, best: ParcelState) => boolean;
+  mayBeat?: (box: BoxSpec, maxVolume: number, weight: number, best: ParcelState) => boolean;
   /** Thứ tự thử khi co thùng; bỏ qua = boxesByCostAsc. */
   shrinkOrder?: BoxSpec[];
   /** Tồn còn trống; bỏ qua = không giới hạn. */
@@ -162,7 +162,7 @@ export function decode(keys: ArrayLike<number>, ctx: DecodeContext): Decoded {
       if (box.code === current.box.code || available(box.code) <= 0) continue;
       const inner = box.inner.length_mm * box.inner.width_mm * box.inner.height_mm;
       if (inner < volume || box.max_load_g < weight) continue;
-      if (ctx.mayBeat && !ctx.mayBeat(box, maxVolume, volume, weight, best)) continue;
+      if (ctx.mayBeat && !ctx.mayBeat(box, maxVolume, weight, best)) continue;
       // Món nào cũng phải có ít nhất 1 dạng lọt thùng trống — rẻ hơn nhiều so với xếp thử rồi hỏng.
       if (!current.unitIndices.every((i) => (ctx.variants[i] ?? []).some((v) => fitsEmpty(v, box)))) continue;
       const repacked = packInto(box, current.unitIndices, keys, ctx);

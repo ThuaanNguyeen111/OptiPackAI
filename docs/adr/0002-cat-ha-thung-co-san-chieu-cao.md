@@ -15,3 +15,5 @@ Ngày 08/11/2026 chúng tôi cho bộ giải cắt hạ thùng carton xuống s�
 - Đừng thêm bậc mục tiêu "lấp đầy" hay cho phép cắt thấp hơn sàn để kéo số lấp đầy lên. Muốn đổi luật thì viết ADR mới thay ADR này.
 
 Thay một phần bởi [ADR 0004](0004-cat-ha-la-lua-chon-cuoi.md) (21/12/2026): chỉ cắt khi cắt xong đạt 80%, và có thêm bậc số kiện dưới 80% / số thùng cắt.
+
+**Hết hiệu lực toàn bộ từ 22/12/2026:** xem [ADR 0005](0005-bo-cat-ha-thung.md).

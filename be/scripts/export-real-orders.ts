@@ -258,8 +258,6 @@ async function main(): Promise<void> {
       unit_cost_vnd: 1,
     })
     .toArray();
-  // Giống PackagingBoxService.listActiveSpecs: sàn cắt hạ = lòng thùng thấp nhất (ADR 0002).
-  const floor = Math.min(...materials.map((m) => m.inner.height_mm));
   const boxes: BoxSpec[] = materials
     .map((m) => ({
       code: m.code,
@@ -277,7 +275,6 @@ async function main(): Promise<void> {
       tare_g: m.tare_g,
       max_load_g: m.max_load_g,
       price_vnd: m.unit_cost_vnd,
-      min_cut_height_mm: floor,
     }))
     .sort((a, b) => a.code.localeCompare(b.code));
   if (boxes.length === 0) throw new Error('Không có thùng đang dùng đủ số đo.');

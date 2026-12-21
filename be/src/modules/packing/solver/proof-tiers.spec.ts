@@ -8,7 +8,7 @@ import { solveOrder, variantsOf } from './solve-order';
 jest.setTimeout(120_000);
 
 /**
- * (21/12/2026) Bậc số kiện dưới 80% / số thùng cắt hạ đứng ngay sau số kiện: nhãn optimal_global vẫn phải đúng.
+ * (21/12/2026) Bậc số kiện dưới 80% đứng ngay sau số kiện: nhãn optimal_global vẫn phải đúng.
  * Đơn 1–2 món: lấy phương án của TỪNG thùng (cả thùng kém) làm "đang chọn" rồi chứng minh; nhãn optimal_global
  * thì không thùng nào giải riêng (vét cạn) được tốt hơn nó.
  */
@@ -20,7 +20,6 @@ const box = (code: string, l: number, w: number, h: number): BoxSpec => ({
   tare_g: Math.round((l * w + l * h + w * h) / 2000),
   max_load_g: 20000,
   price_vnd: 2000,
-  min_cut_height_mm: 50,
 });
 
 const CATALOG = [
@@ -32,7 +31,7 @@ const CATALOG = [
   box('F', 350, 250, 150),
 ];
 
-describe('Chứng minh tối ưu với bậc dưới 80% + cắt hạ', () => {
+describe('Chứng minh tối ưu với bậc dưới 80%', () => {
   it.each(['fullest', 'fewest_parcels'] as const)('%s: optimal_global không bị thùng nào giải riêng vượt', (prefer) => {
     const rand = mulberry32(20261221);
     const dim = (lo: number, hi: number): number => Math.round((lo + rand() * (hi - lo)) / 10) * 10;

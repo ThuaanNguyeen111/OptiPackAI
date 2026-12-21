@@ -45,14 +45,8 @@ const innerVolume = (b: BoxSpec): number =>
   b.inner.length_mm * b.inner.width_mm * b.inner.height_mm;
 
 /**
- * (08/11/2026, user chốt) Cắt hạ thùng carton: chỉ cắt khi bỏ được ≥ 5 cm; chiều cao
- * lòng sau cắt = đỉnh chồng hàng làm tròn LÊN cm chẵn. Túi niêm phong không cắt.
- */
-export const MIN_BOX_CUT_MM = 50;
-
-/**
- * (21/12/2026, user chốt) Mục tiêu lấp đầy mỗi thùng carton. Cắt hạ là lựa chọn CUỐI: chỉ cắt khi
- * cắt xong đạt mức này; bộ giải xếp thùng nguyên ≥ mức này trước thùng cắt (bậc `low_fill`, `cuts`).
+ * (21/12/2026, user chốt) Mục tiêu lấp đầy mỗi thùng carton — bậc `low_fill` ngay sau số kiện.
+ * (22/12/2026, user chốt, ADR 0005) Bộ giải không cắt hạ thùng nữa: luôn dùng thùng nguyên.
  */
 export const FILL_TARGET = 0.8;
 
@@ -60,7 +54,7 @@ export const FILL_TARGET = 0.8;
 export const isLowFill = (box: BoxSpec, fill: number): boolean =>
   box.kind !== 'mailer' && Math.round(fill * 1000) < Math.round(FILL_TARGET * 1000);
 
-/** Thùng gốc trong danh mục (bỏ phần cắt hạ nếu có). */
+/** Thùng gốc trong danh mục: bỏ phần cắt hạ (kế hoạch lưu trước 22/12/2026) và tải hạ của bộ chứng minh. */
 export function uncutBox(box: BoxSpec): BoxSpec {
   if (!box.cut_from && box.catalog_max_load_g === undefined) return box;
   const { cut_from: from, catalog_max_load_g: load, ...rest } = box;
@@ -69,25 +63,6 @@ export function uncutBox(box: BoxSpec): BoxSpec {
     max_load_g: load ?? box.max_load_g,
     inner: { ...box.inner, height_mm: from?.inner_height_mm ?? box.inner.height_mm },
     outer: { ...box.outer, height_mm: from?.outer_height_mm ?? box.outer.height_mm },
-  };
-}
-
-/** Thùng cắt hạ xuống sát chồng hàng; không đáng cắt (bỏ < 5 cm, hoặc cắt xong vẫn dưới FILL_TARGET) thì trả thùng gốc. */
-export function cutBoxToLoad(box: BoxSpec, placements: Placement[]): BoxSpec {
-  const base = uncutBox(box);
-  if (base.kind === 'mailer' || placements.length === 0) return base;
-  const top = Math.max(...placements.map((p) => p.z + p.dz));
-  // ADR 0002: cắt hạ để giảm cước cho đơn kẹt giữa 2 cỡ thùng, không ép thùng dẹt hơn thùng thấp nhất.
-  const height = Math.min(base.inner.height_mm, Math.max(Math.ceil(top / 10) * 10, base.min_cut_height_mm ?? 0));
-  const saved = base.inner.height_mm - height;
-  if (saved < MIN_BOX_CUT_MM) return base;
-  const itemsVolume = placements.reduce((s, p) => s + p.dx * p.dy * p.dz, 0);
-  if (isLowFill(base, itemsVolume / (base.inner.length_mm * base.inner.width_mm * height))) return base;
-  return {
-    ...base,
-    inner: { ...base.inner, height_mm: height },
-    outer: { ...base.outer, height_mm: base.outer.height_mm - saved },
-    cut_from: { inner_height_mm: base.inner.height_mm, outer_height_mm: base.outer.height_mm },
   };
 }
 
@@ -108,16 +83,15 @@ export function summarizeParcel(
   );
 }
 
-/** Dựng kết quả 1 kiện từ thùng + món (đúng dạng) + tọa độ: cân, độ đầy, vật tư, cân quy đổi — theo thùng đã cắt hạ. */
+/** Dựng kết quả 1 kiện từ thùng + món (đúng dạng) + tọa độ: cân, độ đầy, vật tư, cân quy đổi. */
 export function summarizePlacements(
-  catalogBox: BoxSpec,
+  box: BoxSpec,
   units: PackingUnit[],
   placements: Placement[],
   materials: MaterialPlanning | undefined,
   charge: ChargeRule = DEFAULT_CHARGE_RULE,
   fee: FeeEstimate = DEFAULT_FEE_ESTIMATE,
 ): SolvedParcel {
-  const box = cutBoxToLoad(catalogBox, placements);
   const itemsWeight = units.reduce((s, u) => s + u.weight_g, 0);
   const itemsVolume = placements.reduce((s, p) => s + p.dx * p.dy * p.dz, 0);
   const fill = itemsVolume / innerVolume(box);
@@ -193,7 +167,6 @@ export function objectiveOf(
     volumetric_g: parcels.reduce((s, p) => s + p.volumetric_weight_g, 0),
     fill,
     low_fill: parcels.filter((p) => isLowFill(p.box, p.fill_ratio)).length,
-    cuts: parcels.filter((p) => p.box.cut_from !== undefined).length,
     folds: parcels.reduce(
       (s, p) => s + p.placements.filter((q) => q.folded === true).length,
       0,
@@ -229,8 +202,8 @@ export function objectiveTierOrder(prefer: SolvePreference = 'fewest_parcels'): 
       : prefer === 'lowest_total_vnd'
         ? ['est_total_vnd', 'parcels', 'billable_g', 'packaging_cost_vnd']
         : prefer === 'fullest'
-          ? ['parcels', 'low_fill', 'cuts', 'fill', 'billable_g']
-          : ['parcels', 'low_fill', 'cuts', 'billable_g'];
+          ? ['parcels', 'low_fill', 'fill', 'billable_g']
+          : ['parcels', 'low_fill', 'billable_g'];
   return ['unplaced', ...head, 'volumetric_g', 'folds', 'imbalance', 'cog'];
 }
 
@@ -291,7 +264,6 @@ const TIER_LABEL: Record<keyof Objective, string> = {
   volumetric_g: 'cân quy đổi',
   fill: 'độ lấp đầy',
   low_fill: 'số kiện lấp đầy dưới 80%',
-  cuts: 'số thùng phải cắt hạ',
   folds: 'số món phải gập',
   imbalance: 'độ lệch tải',
   cog: 'độ vững (trọng tâm)',

@@ -22,29 +22,19 @@ const units = expandToUnits([
 const bound = comboBound(units, units.map(variantsOf));
 const box = { ...customBox('A', [400, 300, 300]), price_vnd: 0 };
 
-describe('comboBound.beatHeights — tổ hợp nhiều thùng', () => {
-  it('mỗi thùng chỉ được cao tới mức tổng cước còn có thể dưới mục tiêu', () => {
-    // Mục tiêu 2 kiện / 8000 g, cùng giá → cần ≤ 7999 g. Thùng kia thấp nhất 3000 g (cắt còn 10 cm)
-    // → thùng này ≤ 4999 g: lòng 16 cm (ngoài 17 cm = 4322 g → 4500 g); 17 cm đã thành 5000 g.
-    expect(bound.beatHeights([box, box], { parcels: 2, billable_g: 8000, box_price_vnd: 0 })).toEqual([160, 160]);
-  });
-
-  it('chia ngân sách cước thành trần từng thùng: hạ lòng theo quy đổi, hạ tải theo cân thật', () => {
-    // ≤ 7999 g → 7500 g; mỗi thùng thấp nhất 3000 g → (4500, 3000) hoặc (4000, 3500), bỏ hoán vị.
-    // Trần 4500 → lòng 16 cm, 4000 → 14 cm, 3500 → 12 cm, 3000 → 10 cm; tải = trần − 100 g bì.
-    const splits = bound.billSplits([box, box], { parcels: 2, billable_g: 8000, box_price_vnd: 0 });
-    expect(splits?.map((c) => c.map((b) => [b.inner.height_mm, b.max_load_g]))).toEqual([
-      [[160, 4400], [100, 2900]],
-      [[140, 3900], [120, 3400]],
-    ]);
-    // Về lại thùng danh mục: lòng và tải gốc.
+describe('comboBound.billSplits — tổ hợp nhiều thùng', () => {
+  it('chia ngân sách cước thành trần từng thùng: hạ tải theo cân thật, giữ nguyên lòng thùng', () => {
+    // Mỗi thùng cước thấp nhất 8000 g (quy đổi). Mục tiêu 17000 g, cùng giá → tổng ≤ 16500 g
+    // → (8500, 8000), bỏ hoán vị; tải = trần − 100 g bì.
+    const splits = bound.billSplits([box, box], { parcels: 2, billable_g: 17000, box_price_vnd: 0 });
+    expect(splits?.map((c) => c.map((b) => [b.inner.height_mm, b.max_load_g]))).toEqual([[[300, 8400], [300, 7900]]]);
+    // Về lại thùng danh mục: tải gốc.
     const back = uncutBox(splits?.[0]?.[0] ?? box);
     expect([back.inner.height_mm, back.max_load_g, back.catalog_max_load_g]).toEqual([300, 20000, undefined]);
   });
 
-  it('không chiều cao nào đủ thì trả null', () => {
-    // 2 thùng thấp nhất đã 6000 g ≥ mục tiêu 3500 g.
-    expect(bound.beatHeights([box, box], { parcels: 2, billable_g: 3500, box_price_vnd: 0 })).toEqual([null, null]);
+  it('cước thấp nhất đã vượt mục tiêu thì không cách chia nào', () => {
+    expect(bound.billSplits([box, box], { parcels: 2, billable_g: 16000, box_price_vnd: 0 })).toEqual([]);
   });
 });
 
@@ -90,10 +80,10 @@ describe('proveFullest — AOFP-597 chứng minh chế độ Đầy thùng nhấ
     expect(r.openCandidates.map((c) => c.map((b) => b.code))).toContainEqual(['S']);
   });
 
-  it('đang ở thùng khít (nguyên, 100%): thùng to dưới 80%, cắt thì thua ở bậc cắt hạ → loại ngay, tối ưu toàn cục', () => {
+  it('đang ở thùng khít (nguyên, 100%): thùng to dưới 80% → loại ngay, tối ưu toàn cục', () => {
     const chosen = solveOrder(units, [small], { prefer: 'fullest' }).parcels;
     const r = proveFullest(units, variants, [box, small], undefined, chosen, 1);
-    // (21/12/2026) Bậc số kiện dưới 80% → số thùng cắt đứng trước độ lấp đầy: không tổ hợp nào còn có thể hơn.
+    // (21/12/2026) Bậc số kiện dưới 80% đứng trước độ lấp đầy: không tổ hợp nào còn có thể hơn.
     expect(r).toMatchObject({ label: 'optimal_global', openCandidates: [], rejected: 0 });
   });
 
@@ -105,7 +95,7 @@ describe('proveFullest — AOFP-597 chứng minh chế độ Đầy thùng nhấ
 
   it('fullestBound: cùng số kiện, độ đầy tối đa thấp hơn hiện tại thì không thể tốt hơn', () => {
     const b = fullestBound(units, variants);
-    // Thùng S lòng thấp nhất 1 cm → đầy tối đa 2.000.000 / (200×100×10) = 10 → chắc chắn "có thể".
+    // Thùng S đầy tối đa 2.000.000 / (200×100×100) = 1 > 0,5 → "có thể".
     expect(b.canBeat([small], { parcels: 1, billable_g: 1000, box_price_vnd: 0, fill: 0.5 })).toBe(true);
     // Ít kiện hơn luôn có thể; nhiều kiện hơn không bao giờ.
     expect(b.canBeat([box], { parcels: 2, billable_g: 1, box_price_vnd: 0, fill: 1 })).toBe(true);
