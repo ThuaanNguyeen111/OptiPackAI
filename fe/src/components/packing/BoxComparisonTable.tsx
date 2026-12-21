@@ -14,10 +14,13 @@ const CRITERIA: { key: CriterionKey; vi: string; en: string; ruleVi: string; rul
   { key: 'handling', vi: 'Ít phải gập', en: 'Fewer folds', ruleVi: '10 × (1 − món gập ÷ tổng món)', ruleEn: '10 × (1 − folded ÷ items)' },
 ]
 
+const LOW_FILL = { vi: 'Số kiện đầy dưới 80%', en: 'Parcels under 80% full' } as const
+const CUTS = { vi: 'Số thùng cắt hạ', en: 'Cut-down boxes' } as const
+
 const RANK_ORDER = {
   fewest_parcels: {
-    vi: ['Số kiện', 'Cân tính cước', 'Cân quy đổi', 'Số món gập'],
-    en: ['Parcels', 'Billable weight', 'Volumetric weight', 'Folds'],
+    vi: ['Số kiện', LOW_FILL.vi, CUTS.vi, 'Cân tính cước', 'Cân quy đổi', 'Số món gập'],
+    en: ['Parcels', LOW_FILL.en, CUTS.en, 'Billable weight', 'Volumetric weight', 'Folds'],
   },
   cheapest: {
     vi: ['Cân tính cước', 'Giá thùng + vật tư', 'Số kiện', 'Cân quy đổi', 'Số món gập'],
@@ -28,8 +31,8 @@ const RANK_ORDER = {
     en: ['Estimated total cost', 'Parcels', 'Billable weight', 'Packaging cost', 'Volumetric weight', 'Folds'],
   },
   fullest: {
-    vi: ['Số kiện', 'Độ lấp đầy', 'Cân tính cước', 'Cân quy đổi', 'Số món gập'],
-    en: ['Parcels', 'Fill', 'Billable weight', 'Volumetric weight', 'Folds'],
+    vi: ['Số kiện', LOW_FILL.vi, CUTS.vi, 'Độ lấp đầy', 'Cân tính cước', 'Cân quy đổi', 'Số món gập'],
+    en: ['Parcels', LOW_FILL.en, CUTS.en, 'Fill', 'Billable weight', 'Volumetric weight', 'Folds'],
   },
 } as const
 
@@ -119,7 +122,13 @@ function ScoringRules({
   itemCount: number | null
 }): ReactNode {
   const ranked = comparison.rows.filter((r) => r.eligible && r.criteria)
-  const order = RANK_ORDER[comparison.prefer][vi ? 'vi' : 'en']
+  const lang = vi ? 'vi' : 'en'
+  // Kế hoạch cũ không có số của hai bậc này thì không liệt kê.
+  const order = RANK_ORDER[comparison.prefer][lang].filter(
+    (label) =>
+      (label !== LOW_FILL[lang] || comparison.rows.some((r) => r.lowFill != null)) &&
+      (label !== CUTS[lang] || comparison.rows.some((r) => r.cuts != null)),
+  )
   return (
     <details className="group rounded-lg border border-line text-xs">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 py-2 font-medium text-ink hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">

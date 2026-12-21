@@ -85,6 +85,44 @@ describe('ladder — AOFP-575 vì sao chọn thùng', () => {
     expect(legacy.steps.map((s) => [s.tier.label, s.dropped.map((r) => r.boxCode)])).toEqual([['Chi phí bao bì', ['MAILER-25X35']]])
   })
 
+  it('thùng đầy dưới 80% và thùng cắt hạ bị loại trước khi so cân tính cước', () => {
+    const l = ladder(
+      [
+        row('CTN-A', { isChosen: true, rank: 1, lowFill: 0, cuts: 0, billableWeightG: 2000 }),
+        row('CTN-B', { rank: 2, lowFill: 0, cuts: 1, billableWeightG: 1500 }),
+        row('CTN-C', { rank: 3, lowFill: 1, cuts: 0, billableWeightG: 1000 }),
+      ],
+      'fewest_parcels',
+    )
+    expect(l.steps.map((s) => [s.tier.label, s.dropped.map((r) => r.boxCode)])).toEqual([
+      ['Số kiện đầy dưới 80%', ['CTN-C']],
+      ['Số thùng cắt hạ', ['CTN-B']],
+    ])
+    expect(l.chosenMatches).toBe(true)
+  })
+
+  it('thùng hạng 1 không bị báo đổi tay khi bậc quyết định không có số trên bảng', () => {
+    const old = ladder(
+      [
+        row('CTN-A', { isChosen: true, rank: 1, billableWeightG: 2000 }),
+        row('CTN-B', { rank: 2, rankReason: 'Xếp sau CTN-A: số kiện lấp đầy dưới 80% 1 so với 0.' }),
+      ],
+      'fewest_parcels',
+    )
+    expect(old.chosenMatches).toBe(true)
+    expect(old.secondaryReasons).toEqual([{ boxCode: 'CTN-B', reason: 'số kiện lấp đầy dưới 80% 0 so với 1' }])
+
+    const volumetric = ladder(
+      [
+        row('CTN-A', { isChosen: true, rank: 1, lowFill: 0, cuts: 0, folds: 1 }),
+        row('CTN-B', { rank: 2, lowFill: 0, cuts: 0, folds: 0, rankReason: 'Xếp sau CTN-A: cân quy đổi 0,9 kg so với 0,6 kg.' }),
+      ],
+      'fewest_parcels',
+    )
+    expect(volumetric.chosenMatches).toBe(true)
+    expect(volumetric.secondaryReasons.map((r) => r.boxCode)).toEqual(['CTN-B'])
+  })
+
   it('BoxChoiceSteps: kế hoạch đóng tay và trạng thái packing không mời Tính lại', () => {
     const parcel = {
       parcelNo: 1,
