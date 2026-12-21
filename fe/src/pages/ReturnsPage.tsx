@@ -275,17 +275,27 @@ export function ReturnsPage({
     }
   }
 
+  /** Phiếu vừa đổi trạng thái: nhảy sang tab trạng thái mới và giữ đúng phiếu đó đang chọn. */
+  async function followToStatus(updated: ReturnRequest): Promise<void> {
+    setSelectedId(updated.id)
+    if (statusFilter !== 'all' && statusFilter !== updated.status) {
+      setStatusFilter(updated.status as StatusFilter)
+      return
+    }
+    await load()
+  }
+
   async function onApprove(): Promise<void> {
     if (!selected || selected.status !== 'requested') return
     setBusy(true)
     try {
-      await approveReturn(selected.id, {
+      const updated = await approveReturn(selected.id, {
         expected_version: selected.version,
         note: actionNote.trim() || undefined,
       })
       showToast(vi ? 'Đã duyệt phiếu trả hàng.' : 'Return request approved.')
       setActionNote('')
-      await load()
+      await followToStatus(updated)
     } catch (err: unknown) {
       showToast(formatApiError(err), 'danger')
     } finally {
@@ -305,13 +315,13 @@ export function ReturnsPage({
     }
     setBusy(true)
     try {
-      await rejectReturn(selected.id, {
+      const updated = await rejectReturn(selected.id, {
         expected_version: selected.version,
         note,
       })
       showToast(vi ? 'Đã từ chối phiếu trả hàng.' : 'Return request rejected.')
       setActionNote('')
-      await load()
+      await followToStatus(updated)
     } catch (err: unknown) {
       showToast(formatApiError(err), 'danger')
     } finally {
@@ -328,13 +338,13 @@ export function ReturnsPage({
     }
     setBusy(true)
     try {
-      await cancelReturn(selected.id, {
+      const updated = await cancelReturn(selected.id, {
         expected_version: selected.version,
         note,
       })
       showToast(vi ? 'Đã hủy phiếu.' : 'Slip canceled.')
       setActionNote('')
-      await load()
+      await followToStatus(updated)
     } catch (err: unknown) {
       showToast(formatApiError(err), 'danger')
     } finally {
@@ -402,58 +412,57 @@ export function ReturnsPage({
             )}
           >
             <div className="flex flex-col gap-3 border-b border-line px-4 py-3">
-              <div className="flex min-w-0 items-center gap-2">
-                <Tabs
-                  value={statusFilter}
-                  onValueChange={(next) => setStatusFilter(next as StatusFilter)}
-                  className="min-w-0 flex-1 gap-0"
+              <Tabs
+                value={statusFilter}
+                onValueChange={(next) => setStatusFilter(next as StatusFilter)}
+                className="min-w-0 gap-0"
+              >
+                <TabsList
+                  variant="segmented"
+                  aria-label={vi ? 'Lọc trạng thái phiếu' : 'Filter slip status'}
                 >
-                  <TabsList
-                    variant="segmented"
-                    aria-label={vi ? 'Lọc trạng thái phiếu' : 'Filter slip status'}
-                    className="max-w-full flex-nowrap overflow-x-auto [scrollbar-width:thin]"
-                  >
-                    {STATUS_FILTERS.map((id) => {
-                      const label =
-                        id === 'all'
-                          ? { vi: 'Tất cả', en: 'All' }
-                          : id === 'carrier_returning'
-                            ? { vi: 'Hãng đang hoàn về', en: 'Carrier returns' }
-                            : RETURN_STATUS_LABELS[id]
-                      return (
-                        <TabsTrigger
-                          key={id}
-                          value={id}
-                          className="text-xs"
-                          count={id === 'carrier_returning' && carrierReturns.length > 0 ? carrierReturns.length : undefined}
-                          countTone="warning"
-                        >
-                          {label ? (vi ? label.vi : label.en) : id}
-                        </TabsTrigger>
-                      )
-                    })}
-                  </TabsList>
-                </Tabs>
+                  {STATUS_FILTERS.map((id) => {
+                    const label =
+                      id === 'all'
+                        ? { vi: 'Tất cả', en: 'All' }
+                        : id === 'carrier_returning'
+                          ? { vi: 'Hãng đang hoàn về', en: 'Carrier returns' }
+                          : RETURN_STATUS_LABELS[id]
+                    return (
+                      <TabsTrigger
+                        key={id}
+                        value={id}
+                        className="text-xs"
+                        count={id === 'carrier_returning' && carrierReturns.length > 0 ? carrierReturns.length : undefined}
+                        countTone="warning"
+                      >
+                        {label ? (vi ? label.vi : label.en) : id}
+                      </TabsTrigger>
+                    )
+                  })}
+                </TabsList>
+              </Tabs>
+              <div className="flex items-center gap-2">
+                <div className={cn('relative w-full sm:max-w-xs', carrierMode && 'hidden')}>
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+                  <Input
+                    type="search"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder={vi ? 'Tìm mã RMA / SKU...' : 'Search RMA / SKU...'}
+                    aria-label={vi ? 'Tìm mã RMA hoặc SKU' : 'Search RMA or SKU'}
+                    className="w-full pr-3 pl-8"
+                  />
+                </div>
                 <Button
                   type="button"
                   variant="secondary"
-                  className="h-9 shrink-0 gap-1.5 px-2.5 text-xs"
+                  className="ml-auto h-9 shrink-0 gap-1.5 px-2.5 text-xs"
                   onClick={() => void load()}
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   {vi ? 'Tải lại' : 'Refresh'}
                 </Button>
-              </div>
-              <div className={cn('relative w-full sm:max-w-xs', carrierMode && 'hidden')}>
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
-                <Input
-                  type="search"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder={vi ? 'Tìm mã RMA / SKU...' : 'Search RMA / SKU...'}
-                  aria-label={vi ? 'Tìm mã RMA hoặc SKU' : 'Search RMA or SKU'}
-                  className="w-full pr-3 pl-8"
-                />
               </div>
             </div>
 
