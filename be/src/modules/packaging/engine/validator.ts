@@ -1,4 +1,4 @@
-import { minSupportPct, orientedDims } from './units';
+import { isGarment, minSupportPct, orientedDims } from './units';
 import type { BoxSpec, PackingUnit, Placement, Violation } from './types';
 import { formatGAsKg } from '../../../common/utils/measure-format.util';
 
@@ -39,6 +39,18 @@ export function directSupporters(
     if (area > 0) result.push({ index, area });
   });
   return result;
+}
+
+/** Mọi món nằm trên `index`, trực tiếp hoặc qua món khác. */
+function stackedAbove(index: number, placed: Box3[]): number[] {
+  const above = new Set<number>([index]);
+  // Set duyệt cả phần tử thêm trong lúc lặp → lan dần lên trên.
+  for (const base of above)
+    placed.forEach((p, i) => {
+      if (directSupporters(p, placed).some((s) => s.index === base)) above.add(i);
+    });
+  above.delete(index);
+  return [...above];
 }
 
 /**
@@ -172,12 +184,13 @@ export function validateCandidate(
       }
     }
     if (unit?.is_fragile) {
-      const stackedItem = placements.find(
-        (other, otherIndex) =>
-          otherIndex !== i &&
-          other.z === p.z + p.dz &&
-          footprintOverlapArea(p, other) > 0,
-      );
+      // Khai sức chịu đè thì chỉ quần áo được nằm trên (kể cả gián tiếp); mức tải kiểm ở dưới.
+      const stackedItem = stackedAbove(i, placements)
+        .map((j) => placements[j])
+        .find((other) => {
+          const above = other && unitByKey.get(other.item_key);
+          return unit.max_stack_load_g === null || !above || !isGarment(above);
+        });
       if (stackedItem) {
         violations.push({
           code: 'STACK_LOAD_EXCEEDED',

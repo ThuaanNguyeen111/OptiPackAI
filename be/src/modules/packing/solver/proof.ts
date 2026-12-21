@@ -1,3 +1,4 @@
+import { noneCanBear } from '../../packaging/engine/lower-bound';
 import type { BoxSpec, PackingUnit } from '../../packaging/engine/types';
 import { volumetricWeightG } from '../../../common/utils/units';
 import { formatGAsKg } from '../../../common/utils/measure-format.util';
@@ -285,14 +286,7 @@ export function cheapReject(
   const weight = units.reduce((s, u) => s + u.weight_g, 0);
   if (weight > combo.reduce((s, b) => s + b.max_load_g, 0))
     return 'tổng cân hàng vượt tổng tải thùng';
-  const lightest = Math.min(...units.map((u) => u.weight_g));
-  const nonBearing = units.every(
-    (u) =>
-      u.is_fragile ||
-      u.max_stack_load_g === null ||
-      u.max_stack_load_g < lightest,
-  );
-  if (nonBearing) {
+  if (noneCanBear(units)) {
     const footprint = units.reduce(
       (s, _u, i) =>
         s + Math.min(...(variants[i] ?? []).map((v) => v.dx * v.dy)),

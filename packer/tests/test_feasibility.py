@@ -187,3 +187,31 @@ def test_fragile_unit_may_rest_on_garment() -> None:
     assert status == "feasible"
     assert placements is not None
     assert_geometry(placements, boxes)
+
+
+def test_fragile_with_allowance_carries_garments_only() -> None:
+    # The case fills the floor and needs full support, so the smaller shirt must go on top.
+    case = unit("CASE", (300, 200, 50), 150, upright=True, fragile=True, cap=200)
+    shirt = soft(unit("SHIRT", (200, 150, 20), 200, upright=True))
+    boxes = [box("B", (300, 200, 70))]
+    status, placements = solve([case, shirt], boxes)
+    assert status == "feasible"
+    assert placements is not None
+    assert next(p for p in placements if p.key == "SHIRT").z == 50
+
+    weak = case.model_copy(update={"max_stack_load_g": 199})
+    assert solve([weak, shirt], boxes)[0] == "infeasible"
+    rigid = shirt.model_copy(update={"min_support_pct": 100})
+    assert solve([case, rigid], boxes)[0] == "infeasible"
+
+
+def test_rigid_unit_never_reaches_fragile_through_a_garment() -> None:
+    # Tiny floor: the block fits only on top of the stack, and the case cannot sit on
+    # the smaller block, so the layout needs block > shirt > case.
+    case = unit("CASE", (300, 200, 50), 150, upright=True, fragile=True, cap=5_000)
+    shirt = soft(unit("SHIRT", (300, 200, 20), 200, upright=True))
+    block = unit("BLOCK", (100, 100, 30), 100, upright=True)
+    boxes = [box("B", (300, 200, 100))]
+    assert solve([case, shirt, block], boxes)[0] == "infeasible"
+    sturdy = case.model_copy(update={"fragile": False})
+    assert solve([sturdy, shirt, block], boxes)[0] == "feasible"

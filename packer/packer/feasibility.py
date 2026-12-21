@@ -11,8 +11,9 @@ The model is deliberately STRICTER than the TypeScript validator, so every
   still >= the 80% the validator asks for;
 * stack load: each supporter is charged the FULL weight resting on the unit it
   carries (the validator splits it by contact area);
-* a fragile unit or one with no stack allowance has nothing touching its top face;
-* a rigid non-fragile unit never touches the top face of a garment.
+* a unit with no stack allowance has nothing touching its top face;
+* a fragile unit with an allowance carries garments only (min_support_pct < 100),
+  directly or through other garments.
 
 Consequently "infeasible" means infeasible under these stricter rules, which is
 why the backend labels the result `optimal_in_model`, not a global optimum.
@@ -42,7 +43,12 @@ def _fits(v_dx: int, v_dy: int, v_dz: int, box: BoxIn) -> bool:
 
 def _bears(unit: UnitIn) -> bool:
     """Can anything rest on this unit?"""
-    return not unit.fragile and unit.max_stack_load_g is not None
+    return unit.max_stack_load_g is not None
+
+
+def _may_rest_on(top: UnitIn, base: UnitIn) -> bool:
+    """Fragile units carry garments only; the backend marks garments with min_support_pct < 100."""
+    return _bears(base) and (not base.fragile or top.min_support_pct < 100)
 
 
 def solve_combo(
@@ -183,7 +189,7 @@ def solve_combo(
         m.add(z[i] == 0).only_enforce_if(floor)
         options.append(floor)
 
-        supporters = [j for j in range(n) if j != i and bearing[j]]
+        supporters = [j for j in range(n) if j != i and _may_rest_on(units[i], units[j])]
         for j in supporters:
             on = m.new_bool_var(f"on_{i}_{j}")
             m.add_implication(on, same[(i, j)])
@@ -227,17 +233,30 @@ def solve_combo(
 
         m.add_bool_or(options)
 
-    # Nothing may touch the top face of a unit that bears nothing (validator rule).
+    # Nothing may touch the top face of a unit that cannot carry it (validator rule).
     # AOFP-345: rigid units may rest on garments.
     for j in range(n):
         for i in range(n):
-            if i == j or bearing[j]:
+            if i == j or _may_rest_on(units[i], units[j]):
                 continue
             touch = m.new_bool_var(f"touch_{i}_{j}")
             m.add(z[i] == z[j] + dz[j]).only_enforce_if(touch)
             m.add(z[i] != z[j] + dz[j]).only_enforce_if(touch.Not())
             lits = sep[(i, j)]
             m.add_bool_or([touch.Not(), same[(i, j)].Not(), lits[0], lits[1], lits[2], lits[3]])
+
+    # Rigid units may not reach a fragile one through a garment either.
+    if any(u.fragile and _bears(u) for u in units):
+        over = [m.new_bool_var(f"over_fragile_{i}") for i in range(n)]
+        for (i, j), lits in rests_on.items():
+            for lit in lits:
+                if units[j].fragile:
+                    m.add_implication(lit, over[i])
+                else:
+                    m.add_bool_or([lit.Not(), over[j].Not(), over[i]])
+        for i, u in enumerate(units):
+            if u.min_support_pct == 100:
+                m.add(over[i] == 0)
 
     # --- stack load (conservative: full weight above charged to every supporter) ----------
     load = [

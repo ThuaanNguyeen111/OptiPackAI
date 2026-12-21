@@ -125,7 +125,8 @@ Bốn cỡ trên là cỡ **có sẵn** trên thị trường VN (nhà sản xu�
 
 Quy tắc xếp trong cùng một thùng:
 
-- **Hàng cứng được nằm thẳng trên quần áo**, không lót gì ở giữa (AOFP-345, 26/11/2026, user chốt; bỏ luật 16/11 cấm hàng cứng nằm trên quần áo). Quần áo đặt lên hàng cứng vẫn hợp lệ. Hàng dễ vỡ vẫn không cho đặt gì lên.
+- **Hàng cứng được nằm thẳng trên quần áo**, không lót gì ở giữa (AOFP-345, 26/11/2026, user chốt; bỏ luật 16/11 cấm hàng cứng nằm trên quần áo). Quần áo đặt lên hàng cứng vẫn hợp lệ.
+- **Hàng dễ vỡ mặc định không cho đặt gì lên.** Từ 22/12/2026 (user chốt), SKU dễ vỡ có khai `max_stack_load_kg` (vd hộp kính cứng) được đỡ **quần áo** trong mức đó. Hàng cứng hay hàng dễ vỡ khác vẫn bị cấm, kể cả khi nằm lên qua một lớp quần áo. Kho chỉ khai khi hộp thật sự chịu được.
 - Món có `max_stack_load_kg = null` (vd. túi xách form cứng) không bị đặt gì lên trên — luật có sẵn. Riêng quần áo (loại nằm phẳng) để trống thì coi như chịu được 5 kg (`SOFT_DEFAULT_STACK_LOAD_G`, 13/11/2026).
 - Mục tiêu lấp đầy 80% (`FILL_TARGET`, objective.ts). Từ 21/12/2026 (user chốt) nó là **bậc xếp hạng**, không chỉ cảnh báo: ngay sau số kiện, bộ giải xét **số kiện carton dưới 80%** (ít hơn thắng), rồi mới tới độ lấp đầy / cân tính cước như cũ (chế độ Ít kiện nhất và Đầy thùng nhất). Kiện vẫn dưới 80% được ghi một câu vào `explanation` nêu lý do: kho chưa có túi niêm phong cho hàng mềm, hoặc cỡ khối bao của chồng hàng để gợi ý nhập thùng sát hơn. Túi niêm phong không bị xét.
 - Không cắt hạ thùng (22/12/2026, user chốt): bộ giải luôn dùng thùng đúng cỡ trong danh mục. Muốn đầy hơn thì nhập thêm cỡ thùng. Kế hoạch lưu trước ngày này có thể còn thùng đã cắt, vẫn đóng theo đúng kế hoạch đó. Xem `docs/adr/0005-bo-cat-ha-thung.md`.
