@@ -439,3 +439,9 @@ strong, .summary-line, .checkout-summary-line, .order-cost-line, td, .ticket-lin
 .checkout-login-required p { margin: 0; font-size: 14px; }
 .login-required-note { margin: 10px 0 0; padding: 10px 12px; border: 1px solid #e6b84c; border-radius: 6px; background: #fff8e6; color: #5c4400; font-size: 14px; }
 .login-required-note a { color: inherit; font-weight: 600; text-decoration: underline; }
+
+/* 21/12/2026 — ô tìm mã đơn hàng ở trang Lịch sử đơn hàng */
+.orders-search { max-width: 1200px; margin: 0 auto 24px; }
+.orders-search input { width: 100%; padding: 12px 14px; color: var(--ink); border: 2px solid var(--ink); background: var(--sheet); outline: 0; font-size: 15px; }
+.orders-search input:focus { outline: 2px solid var(--red); outline-offset: 2px; }
+.orders-search-clear { padding: 0; color: var(--red); border: 0; background: none; text-decoration: underline; font-size: inherit; }

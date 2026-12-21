@@ -127,6 +127,8 @@ export interface GroupOrderView {
   id: string;
   platform: string;
   platformOrderId: string;
+  /** Mã đơn hiển thị (VD KA-MXWVZTAI); sàn không có thì dùng platformOrderId. */
+  platformOrderNumber: string | null;
   status: string;
   recipient: { fullName: string; phone: string; addressLine1: string; addressLine2: string | null; city: string };
   items: AggregatedOrderItemView[];
@@ -1273,13 +1275,14 @@ export class OrderGroupsService {
     const group = await this.loadGroupOrThrow(groupId);
     const orders = await this.orderModel
       .find({ consolidated_group_id: group._id })
-      .select('platform platform_order_id status recipient items created_at')
+      .select('platform platform_order_id platform_order_number status recipient items created_at')
       .sort({ created_at: 1 })
       .lean();
     return orders.map((o) => ({
       id: o._id.toString(),
       platform: o.platform,
       platformOrderId: o.platform_order_id,
+      platformOrderNumber: o.platform_order_number ?? null,
       status: o.status,
       recipient: {
         fullName: o.recipient.full_name,

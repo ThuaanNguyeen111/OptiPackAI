@@ -60,6 +60,8 @@ export type GroupOrderView = {
   id: string
   platform: string
   platformOrderId: string
+  /** Mã đơn hiển thị (VD KA-MXWVZTAI); thiếu thì dùng platformOrderId. */
+  platformOrderNumber?: string
   status: string
   recipientName: string
   recipientPhone: string
@@ -641,6 +643,8 @@ function mapGroupOrders(raw: unknown): GroupOrderView[] {
           row.platformOrderId,
           row.platform_order_id,
         ),
+        platformOrderNumber:
+          pickString(row.platformOrderNumber, row.platform_order_number) || undefined,
         status: pickString(row.status),
         recipientName: pickString(
           recipient?.fullName,
