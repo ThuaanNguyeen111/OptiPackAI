@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyPickToLine, formatPickPlan, partialPickMessage, type PickPlanLine } from '../utils/pick-plan'
+import { matchPickScan } from '../utils/pick-scan'
 
 // 21/12/2026 — cần 25, ô lấy hàng KA còn 20, ô dự trữ KR còn 200.
 function line(): PickPlanLine {
@@ -55,5 +56,23 @@ describe('formatPickPlan / partialPickMessage', () => {
         true,
       ),
     ).toBe('Ô KA-D1-P02-T01-1 chỉ còn 20 cái — đã trừ hết. Còn 5 cái: sang ô KR-D1-P01-T01-1 (khu dự trữ) rồi quét tiếp.')
+  })
+})
+
+describe('matchPickScan — quét mã ô trong kế hoạch (21/12/2026)', () => {
+  it('ô dự trữ có trong pick_plan nhưng chưa có trong other_bins → vẫn khớp, ghi đúng ô dự trữ', () => {
+    const line = {
+      sku: 'AO-1',
+      master_sku: null,
+      bin_code: 'KA-D1-P01-T01-1',
+      bin_location_id: 'b-pick',
+      other_bins: [],
+      pick_plan: [
+        { bin_location_id: 'b-pick', bin_code: 'KA-D1-P01-T01-1', quantity_on_hand: 3 },
+        { bin_location_id: 'b-res', bin_code: 'KR-D1-P01-T01-1', quantity_on_hand: 40 },
+      ],
+    }
+    expect(matchPickScan(line, 'kr-d1-p01-t01-1')).toEqual({ kind: 'other_bin', code: 'KR-D1-P01-T01-1', binLocationId: 'b-res', quantityOnHand: 40 })
+    expect(matchPickScan(line, 'KA-D1-P01-T01-1')?.kind).toBe('bin')
   })
 })

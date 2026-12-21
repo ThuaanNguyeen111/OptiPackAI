@@ -103,7 +103,7 @@ import { displayRef } from '../utils/displayRef'
 import { formatDimsCm, formatKg } from '../utils/units'
 import { newClientEventId } from '../utils/client-event-id'
 import { createPickEventIds, matchPickScan, pickScanLabel } from '../utils/pick-scan'
-import { applyPickToLine, formatPickPlan, partialPickMessage } from '../utils/pick-plan'
+import { applyPickToLine, formatPickPlan, partialPickMessage, type MovedToBin } from '../utils/pick-plan'
 import { setVisibleInterval } from '../utils/visible-interval'
 import { listenGroupEvents } from '../lib/group-events'
 import { platformName } from '../lib/platforms'
@@ -628,6 +628,51 @@ function AllocationChips({
 /** AOFP-538 — mã nút «Hoàn tất lấy hàng» trên điện thoại (không phải mã hàng/kệ nào). */
 const PHONE_COMPLETE_CODE = 'OPTIPACK:HOAN-TAT-LAY'
 
+/**
+ * 21/12/2026 — áp danh sách lấy hàng mới của máy chủ lên màn: số đã lấy + (danh sách theo kho) ô chính / kế hoạch theo ô.
+ * Dùng cho lượt hỏi định kỳ / tin đẩy và cho quét điện thoại khi ô cũ đã hết (tải lại ô rồi ghi tiếp).
+ */
+function mergeServerPickList(
+  lines: PickLine[],
+  items: Array<PackableItem | WarehousePickingListItem>,
+  fallbackGroupId: string,
+  withBins: boolean,
+): { lines: PickLine[]; bumped: { line: PickLine; count: number } | null; moved: { line: PickLine; fromBin: string }[] } {
+  const server = new Map<string, number>()
+  const serverBins = new Map<string, Pick<PickLine, ServerBinKeys>>()
+  for (const item of items) {
+    const w = item as WarehousePickingListItem
+    const groupId = w.order_group_id || fallbackGroupId
+    if (typeof item.picked_quantity === 'number') server.set(`${groupId}|${item.sku}`, item.picked_quantity)
+    if (withBins && typeof w.bin_code === 'string' && Array.isArray(w.pick_plan)) {
+      serverBins.set(`${groupId}|${item.sku}`, {
+        bin_location_id: typeof w.bin_location_id === 'string' ? w.bin_location_id : null,
+        bin_code: w.bin_code,
+        zone_code: typeof w.zone_code === 'string' ? w.zone_code : '',
+        other_bins: Array.isArray(w.other_bins) ? w.other_bins : [],
+        oldest_lot: w.oldest_lot ?? null,
+        pick_plan: w.pick_plan,
+        pick_plan_shortfall: typeof w.pick_plan_shortfall === 'number' ? w.pick_plan_shortfall : 0,
+      })
+    }
+  }
+  const { lines: pickedLines, bumped } = applyServerPicked(lines, server)
+  const binned = applyServerBins(pickedLines, serverBins)
+  const merged = binned.moved.length === 0
+    ? binned.lines
+    : binned.lines.map((line) => {
+      if (!binned.moved.some((m) => m.line.key === line.key)) return line
+      const first = line.pick_plan[0]
+      return { ...line, remainingStock: first && first.bin_location_id === line.bin_location_id ? first.quantity_on_hand : null }
+    })
+  return { lines: merged, bumped, moved: binned.moved }
+}
+
+/** Kết quả một lần ghi lấy hàng (để báo đúng số về điện thoại). */
+type PickOutcome =
+  | { ok: true; taken: number; shortBy: number; emptiedBin: string; movedTo: MovedToBin | null; sku: string }
+  | { ok: false; code: string | null }
+
 function lineMatchesScan(line: PickLine, scanned: string): boolean {
   return matchPickScan(line, scanned) !== null
 }
@@ -742,6 +787,11 @@ export function WarehousePage() {
   const waitingExpress = isWaitingExpressCustomer(group?.customerConfirmation)
   const waitTick = useDeadlineTick(waitingExpress)
   const [lines, setLines] = useState<PickLine[]>([])
+  // 21/12/2026 — bản mới nhất của `lines` cho các bước async liên tiếp (quét điện thoại: tải lại ô rồi ghi tiếp).
+  const latestLines = useRef<PickLine[]>(lines)
+  useEffect(() => {
+    latestLines.current = lines
+  }, [lines])
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
   const [hasBinRoute, setHasBinRoute] = useState(false)
@@ -1128,42 +1178,16 @@ export function WarehousePage() {
       : getOrderGroupPickingList(selectedId)
     void request.then((items: Array<PackableItem | WarehousePickingListItem>) => {
       if (asked !== liveGen.current) return
-      const server = new Map<string, number>()
       // 21/12/2026 — ô chính + kế hoạch theo ô của máy chủ (chỉ danh sách theo kho mới có): quét ở app làm ô kệ hết
       // hàng thì máy chủ đã chuyển sang ô kế / khu dự trữ — web phải theo, không chỉ cập nhật số đã lấy.
-      const serverBins = new Map<string, Pick<PickLine, ServerBinKeys>>()
-      for (const item of items) {
-        const groupId = (item as WarehousePickingListItem).order_group_id || selectedId
-        if (typeof item.picked_quantity === 'number') server.set(`${groupId}|${item.sku}`, item.picked_quantity)
-        const w = item as WarehousePickingListItem
-        if (hasBinRoute && typeof w.bin_code === 'string' && Array.isArray(w.pick_plan)) {
-          serverBins.set(`${groupId}|${item.sku}`, {
-            bin_location_id: typeof w.bin_location_id === 'string' ? w.bin_location_id : null,
-            bin_code: w.bin_code,
-            zone_code: typeof w.zone_code === 'string' ? w.zone_code : '',
-            other_bins: Array.isArray(w.other_bins) ? w.other_bins : [],
-            oldest_lot: w.oldest_lot ?? null,
-            pick_plan: w.pick_plan,
-            pick_plan_shortfall: typeof w.pick_plan_shortfall === 'number' ? w.pick_plan_shortfall : 0,
-          })
-        }
-      }
-      const { lines: pickedLines, bumped } = applyServerPicked(lines, server)
-      const binned = applyServerBins(pickedLines, serverBins)
-      const nextLines = binned.moved.length === 0
-        ? binned.lines
-        : binned.lines.map((line) => {
-          if (!binned.moved.some((m) => m.line.key === line.key)) return line
-          const first = line.pick_plan[0]
-          return { ...line, remainingStock: first && first.bin_location_id === line.bin_location_id ? first.quantity_on_hand : null }
-        })
+      const { lines: nextLines, bumped, moved } = mergeServerPickList(lines, items, selectedId, hasBinRoute)
       if (nextLines === lines) return
       setLines(nextLines)
       persistLinesProgress(nextLines)
       if (bumped && bumped.line.key === activeLine?.key) {
         celebrate(bumped.line, bumped.count, bumped.line.bin_code, nextLines, true)
       }
-      const movedActive = binned.moved.find((m) => m.line.key === activeLine?.key)
+      const movedActive = moved.find((m) => m.line.key === activeLine?.key)
       if (movedActive) {
         const reserve = movedActive.line.pick_plan[0]?.zone_type === 'reserve'
         showToast(
@@ -1433,6 +1457,36 @@ export function WarehousePage() {
     const fresh = codes.map((code) => code.trim()).filter(Boolean)
     if (fresh.length > 0) setPhoneQueue((queue) => [...queue, ...fresh])
   }
+  /** 21/12/2026 — câu báo về điện thoại theo số THẬT đã trừ (trước đây luôn báo "Đã lấy" đủ số cần). */
+  function phonePickNote(outcome: PickOutcome, line: PickLine): NonNullable<HandoffBoard['note']> {
+    if (!('taken' in outcome)) return { tone: 'danger', text: `${line.sku}: chưa ghi được — xem trên máy tính.` }
+    if (outcome.shortBy > 0) {
+      return {
+        tone: 'info',
+        text: partialPickMessage(
+          { emptiedBin: outcome.emptiedBin, taken: outcome.taken, shortBy: outcome.shortBy, movedTo: outcome.movedTo },
+          true,
+        ).slice(0, 160),
+      }
+    }
+    return { tone: 'success', text: `✓ Đã lấy ${String(outcome.taken)} × ${outcome.sku}` }
+  }
+
+  /** 21/12/2026 — tải lại danh sách lấy hàng theo kho (ô chính / kế hoạch theo ô) ngay, trả các dòng mới. */
+  async function reloadPickBins(): Promise<PickLine[] | null> {
+    if (!hasBinRoute || !warehouseId || !selectedId) return null
+    try {
+      const items = await getWarehousePickingList(warehouseId, selectedId)
+      const merged = mergeServerPickList(latestLines.current, items, selectedId, true)
+      latestLines.current = merged.lines
+      setLines(merged.lines)
+      persistLinesProgress(merged.lines)
+      return merged.lines
+    } catch {
+      return null
+    }
+  }
+
   async function pickOneFromPhone(code: string): Promise<void> {
     if (code === PHONE_COMPLETE_CODE) {
       if (!pickDone || completeBlocked) {
@@ -1459,13 +1513,21 @@ export function WarehousePage() {
     selectLine(line)
     setScanInput(code)
     setPhoneNote({ tone: 'info', text: `Đang ghi ${String(qty)} × ${line.sku}…` })
-    const ok = await handlePickItem({ line, scan: code })
-    setPhoneNote(
-      ok
-        ? { tone: 'success', text: `✓ Đã lấy ${String(qty)} × ${line.sku}` }
-        : { tone: 'danger', text: `${line.sku}: chưa ghi được — xem trên máy tính.` },
-    )
+    let outcome = await handlePickItem({ line, scan: code })
+    // 21/12/2026 — ô web đang nhớ đã hết (máy khác / app vừa lấy) mà quét SKU: tải lại ô từ máy chủ rồi ghi luôn ở ô
+    // mới (thường là khu dự trữ), không bắt quét lại. Quét MÃ Ô thì không tự đổi ô — người quét đang đứng ở ô đó.
+    const failedCode = 'code' in outcome ? outcome.code : null
+    if (failedCode === 'ORD_GROUP_INSUFFICIENT_STOCK' && matchPickScan(line, code)?.kind === 'sku') {
+      const fresh = await reloadPickBins()
+      const retry = fresh?.find((row) => row.key === line.key)
+      if (retry && retry.qtyPicked < retry.quantity && retry.bin_location_id !== line.bin_location_id) {
+        setActionError(null)
+        outcome = await handlePickItem({ line: retry, scan: code })
+      }
+    }
+    setPhoneNote(phonePickNote(outcome, line))
   }
+
   useEffect(() => {
     const code = phoneQueue[0]
     if (code === undefined || busy || phoneRunning.current) return
@@ -1498,7 +1560,12 @@ export function WarehousePage() {
         .join(' · ')
       return {
         title: line.sku,
-        subtitle: line.bin_code ? `Ô ${line.bin_code}${line.zone_code ? ` · Khu ${line.zone_code}` : ''}` : 'Chưa gán ô',
+        // 21/12/2026 — còn phải lấy ở nhiều ô (ô kệ thiếu → khu dự trữ) thì ghi rõ từng ô và số.
+        subtitle: line.qtyPicked < line.quantity && line.pick_plan.length > 1
+          ? `Lấy: ${formatPickPlan(line.pick_plan, true)}`.slice(0, 160)
+          : line.bin_code
+            ? `Ô ${line.bin_code}${line.pick_plan[0]?.zone_type === 'reserve' ? ' (dự trữ)' : ''}${line.zone_code ? ` · Khu ${line.zone_code}` : ''}`
+            : 'Chưa gán ô',
         ...(detail ? { detail: detail.slice(0, 160) } : {}),
         done: line.qtyPicked,
         total: line.quantity,
@@ -1618,20 +1685,20 @@ export function WarehousePage() {
   }
 
   /** `phone` (AOFP-534): điện thoại quét khớp dòng → ghi luôn số còn cần, không chờ state ô quét. Trả true khi đã ghi. */
-  async function handlePickItem(phone?: { line: PickLine; scan: string }): Promise<boolean> {
+  async function handlePickItem(phone?: { line: PickLine; scan: string }): Promise<PickOutcome> {
     const target = phone?.line ?? activeLine
     const scan = phone?.scan ?? scanInput
     const qty = phone ? Math.max(1, phone.line.quantity - phone.line.qtyPicked) : currentQty
-    if (!target || !warehouseId) return false
+    if (!target || !warehouseId) return { ok: false, code: null }
     // Đang hiện dấu tích món vừa lấy: lượt quét ô tay lúc này là quét đúp.
-    if (!phone && justPicked) return false
+    if (!phone && justPicked) return { ok: false, code: null }
     if (!target.bin_location_id) {
       setActionError(
         vi
           ? 'SKU chưa được gán ô — liên hệ Admin.'
           : 'This SKU has no bin. Ask an admin to assign it.',
       )
-      return false
+      return { ok: false, code: null }
     }
     if (!lineMatchesScan(target, scan)) {
       setActionError(
@@ -1639,7 +1706,7 @@ export function WarehousePage() {
           ? 'Mã quét phải khớp SKU hoặc mã kệ của dòng đang chọn.'
           : 'Scan must match the selected SKU or bin code.',
       )
-      return false
+      return { ok: false, code: null }
     }
     // AOFP-327 — quét khớp ô phụ thì trừ tồn ở ô phụ đó, không phải ô chính.
     const match = matchPickScan(target, scan)
@@ -1672,7 +1739,8 @@ export function WarehousePage() {
       const advanced = movedTo
         ? { ...applied.line, remainingStock: movedTo.quantity_on_hand }
         : applied.line
-      const nextLines = lines.map((line) => (line.key === target.key ? advanced : line))
+      const nextLines = latestLines.current.map((line) => (line.key === target.key ? advanced : line))
+      latestLines.current = nextLines
       setLines(nextLines)
       persistLinesProgress(nextLines)
       applyPickedQtyToTrays(target, result.decrementedBy)
@@ -1707,7 +1775,14 @@ export function WarehousePage() {
             : `Picked ${result.decrementedBy} × ${result.sku}. Bin stock now ${result.remainingStock}.`,
         )
       }
-      return true
+      return {
+        ok: true,
+        taken: result.decrementedBy,
+        shortBy: result.shortBy,
+        emptiedBin: (match && match.kind !== 'sku' ? match.code : target.bin_code) || target.sku,
+        movedTo,
+        sku: target.sku,
+      }
     } catch (err: unknown) {
       const code = getApiErrorCode(err)
       if (!(err instanceof ApiError)) {
@@ -1756,10 +1831,10 @@ export function WarehousePage() {
       } else {
         setActionError(formatApiError(err))
       }
+      return { ok: false, code: code ?? null }
     } finally {
       setBusy(false)
     }
-    return false
   }
 
   async function refreshGroupAfterWrite(id: string): Promise<OrderGroup | null> {
