@@ -81,8 +81,8 @@ export function nextStepFor(status: string, groupId: string, isAdmin: boolean): 
     case 'partial_needs_review':
     case 'pending_approval':
     case 'approved_for_packing':
-      // Trang Đóng gói chưa nhận groupId nên chỉ mở danh sách.
-      return { label: ['Mở trạm đóng gói', 'Open packing'], path: '/app/packing' }
+      // Trang Đóng gói mở thẳng nhóm này (đúng tab + chọn sẵn).
+      return { label: ['Mở trạm đóng gói', 'Open packing'], path: `/app/packing?group=${id}` }
     case 'packed':
     case 'shipped':
     case 'delivered':
