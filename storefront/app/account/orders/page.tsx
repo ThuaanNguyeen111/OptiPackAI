@@ -51,7 +51,7 @@ export default function OrdersPage() {
           </div>
           <div className="order-total">
             <span>Tổng thanh toán</span>
-            <strong>{order.totalAmount.toLocaleString('vi-VN')}₫</strong>
+            <strong>{order.totalAmount.toLocaleString('en-US')}₫</strong>
           </div>
           <span className="order-arrow" aria-hidden="true">→</span>
         </Link>)}

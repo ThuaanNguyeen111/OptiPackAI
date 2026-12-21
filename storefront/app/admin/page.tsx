@@ -10,17 +10,18 @@ import {
 import { siteConfig } from '@/lib/site-config'
 import { CategoryManager } from '@/components/admin/category-manager'
 import { ExpressManager } from '@/components/admin/express-manager'
+import { NumberField } from '@/components/ui/number-field'
 import type { AdminCategory, AdminProduct, SaveAdminProduct, SkuOptions } from '@optipack/storefront-core/types'
 
 const statusLabels = { active: 'Đang bán', draft: 'Bản nháp', hidden: 'Đã ẩn' }
 const newVariant = (): SaveAdminProduct['variants'][number] => ({ color: '', size: '', colorCode: '', price: 0, quantityOnHand: 0 })
 /** 22/10/2026 — ô số trống = null (xoá kích thước). */
-const numOrNull = (value: string): number | null => (value.trim() === '' ? null : Number(value))
+// 21/12/2026 — ô số dùng NumberField (gõ đè thoải mái, kiểm khi rời ô); `decimals` thay cho step cũ.
 const DIMENSIONS = [
-  { key: 'weightKg', label: 'Nặng (kg)', step: 0.001 },
-  { key: 'lengthCm', label: 'Dài (cm)', step: 0.1 },
-  { key: 'widthCm', label: 'Rộng (cm)', step: 0.1 },
-  { key: 'heightCm', label: 'Cao (cm)', step: 0.1 },
+  { key: 'weightKg', label: 'Nặng (kg)', step: 0.001, decimals: 3 },
+  { key: 'lengthCm', label: 'Dài (cm)', step: 0.1, decimals: 1 },
+  { key: 'widthCm', label: 'Rộng (cm)', step: 0.1, decimals: 1 },
+  { key: 'heightCm', label: 'Cao (cm)', step: 0.1, decimals: 1 },
 ] as const
 
 /** 22/10/2026 — SKU theo quy tắc OptiPack: {danh mục cấp 2}-{số mẫu 3 số}-{màu}-{size}. */
@@ -206,7 +207,7 @@ export default function AdminPage() {
                 <option value="">Chọn danh mục…</option>
                 {skuOptions?.categories.map((category) => <option key={category.code} value={category.code}>{category.code} · {category.name}</option>)}
               </select></label>
-              <label className="form-field">Số mẫu (1–999)<input disabled={locked} type="number" min={1} max={999} step={1} value={draft.skuModelNo ?? ''} onChange={(event) => updateDraft({ skuModelNo: event.target.value ? Number(event.target.value) : undefined })} /></label>
+              <label className="form-field">Số mẫu (1–999)<NumberField disabled={locked} min={1} max={999} allowEmpty value={draft.skuModelNo ?? null} onChange={(next) => updateDraft({ skuModelNo: next ?? undefined })} /></label>
             </div>
           })()}
           <h3>Size, màu, giá và tồn kho</h3>
@@ -237,24 +238,24 @@ export default function AdminPage() {
                   : original.colorCode
                     ? <span title="Size nằm trong SKU — không đổi được">{original.size}</span>
                     : <input aria-label={`Size biến thể ${index + 1}`} maxLength={100} value={variant.size} onChange={(event) => change({ size: event.target.value })} />}</td>
-                <td><input aria-label={`Giá biến thể ${index + 1}`} required type="number" min={0} step={1} value={variant.price} onChange={(event) => change({ price: Number(event.target.value) })} /></td>
+                <td><NumberField aria-label={`Giá biến thể ${index + 1}`} required thousands min={0} value={variant.price} onChange={(next) => change({ price: next ?? 0 })} /></td>
                 <td>{original?.stockSource === 'optipack'
                   // 21/10/2026 (phương án A) — tồn do kho OptiPack đẩy sang; BE bỏ qua số nhập ở đây.
                   ? <span className="admin-stock-managed" title={original.stockSyncedAt ? `Cập nhật ${new Date(original.stockSyncedAt).toLocaleString('vi-VN')}` : undefined}>{original.quantityOnHand}<small>Kho OptiPack</small></span>
                   : <>
-                    <input aria-label={`Tồn kho biến thể ${index + 1}`} required type="number" min={original?.reservedQuantity ?? 0} step={1} value={variant.quantityOnHand} onChange={(event) => change({ quantityOnHand: Number(event.target.value) })} />
+                    <NumberField aria-label={`Tồn kho biến thể ${index + 1}`} required thousands min={original?.reservedQuantity ?? 0} value={variant.quantityOnHand} onChange={(next) => change({ quantityOnHand: next ?? 0 })} />
                     {/* 22/10/2026 — website chỉ bán SKU do kho OptiPack quản */}
                     <p className="admin-warning">{original ? 'Chưa nối kho OptiPack — khách thấy Hết hàng' : 'Bán được sau khi OptiPack nối SKU'}</p>
                   </>}</td>
                 <td>{original?.reservedQuantity ?? 0}</td>
-                <td><div className="admin-dim-grid">{DIMENSIONS.map((dim) => <input
+                <td><div className="admin-dim-grid">{DIMENSIONS.map((dim) => <NumberField
                   key={dim.key}
                   aria-label={`${dim.label} biến thể ${index + 1}`}
                   placeholder={dim.label}
                   title={dim.label}
-                  type="number" min={0} step={dim.step}
-                  value={variant[dim.key] ?? ''}
-                  onChange={(event) => change({ [dim.key]: numOrNull(event.target.value) })}
+                  min={0} decimals={dim.decimals} allowEmpty
+                  value={variant[dim.key] ?? null}
+                  onChange={(next) => change({ [dim.key]: next })}
                 />)}</div></td>
                 <td><button type="button" className="admin-danger" disabled={draft.variants.length === 1} aria-label={`Bỏ biến thể ${index + 1}`} onClick={() => updateDraft({ variants: draft.variants.filter((_, row) => row !== index) })}>Bỏ</button></td>
               </tr>
@@ -278,7 +279,7 @@ export default function AdminPage() {
         {loading ? <p role="status">Đang tải sản phẩm…</p> : <div className="admin-table-wrap"><table className="admin-products"><thead><tr><th>Sản phẩm</th><th>Giá từ</th><th>Tồn bán được</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
           {visible.map((product) => <tr key={product.id}>
             <td><div className="admin-product-cell"><img src={product.thumbnailUrl} alt="" width={56} height={70} /><div><strong>{product.name}</strong><span>{product.categoryName ?? 'Chưa phân loại'} · {product.variants.length} biến thể</span></div></div></td>
-            <td>{product.variants.length ? `${Math.min(...product.variants.map((variant) => variant.price)).toLocaleString('vi-VN')}₫` : '—'}</td>
+            <td>{product.variants.length ? `${Math.min(...product.variants.map((variant) => variant.price)).toLocaleString('en-US')}₫` : '—'}</td>
             <td>{product.variants.reduce((sum, variant) => sum + variant.availableQuantity, 0)}</td>
             <td><span className={`admin-status ${product.status}`}>{statusLabels[product.status]}</span></td>
             <td><div className="admin-actions"><button className="admin-secondary" disabled={locked} onClick={() => void edit(product)}>Sửa</button><button className="admin-danger" disabled={locked} onClick={() => { setPendingDelete(product); setError(''); setNotice('') }}>Xóa</button></div></td>

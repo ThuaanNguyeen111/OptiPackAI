@@ -8,6 +8,13 @@ import { Header } from '@/components/layout/header'
 import { ApiError, getCurrentCustomer, loginAdmin, loginCustomer } from '@optipack/storefront-core/api-client'
 import { PasswordInput } from '@/components/ui/password-input'
 
+/** 21/12/2026 — quay lại trang trước khi đăng nhập (?returnTo=/shop/... hoặc /checkout); chỉ nhận đường dẫn nội bộ. */
+function returnPath(): string {
+  if (typeof window === 'undefined') return '/account'
+  const target = new URLSearchParams(window.location.search).get('returnTo') ?? ''
+  return target.startsWith('/') && !target.startsWith('//') ? target : '/account'
+}
+
 export default function LoginPage() {
   const router = useRouter()
   const [email, setEmail] = useState('')
@@ -19,7 +26,7 @@ export default function LoginPage() {
   useEffect(() => {
     let active = true
     getCurrentCustomer()
-      .then(() => { if (active) router.replace('/account') })
+      .then(() => { if (active) router.replace(returnPath()) })
       .catch(() => { localStorage.removeItem('kaira-customer'); window.dispatchEvent(new Event('kaira-auth-changed')) })
     return () => { active = false }
   }, [router])
@@ -31,7 +38,7 @@ export default function LoginPage() {
       const result = await loginCustomer({ email, password })
       localStorage.setItem('kaira-customer', JSON.stringify(result.customer))
       window.dispatchEvent(new Event('kaira-auth-changed'))
-      router.push('/account')
+      router.push(returnPath())
     } catch (err) {
       const wrongCredentials = err instanceof ApiError && (err.status === 400 || err.status === 401)
       if (wrongCredentials) {

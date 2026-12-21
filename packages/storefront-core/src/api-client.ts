@@ -100,6 +100,29 @@ export async function getCurrentCustomer() {
   return request<{ customer: Customer }>('/customer-auth/me')
 }
 
+/** 21/12/2026 — khách đã đăng nhập chưa (đọc bản lưu trên máy, không có thì hỏi server). Dùng để chặn Thêm vào giỏ / Đặt hàng. */
+/** `verify` = luôn hỏi server (trang Thanh toán), bỏ qua bản lưu — phiên hết hạn thì xoá bản lưu cũ. */
+export async function isCustomerSignedIn(verify = false): Promise<boolean> {
+  if (!verify && typeof window !== 'undefined' && localStorage.getItem('kaira-customer')) return true
+  try {
+    const result = await getCurrentCustomer()
+    localStorage.setItem('kaira-customer', JSON.stringify(result.customer))
+    window.dispatchEvent(new Event('kaira-auth-changed'))
+    return true
+  } catch {
+    if (typeof window !== 'undefined' && localStorage.getItem('kaira-customer')) {
+      localStorage.removeItem('kaira-customer')
+      window.dispatchEvent(new Event('kaira-auth-changed'))
+    }
+    return false
+  }
+}
+
+/** 21/12/2026 — số thứ tự đơn kế tiếp của web (điền sẵn SĐT / số nhà demo ở trang Thanh toán). */
+export function getNextOrderSequence() {
+  return request<{ sequence: number }>('/storefront/orders/next-sequence')
+}
+
 export async function logoutCustomer() {
   return request<{ message: string }>('/customer-auth/logout', { method: 'POST' })
 }

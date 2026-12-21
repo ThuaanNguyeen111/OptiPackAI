@@ -32,5 +32,5 @@ export class CustomerAuthController {
     this.setCookie(response, store, result.access_token);
     return { message: 'Đổi mật khẩu thành công. Mọi phiên đăng nhập khác đã bị đăng xuất.' };
   }
-  private setCookie(response: Response, store: string, token: string) { response.cookie(customerCookieName(store), token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000, path: '/' }); }
+  private setCookie(response: Response, store: string, token: string) { response.cookie(customerCookieName(store), token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 30 * 24 * 60 * 60 * 1000 /* 21/12/2026 — 30 ngày, khớp hạn token */, path: '/' }); }
 }

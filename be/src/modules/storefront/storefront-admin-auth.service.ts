@@ -4,7 +4,8 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { DEFAULT_STORE_CODE } from './store-context';
 
-export const ADMIN_SESSION_MS = 8 * 60 * 60 * 1000;
+// 21/12/2026 — Thuận chốt giữ đăng nhập Admin web bán hàng 30 ngày (trước 8 giờ).
+export const ADMIN_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class StorefrontAdminAuthService {
@@ -36,7 +37,7 @@ export class StorefrontAdminAuthService {
       email: credentials.email,
       token: this.jwt.sign(
         { sub: credentials.email, type: 'storefront-admin', store },
-        { secret: credentials.secret, algorithm: 'HS256', expiresIn: '8h', audience: 'storefront-admin' },
+        { secret: credentials.secret, algorithm: 'HS256', expiresIn: '30d', audience: 'storefront-admin' },
       ),
     };
   }

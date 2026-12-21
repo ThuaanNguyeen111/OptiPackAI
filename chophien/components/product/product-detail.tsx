@@ -5,6 +5,8 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import type { Product, ProductVariant } from '@optipack/storefront-core/types'
 import { useCart } from '@/components/cart/cart-provider'
+import { NumberField } from '@/components/ui/number-field'
+import { isCustomerSignedIn } from '@optipack/storefront-core/api-client'
 
 type VariantOption = { item: ProductVariant; color: string; size: string }
 
@@ -30,6 +32,8 @@ export function ProductDetail({ product }: { product: Product }) {
     firstBuyable?.id ?? product.variants.find((item) => item.isDefault)?.id ?? product.variants[0]?.id,
   )
   const [quantity, setQuantity] = useState(1)
+  // 21/12/2026 (Thuận chốt) — chưa đăng nhập thì không cho thêm vào giỏ, báo đăng nhập trước.
+  const [needLogin, setNeedLogin] = useState(false)
   const [addedTick, setAddedTick] = useState(0)
   const variant = product.variants.find((item) => item.id === selectedId) ?? product.variants[0]
   const justAdded = addedTick > 0
@@ -87,9 +91,9 @@ export function ProductDetail({ product }: { product: Product }) {
       {product.categoryName ? <nav className="detail-crumbs" aria-label="Đường dẫn"><Link href="/shop">Sản phẩm</Link> / <Link href={`/shop?category=${encodeURIComponent(product.categoryId ?? product.categoryName)}`}>{product.categoryName}</Link></nav> : null}
       <h1>{product.name}</h1>
       <div className="detail-price">
-        <strong>{variant.price.toLocaleString('vi-VN')}₫</strong>
+        <strong>{variant.price.toLocaleString('en-US')}₫</strong>
         {variant.compareAtPrice && variant.compareAtPrice > variant.price ? <>
-          <s aria-label={`Giá gốc ${variant.compareAtPrice.toLocaleString('vi-VN')}₫`}>{variant.compareAtPrice.toLocaleString('vi-VN')}₫</s>
+          <s aria-label={`Giá gốc ${variant.compareAtPrice.toLocaleString('en-US')}₫`}>{variant.compareAtPrice.toLocaleString('en-US')}₫</s>
           <span className="stamp">−{Math.round((1 - variant.price / variant.compareAtPrice) * 100)}%</span>
         </> : null}
       </div>
@@ -139,13 +143,14 @@ export function ProductDetail({ product }: { product: Product }) {
         <label>Số lượng
           <span className="quantity-control">
             <button type="button" aria-label="Giảm số lượng" disabled={soldOut || quantity <= 1} onClick={() => setQuantity((current) => Math.max(1, current - 1))}>−</button>
-            <input
+            {/* 21/12/2026 — gõ đè số mới thoải mái, kiểm khi rời ô (1…tồn) */}
+            <NumberField
+              aria-label="Số lượng"
               min={1}
               max={Math.max(1, variant.availableQuantity)}
-              type="number"
               value={soldOut ? 0 : quantity}
               disabled={soldOut}
-              onChange={(event) => setQuantity(Math.max(1, Math.min(variant.availableQuantity, Number(event.target.value) || 1)))}
+              onChange={(next) => setQuantity(next ?? 1)}
             />
             <button type="button" aria-label="Tăng số lượng" disabled={soldOut || quantity >= variant.availableQuantity} onClick={() => setQuantity((current) => Math.min(variant.availableQuantity, current + 1))}>+</button>
           </span>
@@ -155,9 +160,10 @@ export function ProductDetail({ product }: { product: Product }) {
           className={justAdded ? 'button is-added' : 'button'}
           type="button"
           disabled={soldOut}
-          onClick={() => { add(product, variant, quantity); setAddedTick((tick) => tick + 1) }}
+          onClick={() => { void (async () => { if (!(await isCustomerSignedIn())) { setNeedLogin(true); return } setNeedLogin(false); add(product, variant, quantity); setAddedTick((tick) => tick + 1) })() }}
         >{soldOut ? 'Hết hàng' : justAdded ? 'Đã thêm' : 'Thêm vào giỏ'}</button>
       </div>
+      {needLogin && <p className="login-required-note" role="alert">Vui lòng <a href={`/auth/login?returnTo=${encodeURIComponent(typeof window === 'undefined' ? '/' : window.location.pathname)}`}>đăng nhập</a> trước khi thêm vào giỏ và đặt hàng.</p>}
       <p className="stock-note">{soldOut ? 'Phiên bản này tạm hết hàng.' : `Còn ${variant.availableQuantity} sản phẩm.`}</p>
 
       {product.sizeChart?.length > 0 && <section className="size-guide" aria-labelledby="size-guide-title">
