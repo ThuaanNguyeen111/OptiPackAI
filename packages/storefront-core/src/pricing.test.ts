@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { getShippingFee, FREE_SHIPPING_THRESHOLD, STANDARD_SHIPPING_FEE, EXPRESS_SHIPPING_FEE } from './order-pricing'
-import { maxDiscountPercent, normalizeText, priceRange, totalAvailable } from './product-pricing'
+import { formatThousands, formatVnd, maxDiscountPercent, normalizeText, priceRange, totalAvailable } from './product-pricing'
+import { demoCheckoutPrefill } from './demo-checkout'
 import { getOrderStatusLabel } from './order-labels'
 import type { Product, ProductVariant } from './types'
 
@@ -37,5 +38,19 @@ describe('order-labels', () => {
     expect(getOrderStatusLabel('cancelled', 'seller')).toBe('Người bán đã hủy')
     expect(getOrderStatusLabel('cancelled')).toBe('Đã hủy')
     expect(getOrderStatusLabel('lạ')).toBe('lạ')
+  })
+})
+
+describe('21/12/2026 — giá dấu phẩy + điền sẵn demo', () => {
+  it('giá hiện 80,000₫', () => {
+    expect(formatVnd(80000)).toBe('80,000₫')
+    expect(formatThousands(1250000)).toBe('1,250,000')
+  })
+  it('đơn thứ N: SĐT + (N − 1), số nhà 47/(10 + N), tên bắt đầu bằng Thuận', () => {
+    expect(demoCheckoutPrefill(1, () => 0)).toEqual({ recipientName: 'Thuận Minh', phone: '0377111111', street: '47/11 Nguyễn Văn Đậu Phường Bình Lợi Trung Quận Bình Thạnh' })
+    const second = demoCheckoutPrefill(2, () => 0.99)
+    expect(second.phone).toBe('0377111112')
+    expect(second.street.startsWith('47/12 ')).toBe(true)
+    expect(second.recipientName.startsWith('Thuận ')).toBe(true)
   })
 })

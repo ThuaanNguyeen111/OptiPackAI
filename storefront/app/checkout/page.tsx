@@ -2,12 +2,14 @@
 
 import Link from 'next/link'
 import Image from 'next/image'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { Footer } from '@/components/layout/footer'
 import { Header } from '@/components/layout/header'
 import { useCart } from '@/components/cart/cart-provider'
-import { ApiError, checkout, getCurrentCustomer, getDeliveryOptions } from '@optipack/storefront-core/api-client'
+import { ApiError, checkout, getCurrentCustomer, getDeliveryOptions, getNextOrderSequence, isCustomerSignedIn } from '@optipack/storefront-core/api-client'
+import { DEMO_PROVINCE_NAME, DEMO_WARD_NAME, demoCheckoutPrefill } from '@optipack/storefront-core/demo-checkout'
+import { normalizeText } from '@optipack/storefront-core/product-pricing'
 import { FREE_SHIPPING_THRESHOLD, getShippingFee, type DeliveryOption } from '@optipack/storefront-core/order-pricing'
 import type { DeliveryOptionView } from '@optipack/storefront-core/types'
 import { getAllProvince, getDistrictsByProvinceId } from 'vietnam-divisions-js/provinces'
@@ -41,7 +43,7 @@ const emptyAddress: ShippingAddress = {
 }
 
 function formatVnd(value: number) {
-  return `${value.toLocaleString('vi-VN')}₫`
+  return `${value.toLocaleString('en-US')}₫` // 21/12/2026 — dấu phẩy: 80,000₫
 }
 
 function formatClock(iso: string) {
@@ -133,6 +135,44 @@ export default function CheckoutPage() {
       current = false
     }
   }, [address.district, addressMode])
+
+  // 21/12/2026 (Thuận chốt) — chưa đăng nhập thì báo ngay đầu trang + khoá nút Đặt hàng (trước đây bấm xong mới bị
+  // chuyển sang trang đăng nhập). Đã đăng nhập thì điền sẵn tên/SĐT/số nhà demo theo số thứ tự đơn của web.
+  const [signedIn, setSignedIn] = useState<boolean | null>(null)
+  const prefilled = useRef({ contact: false, province: false, ward: false })
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      const ok = await isCustomerSignedIn(true)
+      if (!active) return
+      setSignedIn(ok)
+      if (!ok || prefilled.current.contact) return
+      prefilled.current.contact = true
+      const { sequence } = await getNextOrderSequence().catch(() => ({ sequence: 1 }))
+      if (!active) return
+      const demo = demoCheckoutPrefill(sequence)
+      setAddress((current) => ({
+        ...current,
+        recipient_name: current.recipient_name || demo.recipientName,
+        phone: current.phone || demo.phone,
+        address_line: current.address_line || demo.street,
+      }))
+    })()
+    return () => { active = false }
+  }, [])
+  // Chọn sẵn TP.HCM rồi phường Bình Lợi Trung (một lần; khách đổi được).
+  useEffect(() => {
+    if (prefilled.current.province || address.province || newProvinces.length === 0) return
+    prefilled.current.province = true
+    const hcm = newProvinces.find((province) => normalizeText(province.name).includes(normalizeText(DEMO_PROVINCE_NAME)))
+    if (hcm) setAddress((current) => (current.province ? current : { ...current, province: hcm.idProvince, district: '', ward: '' }))
+  }, [newProvinces, address.province])
+  useEffect(() => {
+    if (prefilled.current.ward || address.ward || newCommunes.length === 0) return
+    prefilled.current.ward = true
+    const ward = newCommunes.find((commune) => normalizeText(commune.name).includes(normalizeText(DEMO_WARD_NAME)))
+    if (ward) setAddress((current) => (current.ward ? current : { ...current, ward: ward.idCommune }))
+  }, [newCommunes, address.ward])
 
   const provinceName = newProvinces.find((province) => province.idProvince === address.province)?.name ?? ''
   const wardName = newCommunes.find((commune) => commune.idCommune === address.ward)?.name ?? ''
@@ -245,6 +285,11 @@ export default function CheckoutPage() {
       <div className="page-title checkout-page-title"><span className="eyebrow">Sắp là của bạn</span><h1>Thanh toán</h1></div>
       <div className="checkout-layout">
       <div className="form-card checkout-form-card">
+        {signedIn === false && <div className="checkout-login-required" role="alert">
+          <strong>Bạn cần đăng nhập trước khi đặt hàng.</strong>
+          <p>Đăng nhập xong bạn sẽ quay lại đúng trang này, giỏ hàng vẫn giữ nguyên.</p>
+          <Link className="button" href="/auth/login?returnTo=/checkout">Đăng nhập</Link>
+        </div>}
         <form onSubmit={submit}>
           <div className="form-grid">
             <label className="form-field">
@@ -328,7 +373,7 @@ export default function CheckoutPage() {
             <label><input type="radio" checked readOnly /> Thanh toán khi nhận hàng (COD)</label>
           </div>
           {error && <p className="error" role="alert">{error}</p>}
-          <button className="button" type="submit">Xác nhận đặt hàng</button>
+          <button className="button" type="submit" disabled={signedIn !== true} title={signedIn === false ? 'Đăng nhập để đặt hàng' : undefined}>Xác nhận đặt hàng</button>
         </form>
       </div>
       <aside className="checkout-summary" aria-labelledby="checkout-summary-title">

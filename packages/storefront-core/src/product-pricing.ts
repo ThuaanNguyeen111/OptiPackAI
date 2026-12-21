@@ -22,8 +22,14 @@ export function maxDiscountPercent(product: Product): number {
   return best
 }
 
+/** 21/12/2026 (Thuận chốt) — giá hiện dấu phẩy ngăn hàng nghìn: 80000 → "80,000₫" trên cả AURELLE và Chợ Phiên. */
 export function formatVnd(value: number): string {
-  return `${value.toLocaleString('vi-VN')}₫`
+  return `${formatThousands(value)}₫`
+}
+
+/** 21/12/2026 — số có dấu phẩy ngăn hàng nghìn, không ký hiệu tiền (ô nhập giá, tồn ở Admin). */
+export function formatThousands(value: number): string {
+  return value.toLocaleString('en-US', { maximumFractionDigits: 2 })
 }
 
 /** Bỏ dấu + chữ thường để tìm "ao thun" vẫn ra "Áo thun". */

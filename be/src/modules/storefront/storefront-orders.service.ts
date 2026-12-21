@@ -202,6 +202,14 @@ export class StorefrontOrdersService {
     return this.toResponse(order);
   }
 
+  /**
+   * 21/12/2026 — số thứ tự đơn kế tiếp của web này (đếm mọi đơn đã có + 1), để trang Thanh toán điền sẵn
+   * SĐT / số nhà demo: đơn thứ N → 0377111111 + (N − 1), 47/(10 + N). Mọi máy ra cùng số; mỗi web đếm riêng.
+   */
+  async nextOrderSequence(): Promise<{ sequence: number }> {
+    return { sequence: (await this.orderModel.countDocuments({})) + 1 };
+  }
+
   async list(customerId: string) {
     const orders = await this.orderModel
       .find({ customer_id: new Types.ObjectId(customerId) })

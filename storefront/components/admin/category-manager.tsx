@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { ApiError, hideAdminCategory, saveAdminCategory } from '@optipack/storefront-core/api-client'
 import type { AdminCategory, SaveAdminCategory, SkuOptions } from '@optipack/storefront-core/types'
+import { NumberField } from '@/components/ui/number-field'
 
 type Props = {
   categories: AdminCategory[]
@@ -72,7 +73,7 @@ export function CategoryManager({ categories, skuOptions, onChanged, onUnauthori
           <option value="">Chưa nối</option>
           {skuOptions?.categories.map((c) => <option key={c.code} value={c.code}>{c.code} · {c.name}</option>)}
         </select></label>
-        <label className="form-field">Thứ tự<input type="number" min={0} max={9999} value={draft.sortOrder ?? 0} onChange={(e) => setDraft({ ...draft, sortOrder: Number(e.target.value) })} /></label>
+        <label className="form-field">Thứ tự<NumberField min={0} max={9999} value={draft.sortOrder ?? 0} onChange={(next) => setDraft({ ...draft, sortOrder: next ?? 0 })} /></label>
         <div className="admin-actions">
           <button className="button" type="submit">{editingId ? 'Lưu danh mục' : '+ Thêm danh mục'}</button>
           {editingId && <button className="admin-secondary" type="button" onClick={() => { setEditingId(null); setDraft(emptyDraft()) }}>Hủy</button>}

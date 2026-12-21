@@ -433,3 +433,9 @@ strong, .summary-line, .checkout-summary-line, .order-cost-line, td, .ticket-lin
 /* 11/12/2026 — hỏa tốc thiếu hàng: 2 lựa chọn trong khung hỏi khách */
 .order-short-options { margin: 8px 0 4px; padding-left: 18px; }
 .order-short-options li { margin: 2px 0; }
+
+/* 21/12/2026 — báo cần đăng nhập trước khi thêm giỏ / đặt hàng */
+.checkout-login-required { display: grid; gap: 8px; justify-items: start; margin-bottom: 20px; padding: 16px; border: 1px solid #e6b84c; border-radius: 8px; background: #fff8e6; color: #5c4400; }
+.checkout-login-required p { margin: 0; font-size: 14px; }
+.login-required-note { margin: 10px 0 0; padding: 10px 12px; border: 1px solid #e6b84c; border-radius: 6px; background: #fff8e6; color: #5c4400; font-size: 14px; }
+.login-required-note a { color: inherit; font-weight: 600; text-decoration: underline; }

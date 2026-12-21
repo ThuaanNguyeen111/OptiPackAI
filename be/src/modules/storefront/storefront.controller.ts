@@ -49,5 +49,7 @@ export class StorefrontController {
   @Get('returns') @UseGuards(CustomerJwtGuard) listReturns(@Req() req: CustomerRequest) { return this.returns.list(req.user.customerId); }
   @Post('returns/:id/cancel') @UseGuards(CustomerJwtGuard) cancelReturn(@Req() req: CustomerRequest, @Param('id') id: string) { return this.returns.cancel(req.user.customerId, id); }
   @Get('returns/:id') @UseGuards(CustomerJwtGuard) returnDetail(@Req() req: CustomerRequest, @Param('id') id: string) { return this.returns.findOne(req.user.customerId, id); }
+  // 21/12/2026 — số thứ tự đơn kế tiếp (điền sẵn trang Thanh toán). Đặt TRƯỚC orders/:id.
+  @Get('orders/next-sequence') @UseGuards(CustomerJwtGuard) nextOrderSequence() { return this.orders.nextOrderSequence(); }
   @Get('orders/:id') @UseGuards(CustomerJwtGuard) order(@Req() req: CustomerRequest, @Param('id') id: string) { return this.orders.findOne(req.user.customerId, id); }
 }

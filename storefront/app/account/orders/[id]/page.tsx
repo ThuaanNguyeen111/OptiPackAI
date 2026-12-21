@@ -16,7 +16,7 @@ import { formatPromisedTime } from '@optipack/storefront-core/express-delivery'
 import type { StorefrontOrderDetail, StorefrontReturn } from '@optipack/storefront-core/types'
 
 function formatVnd(value: number) {
-  return `${value.toLocaleString('vi-VN')}₫`
+  return `${value.toLocaleString('en-US')}₫`
 }
 
 export default function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
