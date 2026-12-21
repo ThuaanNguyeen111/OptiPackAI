@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronDown, CircleCheck, CircleMinus, CircleX, ShieldCheck, TriangleAlert } from 'lucide-react'
 import { getArrangementAlternatives } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
-import type { ArrangementAlternative, ArrangementAlternatives, ArrangementVerdict } from '../../types/packing-plan'
+import type { ArrangementAlternative, ArrangementAlternatives, ArrangementVerdict, HardCheck } from '../../types/packing-plan'
 import { IsoStackView } from './IsoStackView'
 import { GreedyVsChosen } from './GreedyVsChosen'
 import { ItemPlacementReasons } from './ItemPlacementReasons'
@@ -192,8 +192,7 @@ function Group({ title, rows, select }: { title: string; rows: ArrangementAltern
 }
 
 /** Dòng kết luận trên cùng: đã so bao nhiêu cách, mấy cách sai luật, mấy cách kém hơn. */
-function Summary({ data }: { data: ArrangementAlternatives }) {
-  const others = data.rows.filter((r) => r.kind !== 'chosen')
+function Summary({ rows: others }: { rows: ArrangementAlternative[] }) {
   const count = (v: ArrangementVerdict): number => others.filter((r) => r.verdict === v).length
   const better = count('better')
   const parts = [
@@ -215,82 +214,103 @@ function Summary({ data }: { data: ArrangementAlternatives }) {
   )
 }
 
-/** Danh sách cách xếp (thuần, để test): cách đang chọn → cách khác trong cùng thùng → đổi thùng. */
-export function AlternativesList({ data, select }: { data: ArrangementAlternatives; select?: Select }) {
-  if (data.unavailableReason) return <p className="text-sm text-ink-muted">{data.unavailableReason}</p>
-  if (data.rows.length === 0) return <p className="text-sm text-ink-muted">Không có cách xếp khác để so.</p>
-  const chosen = data.rows.filter((r) => r.kind === 'chosen')
-  const greedy = data.rows.filter((r) => r.kind === 'greedy')
-  const sameBox = data.rows.filter((r) => r.kind !== 'other_box' && r.kind !== 'chosen' && r.kind !== 'greedy')
-  const otherBox = data.rows.filter((r) => r.kind === 'other_box')
-  return (
-    <div className="min-w-0 space-y-3">
-      <Group title="" rows={chosen} select={select} />
-      <Group title="Cách xếp thông thường" rows={greedy} select={select} />
-      <Group title="Cách khác trong cùng thùng" rows={sameBox} select={select} />
-      <Group title="Đổi sang thùng khác" rows={otherBox} select={select} />
-    </div>
-  )
-}
-
 /** Cách mở sẵn trên sơ đồ: cách sai luật đầu tiên (thấy lỗi ngay), không có thì cách đang chọn. */
 function defaultViewRow(rows: ArrangementAlternative[]): ArrangementAlternative | null {
   const viewable = rows.filter((r) => r.box != null && r.placements.length > 0)
   return viewable.find((r) => r.verdict === 'invalid' && r.failedStep != null) ?? viewable[0] ?? null
 }
 
-/** Phần thân (thuần, để test/xem thử): kết luận → sơ đồ + từng bước của cách đang xem | danh sách cách. */
-export function AlternativesPanel({ data }: { data: ArrangementAlternatives }) {
-  // undefined = chưa bấm gì (mở sẵn cách mặc định); null = đã đóng hết.
-  const [picked, setPicked] = useState<ArrangementAlternative | null | undefined>(undefined)
-  const open = picked === undefined ? defaultViewRow(data.rows) : picked
-  const select: Select = {
-    selected: open,
-    onSelect: (row) => setPicked(row === open ? null : row),
-  }
+/** Một trong 3 câu hỏi lớn của tab — mốc để lướt trên trang dài. */
+function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="space-y-4">
-      <Summary data={data} />
-      <AlternativesList data={data} select={select} />
-    </div>
-  )
-}
-
-/** AOFP-699 — "vì sao xếp thế này mà không xếp thế kia": cách xếp khác trong cùng thùng và kết luận. */
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="space-y-1.5">
-      <h4 className="text-xs font-semibold tracking-wide text-ink-muted">{title}</h4>
+    <section className="space-y-3 border-t border-line pt-4">
+      <h3 className="text-sm font-semibold text-ink">{title}</h3>
       {children}
     </section>
   )
 }
 
-/** Các câu hỏi đời thường, theo thứ tự đọc: mỗi món → thùng nhỏ hơn → cách thông thường → đã thử đủ → cách khác. */
-export function ExplainSections({ data, effort }: { data: ArrangementAlternatives; effort?: ReactNode }) {
-  const chosenCode = data.rows.find((r) => r.kind === 'chosen')?.box?.code ?? null
-  const ready = !data.unavailableReason
+function Sub({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="space-y-4">
-      {ready && data.itemRules && data.itemRules.length > 0 ? (
-        <Section title="Mỗi món được xếp thế nào, vì sao">
-          <ItemPlacementReasons rules={data.itemRules} />
-        </Section>
+    <div className="space-y-1.5">
+      <h4 className="text-xs font-semibold text-ink-muted">{title}</h4>
+      {children}
+    </div>
+  )
+}
+
+/** Luật cứng của cách đang chọn — validator độc lập chạy lại trên đúng tọa độ đã lưu. */
+function HardChecks({ checks }: { checks: HardCheck[] }) {
+  if (checks.length === 0) return null
+  return (
+    <ul className="space-y-0.5 pt-1" aria-label="Kiểm luật cứng">
+      {checks.map((c) => (
+        <li key={c.code} className={`grid grid-cols-[1rem_minmax(0,1fr)] text-xs ${c.pass ? 'text-ink' : 'text-danger'}`}>
+          <span className={`font-semibold ${c.pass ? 'text-success' : 'text-danger'}`}>{c.pass ? '✓' : '✗'}</span>
+          <span>{c.label}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * AOFP-699 — tab theo 3 câu hỏi: vì sao thùng này (thùng nhỏ hơn không vừa, thùng khác kém hơn) → vì sao xếp thế này
+ * (từng món, cách đang chọn + ✓, cách khác cùng thùng, so cách thông thường) → máy đã thử đủ chưa. Mỗi ý chỉ ở một chỗ.
+ */
+export function ExplainSections({ data, effort }: { data: ArrangementAlternatives; effort?: ReactNode }) {
+  // undefined = chưa bấm gì (mở sẵn cách mặc định); null = đã đóng hết.
+  const [picked, setPicked] = useState<ArrangementAlternative | null | undefined>(undefined)
+  const open = picked === undefined ? defaultViewRow(data.rows) : picked
+  const select: Select = { selected: open, onSelect: (row) => setPicked(row === open ? null : row) }
+  const chosen = data.rows.filter((r) => r.kind === 'chosen')
+  const greedy = data.rows.filter((r) => r.kind === 'greedy')
+  const sameBox = data.rows.filter((r) => r.kind !== 'other_box' && r.kind !== 'chosen' && r.kind !== 'greedy')
+  const otherBox = data.rows.filter((r) => r.kind === 'other_box')
+  const smaller = data.smallerBoxes ?? []
+  return (
+    <div className="space-y-6">
+      {data.unavailableReason ? null : smaller.length > 0 || otherBox.length > 0 ? (
+        <Part title="Vì sao thùng này?">
+          {smaller.length > 0 ? (
+            <Sub title="Thùng nhỏ hơn">
+              <SmallerBoxProof boxes={smaller} />
+            </Sub>
+          ) : null}
+          {otherBox.length > 0 ? (
+            <Sub title="Thùng khác vừa hàng, nhưng kém hơn">
+              <Group title="" rows={otherBox} select={select} />
+            </Sub>
+          ) : null}
+        </Part>
       ) : null}
-      {ready && data.smallerBoxes ? (
-        <Section title="Dùng thùng nhỏ hơn được không?">
-          <SmallerBoxProof boxes={data.smallerBoxes} checks={data.checks ?? []} chosenCode={chosenCode} />
-        </Section>
-      ) : null}
-      {ready && data.greedyCompare ? (
-        <Section title="Nếu xếp theo cách thông thường thì sao?">
-          <GreedyVsChosen data={data.greedyCompare} />
-        </Section>
-      ) : null}
-      {effort ? <Section title="Máy đã thử đủ chưa?">{effort}</Section> : null}
-      <Section title="Có cách xếp nào khác tốt hơn không?">
-        <AlternativesPanel data={data} />
-      </Section>
+      <Part title="Vì sao xếp thế này?">
+        {data.unavailableReason ? <p className="text-sm text-ink-muted">{data.unavailableReason}</p> : null}
+        {data.itemRules && data.itemRules.length > 0 ? (
+          <Sub title="Từng món">
+            <ItemPlacementReasons rules={data.itemRules} placements={chosen[0]?.placements ?? []} />
+          </Sub>
+        ) : null}
+        {chosen.length > 0 ? (
+          <div>
+            <Group title="" rows={chosen} select={select} />
+            <HardChecks checks={data.checks ?? []} />
+          </div>
+        ) : null}
+        {sameBox.length > 0 ? (
+          <Sub title="Cách xếp khác trong cùng thùng">
+            <Summary rows={sameBox} />
+            <Group title="" rows={sameBox} select={select} />
+          </Sub>
+        ) : null}
+        {data.greedyCompare ? (
+          <Sub title="So với cách xếp thông thường">
+            <GreedyVsChosen data={data.greedyCompare} />
+            <Group title="" rows={greedy} select={select} />
+          </Sub>
+        ) : null}
+      </Part>
+      {effort ? <Part title="Máy đã thử đủ chưa?">{effort}</Part> : null}
     </div>
   )
 }

@@ -1,5 +1,5 @@
-import type { ItemRule } from '../../types/packing-plan'
-import { formatGAsKg } from '../../utils/units'
+import type { ArrangementAlternative, ItemRule } from '../../types/packing-plan'
+import { formatDimsMmAsCm, formatGAsKg } from '../../utils/units'
 import { categoryLabel } from './product-models'
 
 const FOLD = ['để nguyên, không gập', 'gập đôi', 'gập tư']
@@ -9,6 +9,12 @@ function where(r: ItemRule): string {
   if (r.onFloor) return 'nằm sát đáy'
   if (r.onTop) return 'nằm trên cùng'
   return 'nằm giữa chồng'
+}
+
+/** Kích thước khi đã đặt (sau gập) của món đầu tiên thuộc mã này. */
+function dimsOf(sku: string, placements: ArrangementAlternative['placements']): string | null {
+  const p = placements.find((x) => x.sku === sku)
+  return p ? formatDimsMmAsCm(p.dx, p.dy, p.dz) : null
 }
 
 /** Vì sao: chỉ ghép luật thật của món (hồ sơ SKU) — không suy diễn, không qua AI. */
@@ -33,7 +39,7 @@ function reasonsOf(r: ItemRule): string[] {
 }
 
 /** AOFP-699 — mỗi mã hàng: được xếp thế nào (gập, vị trí) và vì sao (luật của món). */
-export function ItemPlacementReasons({ rules }: { rules: ItemRule[] }) {
+export function ItemPlacementReasons({ rules, placements = [] }: { rules: ItemRule[]; placements?: ArrangementAlternative['placements'] }) {
   return (
     <ul className="divide-y divide-line border-y border-line">
       {rules.map((r) => (
@@ -41,6 +47,7 @@ export function ItemPlacementReasons({ rules }: { rules: ItemRule[] }) {
           <p className="text-sm text-ink">
             <span className="font-mono font-semibold">{r.sku}</span>
             <span className="text-ink-muted"> ×{r.quantity}</span>
+            {dimsOf(r.sku, placements) ? <span className="tabular-nums text-ink-muted"> · {dimsOf(r.sku, placements)}</span> : null}
             {r.productCategory ? <span className="text-ink-subtle"> · {categoryLabel(r.productCategory, true)}</span> : null}
             {' — '}
             <span className="font-semibold">{r.fragile ? 'để nguyên' : (FOLD[r.foldCount] ?? FOLD[2])}</span>, {where(r)}

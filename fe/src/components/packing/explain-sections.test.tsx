@@ -39,7 +39,7 @@ describe('AOFP-699 — các câu hỏi đời thường của tab Vì sao chọn
     expect(screen.getByText(/ít nhất 80%/)).toBeTruthy()
   })
 
-  it('thùng nhỏ hơn: thể tích tràn tô đỏ; thùng đang chọn có dấu ✓', () => {
+  it('thùng nhỏ hơn: thể tích tràn tô đỏ; vừa thể tích mà phải tách thì nói rõ vì sao', () => {
     render(
       <SmallerBoxProof
         boxes={[
@@ -55,16 +55,25 @@ describe('AOFP-699 — các câu hỏi đời thường của tab Vì sao chọn
             parcels: null,
             reason: 'Không xếp vừa.',
           },
+          {
+            boxCode: 'CTN-012',
+            boxName: 'Vừa',
+            innerVolumeMm3: 13_000_000,
+            itemsVolumeMm3: 12_400_000,
+            maxLoadG: 10000,
+            itemsWeightG: 4100,
+            longestInnerMm: 300,
+            longestItemMm: 200,
+            parcels: 2,
+            reason: 'Cần 2 thùng. Thua thùng CTN-004: số kiện 2 so với 1.',
+          },
         ]}
-        checks={[{ code: 'OUT_OF_BOUNDS', label: 'Không món nào thò ra ngoài lòng thùng', pass: true }]}
-        chosenCode="CTN-004"
       />,
     )
     expect(screen.getByText('không vừa')).toBeTruthy()
     expect(screen.getByText(/tràn 38%/)).toBeTruthy()
     expect(screen.getByTestId('overflow')).toBeTruthy()
-    expect(screen.getByText('✓')).toBeTruthy()
-    expect(screen.getByText('Không món nào thò ra ngoài lòng thùng')).toBeTruthy()
+    expect(screen.getByText(/không xếp gọn trong 1 thùng này .* nên phải tách 2 kiện\. Thua thùng CTN-004/)).toBeTruthy()
   })
 
   it('cách thông thường vs hệ thống: ô hơn tô xanh, câu kết bằng lời', () => {

@@ -2215,6 +2215,9 @@ export class PackingPlanService {
     // Cách thông thường: 1 lần giải mã tham lam trên đúng món của kiện, cùng danh mục thùng đang bật (không xét tồn).
     const greedy = greedyAlternative(input, solveOrder(restored.ordered, boxes, { prefer, materials, charge, greedyOnly: true }));
     const [chosen, ...alternatives] = arrangementAlternatives(input);
+    const smaller = smallerBoxes(restored.ordered, input.box, parcel.box_comparison?.rows ?? [], catalog);
+    // Thùng nhỏ hơn đã có khối riêng (có số đo) — nhóm "đổi thùng" chỉ giữ các thùng còn lại, không lặp.
+    const otherRows = (parcel.box_comparison?.rows ?? []).filter((r) => !smaller.some((b) => b.box_code === r.box_code));
     return {
       prefer,
       proof,
@@ -2223,12 +2226,12 @@ export class PackingPlanService {
         ...(chosen ? [chosen] : []),
         ...(greedy ? [greedy.row] : []),
         ...alternatives,
-        ...otherBoxAlternatives(parcel.box_comparison?.rows ?? [], layoutOf),
+        ...otherBoxAlternatives(otherRows, layoutOf),
       ],
       item_rules: itemRules(restored.ordered, restored.shaped, restored.placements),
       checks: hardChecks(restored.shaped, input.box, restored.placements),
       greedy_compare: greedy?.compare ?? null,
-      smaller_boxes: smallerBoxes(restored.ordered, input.box, parcel.box_comparison?.rows ?? [], catalog),
+      smaller_boxes: smaller,
     };
   }
 

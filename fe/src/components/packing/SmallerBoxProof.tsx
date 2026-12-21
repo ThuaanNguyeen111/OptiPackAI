@@ -1,4 +1,4 @@
-import type { HardCheck, SmallerBox } from '../../types/packing-plan'
+import type { SmallerBox } from '../../types/packing-plan'
 import { formatGAsKg, formatMmAsCm } from '../../utils/units'
 
 const liters = (mm3: number): string => `${(mm3 / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} L`
@@ -38,8 +38,16 @@ function status(b: SmallerBox): { text: string; tone: string } {
   return { text: 'vừa nhưng kém hơn', tone: 'text-warning' }
 }
 
-/** AOFP-699 — "dùng thùng nhỏ hơn được không?": số đo từng thùng nhỏ hơn, rồi thùng đang chọn với các dấu ✓. */
-export function SmallerBoxProof({ boxes, checks, chosenCode }: { boxes: SmallerBox[]; checks: HardCheck[]; chosenCode: string | null }) {
+/** Số đo đều vừa mà vẫn không dùng được: nói rõ vì sao, khỏi để người xem tự hỏi "vừa sao phải tách?". */
+function explain(b: SmallerBox): string {
+  const rest = b.reason.replace(/^Cần \d+ thùng\.\s*/, '')
+  if (b.parcels === null) return `Đủ thể tích nhưng hình dạng không khớp — máy đã thử các cách đặt, không cách nào vừa. ${b.reason}`
+  if (b.parcels > 1) return `Tổng thể tích đủ, nhưng hàng không xếp gọn trong 1 thùng này (hình dạng, cách chồng) nên phải tách ${String(b.parcels)} kiện. ${rest}`
+  return rest
+}
+
+/** AOFP-699 — "dùng thùng nhỏ hơn được không?": số đo từng thùng nhỏ hơn, phần vượt tô đỏ. */
+export function SmallerBoxProof({ boxes }: { boxes: SmallerBox[] }) {
   return (
     <div className="space-y-2">
       {boxes.length === 0 ? <p className="text-sm text-ink-muted">Không có thùng nào nhỏ hơn thùng này trong danh mục đang bật.</p> : null}
@@ -62,30 +70,11 @@ export function SmallerBoxProof({ boxes, checks, chosenCode }: { boxes: SmallerB
                 </p>
               ) : null}
               {volumeFits && weightFits && lengthFits ? (
-                <p className="text-xs text-ink-muted">
-                  {b.parcels === null ? 'Đủ thể tích nhưng hình dạng không khớp — máy đã thử các cách đặt, không cách nào vừa. ' : ''}
-                  {b.reason}
-                </p>
+                <p className="text-xs text-ink-muted">{explain(b)}</p>
               ) : null}
             </li>
           )
         })}
-        {chosenCode ? (
-          <li className="space-y-1 py-2">
-            <p className="text-sm text-ink">
-              <span className="font-mono font-semibold">{chosenCode}</span> — <span className="font-semibold text-success">vừa</span>
-              <span className="text-ink-muted"> (thùng đang chọn)</span>
-            </p>
-            <ul className="space-y-0.5" aria-label="Kiểm luật cứng">
-              {checks.map((c) => (
-                <li key={c.code} className={`text-xs ${c.pass ? 'text-ink' : 'text-danger'}`}>
-                  <span className={`mr-1.5 font-semibold ${c.pass ? 'text-success' : 'text-danger'}`}>{c.pass ? '✓' : '✗'}</span>
-                  {c.label}
-                </li>
-              ))}
-            </ul>
-          </li>
-        ) : null}
       </ul>
     </div>
   )

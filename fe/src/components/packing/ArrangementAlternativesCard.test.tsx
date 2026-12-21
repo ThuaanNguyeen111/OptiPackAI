@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AlternativesList, ArrangementAlternativesCard, StepChain } from './ArrangementAlternativesCard'
+import { ArrangementAlternativesCard, ExplainSections, StepChain } from './ArrangementAlternativesCard'
 import type { ArrangementAlternatives } from '../../types/packing-plan'
 
 const get = vi.fn()
@@ -23,6 +23,7 @@ const data: ArrangementAlternatives = {
     { ...row, kind: 'other_box', verdict: 'worse', title: 'Dùng Thùng CTN-014', reason: 'Đúng luật nhưng kém hơn: độ lấp đầy 57% so với 62%.', fillRatio: 0.57 },
     { ...row, kind: 'mirror', verdict: 'tie', title: 'Lật đối xứng trái ↔ phải', reason: 'Hợp lệ và ngang bằng cách đang chọn ở mọi bậc.', fillRatio: 0.62 },
   ],
+  checks: [{ code: 'OUT_OF_BOUNDS', label: 'Không món nào thò ra ngoài lòng thùng', pass: true }],
 }
 
 describe('ArrangementAlternativesCard — AOFP-699', () => {
@@ -31,11 +32,15 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
     get.mockReset()
   })
 
-  it('hiện đúng 3 kiểu kết luận: sai luật, kém hơn, ngang bằng', () => {
-    render(<AlternativesList data={data} />)
+  it('3 câu hỏi, mỗi ý một chỗ: thùng khác ở "Vì sao thùng này?", cách xếp ở "Vì sao xếp thế này?"', () => {
+    render(<ExplainSections data={data} />)
+    expect(screen.getByRole('heading', { name: 'Vì sao thùng này?' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Vì sao xếp thế này?' })).toBeTruthy()
+    expect(screen.getByText('Thùng khác vừa hàng, nhưng kém hơn')).toBeTruthy()
     expect(screen.getByText('Sai luật')).toBeTruthy()
     expect(screen.getAllByText('Kém hơn')).toHaveLength(2)
-    expect(screen.getByText('Đổi sang thùng khác')).toBeTruthy()
+    // Dấu ✓ nằm cạnh cách đang chọn.
+    expect(screen.getByText('Không món nào thò ra ngoài lòng thùng')).toBeTruthy()
     expect(screen.getByText('Sai ở bước 3')).toBeTruthy()
     expect(screen.getByText(/DAM đè lên B1, bên trái: không được đặt lên hàng dễ vỡ\./)).toBeTruthy()
     expect(screen.getByText('Ngang bằng')).toBeTruthy()
@@ -63,26 +68,25 @@ describe('ArrangementAlternativesCard — AOFP-699', () => {
   })
 
   it('bấm cả dòng để xem sơ đồ; chỉ cách có tọa độ mới bấm được', () => {
-    const onSelect = vi.fn()
-    render(<AlternativesList data={data} select={{ selected: data.rows[0]!, onSelect }} />)
+    render(<ExplainSections data={data} />)
+    // Mở sẵn cách sai luật đầu tiên; chỉ 2 cách có tọa độ nên chỉ 2 dòng bấm được.
+    expect(screen.getByRole('button', { expanded: true }).textContent).toContain('Đặt DAM lên trên KINH')
     expect(screen.getAllByRole('button', { expanded: false })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: /Cách đang chọn/ }))
     expect(screen.getByRole('button', { expanded: true }).textContent).toContain('Cách đang chọn')
-    // Dòng đang chọn mở sơ đồ + từng bước ngay bên dưới.
     expect(screen.getByRole('img', { name: /Sơ đồ khối CTN-005/ })).toBeTruthy()
     expect(screen.getByText(/Đặt đủ 3 bước/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Đặt DAM lên trên KINH/ }))
-    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ kind: 'stack_on_fragile' }))
   })
 
   it('kết luận trên cùng đếm đúng số cách', async () => {
     get.mockResolvedValue(data)
     render(<ArrangementAlternativesCard groupId="g1" planKey="p1:3" parcelNo={2} />)
     expect(await screen.findByText('Không cách nào vượt cách đang chọn')).toBeTruthy()
-    expect(screen.getByText(/Đã so 4 cách: 1 sai luật, 2 kém hơn, 1 ngang bằng/)).toBeTruthy()
+    expect(screen.getByText(/Đã so 3 cách: 1 sai luật, 1 kém hơn, 1 ngang bằng/)).toBeTruthy()
   })
 
   it('kiện không dựng được: hiện lý do', () => {
-    render(<AlternativesList data={{ ...data, rows: [], unavailableReason: 'Kiện đóng tay: không có cách xếp 3D để so.' }} />)
+    render(<ExplainSections data={{ ...data, rows: [], unavailableReason: 'Kiện đóng tay: không có cách xếp 3D để so.' }} />)
     expect(screen.getByText('Kiện đóng tay: không có cách xếp 3D để so.')).toBeTruthy()
   })
 
