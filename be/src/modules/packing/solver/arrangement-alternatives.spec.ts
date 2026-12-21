@@ -87,13 +87,14 @@ describe('arrangementAlternatives (AOFP-699)', () => {
     expect(row?.verdict).toBe('invalid');
     expect(row?.violation_codes).toContain('STACK_LOAD_EXCEEDED');
     expect(row?.title).toBe('Đặt DAM-004-DEN-M lên trên MATKINH-010-DEN-48 (hàng dễ vỡ)');
-    expect(row?.reason).not.toContain('720000074/');
+    expect(row?.reason).toBe('Sai luật: không được đặt lên hàng dễ vỡ.');
   });
 
   it('kính lên đầm: đáy hàng cứng không được đỡ đủ', () => {
     const [row] = byKind('hard_on_soft');
     expect(row?.verdict).toBe('invalid');
     expect(row?.violation_codes).toContain('NO_SUPPORT');
+    expect(row?.reason).toBe('Sai luật: đáy hàng cứng phải được đỡ kín 100%.');
   });
 
   it('bớt gập đầm: không chen vừa chỗ cũ', () => {

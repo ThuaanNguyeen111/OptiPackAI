@@ -1,7 +1,7 @@
 import { formatDimsMmAsCm, formatMmAsCm } from '../../../common/utils/measure-format.util';
 import { foldCount, foldFields, foldTimes, minSupportPct, orientedDims } from '../../packaging/engine/units';
 import { validateCandidate } from '../../packaging/engine/validator';
-import type { BoxSpec, MaterialLine, MaterialPlanning, PackingUnit, Placement, ViolationCode } from '../../packaging/engine/types';
+import type { BoxSpec, MaterialLine, MaterialPlanning, PackingUnit, Placement, Violation, ViolationCode } from '../../packaging/engine/types';
 import {
   DEFAULT_CHARGE_RULE,
   describeDifference,
@@ -83,7 +83,6 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
   if (placements.length === 0 || shaped.length !== placements.length) return [];
   const charge = input.charge ?? DEFAULT_CHARGE_RULE;
   const chosen = objectiveOf([summarizePlacements(box, shaped, placements, input.materials, charge)], 0);
-  const skuOf = new Map(placements.map((p) => [p.item_key, p.sku]));
   const judge = (
     kind: AlternativeKind,
     title: string,
@@ -92,20 +91,13 @@ export function arrangementAlternatives(input: AlternativesInput): ArrangementAl
   ): ArrangementAlternative => {
     const violations = validateCandidate(units, box, layout);
     if (violations.length > 0) {
-      const messages = [
-        ...new Set(
-          violations.map((v) => {
-            const text = readable(v.message, skuOf);
-            const owner = v.item_key ? skuOf.get(v.item_key) : undefined;
-            return owner && !text.includes(owner) ? `${owner}: ${text}` : text;
-          }),
-        ),
-      ];
+      const unitOf = new Map(units.map((u) => [u.item_key, u]));
+      const rules = [...new Set(violations.map((v) => ruleText(v, v.item_key ? unitOf.get(v.item_key) : undefined)))];
       return {
         kind,
         title,
         verdict: 'invalid',
-        reason: `Sai luật: ${messages.slice(0, 2).join(' ')}`,
+        reason: `Sai luật: ${rules.join('; ')}.`,
         violation_codes: [...new Set(violations.map((v) => v.code))],
         fill_ratio: null,
         tier: null,
@@ -253,11 +245,24 @@ function dimsKey(dx: number, dy: number, dz: number): string {
   return `${String(dx)}x${String(dy)}x${String(dz)}`;
 }
 
-/** Thay mã món (đơn/SKU#n) bằng SKU cho dễ đọc. */
-function readable(message: string, skuOf: ReadonlyMap<string, string>): string {
-  let out = message;
-  for (const [key, s] of skuOf) out = out.split(key).join(s);
-  return out;
+/** Luật bị vi phạm, một câu ngắn theo mã lỗi validator (chi tiết từng món nằm ở violation_codes). */
+function ruleText(v: Violation, unit: PackingUnit | undefined): string {
+  switch (v.code) {
+    case 'STACK_LOAD_EXCEEDED':
+      return unit?.is_fragile ? 'không được đặt lên hàng dễ vỡ' : 'món bên dưới không chịu nổi sức đè';
+    case 'NO_SUPPORT':
+      return unit && isSoft(unit) ? 'đáy đồ mềm phải được đỡ ít nhất 80%' : 'đáy hàng cứng phải được đỡ kín 100%';
+    case 'OUT_OF_BOUNDS':
+      return 'vượt ra ngoài lòng thùng';
+    case 'OVERLAP':
+      return 'chiếm chỗ của món khác';
+    case 'ORIENTATION_NOT_ALLOWED':
+      return 'món không được đặt theo hướng này';
+    case 'BOX_LOAD_EXCEEDED':
+      return 'vượt tải trọng của thùng';
+    default:
+      return v.message;
+  }
 }
 
 const VERDICT_RANK: Record<AlternativeVerdict, number> = { better: 0, tie: 1, worse: 2, invalid: 3 };
