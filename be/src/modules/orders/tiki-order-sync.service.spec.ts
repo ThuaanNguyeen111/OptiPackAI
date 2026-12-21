@@ -6,7 +6,7 @@ import { MarketplacePlatform } from '../marketplace-integration/enums/platform.e
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 
 //!=============================================
-// 31/10/2026 — đồng bộ Tiki: kéo event queue (ack SAU khi xử lý), quét dự phòng, chỉ nhận đơn
+// Đồng bộ Tiki: kéo event queue (ack SAU khi xử lý), quét dự phòng, chỉ nhận đơn
 // dropship đã được Tiki tiếp nhận, tự xác nhận đủ hàng khi nhóm đơn giữ đủ tồn, thiếu hàng sắp
 // hết hạn thì báo Store Owner đúng 1 lần.
 //!=============================================

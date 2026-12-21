@@ -3,7 +3,7 @@ import { StockReservationService } from './stock-reservation.service';
 import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 
 //!=============================================
-// K5 (27/09/2026) — chống bán lố. Kịch bản chính: kệ còn ĐÚNG 1 cái, 2 nhóm
+// Chống bán lố. Kịch bản chính: kệ còn ĐÚNG 1 cái, 2 nhóm
 // đơn cùng cần -> nhóm 1 giữ được, nhóm 2 bị gắn cờ thiếu hàng NGAY TỪ ĐẦU.
 //!=============================================
 describe('StockReservationService — K5', () => {
@@ -146,7 +146,7 @@ describe('StockReservationService — K5', () => {
       expect(totalModel.updateOne).toHaveBeenCalledWith({ _id: 'S:lazada|s1|ATD-M-01' }, { $inc: { reserved: 1 } }, expect.anything());
     });
 
-    // AOFP-321 — đặt 5, lượt 1 lấy 3 rồi bị từ chối: bộ đếm trả về 0 → lượt mới giữ lại đủ 5.
+    // Đặt 5, lượt 1 lấy 3 rồi bị từ chối: bộ đếm trả về 0 → lượt mới giữ lại đủ 5.
     it('lượt bị hủy đã trả bộ đếm (picked 0) → giữ lại đủ 5; còn picked 3 (lỗi cũ) thì chỉ giữ 2', async () => {
       totalModel.findOneAndUpdate.mockResolvedValue({ reserved: 0 });
       assignmentModel.aggregate.mockReturnValue(agg(10));

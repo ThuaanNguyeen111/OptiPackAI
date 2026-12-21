@@ -1,6 +1,6 @@
 import { OrderGroupsService } from './order-groups.service';
 
-/** (16/11/2026) Danh sách Hỏa Tốc ở Tổng quan (mobile) lọc theo khoảng ngày tạo nhóm. */
+/** Danh sách Hỏa Tốc ở Tổng quan (mobile) lọc theo khoảng ngày tạo nhóm. */
 describe('OrderGroupsService.listOrderGroups — from/to', () => {
   let queries: Record<string, unknown>[];
   let service: OrderGroupsService;

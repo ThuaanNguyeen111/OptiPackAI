@@ -27,7 +27,7 @@ const logger = new Logger('LazadaOrderMapper');
  * Thứ tự ưu tiên khi 1 đơn có NHIỀU trạng thái khác nhau trong mảng
  * `statuses[]` (đơn nhiều item, mỗi item có thể ở 1 trạng thái riêng —
  * tài liệu Lazada mô tả field này là "mảng trạng thái DUY NHẤT của các
- * item trong đơn"). Trước đây lấy mù `statuses[0]` — không có gì đảm
+ * item trong đơn"). Không lấy mù `statuses[0]` vì không có gì đảm
  * bảo phần tử đầu là trạng thái ĐÁNG CHÚ Ý NHẤT (VD đơn có 2 item,
  * 1 "delivered" + 1 "shipped_back" — statuses[0] có thể ra "delivered",
  * che mất việc 1 phần đơn đang gặp vấn đề hoàn hàng).
@@ -101,9 +101,7 @@ export function mapLazadaStatus(rawStatus: string): OrderStatus {
       return OrderStatus.RETURNED;
     case 'failed':
       return OrderStatus.FAILED;
-    // BỔ SUNG (AOFP-XX, 2026-09-15) — enum đã có sẵn 10 giá trị này từ
-    // trước (2026-09-10) nhưng hàm map chưa được nối vào, nên vẫn rơi
-    // `default` -> PENDING, che giấu sự cố logistics thật (mất hàng, hư
+    // Map đủ 10 giá trị này để không rơi `default` -> PENDING, che giấu sự cố logistics thật (mất hàng, hư
     // hỏng, giao thất bại...) thành "đang xử lý bình thường".
     case 'topack':
       return OrderStatus.TO_PACK;
@@ -187,14 +185,14 @@ export interface MappedOrderFields {
   total_amount: number;
   currency: string;
   synced_at: Date;
-  /** AOFP-319 — `payment_method` của Lazada/AURELLE (AURELLE luôn 'COD'). */
+  /** `payment_method` của Lazada/AURELLE (AURELLE luôn 'COD'). */
   payment_method?: string | null;
-  /** 29/10/2026 — chỉ AURELLE: giao hỏa tốc + giờ hẹn giao (Lazada thật không có → standard/null). */
+  /** Chỉ AURELLE: giao hỏa tốc + giờ hẹn giao (Lazada thật không có → standard/null). */
   delivery_option: 'standard' | 'express';
   promised_delivery_at: Date | null;
-  /** 27/11/2026 — chỉ AURELLE: khách trả lời đề nghị giao thiếu. Vắng = không ghi đè. */
+  /** Chỉ AURELLE: khách trả lời đề nghị giao thiếu. Vắng = không ghi đè. */
   short_ship_decision?: 'pending' | 'accepted' | null;
-  /** 31/10/2026 — chỉ Tiki (mapper riêng `tiki-order.mapper.ts`). Lazada/AURELLE không gửi field này. */
+  /** Chỉ Tiki (mapper riêng `tiki-order.mapper.ts`). Lazada/AURELLE không gửi field này. */
   marketplace_meta?: {
     fulfillment_type: string | null;
     warehouse_code: string | null;
@@ -204,7 +202,6 @@ export interface MappedOrderFields {
 }
 
 /**
- * 🔄 ĐÃ ĐỔI (29/09/2026, AURELLE_MARKETPLACE_DESIGN.md Mục 9.3 #4b) —
  * thêm tham số `platform` BẮT BUỘC, truyền cho `computeConsolidationKey`
  * thay vì gắn cứng `MarketplacePlatform.LAZADA`. Tên hàm giữ nguyên
  * `mapLazadaOrder` (không đổi thành tên trung lập) — CÓ CHỦ ĐÍCH: hàm
@@ -248,7 +245,7 @@ export function mapLazadaOrder(
       postal_code: raw.address_shipping.post_code,
       country,
       // address3/4/5 của Lazada VN = các cấp hành chính rộng → hẹp, NHƯNG dữ liệu
-      // thật (08/10/2026) cho thấy Lazada CHE 3 trường này ("T**h") — chuỗi bị che bị
+      // thật cho thấy Lazada CHE 3 trường này ("T**h") — chuỗi bị che bị
       // bỏ qua. `city` thật lại chứa tên phường kiểu mới ("Phường Gia Định") → đưa
       // vào làm phần tử thứ 4, chỉ dùng khi nhận ra theo tiền tố.
       ...extractAdministrativeAreas([
@@ -302,7 +299,7 @@ export function mapLazadaOrder(
 }
 
 /**
- * 29/10/2026 — cách giao của đơn (phần mở rộng Open API AURELLE). Hỏa tốc mà thiếu / sai giờ hẹn →
+ * Cách giao của đơn (phần mở rộng Open API AURELLE). Hỏa tốc mà thiếu / sai giờ hẹn →
  * coi như giao thường (không tự đặt hạn khi không biết khách được hẹn mấy giờ).
  */
 export function deliveryOptionOf(raw: Pick<LazadaOrderRaw, 'delivery_option' | 'promised_delivery_time'>): {

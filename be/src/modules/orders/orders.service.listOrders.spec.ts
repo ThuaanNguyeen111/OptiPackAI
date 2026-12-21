@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 import { MARKETPLACE_OVERRIDE_STATUSES, OrdersService } from './orders.service';
 import { OrderStatus } from './enums/order-status.enum';
 
-/** (16/11/2026) Mobile tìm đơn theo mã hoặc tên người nhận — BE lọc, không tải 100 đơn rồi lọc trên máy. */
+/** Mobile tìm đơn theo mã hoặc tên người nhận — BE lọc, không tải 100 đơn rồi lọc trên máy. */
 describe('OrdersService.listOrders — tìm theo q', () => {
   let lastQuery: Record<string, unknown> = {};
   let service: OrdersService;
@@ -20,7 +20,7 @@ describe('OrdersService.listOrders — tìm theo q', () => {
     return lastQuery;
   };
 
-  // 22/12/2026 — ô tìm thông minh: điều kiện tìm nằm trong $and (chi tiết ở utils/order-search.util.spec.ts).
+  // Ô tìm thông minh: điều kiện tìm nằm trong $and (chi tiết ở utils/order-search.util.spec.ts).
   const searchOf = async (q: string): Promise<Record<string, RegExp>[] | undefined> => {
     const query = await queryOf(q);
     const and = query.$and as { $or: Record<string, RegExp>[] }[] | undefined;
@@ -48,7 +48,7 @@ describe('OrdersService.listOrders — tìm theo q', () => {
     expect((await queryOf('   ')).$and).toBeUndefined();
   });
 
-  // (AOFP-313) Nhóm 1 đơn có consolidated_group_id nhưng is_consolidated=false — lọc thêm is_consolidated thì trả rỗng.
+  // Nhóm 1 đơn có consolidated_group_id nhưng is_consolidated=false — lọc thêm is_consolidated thì trả rỗng.
   it('lọc theo nhóm không thêm is_consolidated', async () => {
     const groupId = '665f1c2a9b1e8a0012345678';
     await service.listOrders({ consolidatedGroupId: groupId, limit: 20 });
@@ -56,7 +56,7 @@ describe('OrdersService.listOrders — tìm theo q', () => {
     expect(lastQuery).not.toHaveProperty('is_consolidated');
   });
 
-  // 21/12/2026 — lọc theo bước kho, khớp cột Trạng thái.
+  // Lọc theo bước kho, khớp cột Trạng thái.
   it('lọc theo bước kho: trạng thái sàn thường + nhóm đúng bước; giữ nguyên ô tìm q', async () => {
     const g = new Types.ObjectId();
     await service.listOrders({ q: 'An', limit: 20, progress: { groupIds: [g], includeUngrouped: false, marketplaceStatus: null } });

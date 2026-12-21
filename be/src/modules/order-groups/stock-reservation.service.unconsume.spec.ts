@@ -3,7 +3,7 @@ import { StockReservationService } from './stock-reservation.service';
 import { StockReservationSchema, type StockReservationDocument } from './schemas/stock-reservation.schema';
 
 //!=============================================
-// 26/11/2026 — "Lấy lại (trả hàng đã lấy về kệ)" lỗi 500: Mongoose 9 chặn update dạng
+// "Lấy lại (trả hàng đã lấy về kệ)" lỗi 500: Mongoose 9 chặn update dạng
 // pipeline (mảng) nếu không có `updatePipeline: true`. Test cũ mock `unconsume` nên không bắt
 // được — test này dùng Model thật (không kết nối DB, chỉ chặn exec).
 //!=============================================

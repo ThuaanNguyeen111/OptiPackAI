@@ -3,7 +3,7 @@ import { MarketplacePlatform } from '../../marketplace-integration/enums/platfor
 
 /**
  * ===================================================================
- * 22/12/2026 (Thuận chốt) — Ô TÌM "THÔNG MINH" TRANG ĐƠN HÀNG
+ * Ô TÌM "THÔNG MINH" TRANG ĐƠN HÀNG
  * ===================================================================
  * Một ô, gõ gì cũng được; tìm trên MÁY CHỦ (mọi đơn, không chỉ trang đã tải), không phân biệt hoa thường / có dấu.
  * Khớp khi trùng BẤT KỲ:
@@ -12,7 +12,6 @@ import { MarketplacePlatform } from '../../marketplace-integration/enums/platfor
  *   - mã nhóm đơn: "NG-261221-7DEE62AAFA" hoặc một đoạn ("7DEE62AAFA") → mọi đơn trong nhóm (id nhóm do controller tra);
  *   - tên người nhận: chứa chuỗi, bỏ dấu ("thuan tram" khớp "Thuận Trâm");
  *   - SĐT người nhận: từ 3 chữ số trở lên, chứa chuỗi số ("0377111").
- * Trước đây: mã đơn khớp TỪ ĐẦU, tên có dấu phải gõ đúng dấu; ô "Tìm theo sàn" của web chỉ lọc ~20 đơn đã tải.
  * ===================================================================
  */
 const PLATFORM_WORDS: [MarketplacePlatform, string[]][] = [

@@ -2,7 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
 /**
- * K5 (27/09/2026) — GIỮ CHỖ TỒN KHO cho 1 nhóm đơn trên 1 khóa tồn.
+ * GIỮ CHỖ TỒN KHO cho 1 nhóm đơn trên 1 khóa tồn.
  * Khóa tồn = "M:<SKU nội bộ>" nếu SKU sàn đã nối (K4b), ngược lại "S:<sàn>|<shop>|<SKU sàn>".
  * quantity_reserved giảm dần khi quét hàng (pick-item), phần còn lại được nhả khi nhóm đơn "picked".
  */
@@ -18,7 +18,7 @@ export class StockReservation {
   @Prop({ type: Number, default: 0, min: 0 }) quantity_picked!: number;
   @Prop({ type: Number, default: 0, min: 0 }) quantity_reserved!: number; // đang giữ (chưa quét)
   @Prop({ type: String, enum: ['active', 'released'], default: 'active' }) status!: 'active' | 'released';
-  // 21/10/2026 — kho nhóm đơn sẽ lấy hàng. null = giữ chỗ cũ, tính trên tồn mọi kho.
+  // kho nhóm đơn sẽ lấy hàng. null = giữ chỗ cũ, tính trên tồn mọi kho.
   @Prop({ type: SchemaTypes.ObjectId, default: null }) warehouse_id!: Types.ObjectId | null;
   created_at?: Date;
   updated_at?: Date;
@@ -35,11 +35,11 @@ StockReservationSchema.index({ order_group_id: 1, stock_key: 1 }, { unique: true
  */
 @Schema({ collection: 'stock_reservation_totals', timestamps: false })
 export class StockReservationTotal {
-  // = "<warehouse_id>|<stock_key>" (21/10/2026, giữ chỗ theo kho); dòng cũ = stock_key.
+  // = "<warehouse_id>|<stock_key>" (giữ chỗ theo kho); dòng cũ = stock_key.
   @Prop({ type: String, required: true }) _id!: string;
   @Prop({ type: Number, default: 0 }) reserved!: number;
   @Prop({ type: Date, default: null }) touched_at!: Date | null;
-  // 21/10/2026 — tra tổng đang giữ của 1 khóa tồn trên mọi kho (đẩy tồn sang sàn).
+  // tra tổng đang giữ của 1 khóa tồn trên mọi kho (đẩy tồn sang sàn).
   @Prop({ type: String, default: null }) stock_key!: string | null;
   @Prop({ type: SchemaTypes.ObjectId, default: null }) warehouse_id!: Types.ObjectId | null;
 }

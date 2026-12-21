@@ -36,7 +36,7 @@ import {
   SkuBinAssignmentSchema,
 } from '../warehouse/schemas/sku-bin-assignment.schema';
 import { PickEvent, PickEventSchema } from './schemas/pick-event.schema';
-// (05/10/2026) tra mã ô cho thông báo "trả hàng về kệ".
+// tra mã ô cho thông báo "trả hàng về kệ".
 import { BinLocation, BinLocationSchema } from '../warehouse/schemas/bin-location.schema';
 import { StockLot, StockLotSchema } from '../warehouse/schemas/stock-lot.schema';
 import { Warehouse, WarehouseSchema } from '../warehouse/schemas/warehouse.schema';
@@ -74,10 +74,10 @@ import { CustomerConfirmationScheduler } from './customer-confirmation.scheduler
       { name: MarketplaceSkuMapping.name, schema: MarketplaceSkuMappingSchema }, // K4b
       { name: StockReservation.name, schema: StockReservationSchema }, // K5
       { name: StockReservationTotal.name, schema: StockReservationTotalSchema }, // K5
-      { name: StockLot.name, schema: StockLotSchema }, // 15/10/2026 — lô hàng FIFO
-      { name: Warehouse.name, schema: WarehouseSchema }, // 21/10/2026 — chọn kho giữ chỗ cho nhóm đơn
-      { name: MarketplaceStatusOutbox.name, schema: MarketplaceStatusOutboxSchema }, // 20/10/2026 — ghi ngược trạng thái
-      { name: ActivityLog.name, schema: ActivityLogSchema }, // 23/10/2026 — sổ hoạt động (lịch sử)
+      { name: StockLot.name, schema: StockLotSchema }, // Lô hàng FIFO
+      { name: Warehouse.name, schema: WarehouseSchema }, // Chọn kho giữ chỗ cho nhóm đơn
+      { name: MarketplaceStatusOutbox.name, schema: MarketplaceStatusOutboxSchema }, // ghi ngược trạng thái
+      { name: ActivityLog.name, schema: ActivityLogSchema }, // Sổ hoạt động (lịch sử)
     ]),
     NotificationsModule,
   ],
@@ -97,8 +97,8 @@ import { CustomerConfirmationScheduler } from './customer-confirmation.scheduler
     StaffAssignmentService,
     ExpressOrderSlaScheduler,
     StockReservationService,
-    CustomerConfirmationScheduler, // 27/11/2026 — hạn khách xác nhận giao thiếu
+    CustomerConfirmationScheduler, // Hạn khách xác nhận giao thiếu
   ],
-  exports: [OrderGroupsService, StaffAssignmentService, StockReservationService], // 21/10/2026 — đẩy tồn sang AURELLE
+  exports: [OrderGroupsService, StaffAssignmentService, StockReservationService], // Đẩy tồn sang AURELLE
 })
 export class OrderGroupsModule {}

@@ -13,7 +13,7 @@ import { groupCodeLabel } from './utils/group-code.util';
 import { OrderGroupsService, expressHandoverCutoff } from './order-groups.service';
 
 const MINUTE_MS = 60 * 1000;
-/** Đơn hỏa tốc AURELLE (có hạn giao): báo trước mỗi mốc 15 phút (Thuận chốt 29/10/2026). */
+/** Đơn hỏa tốc AURELLE (có hạn giao): báo trước mỗi mốc 15 phút. */
 const EXPRESS_WARN_BEFORE_MS = 15 * MINUTE_MS;
 /** Đơn Lazada đánh dấu hỏa tốc tay (chỉ có hạn đóng gói 4 giờ làm việc): giữ báo trước 1 giờ như cũ. */
 const MANUAL_WARN_BEFORE_MS = 60 * MINUTE_MS;
@@ -52,22 +52,20 @@ const code = (g: SlaGroup): string => groupCodeLabel(g.group_code);
 
 /**
  * ===================================================================
- * SLA đơn HỎA TỐC — 🔄 ĐÃ THAY ĐỔI 29/10/2026 (trước: 10 phút/lần, 2 mốc đóng gói, dùng
- * `is_overdue` kiêm cờ "đã báo" và KHÔNG xét trạng thái nhóm → nhóm đã đóng/giao xong vẫn bị
- * báo "QUÁ HẠN"). Giờ chạy MỖI PHÚT, 4 mốc, mỗi mốc báo đúng 1 lần (ghi `sla_*_at` có điều kiện):
+ * SLA đơn HỎA TỐC — chạy MỖI PHÚT, 4 mốc, mỗi mốc báo đúng 1 lần (ghi `sla_*_at` có điều kiện):
  *   1. Sắp hết hạn đóng gói (còn ≤ 15 phút; đơn Lazada đánh dấu tay ≤ 1 giờ) — chỉ nhóm CHƯA đóng
  *      xong → nhân viên lấy hàng + người đóng gói đang phụ trách (chưa giao ai → cả 2 vai trò).
  *   2. Quá hạn đóng gói, chưa đóng xong → Store Owner + Shipping Coordinator; `is_overdue = true`.
- *      🔄 21/12/2026 (Thuận chốt) — nhóm hỏa tốc WEBSITE (có `delivery_deadline`) thì TỰ HỦY luôn (người bán hủy:
+ *      Nhóm hỏa tốc WEBSITE (có `delivery_deadline`) thì TỰ HỦY luôn (người bán hủy:
  *      báo website → mail khách, nhả giữ chỗ, hàng đã lấy về kệ); thông báo ghi "đã tự hủy". Đã đóng xong / đã giao
  *      hãng thì không hủy (vẫn giao). Đơn Lazada đánh dấu tay: chỉ báo như cũ (hủy phải làm trên Lazada).
- *   5. 🆕 21/12/2026 (Thuận chốt) — nhóm hỏa tốc website ĐÃ ĐÓNG GÓI nhưng chưa bàn giao (chưa tạo vận đơn) quá 4 giờ
+ *   5. nhóm hỏa tốc website ĐÃ ĐÓNG GÓI nhưng chưa bàn giao (chưa tạo vận đơn) quá 4 giờ
  *      kể từ lúc đặt (`expressHandoverCutoff`) → tự hủy; tạo vận đơn sau mốc đó bị chặn (SHP_EXPRESS_HANDOVER_EXPIRED).
  *      Đã tạo vận đơn ("Đã giao vận") = đã bàn giao → không hủy.
  *   3. Sắp hết hạn giao tới khách (≤ 15 phút, chỉ nhóm có `delivery_deadline`), chưa giao xong
  *      → Shipping Coordinator (theo dõi tài xế Ahamove).
  *   4. Quá giờ hẹn giao, chưa giao xong → Store Owner + Admin + Shipping Coordinator; `is_overdue = true`.
- *   🔄 01/12/2026 — bỏ shop tự giao: không còn báo riêng "shipper của vận đơn" (hỏa tốc đi Ahamove).
+ *   Bỏ shop tự giao: không còn báo riêng "shipper của vận đơn" (hỏa tốc đi Ahamove).
  *      Website AURELLE tự hiện "Trễ" theo giờ hẹn đã lưu trên đơn (không cần OptiPack báo).
  * ===================================================================
  */
@@ -80,7 +78,7 @@ export class ExpressOrderSlaScheduler {
     @InjectModel(OrderGroup.name) private readonly orderGroupModel: Model<OrderGroupDocument>,
     private readonly notificationsService: NotificationsService,
     @Optional() @InjectModel(PackingPlan.name) private readonly planModel?: Model<PackingPlanDocument>,
-    // 21/12/2026 — tự hủy nhóm hỏa tốc website quá hạn đóng gói. @Optional: test cũ không truyền → chỉ báo như trước.
+    // Tự hủy nhóm hỏa tốc website quá hạn đóng gói. @Optional: test cũ không truyền → chỉ báo như trước.
     @Optional() private readonly orderGroups?: OrderGroupsService,
   ) {}
 
@@ -227,7 +225,7 @@ export class ExpressOrderSlaScheduler {
     return sent;
   }
 
-  /** 21/12/2026 — nhóm hỏa tốc website đã đóng gói mà quá 4 giờ từ lúc đặt chưa bàn giao → tự hủy (mốc 5). */
+  /** Nhóm hỏa tốc website đã đóng gói mà quá 4 giờ từ lúc đặt chưa bàn giao → tự hủy (mốc 5). */
   private async handoverBreaches(now: Date): Promise<number> {
     const groups = await this.find({
       fulfillment_status: GroupFulfillmentStatus.PACKED,

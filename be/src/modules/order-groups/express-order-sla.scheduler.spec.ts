@@ -4,8 +4,7 @@ import { NotificationType } from '../notifications/enums/notification-type.enum'
 import { UserRole } from '../../common/enums/user-role.enum';
 
 //!=============================================
-// 29/10/2026 — SLA hỏa tốc 4 mốc, mỗi mốc báo 1 lần; sửa lỗi cũ: nhóm đã đóng/giao xong vẫn bị
-// báo "QUÁ HẠN" (truy vấn cũ không xét trạng thái nhóm).
+// SLA hỏa tốc 4 mốc, mỗi mốc báo 1 lần; nhóm đã đóng/giao xong không bị báo "QUÁ HẠN".
 //!=============================================
 describe('ExpressOrderSlaScheduler', () => {
   const now = new Date('2026-10-29T03:50:00.000Z'); // 10:50 VN

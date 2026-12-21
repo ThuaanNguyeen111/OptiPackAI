@@ -16,7 +16,7 @@ export class PlatformSyncToggle {
 }
 export const PlatformSyncToggleSchema = SchemaFactory.createForClass(PlatformSyncToggle);
 
-/** 31/10/2026 — 1 trường của quy tắc gộp bổ sung. */
+/** 1 trường của quy tắc gộp bổ sung. */
 @Schema({ _id: false })
 export class ConsolidationRuleFieldEntry {
   @Prop({ type: String, enum: CONSOLIDATION_RULE_FIELDS, required: true }) field!: string;
@@ -25,7 +25,7 @@ export class ConsolidationRuleFieldEntry {
 export const ConsolidationRuleFieldEntrySchema = SchemaFactory.createForClass(ConsolidationRuleFieldEntry);
 
 /**
- * 31/10/2026 — quy tắc gộp bổ sung (GUIDE_DOC/CONSOLIDATION_RULES_DESIGN.md). `rule_id` giữ nguyên
+ * quy tắc gộp bổ sung (GUIDE_DOC/CONSOLIDATION_RULES_DESIGN.md). `rule_id` giữ nguyên
  * qua các phiên bản cấu hình (là 1 phần của khoá trong orders.consolidation_keys).
  */
 @Schema({ _id: false })
@@ -42,11 +42,11 @@ export const ConsolidationRuleEntrySchema = SchemaFactory.createForClass(Consoli
 
 /**
  * ===================================================================
- * order_sync_settings — tiêu chí đồng bộ & gom đơn Admin chỉnh được (15/10/2026)
+ * order_sync_settings — tiêu chí đồng bộ & gom đơn Admin chỉnh được
  * ===================================================================
  * Mỗi lần lưu = 1 document MỚI (version tăng), bản cũ tắt `is_active` — giữ lịch
  * sử ai đổi gì lúc nào (cùng cách packing_settings). Chưa có document → dùng
- * DEFAULT_ORDER_SYNC_POLICY (order-sync-policy.ts) = giá trị cũ trong code.
+ * DEFAULT_ORDER_SYNC_POLICY (order-sync-policy.ts).
  * ===================================================================
  */
 @Schema({ collection: 'order_sync_settings', timestamps: { createdAt: 'created_at', updatedAt: false } })
@@ -64,7 +64,7 @@ export class OrderSyncSettings {
   @Prop({ type: [String], enum: CONSOLIDATION_KEY_FIELDS, required: true }) consolidation_key_fields!: string[];
   @Prop({ type: Number, default: null, min: 1, max: 720 }) consolidation_time_window_hours!: number | null;
   @Prop({ type: [String], enum: OPEN_GROUP_STATUS_CHOICES, required: true }) open_group_statuses!: string[];
-  // 31/10/2026 — bản cũ không có trường này → coi như [] (chạy y như trước).
+  // Bản cũ không có trường này → coi như [] (chạy y như trước).
   @Prop({ type: [ConsolidationRuleEntrySchema], default: [] }) consolidation_rules?: ConsolidationRuleEntry[];
 
   // ---- Trạng thái đơn

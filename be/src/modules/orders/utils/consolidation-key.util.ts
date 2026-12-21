@@ -58,7 +58,7 @@ export function normalizeAddressFragment(text: string): string {
   return text
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '') // bỏ dấu
-    // 13/10/2026 — "Đ"/"đ" là chữ cái riêng, NFD không tách dấu → gập tay về "d".
+    // "Đ"/"đ" là chữ cái riêng, NFD không tách dấu → gập tay về "d".
     // Thiếu bước này: khách gõ "Nguyễn Văn Đậu" lần này, "Nguyen Van Dau" lần sau
     // → khác key, không gom (phát hiện khi viết bảng trường hợp gom đơn AURELLE).
     .replace(/[đĐ]/g, 'd')
@@ -75,12 +75,10 @@ export function normalizeAddressFragment(text: string): string {
  * `platform` BẮT BUỘC có mặt trong key — thiếu nó, 2 đơn CÙNG khách hàng
  * nhưng đặt trên 2 SÀN KHÁC NHAU (VD Lazada + TikTok Shop) sẽ băm ra
  * CÙNG 1 key, bị gộp nhầm chung 1 OrderGroup dù có thể 2 mã vận đơn/2 đơn
- * vị vận chuyển hoàn toàn khác nhau (AOFP-XX, phát hiện 14/09/2026 —
- * "ngủ yên" tới giờ chỉ vì hệ thống mới có Lazada, sẽ phát tác ngay khi
- * thêm TikTok/Tiki nếu không sửa trước).
+ * vị vận chuyển hoàn toàn khác nhau.
  */
 /**
- * 03/12/2026 (AOFP-393) — phần "sàn" trong khoá gộp. Các website tự xây (AURELLE, Chợ Phiên) dùng
+ * Phần "sàn" trong khoá gộp. Các website tự xây (AURELLE, Chợ Phiên) dùng
  * CHUNG phần này → đơn cùng người nhận ở hai website ra cùng khoá và gộp được (cùng kho, cùng hãng
  * giao). Giữ 'aurelle' để khoá đã lưu của đơn AURELLE không đổi (không phải tính lại).
  */
@@ -104,7 +102,7 @@ export function computeConsolidationKey(
 }
 
 /**
- * 28/10/2026 (G4) — SĐT không dùng được để gom: sàn che bớt số (Lazada trả "8**5") hoặc quá
+ * SĐT không dùng được để gom: sàn che bớt số (Lazada trả "8**5") hoặc quá
  * ngắn (< 9 chữ số). `normalizePhoneNumber("8**5")` = "085" → mọi khách bị che giống nhau
  * thành CÙNG 1 số, dễ gom nhầm 2 người khác nhau vào 1 nhóm.
  */
@@ -114,7 +112,7 @@ export function isUnusablePhone(phoneRaw: string | null | undefined): boolean {
 }
 
 /**
- * 15/10/2026 — khoá gom theo TRƯỜNG ADMIN CHỌN (order_sync_settings). Thứ tự
+ * Khoá gom theo TRƯỜNG ADMIN CHỌN (order_sync_settings). Thứ tự
  * ghép cố định phone → address_line1 → city → full_name, nên với bộ mặc định
  * (phone, address_line1, city) ra ĐÚNG chuỗi của `computeConsolidationKey` cũ
  * → khoá đã lưu trong DB vẫn khớp, không cần tính lại khi chưa đổi cấu hình.
@@ -124,7 +122,7 @@ export function computeConsolidationKeyFor(
   recipient: { full_name?: string | null; phone?: string | null; address_line1?: string | null; city?: string | null },
   keyFields: readonly string[],
   /**
-   * 28/10/2026 (G4) — mã riêng của đơn (shop + mã đơn sàn). Khi gom theo SĐT mà SĐT bị che /
+   * Mã riêng của đơn (shop + mã đơn sàn). Khi gom theo SĐT mà SĐT bị che /
    * thiếu (`isUnusablePhone`), khoá nhận mã này thay cho SĐT → đơn KHÔNG tự gom với đơn nào
    * (vẫn liên kết tay được). Không truyền → giữ hành vi cũ.
    */
@@ -141,7 +139,7 @@ export function computeConsolidationKeyFor(
 }
 
 /**
- * 29/10/2026 — đơn GIAO HỎA TỐC luôn có nhóm riêng (Thuận chốt): khoá gộp duy nhất theo đơn nên
+ * Đơn GIAO HỎA TỐC luôn có nhóm riêng: khoá gộp duy nhất theo đơn nên
  * không đơn nào tự gộp vào được (vẫn hiện liên kết "Đi cùng" qua recipient_key).
  */
 export function expressConsolidationKey(platform: string, orderRef: string): string {
@@ -150,7 +148,7 @@ export function expressConsolidationKey(platform: string, orderRef: string): str
 
 /**
  * ===================================================================
- * RECIPIENT KEY — MỚI (29/09/2026, Mục 9.5 AURELLE_MARKETPLACE_DESIGN.md)
+ * RECIPIENT KEY (Mục 9.5 AURELLE_MARKETPLACE_DESIGN.md)
  * ===================================================================
  * KHÁC HẲN consolidation_key ở trên — key này CỐ Ý KHÔNG kèm platform,
  * để liên kết được 2 nhóm đơn CÙNG 1 khách hàng thật nhưng đặt trên

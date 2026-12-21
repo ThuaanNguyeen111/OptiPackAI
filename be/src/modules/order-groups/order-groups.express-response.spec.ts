@@ -3,7 +3,7 @@ import { toResponse } from './order-groups.controller';
 import { OrderGroupDocument } from './schemas/order-group.schema';
 
 //!=============================================
-// 12/12/2026 — response nhóm đơn trả thêm cờ hỏa tốc + món đang hỏi khách (customerConfirmation) và phần khách đã
+// response nhóm đơn trả thêm cờ hỏa tốc + món đang hỏi khách (customerConfirmation) và phần khách đã
 // đồng ý thiếu (shortAllowance) để web hiện đếm ngược 30 phút và mở "Hoàn tất lấy hàng" khi chưa lấy đủ.
 //!=============================================
 describe('toResponse — hỏa tốc thiếu hàng', () => {

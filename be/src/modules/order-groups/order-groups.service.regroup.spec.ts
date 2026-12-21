@@ -5,7 +5,7 @@ import { ORD_GROUP_ERROR_CODES } from './order-groups.errors';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { OrderGroupRegroupService } from './order-group-regroup.service';
-/** 13/11/2026 — liên kết/tách/gộp đã dời sang OrderGroupRegroupService; dựng nó từ đúng các mock của core. */
+/** Liên kết/tách/gộp đã dời sang OrderGroupRegroupService; dựng nó từ đúng các mock của core. */
 /* eslint-disable @typescript-eslint/dot-notation -- đọc field private của core (TS chỉ cho qua ngoặc vuông) */
 function regroupFor(core: OrderGroupsService): OrderGroupRegroupService {
   return new OrderGroupRegroupService(
@@ -21,7 +21,7 @@ function regroupFor(core: OrderGroupsService): OrderGroupRegroupService {
 
 
 //!=============================================
-// 23/10/2026 — ĐƠN GỘP: tách đơn khỏi nhóm, gộp 2 nhóm, cảnh báo nhiều người nhận khác tên.
+// ĐƠN GỘP: tách đơn khỏi nhóm, gộp 2 nhóm, cảnh báo nhiều người nhận khác tên.
 // Tách/gộp chỉ khi nhóm chờ/đang lấy + CHƯA quét món nào (hàng đã quét tính theo nhóm).
 //!=============================================
 

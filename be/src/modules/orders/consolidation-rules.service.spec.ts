@@ -9,7 +9,7 @@ import { AppException } from '../../common/exceptions/app-exception';
 import type { SaveConsolidationRuleDto } from './dto/consolidation-rule.dto';
 
 //!=============================================
-// 31/10/2026 — API quy tắc gộp: thêm / sửa / xoá + xung đột phiên bản.
+// API quy tắc gộp: thêm / sửa / xoá + xung đột phiên bản.
 //!=============================================
 
 const RULE: ConsolidationRule = {

@@ -2,7 +2,7 @@ import { isUnusablePhone, normalizeAddressFragment, normalizePhoneNumber } from 
 import { normalizeRecipientName } from './recipient-name.util';
 
 /**
- * 20/12/2026 — "Vì sao các đơn này nằm chung một nhóm". Tính từ các đơn CÒN HIỆU LỰC của nhóm
+ * "Vì sao các đơn này nằm chung một nhóm". Tính từ các đơn CÒN HIỆU LỰC của nhóm
  * (đơn hủy / sự cố không tính), để màn Nhóm đơn giải thích lý do gộp thay vì để người xem tự đoán.
  * Một trường chỉ được coi là "trùng" khi MỌI đơn đều có giá trị đọc được và giống nhau sau khi chuẩn
  * hoá (bỏ dấu, hoa thường, khoảng trắng; SĐT chỉ giữ số). Giá trị bị sàn che (có `*`) không đọc được.

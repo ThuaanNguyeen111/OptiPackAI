@@ -9,10 +9,8 @@ import { OrderGroupsService } from './order-groups.service';
  * ===================================================================
  * BACKFILL order_groups CHO ĐƠN CHƯA CÓ GROUP — LƯỚI AN TOÀN
  * ===================================================================
- * 🔄 (21/09/2026, báo cáo thật từ FE) — orders.service.ts giờ ĐÃ CÓ
- * hook TRỰC TIẾP tạo group NGAY trong vòng sync (không cần đợi cron
- * này nữa cho đường chính) — cron này giờ chỉ còn là LƯỚI AN TOÀN cho
- * trường hợp hook lỗi (VD lỗi mạng/DB thoáng qua ngay lúc sync), chạy
+ * orders.service.ts tạo group NGAY trong vòng sync (đường chính) — cron này là
+ * LƯỚI AN TOÀN cho trường hợp hook lỗi (VD lỗi mạng/DB thoáng qua ngay lúc sync), chạy
  * mỗi 5 phút quét lại các đơn còn sót `consolidated_group_id: null`.
  * ===================================================================
  */
@@ -26,7 +24,7 @@ export class OrderGroupBackfillScheduler {
     private readonly orderGroupsService: OrderGroupsService,
   ) {}
 
-  @Cron(CronExpression.EVERY_5_MINUTES, { name: 'order-group-backfill' }) // 🔄 (21/09/2026) đổi từ 15' xuống 5' — giờ chỉ là lưới an toàn (đường chính đã có hook trực tiếp), 5' đủ nhanh để bắt các trường hợp hook lỗi thoáng qua
+  @Cron(CronExpression.EVERY_5_MINUTES, { name: 'order-group-backfill' }) // 5 phút: lưới an toàn (đường chính đã có hook trực tiếp), đủ nhanh để bắt các trường hợp hook lỗi thoáng qua
   async backfillMissingGroups(): Promise<void> {
     if (this.isRunning) {
       this.logger.warn('Lượt backfill order_groups trước chưa xong, bỏ qua lượt này.');
@@ -37,31 +35,31 @@ export class OrderGroupBackfillScheduler {
     const startedAt = Date.now();
 
     try {
-      // Nhóm chờ lấy mà gán người lúc tạo bị lỗi → gán lại (AOFP-520: không tự sang picking nữa).
+      // Nhóm chờ lấy mà gán người lúc tạo bị lỗi → gán lại (không tự sang picking nữa).
       const assigned = await this.orderGroupsService.assignUnassignedAwaitingGroups();
       if (assigned > 0) this.logger.warn(`Đã gán người cho ${String(assigned)} nhóm chờ lấy chưa có người.`);
-      // AOFP-330 — đơn đã hủy mà nhóm chưa xử lý xong (nhả giữ chỗ / tháo kiện / hủy nhóm).
+      // Đơn đã hủy mà nhóm chưa xử lý xong (nhả giữ chỗ / tháo kiện / hủy nhóm).
       try {
         const { groups, failed } = await this.orderGroupsService.resyncPendingCanceledGroups();
         if (groups > 0) this.logger.warn(`Xử lý lại ${String(groups)} nhóm có đơn đã hủy (${String(failed)} lỗi).`);
       } catch (error) {
         this.logger.warn('Xử lý lại nhóm có đơn đã hủy thất bại.', error);
       }
-      // 20/12/2026 — nhóm còn "Đang lấy hàng"/… mà mọi đơn đã hủy hoặc đã bị xoá → hủy nhóm đúng đường hủy đơn.
+      // Nhóm còn "Đang lấy hàng"/… mà mọi đơn đã hủy hoặc đã bị xoá → hủy nhóm đúng đường hủy đơn.
       try {
         const { groups, failed } = await this.orderGroupsService.cancelGroupsWithoutActiveOrders();
         if (groups > 0) this.logger.warn(`Hủy ${String(groups)} nhóm không còn đơn hợp lệ (${String(failed)} lỗi).`);
       } catch (error) {
         this.logger.warn('Hủy nhóm không còn đơn hợp lệ thất bại.', error);
       }
-      // 27/11/2026 — sửa cờ "Đơn gộp" lệch của dữ liệu cũ (đơn cũ trong nhóm vẫn ghi Đơn lẻ).
+      // Sửa cờ "Đơn gộp" lệch của dữ liệu cũ (đơn cũ trong nhóm vẫn ghi Đơn lẻ).
       try {
         const fixed = await this.orderGroupsService.repairConsolidatedFlags();
         if (fixed > 0) this.logger.log(`Sửa cờ đơn gộp cho ${String(fixed)} đơn.`);
       } catch (error) {
         this.logger.warn('Sửa cờ đơn gộp thất bại.', error);
       }
-      // 22/10/2026 — lưới an toàn: nhóm thiếu hàng tự tính lại (đường chính: ngay sau khi nhập hàng).
+      // Lưới an toàn: nhóm thiếu hàng tự tính lại (đường chính: ngay sau khi nhập hàng).
       try {
         await this.orderGroupsService.recheckShortageGroups('cron 5 phút');
       } catch (error) {

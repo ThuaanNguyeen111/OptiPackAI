@@ -29,25 +29,24 @@ import { isAxiosError } from 'axios';
 import { buildOrderSearchFilter } from './utils/order-search.util';
 
 // Lần sync ĐẦU TIÊN của 1 shop (last_polled_at = null) — kéo lịch sử tối đa N
-// ngày trước. 🔄 15/10/2026: N do Admin cấu hình (order_sync_settings, mặc định 30).
+// ngày trước. N do Admin cấu hình (order_sync_settings, mặc định 30).
 const DAY_MS = 24 * 60 * 60 * 1000;
-// 15/10/2026 — GetOrders trả tối đa 100 đơn/lần; lặp offset theo trang (trước đây
-// chỉ gọi 1 lần → shop có > 100 đơn thay đổi giữa 2 lượt bị sót đơn, vì
-// last_polled_at vẫn tiến lên). Chặn trên 50 trang/lượt; phần còn lại lượt sau lấy tiếp.
+// GetOrders trả tối đa 100 đơn/lần; lặp offset theo trang để shop có > 100 đơn
+// thay đổi giữa 2 lượt không bị sót. Chặn trên 50 trang/lượt; phần còn lại lượt sau lấy tiếp.
 const SYNC_PAGE_SIZE = 100;
 const SYNC_MAX_PAGES = 50;
-/** AOFP-320 — đơn lỗi liên tục ở bấy nhiêu lượt đồng bộ thì báo ADMIN và thôi giữ mốc chờ đơn đó. */
+/** Đơn lỗi liên tục ở bấy nhiêu lượt đồng bộ thì báo ADMIN và thôi giữ mốc chờ đơn đó. */
 export const SYNC_FAILURE_ALERT_AFTER = 5;
 
 export interface SyncResult {
   fetched: number;
   upserted: number;
   newlyConsolidated: number;
-  /** AOFP-330 — shop đang có lượt đồng bộ khác: lượt này được xếp chạy ngay sau lượt đó. */
+  /** shop đang có lượt đồng bộ khác: lượt này được xếp chạy ngay sau lượt đó. */
   queued?: boolean;
 }
 
-/** AOFP-330 — giữ khoá đồng bộ 1 shop tối đa chừng này (lượt dài hơn thì khoá tự hết hạn). */
+/** Giữ khoá đồng bộ 1 shop tối đa chừng này (lượt dài hơn thì khoá tự hết hạn). */
 const SYNC_LOCK_TTL_MS = 5 * 60 * 1000;
 /** Đang có lượt chạy mà có yêu cầu mới → chạy thêm tối đa chừng này lượt rồi thôi (cron sẽ bắt phần còn lại). */
 const SYNC_MAX_RERUNS = 3;
@@ -58,15 +57,15 @@ export interface ListOrdersFilter {
   consolidatedGroupId?: string; // xem giải thích ở listOrders() — bổ sung để FE xem được "các đơn trong 1 gói hàng"
   before?: Date; // cursor phân trang — xem giải thích ở listOrders()
   q?: string;
-  /** 22/12/2026 — id nhóm có mã chứa chuỗi gõ (controller tra), để tìm theo mã nhóm. */
+  /** id nhóm có mã chứa chuỗi gõ (controller tra), để tìm theo mã nhóm. */
   searchGroupIds?: Types.ObjectId[];
   limit: number;
-  /** 21/12/2026 — lọc theo bước xử lý trong kho (xem progressFilter ở OrdersController). */
+  /** Lọc theo bước xử lý trong kho (xem progressFilter ở OrdersController). */
   progress?: { groupIds: Types.ObjectId[]; includeUngrouped: boolean; marketplaceStatus: OrderStatus | null };
 }
 
 /**
- * 21/12/2026 — trạng thái SÀN được hiện thay cho bước kho ở cột Trạng thái (khớp `MARKETPLACE_OVERRIDES` trong
+ * Trạng thái SÀN được hiện thay cho bước kho ở cột Trạng thái (khớp `MARKETPLACE_OVERRIDES` trong
  * fe/src/lib/fulfillment-progress.ts): đơn sàn đã hủy / hoàn / thất lạc… không lọc theo bước kho.
  */
 export const MARKETPLACE_OVERRIDE_STATUSES: OrderStatus[] = [
@@ -84,7 +83,7 @@ export const MARKETPLACE_OVERRIDE_STATUSES: OrderStatus[] = [
   OrderStatus.PACKAGE_SCRAPPED,
 ];
 
-/** 08/10/2026 (C1) — kết quả bổ sung Tỉnh/Quận/Phường cho đơn cũ. */
+/** Kết quả bổ sung Tỉnh/Quận/Phường cho đơn cũ. */
 export interface RecipientAreaBackfillSample {
   platformOrderId: string;
   statuses: string;
@@ -117,20 +116,18 @@ export class OrdersService {
   constructor(
     @InjectModel(Order.name) private readonly orderModel: Model<OrderDocument>,
     private readonly marketplaceIntegrationService: MarketplaceIntegrationService,
-    // 🔄 ĐÃ ĐỔI (29/09/2026, AURELLE_MARKETPLACE_DESIGN.md Mục 9.3 #5) —
-    // trước đây inject thẳng LazadaAdapter (class cụ thể). Giờ tra qua
-    // registry theo `platform` — thêm sàn mới (đã tương thích Lazada,
+    // Tra adapter qua registry theo `platform` — thêm sàn mới (đã tương thích Lazada,
     // implement getOrders/getOrderItems trên MarketplaceAdapter) KHÔNG
     // cần sửa gì trong service này nữa.
     @Inject(MARKETPLACE_ADAPTERS)
     private readonly adapters: Partial<Record<MarketplacePlatform, MarketplaceAdapter>>,
     private readonly notificationsService: NotificationsService,
-    // BỔ SUNG (21/09/2026, báo cáo thật từ FE) — tạo group NGAY sau sync,
+    // Tạo group NGAY sau sync,
     // xem tryConsolidate() call site bên dưới. Không circular: đã kiểm
     // tra trước — OrderGroupsModule chủ động KHÔNG import OrdersModule
     // (comment sẵn trong order-groups.module.ts dự đoán đúng việc này).
     private readonly orderGroupsService: OrderGroupsService,
-    // AOFP-330 — khoá theo shop cho syncShopOrders. @Optional: spec cũ không truyền.
+    // Khoá theo shop cho syncShopOrders. @Optional: spec cũ không truyền.
     @Optional() private readonly redis?: RedisCacheService,
   ) {}
 
@@ -140,8 +137,7 @@ export class OrdersService {
    * mọi sàn tương thích Lazada (Lazada thật + AURELLE — xem
    * AURELLE_MARKETPLACE_DESIGN.md Mục 9.3 #5).
    * ===================================================================
-   * 🔄 ĐÃ ĐỔI (29/09/2026): trước đây tên `syncLazadaOrders(shopId)`,
-   * gắn cứng Lazada. Giờ nhận thêm `platform` — tra adapter qua registry
+   * Nhận `platform` — tra adapter qua registry
    * (MARKETPLACE_ADAPTERS), sàn nào CHƯA implement getOrders/getOrderItems
    * (VD TikTok/Tiki hiện tại) sẽ nhận lỗi rõ ràng ORD_UNSUPPORTED_PLATFORM
    * thay vì lỗi runtime khó hiểu.
@@ -154,7 +150,7 @@ export class OrdersService {
     platform: MarketplacePlatform,
     shopId: string,
   ): Promise<SyncResult> {
-    // AOFP-330 — webhook và cron cùng ingest 1 shop → 2 đơn cùng người mua gộp chéo / sinh nhóm rỗng.
+    // webhook và cron cùng ingest 1 shop → 2 đơn cùng người mua gộp chéo / sinh nhóm rỗng.
     // Khoá theo shop: ai đến sau thì bật cờ "chạy lại" rồi trả về; người đang giữ khoá chạy thêm 1 lượt
     // sau khi xong (lượt thêm bắt đầu SAU yêu cầu nên chắc chắn kéo được đơn mới). Redis lỗi → chạy không khoá.
     if (!this.redis) return this.runShopSync(platform, shopId);
@@ -248,7 +244,7 @@ export class OrdersService {
 
     let upserted = 0;
     let newlyConsolidated = 0;
-    // AOFP-320 — đơn lỗi lượt này + mốc sớm nhất phải giữ lại để lượt sau kéo lại đơn đó.
+    // Đơn lỗi lượt này + mốc sớm nhất phải giữ lại để lượt sau kéo lại đơn đó.
     const previousFailures = new Map((shopDoc.sync_failures ?? []).map((f) => [f.order_id, f.count]));
     const syncFailures: { order_id: string; count: number; last_error: string }[] = [];
     let holdBefore: Date | null = null;
@@ -290,7 +286,7 @@ export class OrdersService {
       }
     }
 
-    // AOFP-320 — có đơn lỗi tạm thời → mốc chỉ tiến tới ngay trước đơn lỗi sớm nhất (lượt sau
+    // Có đơn lỗi tạm thời → mốc chỉ tiến tới ngay trước đơn lỗi sớm nhất (lượt sau
     // lấy `updated_at > mốc` nên kéo lại được đơn đó); không có → tiến như cũ.
     const polledAt = holdBefore
       ? new Date(Math.max(updatedAfter.getTime(), Math.min(syncStartedAt.getTime(), holdBefore.getTime() - 1000)))
@@ -304,7 +300,7 @@ export class OrdersService {
     return { fetched: rawOrders.length, upserted, newlyConsolidated };
   }
 
-  /** AOFP-320 — báo ADMIN 1 đơn đồng bộ lỗi liên tục; lỗi gửi thông báo không làm hỏng lượt sync. */
+  /** Báo ADMIN 1 đơn đồng bộ lỗi liên tục; lỗi gửi thông báo không làm hỏng lượt sync. */
   private async alertSyncFailure(platform: MarketplacePlatform, shopId: string, platformOrderId: string, reason: string): Promise<void> {
     try {
       await this.notificationsService.notify({
@@ -321,9 +317,9 @@ export class OrdersService {
   }
 
   /**
-   * 31/10/2026 — xử lý 1 đơn ĐÃ chuẩn hóa (MappedOrderFields): tính khoá gom, lưu (upsert), báo sàn
+   * Xử lý 1 đơn ĐÃ chuẩn hóa (MappedOrderFields): tính khoá gom, lưu (upsert), báo sàn
    * đã nhận (nếu có), báo cần xác nhận hủy, gom nhóm, tạo nhóm đơn, tự hủy nhóm nếu đơn không còn
-   * đóng gói được. Tách khỏi `syncShopOrders()` (trước đây nằm trong vòng lặp) để sàn KHÔNG cùng vỏ
+   * đóng gói được. Tách khỏi `syncShopOrders()` để sàn KHÔNG cùng vỏ
    * Lazada (Tiki — `TikiOrderSyncService`) dùng CHUNG đúng 1 luồng, không chép lại.
    */
   async ingestMappedOrder(
@@ -334,19 +330,19 @@ export class OrdersService {
     acknowledge?: (platformOrderId: string, partnerReference: string) => Promise<void> | undefined,
   ): Promise<{ order: OrderDocument; consolidated: boolean }> {
     const policy = orderSyncPolicy();
-    // 15/10/2026 — khoá gom theo trường Admin chọn (mặc định trùng công thức cũ).
-    // 28/10/2026 (G4) — SĐT bị sàn che (VD "8**5") → không tự gom (khoá riêng của đơn).
+    // Khoá gom theo trường Admin chọn (mặc định trùng công thức cũ).
+    // SĐT bị sàn che (VD "8**5") → không tự gom (khoá riêng của đơn).
     mapped.consolidation_key = computeConsolidationKeyFor(
       platform,
       mapped.recipient,
       policy.consolidation.keyFields,
       `${shopId}:${mapped.platform_order_id}`,
     );
-    // 29/10/2026 — đơn giao hỏa tốc (AURELLE) không gộp với đơn nào: nhóm riêng, giao qua Ahamove (01/12/2026).
+    // Đơn giao hỏa tốc (AURELLE) không gộp với đơn nào: nhóm riêng, giao qua Ahamove.
     if (mapped.delivery_option === 'express') {
       mapped.consolidation_key = expressConsolidationKey(platform, `${shopId}:${mapped.platform_order_id}`);
     }
-    // 31/10/2026 — khoá theo quy tắc gộp bổ sung (rỗng khi chưa có quy tắc / đơn hỏa tốc / bị che).
+    // Khoá theo quy tắc gộp bổ sung (rỗng khi chưa có quy tắc / đơn hỏa tốc / bị che).
     const consolidationKeys = computeRuleKeys(
       { platform, platform_order_id: mapped.platform_order_id, delivery_option: mapped.delivery_option, recipient: mapped.recipient },
       policy.consolidation.rules,
@@ -365,7 +361,7 @@ export class OrdersService {
       })
       .select('need_cancel_confirm raw_statuses')
       .lean();
-    // 22/10/2026 — người bán đã hủy trong OptiPack (sellerCancelOrder) mà website chưa kịp
+    // Người bán đã hủy trong OptiPack (sellerCancelOrder) mà website chưa kịp
     // nhận ghi ngược → lượt sync không được "hồi sinh" đơn về pending.
     if (previous?.raw_statuses.includes('seller_canceled')) {
       mapped.status = OrderStatus.CANCELED;
@@ -461,7 +457,7 @@ export class OrdersService {
 
     const wasConsolidated = await this.tryConsolidate(orderDoc);
 
-    // BỔ SUNG (21/09/2026, báo cáo thật từ FE) — tạo OrderGroup THẬT
+    // Tạo OrderGroup THẬT
     // NGAY trong vòng sync, không đợi cron backfill (tối đa 15 phút
     // sau) — Warehouse/Packaging "không thấy đơn" ngay sau khi sync
     // xong, phải đợi tới lần backfill kế tiếp mới có group để làm
@@ -473,14 +469,14 @@ export class OrdersService {
       if (freshOrder) {
         const group =
           await this.orderGroupsService.getOrCreateGroupForOrder(freshOrder);
-        // BỔ SUNG (29/09/2026, N1) — nếu đơn vừa sync rơi vào 1 trạng
+        // Nếu đơn vừa sync rơi vào 1 trạng
         // thái không còn fulfill được (khách hủy qua webhook, sự cố
         // logistics...), kiểm tra xem CẢ NHÓM có còn đơn nào fulfill
         // được không — hết thì tự động hủy nhóm + nhả giữ chỗ đóng gói
         // (xem order-groups.service.ts). BEST-EFFORT, dùng chung cho cả
         // cron lẫn webhook vì cả 2 đều gọi qua syncShopOrders() này.
         if (notPackableStatuses().includes(freshOrder.status)) {
-          // AOFP-330 — lỗi thì bật cờ để cron 5 phút xử lý lại nhóm (trước đây chỉ ghi log rồi bỏ).
+          // Lỗi thì bật cờ để cron 5 phút xử lý lại nhóm.
           await this.orderGroupsService
             .handleOrderBecameUnfulfillable(group._id.toString())
             .catch(async (cancelError: unknown) => {
@@ -491,7 +487,7 @@ export class OrdersService {
               await this.orderModel.updateOne({ _id: freshOrder._id }, { $set: { group_resync_pending: true } });
             });
         }
-        // 27/11/2026 — nhóm đang chờ khách AURELLE xác nhận giao thiếu: đơn vừa đồng bộ có thể mang câu
+        // Nhóm đang chờ khách AURELLE xác nhận giao thiếu: đơn vừa đồng bộ có thể mang câu
         // trả lời (đồng ý / hủy) → mở khóa đóng gói ngay, không chờ cron hết hạn.
         if (group.customer_confirmation) {
           await this.orderGroupsService
@@ -514,7 +510,7 @@ export class OrdersService {
   }
 
   /**
-   * 🔄 GIỮ TƯƠNG THÍCH NGƯỢC (29/09/2026) — `POST /orders/lazada/sync`
+   * GIỮ TƯƠNG THÍCH NGƯỢC — `POST /orders/lazada/sync`
    * (orders.controller.ts) và FE đã tích hợp theo đúng tên method/route
    * này (xem INTEGRATION_GUIDE_ORDERS.md) — KHÔNG đổi route, chỉ ủy
    * quyền sang `syncShopOrders()` đã tổng quát hóa.
@@ -525,7 +521,7 @@ export class OrdersService {
 
   /**
    * ===================================================================
-   * MỚI (29/09/2026) — sync 1 shop khi có TÍN HIỆU (webhook) thay vì chờ
+   * sync 1 shop khi có TÍN HIỆU (webhook) thay vì chờ
    * cron. Theo AURELLE_MARKETPLACE_DESIGN.md Mục 8.1: "Payload chỉ có mã
    * đơn; OptiPack gọi /orders/get + /order/items/get để lấy chi tiết —
    * MỘT LUỒNG XỬ LÝ CHUNG với kéo định kỳ".
@@ -559,7 +555,7 @@ export class OrdersService {
    * hoặc nhập vào nhóm đã có sẵn).
    */
   private async tryConsolidate(order: OrderDocument): Promise<boolean> {
-    // 🔄 15/10/2026 — tiêu chí gom do Admin cấu hình (order_sync_settings).
+    // Tiêu chí gom do Admin cấu hình (order_sync_settings).
     const { consolidation, statuses } = orderSyncPolicy();
     if (!consolidation.enabled) return false; // tắt gom: mỗi đơn một nhóm
     if (!statuses.consolidatable.includes(order.status)) {
@@ -574,7 +570,7 @@ export class OrdersService {
 
     // Cùng platform + shop: nhóm mang platform/shop_id của MỘT shop, gộp
     // đơn khác shop vào sẽ trừ tồn/tra hồ sơ SKU sai phạm vi (trừ website tự xây, xem scope).
-    // 31/10/2026 — gộp theo khoá cơ bản HOẶC khoá của bất kỳ quy tắc bổ sung nào đang bật
+    // Gộp theo khoá cơ bản HOẶC khoá của bất kỳ quy tắc bổ sung nào đang bật
     // (GUIDE_DOC/CONSOLIDATION_RULES_DESIGN.md mục 5.2). Mỗi nhánh $or mang giới hạn thời
     // gian riêng và dùng 1 partial index riêng (consolidation_key / consolidation_keys).
     const sinceFor = (hours: number | null): Record<string, unknown> =>
@@ -591,7 +587,7 @@ export class OrdersService {
       orBranches.push({ consolidation_keys: key, ...sinceFor(rule.maxWindowHours ?? consolidation.timeWindowHours) });
     }
 
-    // AOFP-393 — website tự xây (AURELLE, Chợ Phiên) tìm cả đơn của shop kia; đơn khác shop
+    // website tự xây (AURELLE, Chợ Phiên) tìm cả đơn của shop kia; đơn khác shop
     // chỉ nhận khi SKU nối chung SKU nội bộ (canShareGroupAcrossShops, kiểm ở vòng dưới).
     const scope = isStorefrontPlatform(order.platform)
       ? { platform: { $in: STOREFRONT_PLATFORMS } }
@@ -636,7 +632,7 @@ export class OrdersService {
     // dùng LẠI group_id đó, không tạo nhóm mới. Chưa có → tạo mới.
     const groupId = sibling.consolidated_group_id ?? new Types.ObjectId();
 
-    // AOFP-330 — chỉ gán khi đơn còn chưa có nhóm (lượt khác có thể vừa gán): không ghi đè nhóm đã có.
+    // Chỉ gán khi đơn còn chưa có nhóm (lượt khác có thể vừa gán): không ghi đè nhóm đã có.
     const own = await this.orderModel.updateOne(
       { _id: order._id, consolidated_group_id: null },
       { $set: { is_consolidated: true, consolidated_group_id: groupId } },
@@ -663,7 +659,7 @@ export class OrdersService {
   }
 
   /**
-   * 08/10/2026 (C1 — GHN) — bổ sung province/district/ward cho đơn đã đồng bộ
+   * (C1 — GHN) — bổ sung province/district/ward cho đơn đã đồng bộ
    * TRƯỚC khi có 3 field này. Đọc lại địa chỉ từ Lazada GetOrders (không gọi
    * GetOrderItems — chỉ cần address_shipping), phân trang 100 đơn/lần, ghi bằng
    * bulkWrite mỗi trang (Rule DB #14). KHÔNG upsert (không tạo đơn mới), KHÔNG
@@ -812,7 +808,7 @@ export class OrdersService {
       query.status = filter.status;
     }
     // Index thường (d) `{ consolidated_group_id: 1 }` ở order.schema.ts. KHÔNG lọc thêm
-    // is_consolidated (AOFP-313): nhóm 1 đơn có consolidated_group_id nhưng is_consolidated=false,
+    // is_consolidated: nhóm 1 đơn có consolidated_group_id nhưng is_consolidated=false,
     // lọc thêm thì trả rỗng. ListOrdersQueryDto đã @IsMongoId() nên không tự validate ở đây.
     if (filter.consolidatedGroupId) {
       query.consolidated_group_id = new Types.ObjectId(
@@ -822,12 +818,12 @@ export class OrdersService {
     if (filter.before) {
       query.created_at = { $lt: filter.before };
     }
-    // 22/12/2026 — ô tìm thông minh (orders/utils/order-search.util.ts): tên sàn, mã đơn (chứa chuỗi), mã nhóm,
-    // tên người nhận bỏ dấu, SĐT. Trước (16/11/2026): mã đơn khớp từ đầu, tên phải đúng dấu.
+    // Ô tìm thông minh (orders/utils/order-search.util.ts): tên sàn, mã đơn (chứa chuỗi), mã nhóm,
+    // tên người nhận bỏ dấu, SĐT.
     const search = buildOrderSearchFilter(filter.q, filter.searchGroupIds);
     if (search) query.$and = [...((query.$and as Record<string, unknown>[] | undefined) ?? []), search];
 
-    // 21/12/2026 — lọc theo bước kho (khớp cột): trạng thái sàn thường + nhóm ở đúng bước; với "Đã hủy"/"Hoàn hàng"
+    // Lọc theo bước kho (khớp cột): trạng thái sàn thường + nhóm ở đúng bước; với "Đã hủy"/"Hoàn hàng"
     // gộp thêm đơn mà chính sàn đã hủy/hoàn (cột hiện nhãn sàn).
     if (filter.progress) {
       const { groupIds, includeUngrouped, marketplaceStatus } = filter.progress;

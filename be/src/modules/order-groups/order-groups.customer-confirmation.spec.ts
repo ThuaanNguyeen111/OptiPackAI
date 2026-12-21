@@ -6,7 +6,7 @@ import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { OrderStatus } from '../orders/enums/order-status.enum';
 
 //!=============================================
-// 27/11/2026 — giao thiếu đơn AURELLE chờ khách xác nhận (24 giờ) + báo "chờ bổ sung hàng" khi lấy lại.
+// giao thiếu đơn AURELLE chờ khách xác nhận (24 giờ) + báo "chờ bổ sung hàng" khi lấy lại.
 //!=============================================
 function lean<T>(value: T): { select: () => { lean: () => Promise<T> }; lean: () => Promise<T> } {
   return { select: () => ({ lean: () => Promise.resolve(value) }), lean: () => Promise.resolve(value) };

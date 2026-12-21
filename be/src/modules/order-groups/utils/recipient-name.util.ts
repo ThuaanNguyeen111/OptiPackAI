@@ -1,7 +1,7 @@
 import { isMaskedValue } from '../../orders/utils/vn-administrative-area.util';
 
 /**
- * 23/10/2026 — So khớp TÊN NGƯỜI NHẬN trong 1 nhóm đơn gộp.
+ * So khớp TÊN NGƯỜI NHẬN trong 1 nhóm đơn gộp.
  *
  * Khoá gộp mặc định (phone + address_line1 + city) KHÔNG gồm tên → 2 người khác tên
  * ở cùng địa chỉ + SĐT (VD vợ/chồng, đồng nghiệp đặt chung văn phòng) được gộp chung

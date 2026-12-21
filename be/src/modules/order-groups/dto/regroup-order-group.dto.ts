@@ -2,7 +2,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { IsInt, IsMongoId, IsString, MaxLength, Min, MinLength } from 'class-validator';
 
 /**
- * 23/10/2026 — Tách 1 đơn ra khỏi nhóm gộp (gộp nhầm: cùng SĐT + địa chỉ nhưng là 2
+ * Tách 1 đơn ra khỏi nhóm gộp (gộp nhầm: cùng SĐT + địa chỉ nhưng là 2
  * khách khác nhau muốn giao riêng). Bắt buộc lý do để tra lại trong lịch sử.
  */
 export class SplitOrderFromGroupDto {
@@ -18,7 +18,7 @@ export class SplitOrderFromGroupDto {
   note!: string;
 }
 
-/** 23/10/2026 — Gộp nhóm `source_group_id` VÀO nhóm trên URL (cùng sàn + cùng shop). */
+/** Gộp nhóm `source_group_id` VÀO nhóm trên URL (cùng sàn + cùng shop). */
 export class MergeOrderGroupsDto {
   @ApiProperty({ example: '66f0a1b2c3d4e5f678905678', description: 'Nhóm sẽ bị gộp (đơn chuyển sang nhóm trên URL, nhóm này → canceled).' })
   @IsMongoId()

@@ -10,7 +10,7 @@ import { generateGroupCode } from '../utils/group-code.util';
 
 /**
  * ===================================================================
- * order_groups — collection MỚI HOÀN TOÀN, KHÔNG đụng order.schema.ts
+ * order_groups — collection riêng, KHÔNG đụng order.schema.ts
  * ===================================================================
  * LÝ DO tách collection riêng thay vì thêm field vào Order (đã ghi rõ
  * trong CLAUDE.md, mục Roadmap): fulfillment_status là thuộc tính của
@@ -32,7 +32,7 @@ import { generateGroupCode } from '../utils/group-code.util';
  *               (đặc thù sàn dừng lại ở tầng Adapter/Mapper).
  * ===================================================================
  */
-/** AOFP-329 — báo thiếu hàng gần nhất của nhóm (ai báo, thiếu bao nhiêu) cho người quyết định. */
+/** Báo thiếu hàng gần nhất của nhóm (ai báo, thiếu bao nhiêu) cho người quyết định. */
 @Schema({ _id: false })
 export class MissingReport {
   @Prop({ type: String, required: true }) sku!: string;
@@ -77,13 +77,13 @@ export class OrderGroup {
   })
   fulfillment_status!: GroupFulfillmentStatus;
 
-  // (04/10/2026) Bỏ `active_packaging_recommendation` (con trỏ chết, không ai ghi).
+  // Bỏ `active_packaging_recommendation` (con trỏ chết, không ai ghi).
   // Kế hoạch đóng gói nay ở collection `packing_plans` (1 bản hoạt động/nhóm).
 
   @Prop({ required: true })
   shop_name_snapshot!: string;
 
-  // Phân công nhân viên (2026-09-10) — xem staff-assignment.service.ts.
+  // Phân công nhân viên — xem staff-assignment.service.ts.
   // Union `X | null` PHẢI khai type: tường minh (Rule #23, bài học từ
   // bug thật packaging_recommendation.schema.ts).
   @Prop({ type: SchemaTypes.ObjectId, ref: 'User', default: null })
@@ -95,7 +95,7 @@ export class OrderGroup {
   @Prop({ type: String, enum: ['auto', 'manual'], default: null })
   assignment_type!: 'auto' | 'manual' | null;
 
-  // BỔ SUNG (2026-09-10) — Đơn Hỏa Tốc. Đã XÁC MINH bằng doc Lazada
+  // Đơn Hỏa Tốc. Đã XÁC MINH bằng doc Lazada
   // thật (2 lần độc lập, GetOrder + GetOrders): Lazada KHÔNG cung cấp
   // field nào phân biệt đơn hỏa tốc — CHỈ CÒN hướng Store Owner/Admin
   // tự tay đánh dấu (xem CLAUDE.md mục "Nghiên cứu Đơn Hỏa Tốc").
@@ -109,11 +109,11 @@ export class OrderGroup {
   is_overdue!: boolean;
 
   /**
-   * 29/10/2026 — GIAO HỎA TỐC do khách chọn trên AURELLE (Thuận chốt): nhóm riêng 1 đơn, hạn đóng
+   * GIAO HỎA TỐC do khách chọn trên AURELLE: nhóm riêng 1 đơn, hạn đóng
    * gói = giờ đặt + 1 giờ (`packaging_deadline`), hạn giao tới khách = giờ đặt + 3 giờ
    * (`delivery_deadline`, đúng giờ hẹn hiện trên website). Đơn Lazada đánh dấu hỏa tốc tay:
    * `requires_express_carrier = false`, `delivery_deadline = null` (như trước).
-   * 🔄 01/12/2026 — bỏ shop tự giao: đổi tên từ `requires_self_delivery`; nhóm này chỉ giao qua
+   * Bỏ shop tự giao: đổi tên từ `requires_self_delivery`; nhóm này chỉ giao qua
    * Ahamove (scripts/migrate-express-carrier-flag.ts đổi tên trường trên dữ liệu cũ).
    */
   @Prop({ type: Boolean, default: false })
@@ -123,9 +123,8 @@ export class OrderGroup {
   delivery_deadline!: Date | null;
 
   /**
-   * 29/10/2026 — mốc đã báo của tác vụ SLA hỏa tốc (mỗi mốc báo đúng 1 lần): sắp/quá hạn đóng gói,
-   * sắp/quá hạn giao. Trước đây dùng `is_overdue` kiêm cờ "đã cảnh báo" và không xét trạng thái
-   * nhóm → nhóm đã đóng/giao xong vẫn bị báo "QUÁ HẠN".
+   * Mốc đã báo của tác vụ SLA hỏa tốc (mỗi mốc báo đúng 1 lần): sắp/quá hạn đóng gói,
+   * sắp/quá hạn giao.
    */
   @Prop({ type: Date, default: null })
   sla_pack_warned_at!: Date | null;
@@ -140,7 +139,7 @@ export class OrderGroup {
   sla_delivery_breached_at!: Date | null;
 
   /**
-   * BỔ SUNG (21/09/2026, BE-4a) — lượt lấy hàng hiện tại. Chỉ pick_events
+   * Lượt lấy hàng hiện tại. Chỉ pick_events
    * cùng lượt mới được cộng vào "đã lấy"; decide-partial(false) mở lượt
    * mới để lấy lại mà không đếm gấp đôi lượt cũ.
    */
@@ -156,7 +155,7 @@ export class OrderGroup {
   last_picked_at!: Date | null;
 
   /**
-   * BỔ SUNG (29/09/2026, Mục 9.5 AURELLE_MARKETPLACE_DESIGN.md) — tính
+   * Tính
    * MỘT LẦN lúc tạo group (getOrCreateGroupForOrder()), KHÔNG đổi lại sau
    * đó. KHÁC HẲN consolidation_key (không kèm platform, xem
    * orders/utils/consolidation-key.util.ts) — dùng để LIÊN KẾT 2 nhóm
@@ -167,7 +166,7 @@ export class OrderGroup {
   recipient_key!: string | null;
 
   /**
-   * 13/10/2026 — LIÊN KẾT TAY (Coordinator bấm). Dùng khi hệ thống không tự
+   * LIÊN KẾT TAY (Coordinator bấm). Dùng khi hệ thống không tự
    * nhận ra 2 nhóm là cùng người nhận — chủ yếu đơn Lazada bị che tên/SĐT/địa
    * chỉ nên recipient_key không bao giờ khớp đơn AURELLE. Các nhóm cùng
    * `manual_link_id` được coi là liên kết như cùng recipient_key: Picking List
@@ -183,7 +182,7 @@ export class OrderGroup {
   manual_linked_at!: Date | null;
 
   /**
-   * 23/10/2026 — TÁCH / GỘP NHÓM ĐƠN TAY (đơn gộp nhầm, hoặc cùng khách nhưng hệ thống
+   * TÁCH / GỘP NHÓM ĐƠN TAY (đơn gộp nhầm, hoặc cùng khách nhưng hệ thống
    * không tự gộp). Lịch sử thao tác ghi ở activity_logs (action order_group.split / order_group.merged).
    * - split_from_group_id: nhóm này sinh ra do tách 1 đơn khỏi nhóm kia.
    * - merged_into_group_id: nhóm này đã bị gộp vào nhóm kia (đơn đã chuyển hết, nhóm → canceled).
@@ -203,13 +202,13 @@ export class OrderGroup {
   manual_link_note!: string | null;
 
   /**
-   * 21/10/2026 — Kho nhóm đơn lấy hàng. Hệ thống tự chọn lúc giữ chỗ lần đầu (1 kho →
+   * Kho nhóm đơn lấy hàng. Hệ thống tự chọn lúc giữ chỗ lần đầu (1 kho →
    * kho đó; nhiều kho → kho có đủ hàng nhất). Giữ chỗ và quét hàng tính trên đúng kho
    * này. null = nhóm đơn cũ, giữ chỗ tính trên tồn mọi kho như trước.
    */
   @Prop({ type: SchemaTypes.ObjectId, default: null })
   warehouse_id?: Types.ObjectId | null;
-  // K5 (27/09/2026) — thiếu hàng NGAY lúc tạo nhóm đơn (tồn khả dụng không đủ giữ chỗ).
+  // Thiếu hàng NGAY lúc tạo nhóm đơn (tồn khả dụng không đủ giữ chỗ).
   @Prop({ type: Boolean, default: false })
   stock_shortage?: boolean;
 
@@ -233,7 +232,7 @@ export class OrderGroup {
   }[];
 
   /**
-   * 27/11/2026 — kho chọn "Giao phần có sẵn" cho nhóm có đơn AURELLE bị thiếu: nhóm ĐỨNG ở
+   * kho chọn "Giao phần có sẵn" cho nhóm có đơn AURELLE bị thiếu: nhóm ĐỨNG ở
    * partial_needs_review chờ khách xác nhận trên website (đồng ý / hủy) tới `deadline_at` (24 giờ).
    * Mọi đơn trong `order_ids` đã trả lời (hoặc quá hạn = tự đồng ý) → nhóm sang picked để đóng gói.
    * null = không chờ ai.
@@ -244,9 +243,9 @@ export class OrderGroup {
       order_ids: { type: [SchemaTypes.ObjectId], default: [] },
       requested_at: { type: Date, required: true },
       deadline_at: { type: Date, required: true },
-      // 11/12/2026 — hỏa tốc: hạn 30 phút, quá hạn = TỰ HỦY (đơn thường: quá hạn = tự giao phần có sẵn).
+      // Hỏa tốc: hạn 30 phút, quá hạn = TỰ HỦY (đơn thường: quá hạn = tự giao phần có sẵn).
       express: { type: Boolean, default: false },
-      // 11/12/2026 — phần thiếu từng đơn (để "Hoàn tất lấy hàng" cho phép thiếu đúng phần khách đã đồng ý).
+      // Phần thiếu từng đơn (để "Hoàn tất lấy hàng" cho phép thiếu đúng phần khách đã đồng ý).
       short_items: { type: [{ _id: false, order_id: String, sku: String, quantity: Number }], default: [] },
     },
     default: null,
@@ -260,7 +259,7 @@ export class OrderGroup {
   } | null;
 
   /**
-   * 11/12/2026 — khách đồng ý nhận phần còn lại của đơn hỏa tốc khi kho chưa lấy xong các món khác: nhóm quay lại
+   * Khách đồng ý nhận phần còn lại của đơn hỏa tốc khi kho chưa lấy xong các món khác: nhóm quay lại
    * picking, "Hoàn tất lấy hàng" được phép thiếu đúng các món này (chỉ trong lượt `pick_round`). null = không có.
    */
   @Prop({
@@ -273,12 +272,12 @@ export class OrderGroup {
   })
   short_allowance?: { pick_round: number; items: { order_id: string; sku: string; quantity: number }[] } | null;
 
-  /** AOFP-329 — báo thiếu hàng gần nhất; ghi đè mỗi lần báo. null/vắng = chưa từng báo. */
+  /** Báo thiếu hàng gần nhất; ghi đè mỗi lần báo. null/vắng = chưa từng báo. */
   @Prop({ type: MissingReportSchema, default: null })
   missing_report?: MissingReport | null;
 
   /**
-   * 22/10/2026 — Nhóm đã lấy xong nhưng KHÔNG tính được kế hoạch đóng gói vì có SKU
+   * Nhóm đã lấy xong nhưng KHÔNG tính được kế hoạch đóng gói vì có SKU
    * chưa có hồ sơ đóng gói kho xác nhận (chưa đo / chưa có Product Master). null = không kẹt.
    * Kho xác nhận số đo SKU đó → tự xoá cờ + kế hoạch failed, cron tự tính lại (~10 s).
    */
@@ -302,7 +301,7 @@ export class OrderGroup {
   @Prop({ type: SchemaTypes.ObjectId, default: null })
   source_return_id?: Types.ObjectId | null;
 
-  // 01/10/2026 — BẢN LƯU SẴN số đơn còn hiệu lực / đã hủy (để xem trực tiếp trong DB và
+  // BẢN LƯU SẴN số đơn còn hiệu lực / đã hủy (để xem trực tiếp trong DB và
   // làm nền cho bộ lọc phía BE ở bước xử lý hủy đơn). Cập nhật mỗi lần đồng bộ chạm tới
   // nhóm (getOrCreateGroupForOrder) + script backfill cho dữ liệu cũ. API KHÔNG đọc 2
   // field này — vẫn đếm trực tiếp từ `orders` lúc trả response (nguồn sự thật).
@@ -317,21 +316,21 @@ export class OrderGroup {
   order_counts_refreshed_at?: Date | null;
 
   /**
-   * 10/11/2026 — mã nhóm (`_id` dạng hex) viết NGƯỢC, để tìm theo ĐUÔI mã bằng index
+   * Mã nhóm (`_id` dạng hex) viết NGƯỢC, để tìm theo ĐUÔI mã bằng index
    * (xem order-groups/utils/group-id-search.util.ts). Tự ghi khi tạo nhóm (hook validate
    * bên dưới); nhóm cũ bổ sung bằng scripts/backfill-order-group-id-reversed.ts.
    */
   @Prop({ type: String, default: null })
   id_reversed?: string | null;
 
-  // 10/10/2026 — ĐÃ BỎ 4 field lazada_pack_status / lazada_pack_attempted_at /
+  // ĐÃ BỎ 4 field lazada_pack_status / lazada_pack_attempted_at /
   // lazada_pack_error / lazada_pack_items (bỏ chức năng báo "đã đóng gói" lên Lazada).
   // Nhóm đơn cũ có thể còn các field này trong DB — không xoá dữ liệu, schema chỉ
   // không đọc/ghi nữa (Mongoose strict bỏ qua field không khai báo).
 
   // Không @Prop() — Mongoose tự sinh, chỉ khai kiểu (đúng convention đã
   // dùng ở user.schema.ts, xem CLAUDE.md phần Type Safety rule #7).
-  // __v MỚI thêm (2026-09-09) — cần TypeScript biết field này tồn tại
+  // __v — cần TypeScript biết field này tồn tại
   // để order-groups.controller.ts đọc được, phục vụ Rule #18.
   created_at?: Date;
   updated_at?: Date;
@@ -341,7 +340,7 @@ export class OrderGroup {
 export type OrderGroupDocument = HydratedDocument<OrderGroup>;
 export const OrderGroupSchema = SchemaFactory.createForClass(OrderGroup);
 
-// 10/11/2026 — ghi id_reversed cho nhóm mới (mọi nhóm đều tạo qua Model.create → chạy validate).
+// ghi id_reversed cho nhóm mới (mọi nhóm đều tạo qua Model.create → chạy validate).
 OrderGroupSchema.pre('validate', function () {
   this.id_reversed ??= reverseHexId(this._id.toHexString());
   if (this.isNew) this.group_code ??= generateGroupCode(this.created_at);
@@ -358,21 +357,21 @@ OrderGroupSchema.index({ id_reversed: 1 });
 // GET /order-groups?platform=xxx&status=yyy, sort theo created_at.
 OrderGroupSchema.index({ platform: 1, fulfillment_status: 1, created_at: -1 });
 
-// BỔ SUNG (2026-09-10) — phục vụ đếm "workload hiện tại" của từng
+// Phục vụ đếm "workload hiện tại" của từng
 // staff (Rule #3 ESR: assigned_staff_id equality trước, fulfillment_status
 // range/set sau) — dùng trong autoAssignStaff() để chọn người ít việc nhất.
-// 🔄 08/11/2026 — thêm created_at ở cuối: "việc của tôi" (GET /order-groups?assigned_staff_id=…)
+// Thêm created_at ở cuối: "việc của tôi" (GET /order-groups?assigned_staff_id=…)
 // sắp theo created_at giảm dần; thiếu created_at thì Mongo phải sắp trong RAM. Tiền tố
 // {assigned_staff_id, fulfillment_status} giữ nguyên nên vẫn phục vụ việc đếm workload ở trên.
 // Index cũ assigned_staff_id_1_fulfillment_status_1 trên Atlas có thể xoá tay (index mới đã bao).
 OrderGroupSchema.index({ assigned_staff_id: 1, fulfillment_status: 1, created_at: -1 });
-// 22/10/2026 — tìm nhóm kẹt đóng gói theo SKU khi kho vừa đo xong SKU đó.
+// Tìm nhóm kẹt đóng gói theo SKU khi kho vừa đo xong SKU đó.
 OrderGroupSchema.index(
   { packing_blocked_skus: 1 },
   { partialFilterExpression: { packing_blocked_reason: { $type: 'string' } } },
 );
 
-// BỔ SUNG (2026-09-10) — phục vụ cron cảnh báo SLA (quét đơn hỏa tốc
+// Phục vụ cron cảnh báo SLA (quét đơn hỏa tốc
 // sắp/đã quá hạn) — Rule #3 ESR, equality (order_priority) trước.
 OrderGroupSchema.index({
   order_priority: 1,
@@ -381,14 +380,13 @@ OrderGroupSchema.index({
 });
 
 // Rule #4: fulfillment_status (cardinality thấp) KHÔNG đứng index ĐƠN lẻ.
-// 🔄 08/11/2026 — ĐÃ THAY ĐỔI so với ghi chú cũ "luôn đứng sau platform": hàng đợi của
-// từng role (web + mobile) gọi GET /order-groups?fulfillment_status=… KHÔNG kèm platform,
+// Hàng đợi của từng role (web + mobile) gọi GET /order-groups?fulfillment_status=… KHÔNG kèm platform,
 // nên index {platform, fulfillment_status, created_at} không dùng được (sai tiền tố) → quét
 // cả bảng + sắp trong RAM. Index ghép {fulfillment_status, created_at} dưới đây đúng ESR
 // (equality rồi sort), không phải index đơn nên không trái Rule #4.
 OrderGroupSchema.index({ fulfillment_status: 1, created_at: -1 });
 
-// BỔ SUNG (29/09/2026, Mục 9.5) — phục vụ GET /order-groups/:id/linked +
+// Phục vụ GET /order-groups/:id/linked +
 // đếm linkedGroupCount. Partial vì phần lớn group KHÔNG có sibling khác
 // sàn (recipient_key vẫn null cho tới khi có group thứ 2 cùng khách) —
 // không cần index những document không bao giờ được tra theo field này.
@@ -396,7 +394,7 @@ OrderGroupSchema.index(
   { recipient_key: 1 },
   { partialFilterExpression: { recipient_key: { $type: 'string' } } },
 );
-// 13/10/2026 — tra các nhóm liên kết tay. Partial: đa số nhóm không liên kết.
+// tra các nhóm liên kết tay. Partial: đa số nhóm không liên kết.
 OrderGroupSchema.index(
   { manual_link_id: 1 },
   { partialFilterExpression: { manual_link_id: { $type: 'objectId' } } },

@@ -5,7 +5,7 @@ import {
 } from './schemas/stock-reservation.schema';
 
 /**
- * 21/10/2026 — Id document tổng giữ chỗ (`stock_reservation_totals`).
+ * Id document tổng giữ chỗ (`stock_reservation_totals`).
  * Giữ chỗ tính THEO KHO: id = "<warehouse_id>|<khóa tồn>". Giữ chỗ cũ (tạo trước khi
  * nhóm đơn gắn kho) không có kho → id = khóa tồn như trước, nên dữ liệu cũ đọc đúng.
  */
@@ -19,7 +19,7 @@ export interface ReservationModels {
 }
 
 /**
- * 21/10/2026 — Chuyển giữ chỗ sang khóa tồn mới, CÙNG transaction với thao tác đổi khóa
+ * Chuyển giữ chỗ sang khóa tồn mới, CÙNG transaction với thao tác đổi khóa
  * (nối SKU sàn → SKU nội bộ, bỏ nối, thay SKU nội bộ). Không chuyển thì phần đang giữ
  * nằm lại ở khóa cũ: quét hàng không trừ được, lần tính lại giữ thêm lần nữa ở khóa mới.
  *  - Trừ phần đang giữ khỏi tổng của khóa cũ, cộng vào tổng của khóa mới (cùng kho).

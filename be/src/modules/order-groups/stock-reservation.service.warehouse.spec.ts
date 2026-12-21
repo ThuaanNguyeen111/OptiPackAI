@@ -3,7 +3,7 @@ import { StockReservationService } from './stock-reservation.service';
 import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 
 //!=============================================
-// 21/10/2026 — giữ chỗ THEO KHO (mục 8): tồn và tổng đang giữ tính trong kho của
+// Giữ chỗ THEO KHO (mục 8): tồn và tổng đang giữ tính trong kho của
 // nhóm đơn, không cộng mọi kho; khóa tồn gom theo SKU nội bộ; nhả khóa đã rời nhóm.
 //!=============================================
 describe('StockReservationService — giữ chỗ theo kho', () => {
@@ -80,7 +80,7 @@ describe('StockReservationService — giữ chỗ theo kho', () => {
   });
 
   it('nhiều kho: chọn kho giữ được nhiều hàng nhất (không cộng tồn 2 kho lại)', async () => {
-    // Kho A còn 1, kho B còn 3, đơn cần 3 → chọn B; trước đây cộng 4 rồi quét ở A bị 409.
+    // Kho A còn 1, kho B còn 3, đơn cần 3 → chọn B (không cộng 2 kho thành 4).
     const { service, groupModel } = build({
       warehouses: [{ _id: whA, warehouse_code: 'WH-A' }, { _id: whB, warehouse_code: 'WH-B' }],
       stockByWarehouse: new Map([[whA.toString(), 1], [whB.toString(), 3]]),

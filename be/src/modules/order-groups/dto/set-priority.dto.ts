@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsInt, IsOptional, Max, Min } from 'class-validator';
 
-/** 07/12/2026 (rà nhập bậy 10.9) — hỏa tốc mà hạn quá 1 ngày thì không còn là hỏa tốc. */
+/** Hỏa tốc mà hạn quá 1 ngày thì không còn là hỏa tốc. */
 export const MAX_EXPRESS_DEADLINE_HOURS = 24;
 
 const PRIORITIES = ['normal', 'express'] as const;

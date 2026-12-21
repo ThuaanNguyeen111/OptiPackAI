@@ -10,7 +10,7 @@ import { consolidationScope, isUnusablePhone, normalizeAddressFragment, normaliz
 
 /**
  * ===================================================================
- * QUY TẮC GỘP ĐƠN BỔ SUNG (31/10/2026) — GUIDE_DOC/CONSOLIDATION_RULES_DESIGN.md
+ * QUY TẮC GỘP ĐƠN BỔ SUNG — GUIDE_DOC/CONSOLIDATION_RULES_DESIGN.md
  * ===================================================================
  * Mỗi quy tắc đang bật áp được cho đơn → 1 khoá `"<rule.id>:<sha256>"` trong
  * `orders.consolidation_keys`. Tiền tố rule.id để tryConsolidate biết khoá thuộc

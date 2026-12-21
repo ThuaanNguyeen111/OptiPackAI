@@ -123,7 +123,7 @@ const GEO_FIELDS: readonly string[] = ['province_name', 'district_name', 'ward_n
 
 /**
  * ===================================================================
- * Dịch câu chữ của Admin thành quy tắc gộp đơn (31/10/2026)
+ * Dịch câu chữ của Admin thành quy tắc gộp đơn
  * ===================================================================
  * Cùng khuôn PackingGuideAiService: Groq (`ai.provider`), JSON schema chặt,
  * HTTP 400 → thử lại `json_object`, BE luôn tự kiểm kết quả bằng đúng hàm

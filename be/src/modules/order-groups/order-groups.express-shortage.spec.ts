@@ -13,7 +13,7 @@ import {
 } from './utils/express-shortage';
 
 //!=============================================
-// 11/12/2026 — hỏa tốc thiếu hàng (đơn website): hỏi khách 30 phút / hủy ngay đơn 1 món, quá hạn tự hủy.
+// Hỏa tốc thiếu hàng (đơn website): hỏi khách 30 phút / hủy ngay đơn 1 món, quá hạn tự hủy.
 //!=============================================
 function chain(value: unknown): unknown {
   const q = {

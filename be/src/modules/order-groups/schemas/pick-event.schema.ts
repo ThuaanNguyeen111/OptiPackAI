@@ -4,7 +4,7 @@ import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
 /**
  * ===================================================================
- * pick_events — MỚI (2026-09-10), Điểm yếu #10 mục 4
+ * pick_events
  * ===================================================================
  * Ghi lại MỖI lần quét/nhập tay 1 SKU khi pick — 2 mục đích:
  *  1. Audit: scan_method ('barcode'|'manual') — biết lần nào quét
@@ -40,24 +40,24 @@ export class PickEvent {
   @Prop({ required: true })
   remaining_stock_after!: number;
 
-  // BỔ SUNG (21/09/2026, BE-4a) — lượt lấy hàng của group lúc quét.
+  // Lượt lấy hàng của group lúc quét.
   // Event cũ không có field → mặc định 0, khớp group cũ (pick_round 0).
   @Prop({ type: Number, default: 0, min: 0 })
   pick_round!: number;
 
   /**
-   * BỔ SUNG (30/09/2026) — kho đã trừ tồn lúc quét. Cần để restock đúng kho khi
+   * kho đã trừ tồn lúc quét. Cần để restock đúng kho khi
    * lượt lấy hàng bị hủy. Event cũ (trước 30/09) không có = null → không thể
    * tự nhập lại tồn (cần kho đối soát tay).
    */
   @Prop({ type: SchemaTypes.ObjectId, default: null })
   warehouse_id!: Types.ObjectId | null;
 
-  /** BỔ SUNG (30/09/2026) — đã nhập lại tồn khi hủy lượt; chặn nhập lại 2 lần. */
+  /** Đã nhập lại tồn khi hủy lượt; chặn nhập lại 2 lần. */
   @Prop({ type: Date, default: null })
   restocked_at!: Date | null;
   /**
-   * (05/10/2026) Loại sự kiện. `scan` = quét lấy hàng thật. Các loại còn lại do
+   * Loại sự kiện. `scan` = quét lấy hàng thật. Các loại còn lại do
    * khâu đóng gói ghi để số "đã lấy" của lượt luôn khớp hàng THẬT đang giữ:
    * - pack_issue (số ÂM): món hỏng/thiếu/sai bị loại lúc đóng.
    * - pack_replace (số DƯƠNG): món thay lấy từ kệ lúc đóng.
@@ -69,12 +69,12 @@ export class PickEvent {
   @Prop({ type: String, enum: ['scan', 'pack_issue', 'pick_damage', 'pack_replace', 'unpack', 'cancel_return', 'reject_return'], default: 'scan' })
   kind!: 'scan' | 'pack_issue' | 'pick_damage' | 'pack_replace' | 'unpack' | 'cancel_return' | 'reject_return';
 
-  // K3 (27/09/2026) — ô đã trừ tồn. Event cũ (trước K3) không có field này.
+  // Ô đã trừ tồn. Event cũ (trước K3) không có field này.
   @Prop({ type: SchemaTypes.ObjectId, default: null })
   bin_location_id?: Types.ObjectId | null;
 
   /**
-   * 15/10/2026 — lô đã trừ (event dương) / lô đã trả hoặc bỏ (event âm). Dùng để
+   * Lô đã trừ (event dương) / lô đã trả hoặc bỏ (event âm). Dùng để
    * trả hàng về ĐÚNG lô (FIFO theo ngày nhập). Event cũ không có = mảng rỗng.
    */
   @Prop({ type: [LotAllocationSchema], default: [] })

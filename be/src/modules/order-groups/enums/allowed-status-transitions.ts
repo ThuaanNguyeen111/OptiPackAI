@@ -25,19 +25,18 @@ const ALLOWED_TRANSITIONS: Record<
     GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW,
     GroupFulfillmentStatus.CANCELED,
   ],
-  // ĐẢO LUỒNG (20/09/2026, theo yêu cầu Thuận) — Lấy hàng làm TRƯỚC,
-  // Đóng gói (tính gợi ý + duyệt) làm SAU, không phải ngược lại như
-  // thiết kế ban đầu. Lý do nghiệp vụ: Packaging Staff cần nhìn hàng
+  // Lấy hàng làm TRƯỚC,
+  // Đóng gói (tính gợi ý + duyệt) làm SAU. Lý do nghiệp vụ: Packaging Staff cần nhìn hàng
   // THẬT đã lấy về rồi mới quyết định đóng gói thế nào, không quyết
   // định trước khi biết chắc có đủ hàng hay không.
   //
-  // PICKED giờ đi tới PENDING_APPROVAL (không phải PACKED như bản cũ)
-  // — generateFallbackRecommendation() (packaging.service.ts) giờ CHỈ
+  // PICKED đi tới PENDING_APPROVAL
+  // — generateFallbackRecommendation() (packaging.service.ts) CHỈ
   // gọi được khi group đang PICKED (điều kiện tự động thực thi qua
   // đúng bảng này, không cần check riêng trong service).
   [GroupFulfillmentStatus.PICKED]: [
     GroupFulfillmentStatus.PENDING_APPROVAL,
-    // (09/10/2026) kế hoạch bị từ chối → trả về lấy hàng (món hỏng/nhầm phải lấy lại).
+    // Kế hoạch bị từ chối → trả về lấy hàng (món hỏng/nhầm phải lấy lại).
     GroupFulfillmentStatus.PICKING,
     GroupFulfillmentStatus.CANCELED,
   ],
@@ -47,7 +46,7 @@ const ALLOWED_TRANSITIONS: Record<
   [GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW]: [
     GroupFulfillmentStatus.PICKED,
     GroupFulfillmentStatus.AWAITING_PACKAGING,
-    // BỔ SUNG (30/09/2026) — từ chối partial: mở lượt lấy mới NGAY (không còn
+    // Từ chối partial: mở lượt lấy mới NGAY (không còn
     // dừng ở awaiting_packaging, nơi không có API nào đưa nhóm đi tiếp).
     GroupFulfillmentStatus.PICKING,
     GroupFulfillmentStatus.CANCELED,
@@ -61,24 +60,23 @@ const ALLOWED_TRANSITIONS: Record<
     GroupFulfillmentStatus.PICKED,
     GroupFulfillmentStatus.CANCELED,
   ],
-  // Đóng gói vật lý (pack) giờ diễn ra NGAY SAU khi duyệt xong gợi ý —
-  // không còn đường vòng qua PICKING/PICKED nữa (2 trạng thái đó đã
-  // xảy ra TRƯỚC, ở đầu luồng).
+  // Đóng gói vật lý (pack) diễn ra NGAY SAU khi duyệt xong gợi ý
+  // (PICKING/PICKED đã xảy ra TRƯỚC, ở đầu luồng).
   [GroupFulfillmentStatus.APPROVED_FOR_PACKING]: [
     GroupFulfillmentStatus.PACKED,
     // Hoàn tác chấp nhận đóng gói trước khi từng niêm phong kiện nào.
     GroupFulfillmentStatus.PENDING_APPROVAL,
-    // BỔ SUNG (30/09/2026) — 1 đơn trong nhóm bị hủy sau khi đã duyệt: phương
+    // 1 đơn trong nhóm bị hủy sau khi đã duyệt: phương
     // án cũ chứa hàng đơn đã hủy, phải vô hiệu hóa và tính lại từ `picked`.
     GroupFulfillmentStatus.PICKED,
     GroupFulfillmentStatus.CANCELED,
-    // BỔ SUNG (05/10/2026) — báo món hỏng/thiếu lúc đóng, chọn "trả về lấy hàng":
+    // Báo món hỏng/thiếu lúc đóng, chọn "trả về lấy hàng":
     // kế hoạch bị thay, nhóm quay lại lượt lấy hiện tại để lấy món thay.
     GroupFulfillmentStatus.PICKING,
   ],
-  // BỔ SUNG (05/10/2026) — mọi đơn bị hủy SAU khi đã đóng (chưa giao): nhóm hủy,
+  // Mọi đơn bị hủy SAU khi đã đóng (chưa giao): nhóm hủy,
   // các kiện chuyển "phải tháo" và nhân viên tháo kiện trả hàng về kệ.
-  // BỔ SUNG (08/10/2026) — hoàn tác niêm phong 1 kiện của nhóm đã `packed` (chưa giao):
+  // Hoàn tác niêm phong 1 kiện của nhóm đã `packed` (chưa giao):
   // nhóm quay lại approved_for_packing để đóng lại kiện đó.
   [GroupFulfillmentStatus.PACKED]: [
     GroupFulfillmentStatus.SHIPPED,
@@ -88,13 +86,13 @@ const ALLOWED_TRANSITIONS: Record<
   [GroupFulfillmentStatus.SHIPPED]: [
     GroupFulfillmentStatus.DELIVERED,
     GroupFulfillmentStatus.RETURNED,
-    // C4 (14/10/2026) — CHỈ ShipmentsService dùng: huỷ vận đơn ở hãng (GHN) trước khi hãng
+    // CHỈ ShipmentsService dùng: huỷ vận đơn ở hãng (GHN) trước khi hãng
     // lấy hàng → nhóm đơn quay về "đã đóng gói" để tạo lại vận đơn. Hàng chưa rời kho.
     GroupFulfillmentStatus.PACKED,
   ],
   [GroupFulfillmentStatus.DELIVERED]: [GroupFulfillmentStatus.RETURNING, GroupFulfillmentStatus.RETURNED],
   [GroupFulfillmentStatus.RETURNING]: [GroupFulfillmentStatus.RETURNED, GroupFulfillmentStatus.DELIVERED],
-  // AOFP-326 (Q7) — returned là trạng thái CUỐI của hoàn (báo cáo không lẫn với hủy); chỉ quay
+  // returned là trạng thái CUỐI của hoàn (báo cáo không lẫn với hủy); chỉ quay
   // về đã giao khi hủy phiếu trả trước lúc nhận hàng.
   [GroupFulfillmentStatus.RETURNED]: [GroupFulfillmentStatus.DELIVERED],
   [GroupFulfillmentStatus.CANCELED]: [],

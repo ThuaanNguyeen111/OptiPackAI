@@ -2,8 +2,8 @@ import { Types } from 'mongoose';
 import { OrderGroupsService } from './order-groups.service';
 
 //!=============================================
-// 27/11/2026 — đơn gom đến muộn vào nhóm ĐÃ CÓ: trước đây chỉ đơn mới có is_consolidated=true,
-// đơn cũ vẫn false → danh sách Đơn hàng ghi "Đơn lẻ" dù chi tiết ghi "Đơn gộp (2 đơn)".
+// Đơn gom đến muộn vào nhóm ĐÃ CÓ: mọi đơn trong nhóm đều phải có is_consolidated=true
+// (danh sách Đơn hàng và trang chi tiết cùng ghi "Đơn gộp").
 //!=============================================
 describe('OrderGroupsService — cờ is_consolidated theo số đơn trong nhóm (27/11/2026)', () => {
   const groupId = new Types.ObjectId();

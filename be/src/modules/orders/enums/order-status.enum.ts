@@ -8,7 +8,7 @@ export enum OrderStatus {
   CANCELED = 'canceled',
   RETURNED = 'returned',
   FAILED = 'failed',
-  // BỔ SUNG (2026-09-10) — xác nhận qua bảng Error Code thật của
+  // Xác nhận qua bảng Error Code thật của
   // GetOrders (mã lỗi 6, liệt kê đủ 19 giá trị hợp lệ) — 9 giá trị cũ
   // ở trên THIẾU 10 giá trị này. Không bổ sung sẽ khiến Mongoose từ
   // chối lưu nếu Lazada trả về 1 trong các trạng thái hiếm gặp này
@@ -36,13 +36,13 @@ export const UNFULFILLED_ORDER_STATUSES: OrderStatus[] = [
   OrderStatus.PENDING,
   OrderStatus.PACKED,
   OrderStatus.READY_TO_SHIP,
-  // BỔ SUNG (2026-09-10) — 2 trạng thái mới cũng thuộc nhóm "đang xử
+  // 2 trạng thái mới cũng thuộc nhóm "đang xử
   // lý dở", hợp lý để tiếp tục xét consolidation giống PACKED/PENDING.
   OrderStatus.TO_PACK,
   OrderStatus.TO_SHIP,
 ];
 
-// BỔ SUNG (AOFP-XX, 2026-09-15) — dùng ở getPackableItemsForGroup()
+// Dùng ở getPackableItemsForGroup
 // (order-groups.service.ts): trạng thái nào KHÔNG nên còn xuất hiện
 // trong gợi ý đóng gói (Packaging) hay Picking List (Warehouse) — ban
 // đầu chỉ lọc CANCELED, giờ mở rộng thêm nhóm "sự cố logistics thật"

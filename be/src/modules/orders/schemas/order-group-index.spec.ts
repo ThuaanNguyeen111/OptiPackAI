@@ -1,6 +1,6 @@
 import { OrderSchema } from './order.schema';
 
-// 10/11/2026 (BE-3) — truy vấn theo nhóm (`find({ consolidated_group_id })`) không lọc is_consolidated,
+// truy vấn theo nhóm (`find({ consolidated_group_id })`) không lọc is_consolidated,
 // nên index phải là index thường; partial `is_consolidated: true` làm MongoDB quét cả bảng orders.
 describe('orders — index consolidated_group_id', () => {
   it('là index thường (không partial), đúng 1 index trên field này', () => {

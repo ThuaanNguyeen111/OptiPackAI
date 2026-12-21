@@ -5,7 +5,7 @@ import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { STAFF_ASSIGNMENT_ERROR_CODES } from './staff-assignment.errors';
 
 //!=============================================
-// Tự phân công người lấy hàng (21/10/2026): "việc" = nhóm còn ở bước lấy hàng,
+// Tự phân công người lấy hàng: "việc" = nhóm còn ở bước lấy hàng,
 // ít việc nhất được chọn; bằng nhau → người được giao lâu nhất (tính trên mọi nhóm).
 //!=============================================
 describe('StaffAssignmentService — Least-Busy theo bước lấy hàng', () => {
@@ -85,7 +85,7 @@ describe('StaffAssignmentService — Least-Busy theo bước lấy hàng', () =>
     expect(pipeline[0]?.$match.fulfillment_status.$in).toEqual(PICKING_WORKLOAD_STATUSES);
   });
 
-  // 10/11/2026 — báo nhân viên kho khi được giao lấy hàng (push đích danh).
+  // Báo nhân viên kho khi được giao lấy hàng (push đích danh).
   it('giao việc → notify picking_assigned đích danh người nhận', async () => {
     orderGroupModel.aggregate.mockResolvedValue([]);
     const group = await service.autoAssign(new Types.ObjectId().toString());
