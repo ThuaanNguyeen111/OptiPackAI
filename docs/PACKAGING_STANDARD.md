@@ -305,12 +305,17 @@ Mã thùng là `CTN-xxx`, đánh theo thể tích lòng nhỏ → lớn; thùng 
 | CTN-123 | — | 350 × 300 × 640 | 5 |
 | CTN-124 | — | 560 × 350 × 400 | 5 |
 | CTN-125 | — | 600 × 380 × 400 | 5 |
+| CTN-126 | — | 180 × 170 × 100 | 3 |
+| CTN-127 | — | 300 × 230 × 70 | 3 |
+| CTN-128 | — | 560 × 340 × 150 | 5 |
 
 CTN-002, CTN-004…CTN-008 là 6 cỡ chuẩn của AOFP-345. Đổi mã bằng `be/scripts/migrate-carton-codes.ts` (đổi ở mọi collection; câu chữ lịch sử giữ mã cũ). Tài liệu viết trước 27/11 còn dùng mã cũ.
 
 **Thùng nhỏ/dài cho đơn ít món (AOFP-347, 27/11/2026, user chốt).** CTN-012…014 đo bằng engine thật trên 915 kiện mẫu: kiện đạt lấp đầy ≥ 70% tăng từ 278 (30%) lên 418 (46%), trung vị 52% → 67%. Đơn kính + túi + quần dài trước đây vào CTN-001 46%, nay vào CTN-012 72%. Giá và khối lượng thùng là số ước theo diện tích giấy (giá ≈ 1.150 + 0,807 × cm² giấy, làm tròn 100 đ; khối lượng ≈ 0,0515 g/cm²) — thay bằng báo giá NCC khi có. Kế hoạch đang `ready` tính lại bằng `be/scripts/recompute-ready-plans.ts`.
 
 **CTN-015 cho túi xách nhỏ / 1 món dẹt (AOFP-508, 10/12/2026, user chốt).** Túi đeo vai ~180×60×100 mm (túi xách form cứng `box_required`) trước vào CTN-012 chỉ lấp 30%; CTN-015 200×100×110 lấp ~49%. Giá + khối lượng ước theo cùng công thức diện tích giấy.
+
+**Lên 128 thùng (22/12/2026, AOFP-752, user chốt).** CTN-126…128 sát chồng hàng của các kiện thật còn dưới 80% sau khi bỏ cắt hạ thùng. Cùng công thức giá, khối lượng, tải; tải là số ước, cần nhà cung cấp xác nhận.
 
 **Lên 125 thùng (22/12/2026, user chốt: phủ mọi trường hợp, đầy ≥ 80%).** CTN-061…125 là 65 cỡ chọn tham lam từ các kiện vẫn dưới 80% khi cấm cắt hạ (106 đơn thật + 300 đơn sinh, danh mục 60 thùng): mỗi cỡ là thùng nhỏ nhất phủ được nhiều kiện chưa có thùng nguyên ≥ 80% nhất (68 cỡ, bỏ 3 cỡ trùng khi xoay). Cùng công thức giá, khối lượng, tải như đoạn dưới. Luật chọn thùng đi kèm: bậc "dưới 80%" ở §5.1 và `docs/adr/0004-cat-ha-la-lua-chon-cuoi.md`; không cắt hạ thùng (`docs/adr/0005-bo-cat-ha-thung.md`).
 
