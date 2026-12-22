@@ -24,6 +24,24 @@ MongoDB ──(đọc trực tiếp mỗi lần tính)──► BỘ GIẢI TỐ
 
 **Lý do thiết kế:** LLM không đảm bảo đúng hình học (có thể "xếp" món to hơn thùng). Vì vậy phần tính toán giao cho thuật toán có kiểm chứng, còn LLM chỉ làm phần ngôn ngữ.
 
+### Tham số gọi mô hình ngôn ngữ (22/12/2026, AOFP-765)
+
+Admin chỉnh ở **Cài đặt đóng gói & AI → Tham số AI theo từng việc** (`ai_settings.tasks[]`). Chưa lưu thì dùng mặc định dưới đây (đúng số trước đây viết trong code).
+
+| Việc | Service | `temperature` | `max_tokens` | Chỉnh được |
+|---|---|---|---|---|
+| Viết hướng dẫn đóng gói | `packaging/packing-guide-ai.service.ts` | 0,3 | không gửi | 0–1 |
+| Giải thích "Vì sao chọn" | `packing/choice-explanation.service.ts` | 0,2 | không gửi | 0–1 |
+| Dịch quy tắc gộp đơn | `orders/consolidation-rule-ai.service.ts` | 0 | không gửi | khoá 0 |
+| Dựng khung 3D | `product-models/model-prompt-ai.service.ts` | 0 | không gửi | khoá 0 |
+| Đọc ảnh phiếu NCC | `receipt-ocr/receipt-ocr.service.ts` | 0 | 950 với Groq | khoá 0 |
+
+- `max_tokens` chỉnh được ở mọi việc (để trống hoặc 200–8000); với Groq, đọc phiếu luôn ≤ 950 vì trần OTPM 1.000 token/phút.
+- Việc trả dữ liệu cho máy xử lý khoá `temperature = 0` để cùng đầu vào luôn ra cùng kết quả.
+- `response_format` luôn là JSON schema (lỗi 400 thì lùi về `json_object`), không chỉnh được.
+- `top_p`, `seed`, `penalty` không dùng: không phải nhà cung cấp nào cũng hỗ trợ, và `temperature` đã đủ.
+- Đổi các tham số này **không đổi kết quả đóng gói**, vì bộ giải không dùng LLM.
+
 ## 1. Dữ liệu từ DB được đưa vào AI thế nào?
 
 **Bộ giải: truy xuất trực tiếp DB** mỗi lần tính kế hoạch. Không qua prompt, không cache.

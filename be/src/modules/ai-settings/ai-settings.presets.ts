@@ -70,3 +70,43 @@ export function presetOf(key: AiProviderKey): AiProviderPreset {
 export const AI_TIMEOUT_MIN_MS = 3000;
 export const AI_TIMEOUT_MAX_MS = 120000;
 export const AI_TIMEOUT_DEFAULT_MS = 20000;
+
+/**
+ * 22/12/2026 (AOFP-765) — các việc gọi AI, mỗi việc có temperature / max_tokens riêng.
+ * Mặc định = đúng số trước đây viết cứng trong từng service, nên chưa lưu gì thì hành vi không đổi.
+ * `locked`: việc trả dữ liệu cho máy xử lý (không phải câu cho người đọc) → temperature luôn 0.
+ */
+export const AI_TASK_VALUES = ['packing_guide', 'choice_explanation', 'consolidation_rule', 'model_prompt', 'receipt_ocr'] as const;
+export type AiTaskKey = (typeof AI_TASK_VALUES)[number];
+
+export interface AiTaskDefault {
+  task: AiTaskKey;
+  locked: boolean;
+  temperature: number;
+  /** null = không gửi max_tokens (nhà cung cấp tự quyết). */
+  maxTokens: number | null;
+}
+
+export const AI_TASK_DEFAULTS: readonly AiTaskDefault[] = [
+  { task: 'packing_guide', locked: false, temperature: 0.3, maxTokens: null },
+  { task: 'choice_explanation', locked: false, temperature: 0.2, maxTokens: null },
+  { task: 'consolidation_rule', locked: true, temperature: 0, maxTokens: null },
+  { task: 'model_prompt', locked: true, temperature: 0, maxTokens: null },
+  // Groq vẫn bị kẹp dưới trần OTPM (GROQ_VISION_MAX_TOKENS) trong receipt-ocr.service.
+  { task: 'receipt_ocr', locked: true, temperature: 0, maxTokens: null },
+];
+
+export const AI_TEMPERATURE_MAX = 1;
+export const AI_MAX_TOKENS_MIN = 200;
+export const AI_MAX_TOKENS_MAX = 8000;
+
+/** Tham số gửi kèm body Chat Completions của một việc. */
+export interface AiTaskParams {
+  temperature: number;
+  maxTokens: number | null;
+}
+
+/** `{ temperature, max_tokens? }` để trải vào body; không có max_tokens thì không gửi trường đó. */
+export function samplingBody(params: AiTaskParams): { temperature: number; max_tokens?: number } {
+  return params.maxTokens === null ? { temperature: params.temperature } : { temperature: params.temperature, max_tokens: params.maxTokens };
+}

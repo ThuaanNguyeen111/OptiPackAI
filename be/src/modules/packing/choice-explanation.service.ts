@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import { RedisCacheService } from '../../common/redis/redis-cache.service';
 import { AiSettingsService } from '../ai-settings/ai-settings.service';
+import { samplingBody } from '../ai-settings/ai-settings.presets';
 import type { AiProviderConfig } from '../../config/ai.config';
 import { extractRawContent, parseContent } from '../packaging/packing-guide-ai.service';
 import type { PackingPlanDocument } from './schemas/packing-plan.schema';
@@ -109,7 +110,7 @@ export class ChoiceExplanationService {
   private async call(provider: AiProviderConfig, facts: string): Promise<string> {
     const body = {
       model: provider.model,
-      temperature: 0.2,
+      ...samplingBody(await this.aiSettings.getTaskParams('choice_explanation')), // AOFP-765
       messages: [
         { role: 'system', content: CHOICE_EXPLANATION_SYSTEM_PROMPT },
         { role: 'user', content: `Dữ kiện:\n${facts}` },

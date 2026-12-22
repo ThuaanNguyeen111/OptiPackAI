@@ -297,7 +297,7 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
 
           <SettingsRow
             title="Model"
-            hint={vi ? 'Bấm "Kiểm tra kết nối" để tải danh sách model của nhà cung cấp rồi chọn.' : 'Test the connection to load the provider’s model list.'}
+            hint={vi ? 'Model lớn viết hay hơn nhưng chậm và tốn hơn. Bấm "Kiểm tra kết nối" để tải danh sách model của nhà cung cấp rồi chọn.' : 'Bigger models write better but are slower and cost more. Test the connection to load the provider’s model list.'}
           >
             <FieldLabel label={vi ? 'Model viết chữ' : 'Text model'} htmlFor="ai-model">
               <Input
@@ -333,7 +333,11 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
               ))}
             </datalist>
             <div className="max-w-[12rem]">
-              <FieldLabel label={vi ? 'Chờ tối đa (giây)' : 'Timeout (seconds)'} htmlFor="ai-timeout">
+              <FieldLabel
+                label={vi ? 'Chờ tối đa (giây)' : 'Timeout (seconds)'}
+                htmlFor="ai-timeout"
+                hint={vi ? 'Hết giờ thì dùng câu mẫu hoặc nhập tay.' : 'On timeout, templates or manual entry are used.'}
+              >
                 <Input
                   id="ai-timeout"
                   type="number"

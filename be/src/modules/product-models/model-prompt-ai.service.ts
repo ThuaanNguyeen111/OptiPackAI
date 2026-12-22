@@ -7,6 +7,7 @@ import { Model } from 'mongoose';
 import type { AiProviderConfig } from '../../config/ai.config';
 import { AppException } from '../../common/exceptions/app-exception';
 import { AiSettingsService } from '../ai-settings/ai-settings.service';
+import { samplingBody } from '../ai-settings/ai-settings.presets';
 import { extractJsonContent } from '../orders/consolidation-rule-ai.service';
 import { PRODUCT_MODEL_ERROR_CODES as E } from './product-models.errors';
 import { toModelResponse, type ProductModelLean } from './product-models.service';
@@ -140,7 +141,7 @@ export class ModelPromptAiService {
   private async callProvider(provider: AiProviderConfig, system: string, text: string): Promise<unknown> {
     const body = {
       model: provider.model,
-      temperature: 0,
+      ...samplingBody(await this.aiSettings.getTaskParams('model_prompt')), // AOFP-765
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: text },

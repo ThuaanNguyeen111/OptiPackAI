@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import type { AiProviderConfig } from '../../config/ai.config';
 import { AiSettingsService } from '../ai-settings/ai-settings.service';
+import { samplingBody } from '../ai-settings/ai-settings.presets';
 import type { BoxSpec, GuideMaterial, GuideStepFacts, GuideText } from './engine';
 import { buildTemplateGuide, cutBoxNote } from './engine';
 
@@ -250,7 +251,7 @@ export class PackingGuideAiService {
     ]);
     const body = {
       model: provider.model,
-      temperature: 0.3,
+      ...samplingBody(await this.aiSettings.getTaskParams('packing_guide')), // AOFP-765
       messages: [{ role: 'system', content: systemPrompt }, ...shots, { role: 'user', content: userPayload }],
     };
     const post = async (responseFormat: object): Promise<string> => {

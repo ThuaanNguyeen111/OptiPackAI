@@ -16,13 +16,17 @@ import {
 } from '../marketplace-integration/common/utils/token-encryption.util';
 import {
   AI_PROVIDER_PRESETS,
+  AI_TASK_DEFAULTS,
   AI_TIMEOUT_DEFAULT_MS,
   type AiProviderKey,
   type AiProviderPreset,
+  type AiTaskKey,
+  type AiTaskParams,
   presetOf,
+  samplingBody,
 } from './ai-settings.presets';
-import type { RevealAiKeyDto, TestAiSettingsDto, UpdateAiSettingsDto } from './dto/ai-settings.dto';
-import { AiSettings, type AiSettingsDocument } from './schemas/ai-settings.schema';
+import type { AiTaskParamsDto, AiTaskSettingsDto, RevealAiKeyDto, TestAiSettingsDto, UpdateAiSettingsDto } from './dto/ai-settings.dto';
+import { AiSettings, type AiSettingsDocument, type AiTaskSettings } from './schemas/ai-settings.schema';
 
 /** Nguồn cấu hình đang có hiệu lực: web (DB), biến môi trường của server, hoặc chưa có gì (AI tắt). */
 export type AiSettingsSource = 'db' | 'env' | 'none';
@@ -41,7 +45,33 @@ export interface AiSettingsView {
   requireReceiptOcr: boolean;
   source: AiSettingsSource;
   presets: readonly AiProviderPreset[];
+  /** AOFP-765 — tham số đang có hiệu lực của từng việc. */
+  tasks: AiTaskView[];
   updatedAt: Date | null;
+}
+
+export interface AiTaskView {
+  task: AiTaskKey;
+  temperature: number;
+  maxTokens: number | null;
+  /** true = temperature khoá ở 0, Admin không sửa được. */
+  locked: boolean;
+  defaultTemperature: number;
+  defaultMaxTokens: number | null;
+  /** true = Admin đã lưu số riêng (khác dòng mặc định). */
+  customized: boolean;
+}
+
+export interface AiTaskTryResult {
+  ok: boolean;
+  latencyMs: number;
+  /** Câu trả lời của AI (cắt tối đa TRY_MAX_CHARS ký tự). */
+  content: string | null;
+  /** "stop" = trả lời xong · "length" = bị cắt vì max_tokens. */
+  finishReason: string | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  error: string | null;
 }
 
 export interface RevealedAiKey {
@@ -64,6 +94,17 @@ interface Resolved {
   provider: AiProviderConfig | null;
   visionModel: string;
 }
+
+/** Ca mẫu cho nút Chạy thử: câu ngắn giống việc thật, không chứa dữ liệu khách. */
+// shortcut: câu mẫu chứ không phải prompt thật của từng service — đủ để thấy tác dụng của temperature/max_tokens; cần y hệt thì gọi thẳng service của việc đó.
+const TRY_SAMPLES: Record<Exclude<AiTaskKey, 'receipt_ocr'>, string> = {
+  packing_guide: 'Viết 3 bước ngắn hướng dẫn nhân viên kho đóng 2 áo thun đã gập và 1 hộp kính mát vào thùng carton 30×20×10 cm.',
+  choice_explanation:
+    'Giải thích trong 2 câu cho nhân viên kho vì sao chọn thùng 30×20×10 cm thay vì 40×30×20 cm cho 2 áo thun: thùng nhỏ đầy 82%, cân tính cước 0,5 kg so với 1,2 kg.',
+  consolidation_rule: 'Dịch câu sau thành quy tắc gộp đơn, trả JSON {"fields":[...],"max_window_hours":số}: "Gộp các đơn cùng số điện thoại người nhận trong 24 giờ".',
+  model_prompt: 'Chọn 1 khung 3D giống "mũ len" nhất trong danh sách: áo, quần, hộp, túi xách, mũ. Trả lời 1 từ kèm 1 câu lý do.',
+};
+const TRY_MAX_CHARS = 2000;
 
 // shortcut: cache riêng từng pod, pod khác thấy cấu hình mới chậm tối đa 30s; nhiều pod cần tức thì thì chuyển sang Redis pub/sub.
 const CACHE_TTL_MS = 30_000;
@@ -123,6 +164,12 @@ export class AiSettingsService {
     return (await this.findDoc())?.require_receipt_ocr === true;
   }
 
+  /** AOFP-765 — temperature / max_tokens của 1 việc: số Admin lưu, chưa lưu thì mặc định (= số viết cứng trước đây). */
+  async getTaskParams(task: AiTaskKey): Promise<AiTaskParams> {
+    const saved = (await this.findDoc())?.tasks?.find((t) => t.task === task);
+    return effectiveTask(task, saved).params;
+  }
+
   /** Model đọc ảnh phiếu NCC. */
   async getVisionModel(): Promise<string> {
     return (await this.resolve()).visionModel;
@@ -143,6 +190,7 @@ export class AiSettingsService {
         requireReceiptOcr: doc.require_receipt_ocr === true, // document cũ (lean) chưa có field → false
         source: 'db',
         presets,
+        tasks: taskViews(doc.tasks),
         updatedAt: doc.updatedAt,
       };
     }
@@ -160,6 +208,7 @@ export class AiSettingsService {
       requireReceiptOcr: base?.require_receipt_ocr === true,
       source: env.provider ? 'env' : 'none',
       presets,
+      tasks: taskViews(base?.tasks),
       updatedAt: base?.updatedAt ?? null,
     };
   }
@@ -190,6 +239,10 @@ export class AiSettingsService {
       require_receipt_ocr: dto.require_receipt_ocr ?? current.requireReceiptOcr, // 07/12/2026 (10.4)
       updated_by: new Types.ObjectId(actorId),
     };
+    if (dto.tasks !== undefined) {
+      const stored = (await this.findDoc())?.tasks ?? [];
+      $set.tasks = mergeTasks(stored, dto.tasks);
+    }
     if (dto.api_key !== undefined) {
       const key = trimmed(dto.api_key);
       $set.api_key_enc = key ? encryptToken(key) : null;
@@ -200,7 +253,8 @@ export class AiSettingsService {
 
     const keyNote =
       (dto.api_key === undefined ? '' : trimmed(dto.api_key) ? ', đổi API key' : ', xoá API key') +
-      (dto.require_receipt_ocr === undefined ? '' : dto.require_receipt_ocr ? ', bật bắt buộc đọc phiếu AI' : ', tắt bắt buộc đọc phiếu AI');
+      (dto.require_receipt_ocr === undefined ? '' : dto.require_receipt_ocr ? ', bật bắt buộc đọc phiếu AI' : ', tắt bắt buộc đọc phiếu AI') +
+      (dto.tasks?.length ? `, tham số: ${dto.tasks.map((t) => `${t.task} t=${String(t.temperature)} max=${String(t.max_tokens ?? '-')}`).join('; ')}` : '');
     await recordActivity(this.activityModel, {
       category: 'auth',
       action: 'ai_settings.updated',
@@ -301,6 +355,45 @@ export class AiSettingsService {
     }
   }
 
+  /**
+   * AOFP-765 — gửi 1 ca mẫu của việc `task` với tham số đang nhập (chưa lưu), để Admin thấy tác dụng trước khi lưu.
+   * Không ném lỗi nhà cung cấp — trả ok:false kèm lý do.
+   */
+  async tryTask(task: AiTaskKey, dto: AiTaskParamsDto): Promise<AiTaskTryResult> {
+    if (task === 'receipt_ocr') {
+      throw new AppException('AI_TASK_TRY_UNSUPPORTED', 'Đọc phiếu cần ảnh thật — hãy thử ở màn nhập kho.', HttpStatus.BAD_REQUEST);
+    }
+    assertUnlocked(task, dto.temperature);
+    const provider = await this.getProvider();
+    if (!provider) {
+      throw new AppException('AI_KEY_MISSING', 'Chưa có API key để chạy thử.', HttpStatus.BAD_REQUEST);
+    }
+    const started = Date.now();
+    try {
+      const res = await axios.post<unknown>(
+        `${provider.baseUrl}/chat/completions`,
+        {
+          model: provider.model,
+          ...samplingBody({ temperature: dto.temperature, maxTokens: dto.max_tokens ?? null }),
+          messages: [{ role: 'user', content: TRY_SAMPLES[task] }],
+        },
+        { headers: { Authorization: `Bearer ${provider.apiKey}` }, timeout: provider.timeoutMs },
+      );
+      return { ok: true, latencyMs: Date.now() - started, ...parseTryResponse(res.data), error: null };
+    } catch (error: unknown) {
+      this.logger.warn(`Chạy thử AI (${task}) thất bại: ${describeError(error)}`);
+      return {
+        ok: false,
+        latencyMs: Date.now() - started,
+        content: null,
+        finishReason: null,
+        promptTokens: null,
+        completionTokens: null,
+        error: describeConnectionError(error),
+      };
+    }
+  }
+
   private async resolve(): Promise<Resolved> {
     if (this.cache && this.cache.expiresAt > Date.now()) return this.cache.value;
     const doc = await this.findDoc();
@@ -358,8 +451,83 @@ export class AiSettingsService {
         api_key_last4: 1,
         timeout_ms: 1,
         require_receipt_ocr: 1,
+        tasks: 1,
         updatedAt: 1,
       })
       .lean<AiSettings>();
   }
+}
+
+function defaultOf(task: AiTaskKey): (typeof AI_TASK_DEFAULTS)[number] {
+  const found = AI_TASK_DEFAULTS.find((d) => d.task === task);
+  if (!found) throw new Error(`Thiếu mặc định cho việc AI "${task}"`);
+  return found;
+}
+
+/** Tham số hiệu lực: việc khoá luôn temperature 0 kể cả khi DB lỡ có số khác. */
+function effectiveTask(task: AiTaskKey, saved: AiTaskSettings | undefined): { params: AiTaskParams; customized: boolean } {
+  const def = defaultOf(task);
+  if (!saved) return { params: { temperature: def.temperature, maxTokens: def.maxTokens }, customized: false };
+  return {
+    params: { temperature: def.locked ? 0 : saved.temperature, maxTokens: saved.max_tokens ?? null },
+    customized: true,
+  };
+}
+
+export function taskViews(saved: AiTaskSettings[] | undefined): AiTaskView[] {
+  return AI_TASK_DEFAULTS.map((def) => {
+    const { params, customized } = effectiveTask(def.task, saved?.find((t) => t.task === def.task));
+    return {
+      task: def.task,
+      temperature: params.temperature,
+      maxTokens: params.maxTokens,
+      locked: def.locked,
+      defaultTemperature: def.temperature,
+      defaultMaxTokens: def.maxTokens,
+      customized,
+    };
+  });
+}
+
+function assertUnlocked(task: AiTaskKey, temperature: number): void {
+  if (defaultOf(task).locked && temperature !== 0) {
+    throw new AppException(
+      'AI_TASK_TEMPERATURE_LOCKED',
+      'Việc này trả dữ liệu cho hệ thống xử lý nên temperature phải bằng 0.',
+      HttpStatus.BAD_REQUEST,
+      { task },
+    );
+  }
+}
+
+/** Thay các việc được gửi lên; việc trùng mặc định thì bỏ dòng (quay về mặc định). */
+export function mergeTasks(stored: AiTaskSettings[], incoming: AiTaskSettingsDto[]): AiTaskSettings[] {
+  const byTask = new Map(stored.map((t) => [t.task, t]));
+  for (const t of incoming) {
+    assertUnlocked(t.task, t.temperature);
+    const def = defaultOf(t.task);
+    const maxTokens = t.max_tokens ?? null;
+    if (t.temperature === def.temperature && maxTokens === def.maxTokens) byTask.delete(t.task);
+    else byTask.set(t.task, { task: t.task, temperature: t.temperature, max_tokens: maxTokens });
+  }
+  return AI_TASK_DEFAULTS.flatMap((d) => byTask.get(d.task) ?? []);
+}
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** Đọc `choices[0]` + `usage` của Chat Completions; trường nào thiếu thì null. */
+export function parseTryResponse(body: unknown): Pick<AiTaskTryResult, 'content' | 'finishReason' | 'promptTokens' | 'completionTokens'> {
+  const root = (body ?? {}) as { choices?: unknown; usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } };
+  const first = (Array.isArray(root.choices) ? root.choices[0] : undefined) as
+    | { message?: { content?: unknown }; finish_reason?: unknown }
+    | undefined;
+  const content = typeof first?.message?.content === 'string' ? first.message.content.slice(0, TRY_MAX_CHARS) : null;
+  return {
+    content,
+    finishReason: typeof first?.finish_reason === 'string' ? first.finish_reason : null,
+    promptTokens: numberOrNull(root.usage?.prompt_tokens),
+    completionTokens: numberOrNull(root.usage?.completion_tokens),
+  };
 }

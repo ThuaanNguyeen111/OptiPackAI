@@ -169,3 +169,72 @@ describe('parseModelIds', () => {
     expect(parseModelIds({ data: 'x' })).toEqual([]);
   });
 });
+
+describe('AiSettingsService — tham số theo từng việc (AOFP-765)', () => {
+  let stored: Record<string, unknown> | null;
+  const actor = new Types.ObjectId().toHexString();
+
+  function make(): AiSettingsService {
+    const config = { get: (key: string): unknown => (key === 'ai.provider' ? ENV_PROVIDER : undefined) };
+    const model = {
+      findOne: () => ({ select: () => ({ lean: () => Promise.resolve(stored) }) }),
+      updateOne: jest.fn((_f: unknown, update: { $set: Record<string, unknown> }) => {
+        stored = { ...(stored ?? {}), ...update.$set, updatedAt: new Date() };
+        return Promise.resolve({});
+      }),
+    };
+    return new AiSettingsService(config as never, model as never, { create: jest.fn() } as never, {} as never);
+  }
+
+  beforeEach(() => {
+    stored = null;
+  });
+
+  it('chưa lưu gì → đúng số viết cứng trước đây', async () => {
+    const service = make();
+    expect(await service.getTaskParams('packing_guide')).toEqual({ temperature: 0.3, maxTokens: null });
+    expect(await service.getTaskParams('choice_explanation')).toEqual({ temperature: 0.2, maxTokens: null });
+    expect(await service.getTaskParams('receipt_ocr')).toEqual({ temperature: 0, maxTokens: null });
+    const tasks = (await service.view()).tasks;
+    expect(tasks.map((t) => t.task)).toEqual(['packing_guide', 'choice_explanation', 'consolidation_rule', 'model_prompt', 'receipt_ocr']);
+    expect(tasks.every((t) => !t.customized)).toBe(true);
+    expect(tasks.filter((t) => t.locked).map((t) => t.task)).toEqual(['consolidation_rule', 'model_prompt', 'receipt_ocr']);
+  });
+
+  it('lưu số riêng → lượt gọi sau dùng số mới; gửi lại số mặc định → quay về mặc định', async () => {
+    const service = make();
+    await service.update({ tasks: [{ task: 'packing_guide', temperature: 0.7, max_tokens: 1000 }] }, actor);
+    expect(await service.getTaskParams('packing_guide')).toEqual({ temperature: 0.7, maxTokens: 1000 });
+    expect(await service.getTaskParams('choice_explanation')).toEqual({ temperature: 0.2, maxTokens: null });
+    expect((await service.view()).tasks[0]).toMatchObject({ temperature: 0.7, maxTokens: 1000, customized: true });
+
+    await service.update({ tasks: [{ task: 'receipt_ocr', temperature: 0, max_tokens: 600 }] }, actor);
+    expect(await service.getTaskParams('packing_guide')).toEqual({ temperature: 0.7, maxTokens: 1000 }); // việc không gửi giữ nguyên
+    expect(await service.getTaskParams('receipt_ocr')).toEqual({ temperature: 0, maxTokens: 600 });
+
+    await service.update({ tasks: [{ task: 'packing_guide', temperature: 0.3, max_tokens: null }] }, actor);
+    expect((stored?.tasks as { task: string }[]).map((t) => t.task)).toEqual(['receipt_ocr']);
+  });
+
+  it('việc trả dữ liệu cho máy: temperature khác 0 bị từ chối, kể cả khi chạy thử', async () => {
+    const service = make();
+    const locked = { response: expect.objectContaining({ error_code: 'AI_TASK_TEMPERATURE_LOCKED' }) as unknown };
+    await expect(service.update({ tasks: [{ task: 'consolidation_rule', temperature: 0.5 }] }, actor)).rejects.toMatchObject(locked);
+    await expect(service.tryTask('model_prompt', { temperature: 0.4 })).rejects.toMatchObject(locked);
+    expect(stored).toBeNull();
+  });
+
+  it('chạy thử gửi đúng tham số đang nhập, không lưu gì, đọc được bị cắt + số token', async () => {
+    const service = make();
+    const post = jest.spyOn(axios, 'post').mockResolvedValueOnce({
+      data: { choices: [{ message: { content: 'Bước 1…' }, finish_reason: 'length' }], usage: { prompt_tokens: 40, completion_tokens: 200 } },
+    });
+    const result = await service.tryTask('packing_guide', { temperature: 0.9, max_tokens: 200 });
+    expect(post.mock.calls[0]?.[1]).toMatchObject({ model: 'env-model', temperature: 0.9, max_tokens: 200 });
+    expect(result).toMatchObject({ ok: true, content: 'Bước 1…', finishReason: 'length', promptTokens: 40, completionTokens: 200, error: null });
+    expect(stored).toBeNull();
+    await expect(service.tryTask('receipt_ocr', { temperature: 0 })).rejects.toMatchObject({
+      response: expect.objectContaining({ error_code: 'AI_TASK_TRY_UNSUPPORTED' }) as unknown,
+    });
+  });
+});

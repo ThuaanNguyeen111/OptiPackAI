@@ -1,6 +1,16 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
-import { AI_PROVIDER_VALUES, type AiProviderKey } from '../ai-settings.presets';
+import { AI_PROVIDER_VALUES, AI_TASK_VALUES, type AiProviderKey, type AiTaskKey } from '../ai-settings.presets';
+
+/** 22/12/2026 (AOFP-765) — tham số Admin đặt cho 1 việc gọi AI. Việc nào không có dòng → dùng mặc định trong presets. */
+@Schema({ _id: false })
+export class AiTaskSettings {
+  @Prop({ type: String, required: true, enum: AI_TASK_VALUES }) task!: AiTaskKey;
+  @Prop({ type: Number, required: true, min: 0, max: 1 }) temperature!: number;
+  /** null = không gửi max_tokens. */
+  @Prop({ type: Number, default: null }) max_tokens!: number | null;
+}
+export const AiTaskSettingsSchema = SchemaFactory.createForClass(AiTaskSettings);
 
 /**
  * 13/11/2026 — Cấu hình AI do Admin nhập trên web (thay cho biến AI_* cứng trong .env).
@@ -25,6 +35,8 @@ export class AiSettings {
    * Mặc định TẮT (web/app chưa có bước đọc bắt buộc); bật khi FE + mobile đã sửa.
    */
   @Prop({ type: Boolean, default: false }) require_receipt_ocr?: boolean; // document cũ đọc .lean() có thể thiếu
+  /** 22/12/2026 (AOFP-765) — document cũ (lean) có thể thiếu. */
+  @Prop({ type: [AiTaskSettingsSchema], default: [] }) tasks?: AiTaskSettings[];
   @Prop({ type: SchemaTypes.ObjectId, default: null }) updated_by!: Types.ObjectId | null;
 
   createdAt!: Date;

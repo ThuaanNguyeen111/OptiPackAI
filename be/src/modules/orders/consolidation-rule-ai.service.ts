@@ -2,6 +2,7 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import type { AiProviderConfig } from '../../config/ai.config';
 import { AiSettingsService } from '../ai-settings/ai-settings.service';
+import { samplingBody } from '../ai-settings/ai-settings.presets';
 import { AppException } from '../../common/exceptions/app-exception';
 import { ORD_ERROR_CODES } from './orders.errors';
 import {
@@ -164,7 +165,7 @@ export class ConsolidationRuleAiService {
   private async callProvider(provider: AiProviderConfig, text: string): Promise<unknown> {
     const body = {
       model: provider.model,
-      temperature: 0,
+      ...samplingBody(await this.aiSettings.getTaskParams('consolidation_rule')), // AOFP-765
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
         { role: 'user', content: text },

@@ -39,7 +39,7 @@ function setup(withKey = true) {
       return Promise.resolve();
     }),
   } as unknown as RedisCacheService;
-  const ai = { getProvider: jest.fn(() => Promise.resolve(withKey ? provider : null)) } as unknown as AiSettingsService;
+  const ai = { getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(() => Promise.resolve(withKey ? provider : null)) } as unknown as AiSettingsService;
   return { svc: new ChoiceExplanationService(ai, cache), keys };
 }
 
