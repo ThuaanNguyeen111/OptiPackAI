@@ -47,6 +47,7 @@ export interface ShippingSettingsView {
   defaultServiceCode: string | null;
   /** (21/10/2026) Người gửi in trên nhãn vận đơn tự in. */
   sender: { name: string | null; phone: string | null; address: string | null };
+  expressWarnMinutes: number;
 }
 
 /** "" hoặc khoảng trắng → null (xóa); undefined → giữ nguyên. */
@@ -262,7 +263,18 @@ export class ShippingService {
         phone: doc?.sender_phone ?? null,
         address: doc?.sender_address ?? null,
       },
+      expressWarnMinutes: doc?.express_warn_minutes ?? 60,
     };
+  }
+
+  /** AOFP-771 — Admin chỉnh ngưỡng tô vàng đồng hồ hỏa tốc. */
+  async setExpressWarnMinutes(minutes: number, userId: string): Promise<ShippingSettingsView> {
+    await this.settingsModel.updateOne(
+      { key: 'default' },
+      { $set: { express_warn_minutes: minutes, updated_by: new Types.ObjectId(userId) } },
+      { upsert: true },
+    );
+    return this.getSettings();
   }
 
   async updateSettings(

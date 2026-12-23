@@ -36,7 +36,10 @@ import { CarrierWebhookEvent, CarrierWebhookEventDocument } from './schemas/carr
 import { RawPayload, RawPayloadDocument } from './schemas/raw-payload.schema';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { notPackableStatuses } from '../orders/order-sync-policy';
-import type { CarrierParcel } from './schemas/shipment.schema';
+import type { CarrierParcel, PickupShift } from './schemas/shipment.schema';
+import type { CarrierPickShift } from '../carriers/carrier.types';
+import { pickShiftTitle } from '../carriers/utils/pick-shift.util';
+import { parcelAtShop, parcelAwaitingHandover } from './pickup-handover.util';
 import {
   GHN_INCIDENT_STATUSES,
   GHN_STATUS_LABELS,
@@ -92,6 +95,8 @@ export interface CarrierChoice {
   carrierCode: string;
   serviceCode: string;
   pickupAt?: Date;
+  /** AOFP-771 — ca lấy hàng Coordinator chọn (hãng có ca); bỏ trống = ca sớm nhất còn hạn. */
+  pickupShiftId?: number;
   /** C4 (14/10/2026) — địa chỉ gửi hãng API do Coordinator sửa/bổ sung (đơn bị che). */
   toLocation?: ToLocationInput | null;
 }
@@ -166,6 +171,7 @@ type ShipmentExtras = Partial<
     | 'eta_from'
     | 'eta_to'
     | 'pickup_at'
+    | 'pickup_shift'
     | 'carrier_kind'
     | 'carrier_adapter'
     | 'to_location'
@@ -179,6 +185,9 @@ interface PlannedCarrierParcel {
   order_id: string;
   order_ids: string[];
 }
+
+/** AOFP-771 — sau mốc này mà hãng chưa báo đã lấy kiện đã bàn giao thì cảnh báo. */
+const HANDOVER_CONFIRM_MS = 2 * 60 * 60 * 1000;
 
 /** AOFP-326 — mã khách mới khi đặt lại kiện đã huỷ: SHP-X-2 → SHP-X-2-C2 → SHP-X-2-C3. */
 export function rebookClientCode(code: string): string {
@@ -450,10 +459,13 @@ export class ShipmentsService {
     // C4 (14/10/2026) — hãng API (GHN): vận đơn bắt đầu ở "chờ lấy hàng", tạo đơn ở hãng cho từng kiện.
     const live = quote?.isLive === true;
     const initialStatus = live ? ShipmentStatus.AWAITING_PICKUP : ShipmentStatus.OUT_FOR_DELIVERY;
+    // AOFP-771 — hỏi hãng ca lấy hàng NGOÀI transaction.
+    const shift = live ? await this.resolvePickShift(quote.carrierCode, carrier?.pickupShiftId) : null;
 
     const created = await this.runInTransaction(async (session) => {
       const extras: ShipmentExtras = { note: note ?? null };
       if (quote) Object.assign(extras, this.quoteExtras(quote, new Date(), carrier?.pickupAt));
+      if (shift) Object.assign(extras, { pickup_shift: shift, pickup_at: shift.from });
       // Hạn giao hỏa tốc = giờ hẹn khách trên website (giờ đặt + 3 giờ), không theo giờ hãng báo.
       if (express && group.delivery_deadline) Object.assign(extras, { due_at: group.delivery_deadline });
       if (live) Object.assign(extras, this.liveExtras(carrier?.toLocation, quote.carrierCode));
@@ -485,7 +497,7 @@ export class ShipmentsService {
     });
     // C4 — gọi hãng NGOÀI transaction (không giữ transaction chờ mạng). Lỗi được ghi lên vận
     // đơn (carrier_booking_error), Coordinator sửa địa chỉ rồi bấm "Tạo lại ở hãng".
-    return live ? this.bookCarrierParcels(created._id.toString()) : created;
+    return live ? this.bookCarrierParcels(created._id.toString(), undefined, shift ?? undefined) : created;
   }
 
   /**
@@ -962,6 +974,8 @@ export class ShipmentsService {
     }
     const liveIds = new Set([...quotes.entries()].filter(([, q]) => q.isLive === true).map(([id]) => id));
 
+    // AOFP-771 — cả chuyến chung một ca (cùng hãng, cùng lần tài xế tới).
+    const shift = liveIds.size > 0 ? await this.resolvePickShift(carrier.carrierCode, carrier.pickupShiftId) : null;
     const tripCode = this.generateTripCode();
     const now = new Date();
     const created = await this.runInTransaction(async (session) => {
@@ -977,6 +991,7 @@ export class ShipmentsService {
           trip_code: tripCode,
           note: note ?? null,
           ...(live ? this.liveExtras(carrier.toLocation, quote.carrierCode) : {}),
+          ...(live && shift ? { pickup_shift: shift, pickup_at: shift.from } : {}),
         };
         const shipment = await this.createShipmentDoc(group, actor, session, extras, {
           status: initialStatus,
@@ -1008,7 +1023,7 @@ export class ShipmentsService {
     // C4 — tạo vận đơn ở hãng cho các nhóm đi hãng API (ngoài transaction, lỗi ghi lên vận đơn).
     for (const row of created) {
       if (!liveIds.has(row.orderGroupId)) continue;
-      const booked = await this.bookCarrierParcels(row.id);
+      const booked = await this.bookCarrierParcels(row.id, undefined, shift ?? undefined);
       const parcels = booked.carrier_parcels ?? [];
       row.carrierOrderCodes = parcels.map((p) => p.carrier_order_code).filter((c): c is string => !!c);
       row.bookingError = booked.carrier_booking_error ?? null;
@@ -1030,8 +1045,22 @@ export class ShipmentsService {
   }
 
   /** Đặt/đổi lịch hãng đến lấy hàng (chỉ lịch — chưa gọi API hãng thật). */
+  /** AOFP-771 — ca lấy hàng cho ô chọn ở web. */
+  async listPickShifts(carrierCode: string): Promise<CarrierPickShift[]> {
+    return this.liveCarrier ? this.liveCarrier.listPickShifts(carrierCode) : [];
+  }
+
   async schedulePickup(id: string, pickupAt: Date): Promise<ShipmentDocument> {
-    await this.getShipment(id);
+    const shipment = await this.getShipment(id);
+    // AOFP-771 — đã hẹn ca với hãng thì giờ của OptiPack không được lệch với hãng.
+    if (shipment.pickup_shift) {
+      throw new AppException(
+        SHIPMENT_ERROR_CODES.PICKUP_ALREADY_BOOKED,
+        'Vận đơn này đã hẹn theo ca của hãng — không đổi giờ riêng trong OptiPack.',
+        HttpStatus.CONFLICT,
+        { shipmentId: id },
+      );
+    }
     this.assertPickupNotPast(pickupAt);
     const updated = await this.shipmentModel.findByIdAndUpdate(
       id,
@@ -1184,6 +1213,9 @@ export class ShipmentsService {
       picked_up_at: null,
       carrier_returned_at: null,
       cancelled_at: null,
+      pickup_shift: null,
+      pickup_missed_at: null,
+      handover_unconfirmed_at: null,
     };
   }
 
@@ -1194,7 +1226,11 @@ export class ShipmentsService {
    * AOFP-326 — kiện đã HUỶ ở hãng cũng đặt lại được (kể cả khi kiện khác đang chạy): bỏ mã cũ,
    * dùng client_order_code mới (cùng mã thì hãng trả lại đơn đã huỷ).
    */
-  async bookCarrierParcels(shipmentId: string): Promise<ShipmentDocument> {
+  async bookCarrierParcels(
+    shipmentId: string,
+    pickupShiftId?: number,
+    justResolved?: PickupShift,
+  ): Promise<ShipmentDocument> {
     const shipment = await this.getShipment(shipmentId);
     this.assertCarrierShipment(shipment);
     if (!REBOOKABLE_SHIPMENT_STATUSES.includes(shipment.status)) return shipment;
@@ -1202,6 +1238,8 @@ export class ShipmentsService {
     const pending = (shipment.carrier_parcels ?? []).filter(needsBooking);
     if (pending.length === 0) return shipment;
     const live = this.requireLiveCarrier();
+    // Lượt đặt đầu vừa hỏi hãng xong thì dùng luôn, không hỏi lại.
+    const shift = justResolved ?? (await this.shiftForBooking(shipment, pickupShiftId));
     const service = await this.shippingService.resolveLiveService(shipment.carrier_code ?? '', shipment.service_code ?? '');
     const parcelsByNo = new Map(
       (await this.shippingService.parcelsOfGroup(shipment.order_group_id.toString())).map((p) => [p.parcelNo ?? -1, p]),
@@ -1241,13 +1279,16 @@ export class ShipmentsService {
         carrier_status_at: cp.carrier_status_at ?? null,
         booking_error: cp.booking_error ?? null,
         cod_amount: cp.cod_amount ?? 0,
+        handed_over_at: cp.handed_over_at ?? null,
+        handed_over_by: cp.handed_over_by ?? null,
+        handover_missing_reason: cp.handover_missing_reason ?? null,
       };
       if (!needsBooking(plain)) {
         next.push(plain);
         continue;
       }
       if (plain.carrier_order_code) {
-        Object.assign(plain, { carrier_order_code: null, client_order_code: rebookClientCode(plain.client_order_code), carrier_status: null, carrier_status_at: null, sort_code: null, fee: null });
+        Object.assign(plain, { carrier_order_code: null, client_order_code: rebookClientCode(plain.client_order_code), carrier_status: null, carrier_status_at: null, sort_code: null, fee: null, handed_over_at: null, handed_over_by: null, handover_missing_reason: null });
       }
       const parcel = parcelsByNo.get(cp.parcel_no);
       if (!parcel) {
@@ -1264,6 +1305,7 @@ export class ShipmentsService {
           toLocation,
           note: shipment.note,
           codOrderIds: codIds[idx] ?? [],
+          ...(shift ? { pickShiftId: shift.shift_id } : {}),
         });
         Object.assign(plain, {
           carrier_order_code: booked.result.carrier_order_code || null,
@@ -1349,7 +1391,7 @@ export class ShipmentsService {
   }
 
   /** C4 — sửa địa chỉ gửi hãng (chỉ khi còn kiện CHƯA có mã hãng), rồi tạo lại ở hãng. */
-  async updateToLocation(shipmentId: string, toLocation: ToLocationInput): Promise<ShipmentDocument> {
+  async updateToLocation(shipmentId: string, toLocation: ToLocationInput, pickupShiftId?: number): Promise<ShipmentDocument> {
     const shipment = await this.getShipment(shipmentId);
     this.assertCarrierShipment(shipment);
     const hasUnbooked = (shipment.carrier_parcels ?? []).some((p) => !p.carrier_order_code);
@@ -1374,7 +1416,89 @@ export class ShipmentsService {
       { returnDocument: 'after' },
     );
     if (!updated) this.throwConflict(shipmentId, shipment.__v);
-    return this.bookCarrierParcels(shipmentId);
+    return this.bookCarrierParcels(shipmentId, pickupShiftId);
+  }
+
+  /**
+   * AOFP-771 — ca gửi cho hãng ở một lượt đặt. Hãng không có ca → null. Bỏ trống → ca sớm nhất còn
+   * hạn (ghi đúng ca đã gửi). Không lấy được danh sách mà người dùng không chọn ca → vẫn đặt, để
+   * hãng tự xếp; đã chọn ca mà không kiểm được thì báo lỗi, không lặng lẽ đổi ca.
+   */
+  private async resolvePickShift(carrierCode: string, pickupShiftId?: number): Promise<PickupShift | null> {
+    if (!this.liveCarrier) return null;
+    let shifts: CarrierPickShift[];
+    try {
+      shifts = await this.liveCarrier.listPickShifts(carrierCode);
+    } catch (error: unknown) {
+      if (pickupShiftId !== undefined) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Không lấy được ca lấy hàng của ${carrierCode}, để hãng tự xếp: ${message}`);
+      return null;
+    }
+    const picked = pickupShiftId === undefined ? shifts[0] : shifts.find((shift) => shift.id === pickupShiftId);
+    if (!picked) {
+      if (pickupShiftId === undefined) return null;
+      throw this.pickShiftUnavailable('Ca lấy hàng đã chọn không còn nữa — chọn ca khác.', { pickupShiftId });
+    }
+    return { shift_id: picked.id, title: picked.title, from: picked.from, to: picked.to };
+  }
+
+  /**
+   * AOFP-771 — ca của một lượt đặt lại. Mã ca của hãng đổi theo ngày, nên một ca được nhận ra bằng
+   * GIỜ BẮT ĐẦU, không bằng mã đã lưu. Ca đã hẹn đã qua thì bắt chọn ca mới (không tự dời). Còn ca
+   * đang hẹn mà đã có kiện mang mã hãng thì không đổi sang giờ khác: mọi kiện chung một ca.
+   */
+  private async shiftForBooking(shipment: ShipmentDocument, pickupShiftId?: number): Promise<PickupShift | null> {
+    const current = shipment.pickup_shift ?? null;
+    if (pickupShiftId === undefined && !current) return null;
+    const currentOpen = current !== null && current.to.getTime() > Date.now();
+    let next: PickupShift | null;
+    if (pickupShiftId === undefined && current) {
+      if (!currentOpen) {
+        throw this.pickShiftUnavailable(`Ca đã hẹn (${current.title}) đã qua — chọn ca mới rồi tạo lại.`, {
+          pickupShiftId: current.shift_id,
+        });
+      }
+      next = await this.sameShiftToday(shipment.carrier_code ?? '', current);
+    } else {
+      next = await this.resolvePickShift(shipment.carrier_code ?? '', pickupShiftId);
+    }
+    if (!next) return null;
+    const moved = current !== null && next.from.getTime() !== current.from.getTime();
+    const hasBooked = (shipment.carrier_parcels ?? []).some(parcelAwaitingHandover);
+    if (moved && hasBooked && currentOpen) {
+      throw new AppException(
+        SHIPMENT_ERROR_CODES.PICKUP_ALREADY_BOOKED,
+        'Đã có kiện đặt với hãng ở ca hiện tại — các kiện còn lại phải cùng ca.',
+        HttpStatus.CONFLICT,
+        { shipmentId: shipment._id.toString() },
+      );
+    }
+    // Kiện đã đặt từ trước phải dời theo ở hãng TRƯỚC khi lưu, không thì OptiPack ghi ca mới còn hãng giữ ca cũ.
+    if (hasBooked && (!current || moved)) await this.pushShiftToCarrier(shipment, next);
+    if (!current || moved || next.shift_id !== current.shift_id) {
+      await this.shipmentModel.updateOne(
+        { _id: shipment._id },
+        { $set: { pickup_shift: next, pickup_at: next.from, ...(moved ? { pickup_missed_at: null } : {}) } },
+      );
+    }
+    return next;
+  }
+
+  /** AOFP-771 — tra lại mã hiện tại của ca đã hẹn (cùng giờ bắt đầu); không kiểm được thì báo lỗi, không gửi mã cũ. */
+  private async sameShiftToday(carrierCode: string, current: PickupShift): Promise<PickupShift> {
+    const shifts = this.liveCarrier ? await this.liveCarrier.listPickShifts(carrierCode) : [];
+    const same = shifts.find((shift) => shift.from.getTime() === current.from.getTime());
+    if (!same) {
+      throw this.pickShiftUnavailable(`Hãng không còn nhận ca đã hẹn (${current.title}) — chọn ca khác.`, {
+        pickupShiftId: current.shift_id,
+      });
+    }
+    return { shift_id: same.id, title: same.title, from: same.from, to: same.to };
+  }
+
+  private pickShiftUnavailable(message: string, details: Record<string, unknown>): AppException {
+    return new AppException(SHIPMENT_ERROR_CODES.PICKUP_SHIFT_UNAVAILABLE, message, HttpStatus.CONFLICT, details);
   }
 
   /** C4 — link in nhãn của hãng (GHN A5) cho mọi kiện đã có mã. */
@@ -1525,8 +1649,13 @@ export class ShipmentsService {
     if (booked.length === 0) {
       throw new AppException(SHIPMENT_ERROR_CODES.CARRIER_NOT_BOOKED, 'Chưa kiện nào có mã vận đơn ở hãng để đồng bộ.', HttpStatus.CONFLICT, { shipmentId });
     }
+    const seenShifts: ({ from: Date; to: Date } | null)[] = [];
     for (const p of booked) {
       const detail = await adapter.getShipmentDetail(p.carrier_order_code ?? '');
+      // Kiện đã bàn giao hoặc hãng đã lấy giữ ca cũ — không tính khi so ca.
+      if (parcelAwaitingHandover({ carrier_order_code: p.carrier_order_code, carrier_status: detail.carrier_status, handed_over_at: p.handed_over_at })) {
+        seenShifts.push(detail.pickup_shift ?? null);
+      }
       await this.processCarrierEvent(
         {
           OrderCode: detail.carrier_order_code,
@@ -1542,7 +1671,221 @@ export class ShipmentsService {
       );
       await this.recordCarrierDriver(detail.carrier_order_code, detail.driver_name ?? null, detail.driver_phone ?? null);
     }
+    await this.applyCarrierShifts(shipmentId, seenShifts);
     return this.getShipment(shipmentId);
+  }
+
+  /**
+   * AOFP-771 — hãng ghi ca khác ca OptiPack đang giữ (hãng tự dời) → theo hãng. Chỉ khi MỌI kiện cùng
+   * báo một ca; lệch nhau thì giữ ca đang lưu để cảnh báo quá ca vẫn chạy.
+   */
+  private async applyCarrierShifts(shipmentId: string, reported: ({ from: Date; to: Date } | null)[]): Promise<void> {
+    const seen = reported[0];
+    if (!seen) return;
+    if (!reported.every((shift) => shift?.from.getTime() === seen.from.getTime())) {
+      this.logger.warn(`Các kiện của vận đơn ${shipmentId} đang ở ca khác nhau tại hãng — giữ ca đang lưu.`);
+      return;
+    }
+    const shipment = await this.getShipment(shipmentId);
+    const current = shipment.pickup_shift ?? null;
+    if (!current || shipment.status !== ShipmentStatus.AWAITING_PICKUP) return;
+    if (seen.from.getTime() === current.from.getTime()) return;
+    const shifts = this.liveCarrier
+      ? await this.liveCarrier.listPickShifts(shipment.carrier_code ?? '').catch(() => [])
+      : [];
+    const same = shifts.find((shift) => shift.from.getTime() === seen.from.getTime());
+    const next: PickupShift = {
+      shift_id: same?.id ?? current.shift_id,
+      title: same?.title ?? pickShiftTitle(seen.from, seen.to),
+      from: seen.from,
+      to: seen.to,
+    };
+    await this.shipmentModel.updateOne(
+      { _id: shipment._id },
+      { $set: { pickup_shift: next, pickup_at: next.from, pickup_missed_at: null } },
+    );
+    this.logger.log(`Hãng ghi ca khác cho ${shipment.shipment_code}: ${next.title}.`);
+  }
+
+  /**
+   * AOFP-771 — đổi ca hãng tới lấy cho mọi kiện đã đặt, giữ mã vận đơn. Một kiện bị từ chối thì giữ
+   * ca cũ trong OptiPack và nêu mã kiện; bấm đổi lại là an toàn (đặt cùng một ca).
+   */
+  async changePickupShift(shipmentId: string, pickupShiftId: number, actor: ShipmentActor): Promise<ShipmentDocument> {
+    const shipment = await this.getShipment(shipmentId);
+    this.assertCarrierShipment(shipment);
+    if (shipment.status !== ShipmentStatus.AWAITING_PICKUP) {
+      throw new AppException(
+        SHIPMENT_ERROR_CODES.PICKUP_SHIFT_LOCKED,
+        'Hãng đã lấy hàng hoặc vận đơn đã kết thúc — không đổi ca được nữa.',
+        HttpStatus.CONFLICT,
+        { shipmentId, status: shipment.status },
+      );
+    }
+    const booked = (shipment.carrier_parcels ?? []).filter((p) => p.carrier_order_code && p.carrier_status !== 'cancel');
+    if (booked.length > 0 && !booked.some(parcelAwaitingHandover)) {
+      throw new AppException(
+        SHIPMENT_ERROR_CODES.PICKUP_ALREADY_HANDED_OVER,
+        'Mọi kiện đã bàn giao hoặc hãng đã lấy — không đổi ca được nữa.',
+        HttpStatus.CONFLICT,
+        { shipmentId },
+      );
+    }
+    const next = await this.resolvePickShift(shipment.carrier_code ?? '', pickupShiftId);
+    if (!next) throw this.pickShiftUnavailable('Hãng này không có ca lấy hàng để đổi.', { pickupShiftId });
+    await this.pushShiftToCarrier(shipment, next);
+    const updated = await this.runInTransaction(async (session) => {
+      const doc = await this.shipmentModel.findOneAndUpdate(
+        { _id: shipment._id, status: ShipmentStatus.AWAITING_PICKUP },
+        { $set: { pickup_shift: next, pickup_at: next.from, pickup_missed_at: null } },
+        { returnDocument: 'after', session },
+      );
+      if (!doc) this.throwConflict(shipmentId, shipment.__v);
+      await this.writeEvent(doc, doc.status, {
+        to: doc.status,
+        eventType: ShipmentEventType.PICKUP_SHIFT_CHANGED,
+        actor,
+        note: `Đổi ca lấy hàng: ${shipment.pickup_shift?.title ?? 'chưa hẹn ca'} → ${next.title}`,
+      }, session, { skipWriteback: true });
+      return doc;
+    });
+    return updated;
+  }
+
+  /** AOFP-771 — mốc chậm nhất phải tạo vận đơn của đơn hỏa tốc (màn Lịch bàn giao đếm ngược). */
+  expressCreateDeadline(deliveryDeadline: Date): Date {
+    return expressHandoverCutoff(deliveryDeadline);
+  }
+
+  /**
+   * Vận đơn đặt bằng adapter khác (máy khác dùng chung DB, khác CARRIER_MODE) thì cron ở đây không hỏi
+   * hãng và không đánh dấu "đã báo" — adapter giả sẽ trả dữ liệu không thật cho mã lạ.
+   */
+  private ownCarrierShipments(): { carrier_adapter: { $in: (string | null)[] } } {
+    const carriers = ['GHN', 'AHAMOVE'];
+    return { carrier_adapter: { $in: [null, ...carriers.map((code) => this.requireLiveCarrier().adapterCodeFor(code))] } };
+  }
+
+  /**
+   * AOFP-771 — đã bàn giao quá 2 giờ mà hãng chưa báo đã lấy: hỏi lại hãng, vẫn chưa thì báo Điều phối
+   * một lần.
+   */
+  async flagUnconfirmedHandovers(now = new Date(), limit = 50): Promise<number> {
+    if (!this.liveCarrier) return 0;
+    const cutoff = new Date(now.getTime() - HANDOVER_CONFIRM_MS);
+    const due = await this.shipmentModel
+      .find({
+        carrier_kind: 'live',
+        status: ShipmentStatus.AWAITING_PICKUP,
+        handover_unconfirmed_at: null,
+        ...this.ownCarrierShipments(),
+        'carrier_parcels.handed_over_at': { $lt: cutoff },
+      })
+      .select('_id shipment_code')
+      .limit(limit)
+      .lean();
+    let flagged = 0;
+    for (const row of due) {
+      let fresh: ShipmentDocument;
+      try {
+        fresh = await this.syncCarrier(row._id.toString(), { userId: 'system:handover-check', role: null });
+      } catch (error: unknown) {
+        this.logger.warn(`Chưa hỏi được hãng cho ${row.shipment_code}: ${error instanceof Error ? error.message : String(error)}`);
+        continue;
+      }
+      if (fresh.status !== ShipmentStatus.AWAITING_PICKUP) continue;
+      const late = (fresh.carrier_parcels ?? []).filter(
+        (p) => parcelAtShop(p) && p.handed_over_at && p.handed_over_at.getTime() < cutoff.getTime(),
+      );
+      if (late.length === 0) continue;
+      const result = await this.shipmentModel.updateOne(
+        { _id: fresh._id, handover_unconfirmed_at: null },
+        { $set: { handover_unconfirmed_at: now } },
+      );
+      if (result.modifiedCount !== 1) continue;
+      flagged += 1;
+      await this.notifySafe({
+        type: NotificationType.PICKUP_UNCONFIRMED,
+        severity: 'warning',
+        title: `Vận đơn ${fresh.shipment_code}: hãng chưa xác nhận đã lấy`,
+        message: `Đã bàn giao kiện ${late.map((p) => String(p.parcel_no)).join(', ')} hơn 2 giờ nhưng hãng chưa báo đã lấy. Liên hệ hãng để kiểm tra.`,
+      }, fresh, [UserRole.SHIPPING_COORDINATOR]);
+    }
+    return flagged;
+  }
+
+  /** AOFP-771 — dời ca ở hãng cho mọi kiện còn chờ bàn giao; một kiện bị từ chối thì báo lỗi, nêu mã kiện. */
+  private async pushShiftToCarrier(shipment: ShipmentDocument, next: PickupShift): Promise<void> {
+    const booked = (shipment.carrier_parcels ?? []).filter(parcelAwaitingHandover);
+    if (booked.length === 0) return;
+    const adapter = this.requireLiveCarrier().adapterFor(shipment.carrier_code);
+    if (typeof adapter.updatePickShift !== 'function') {
+      throw this.pickShiftUnavailable('Hãng này không cho đổi ca của đơn đã đặt.', { pickupShiftId: next.shift_id });
+    }
+    const done: string[] = [];
+    const failed: string[] = [];
+    for (const p of booked) {
+      const code = p.carrier_order_code ?? '';
+      try {
+        await adapter.updatePickShift(code, next.shift_id);
+        done.push(code);
+      } catch (error: unknown) {
+        failed.push(`${code} (${error instanceof Error ? error.message : String(error)})`);
+      }
+    }
+    if (failed.length === 0) return;
+    const moved = done.length > 0 ? ` Kiện ${done.join(', ')} đã đổi — chọn lại đúng ca này rồi thử lại cho khớp.` : '';
+    throw new AppException(
+      SHIPMENT_ERROR_CODES.PICKUP_CHANGE_FAILED,
+      `Hãng không đổi được ca cho kiện ${failed.join('; ')}.${moved}`,
+      HttpStatus.BAD_GATEWAY,
+      { shipmentId: shipment._id.toString(), done, failed },
+    );
+  }
+
+  /**
+   * AOFP-771 — vận đơn đã qua ca mà vẫn chờ hãng lấy. Hỏi lại hãng trước (hãng có thể đã lấy hoặc
+   * tự dời ca); vẫn trễ thì báo Điều phối đúng một lần cho ca đó.
+   */
+  async flagMissedPickups(now = new Date(), limit = 50): Promise<number> {
+    if (!this.liveCarrier) return 0;
+    const due = await this.shipmentModel
+      .find({
+        carrier_kind: 'live',
+        status: ShipmentStatus.AWAITING_PICKUP,
+        pickup_missed_at: null,
+        ...this.ownCarrierShipments(),
+        'pickup_shift.to': { $lt: now },
+        'carrier_parcels.carrier_order_code': { $type: 'string' },
+      })
+      .select('_id shipment_code')
+      .sort({ 'pickup_shift.to': 1 })
+      .limit(limit)
+      .lean();
+    let flagged = 0;
+    for (const row of due) {
+      let fresh: ShipmentDocument;
+      try {
+        fresh = await this.syncCarrier(row._id.toString(), { userId: 'system:pickup-check', role: null });
+      } catch (error: unknown) {
+        this.logger.warn(`Chưa hỏi được hãng cho ${row.shipment_code}: ${error instanceof Error ? error.message : String(error)}`);
+        continue;
+      }
+      const shift = fresh.pickup_shift ?? null;
+      if (fresh.status !== ShipmentStatus.AWAITING_PICKUP || !shift || shift.to.getTime() >= now.getTime()) continue;
+      // Kiện đã bàn giao thì do cảnh báo 2 giờ lo; chỉ còn kiện chưa bàn giao mới cần đổi ca.
+      if (!(fresh.carrier_parcels ?? []).some(parcelAwaitingHandover)) continue;
+      const result = await this.shipmentModel.updateOne({ _id: fresh._id, pickup_missed_at: null }, { $set: { pickup_missed_at: now } });
+      if (result.modifiedCount !== 1) continue;
+      flagged += 1;
+      await this.notifySafe({
+        type: NotificationType.PICKUP_SHIFT_MISSED,
+        severity: 'warning',
+        title: `Vận đơn ${fresh.shipment_code} quá ca lấy hàng`,
+        message: `${shift.title} đã qua nhưng hãng chưa lấy hàng. Đổi ca hoặc liên hệ hãng.`,
+      }, fresh, [UserRole.SHIPPING_COORDINATOR]);
+    }
+    return flagged;
   }
 
   /**

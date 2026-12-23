@@ -992,6 +992,45 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
+## 48. 🆕 23/12/2026 — Lịch bàn giao, bàn giao theo kiện, ngưỡng hỏa tốc (AOFP-771, đợt 2)
+
+| Method | Route | Role | Nội dung |
+|---|---|---|---|
+| 🆕 GET | `/shipments/pickup-schedule?date=YYYY-MM-DD` | Admin, Coordinator, Warehouse Staff | Lịch của một ngày (giờ VN; bỏ trống = hôm nay). `{date, isToday, expressWarnMinutes, canSimulate, rows[], unbooked[]}`. Xem hôm nay thì `rows` gồm cả vận đơn còn chờ lấy từ ngày trước (`previousDay: true`). `unbooked` = nhóm đã đóng gói chưa có vận đơn (chỉ hôm nay). Gồm cả đơn Tiki |
+| 🆕 POST | `/shipments/handover` | Coordinator, Admin | `{items: [{shipment_id, parcel_no}], missing?: [{shipment_id, parcel_no, reason}]}`; `reason` = `not_found` / `label_damaged` / `carrier_refused`. Chỉ ghi nhận trong OptiPack (giờ, người, lịch sử `handed_over`), **không đổi trạng thái vận đơn**, không báo hãng |
+| 🆕 PUT | `/shipping/express-warning` | Admin | `{minutes}` (5–240, mặc định 60): còn dưới số phút này thì làn hỏa tốc tô vàng. `GET /shipping/settings` trả thêm `expressWarnMinutes` |
+
+Dòng `rows[]`: `shipmentId, shipmentCode, orderGroupId, groupCode, carrierCode, carrierName, status, pickupShift, pickupAt, etaTo, express, deliveryDeadline, previousDay, parcels[]`. Kiện: `parcelNo, carrierOrderCode, weightG, carrierStatus, waiting, atShop, handedOverAt, handedOverByName, missingReason` (`waiting` = còn chờ bàn giao).
+
+- Response vận đơn: `carrierParcels[].handedOverAt`.
+- Lỗi mới (409): `SHP_PICKUP_ALREADY_HANDED_OVER` (kiện đã bàn giao; cũng trả khi đổi ca mà mọi kiện đã bàn giao), `SHP_HANDOVER_NOT_ALLOWED` (vận đơn không còn chờ lấy, hoặc kiện không còn ở kho).
+- Đổi ca chỉ dời các kiện **chưa** bàn giao.
+- Nút "hãng đã tới lấy cả ca" trên web gọi `POST /shipments/:id/carrier/simulate` cho từng kiện đã bàn giao (chỉ khi `canSimulate`).
+- Cron 15 phút: kiện đã bàn giao hơn 2 giờ mà hãng vẫn báo chờ lấy → hỏi lại hãng rồi báo Điều phối một lần (thông báo `pickup_unconfirmed`).
+
+## 47. 🆕 23/12/2026 — Chọn ca GHN tới lấy hàng (AOFP-771, đợt 1)
+
+| Method | Route | Role | Nội dung |
+|---|---|---|---|
+| 🆕 GET | `/shipments/pickup-shifts?carrier_code=GHN` | Coordinator, Admin | Ca còn nhận được: `[{id, title, from, to}]` (`from`/`to` ISO, ca đang diễn ra vẫn tính). Hãng không có ca (Ahamove) trả `[]`. Mã ca của GHN đổi theo ngày, không lưu sẵn ở client |
+| 🔄 POST | `/shipments`, `/shipments/batch` | như cũ | Thêm `pickup_shift_id?` (tùy chọn). Bỏ trống = gửi ca sớm nhất còn hạn. Cả chuyến / mọi kiện chung một ca. `pickup_at` = giờ đầu ca |
+| 🔄 POST | `/shipments/:id/carrier/book` | như cũ | Body mới tùy chọn `{pickup_shift_id?}` |
+| 🔄 PATCH | `/shipments/:id/to-location` | như cũ | Thêm `pickup_shift_id?` |
+| 🔄 PATCH | `/shipments/:id/pickup` | như cũ | Vận đơn đã hẹn ca → 409 `SHP_PICKUP_ALREADY_BOOKED` |
+
+Response vận đơn thêm `pickupShift: {id, title, from, to} | null` (null = vận đơn cũ, hãng không có ca, hoặc không lấy được danh sách ca lúc đặt nên hãng tự xếp).
+
+Lỗi mới: `SHP_PICKUP_SHIFT_UNAVAILABLE` (409) — ca đã chọn không còn, hoặc ca đã hẹn đã qua khi đặt lại (chọn ca mới). Đã có kiện đặt ở ca còn hạn thì không đổi ca được (409 `SHP_PICKUP_ALREADY_BOOKED`).
+
+**Đổi ca + quá ca (23/12/2026):**
+
+| Method | Route | Role | Nội dung |
+|---|---|---|---|
+| 🆕 POST | `/shipments/:id/carrier/pickup-shift` | Coordinator, Admin | Body `{pickup_shift_id}`. Đổi ca mọi kiện đã đặt, giữ mã vận đơn. Chỉ khi `awaiting_pickup` (không thì 409 `SHP_PICKUP_SHIFT_LOCKED`). Hãng từ chối ≥ 1 kiện → 502 `SHP_PICKUP_CHANGE_FAILED` (`details.done`, `details.failed`), giữ ca cũ, gọi lại được |
+| 🔄 POST | `/shipments/:id/carrier/sync` | như cũ | Đọc cả ca hãng đang ghi; khác thì cập nhật `pickupShift` |
+
+Cron 15 phút: vận đơn qua ca mà vẫn `awaiting_pickup` → hỏi lại hãng rồi báo Điều phối một lần (thông báo `pickup_shift_missed`).
+
 ## 46. 🆕 20/12/2026 — Thay thế SKU nội bộ: chỉ khi chưa nối sàn, chỉ đổi danh mục / số mẫu
 
 Mã đã nối sàn là cố định (sàn còn mang mã cũ). `POST /master-skus/:code/replace` body `{ category_code?, model_no?, reason }` (lý do 3–300 ký tự sau khi bỏ khoảng trắng). Được đổi khi đủ: SKU đang hoạt động, **chưa nối SKU sàn nào**, chỉ đổi danh mục và/hoặc số mẫu, mã mới chưa có. Tồn, lô, giữ chỗ chuyển sang mã mới; SKU cũ khoá + `replacedBy`. Response giữ `movedMappings` (luôn 0).

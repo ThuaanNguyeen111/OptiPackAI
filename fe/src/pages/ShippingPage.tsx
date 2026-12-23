@@ -1,6 +1,6 @@
 import { StatusBadge } from '../components/ui/StatusBadge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Truck,
   CheckCircle2,
@@ -14,6 +14,7 @@ import {
   Pencil,
   XCircle,
   X,
+  CalendarClock,
 } from 'lucide-react'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
@@ -29,6 +30,7 @@ import { RETURN_STATUS_LABELS } from '../types/returns'
 import { getPackingPlan } from '../api/packing-plan.api'
 import {
   bookCarrierShipment,
+  changePickupShift,
   cancelCarrierShipment,
   deliverShipment,
   failShipment,
@@ -53,7 +55,7 @@ import {
   type ShippingCarrier,
   type ShippingServiceQuote,
 } from '../api/shipping.api'
-import { formatApiError } from '../lib/api'
+import { formatApiError, getApiErrorCode } from '../lib/api'
 import { dedupeRecipients } from '@optipack/ops-core/shipping-recipients'
 import {
   compactAddress,
@@ -62,12 +64,14 @@ import {
 import { QUEUE_PAGE_SIZE, useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import { AddressAreaSelects } from '../components/shipping/AddressAreaSelects'
+import { PickupShiftPicker } from '../components/shipping/PickupShiftPicker'
 import type { OrderGroup } from '../types/order-groups'
 import type { PackingPlan } from '../types/packing-plan'
 import { planWeightKg, planWeights } from '../types/packing-plan'
 import type {
   DeliveryFailureReason,
   FailureReasonOption,
+  PickupShift,
   Shipment,
   ShipmentEvent,
 } from '../types/shipments'
@@ -281,6 +285,22 @@ function rowGroupId(row: QueueRow): string {
 
 const NO_PROOF_FILES: File[] = []
 
+/** AOFP-771 — ca đã hẹn đã hết giờ: đặt lại ở hãng phải chọn ca mới. */
+function shiftExpired(shipment: Shipment, nowMs: number): boolean {
+  return Boolean(shipment.pickupShift) && Date.parse(shipment.pickupShift?.to ?? '') <= nowMs
+}
+
+/** AOFP-771 — kho đã bàn giao hết kiện có mã cho hãng: không còn gì để hẹn ca. */
+function allHandedOver(shipment: Shipment): boolean {
+  const booked = (shipment.carrierParcels ?? []).filter((p) => p.carrierOrderCode)
+  return booked.length > 0 && booked.every((p) => p.handedOverAt)
+}
+
+/** AOFP-771 — đã qua ca mà còn kiện chưa bàn giao cho hãng. */
+function pickupMissed(shipment: Shipment, nowMs: number): boolean {
+  return shipment.status === 'awaiting_pickup' && shiftExpired(shipment, nowMs) && !allHandedOver(shipment)
+}
+
 export function ShippingPage() {
   const { locale } = usePortal()
   const { session } = useAuth()
@@ -327,6 +347,15 @@ export function ShippingPage() {
   const [fetchedQuoteError, setQuoteError] = useState<string | null>(null)
   const [quoteLoading, setQuoteLoading] = useState(false)
   const [quoteTick, setQuoteTick] = useState(0)
+  // AOFP-771 — ca hãng tới lấy: ca đang chọn khi tạo / đặt lại, và lượt tải lại danh sách ca.
+  const [pickupShift, setPickupShift] = useState<PickupShift | null>(null)
+  const [shiftEditId, setShiftEditId] = useState<string | null>(null)
+  const [rebookShift, setRebookShift] = useState<PickupShift | null>(null)
+  const [shiftRefresh, setShiftRefresh] = useState(0)
+  // Máy chủ báo ca không còn → tải lại danh sách ca để chọn lại.
+  const reloadShiftsIfGone = (err: unknown) => {
+    if (getApiErrorCode(err) === 'SHP_PICKUP_SHIFT_UNAVAILABLE') setShiftRefresh((n) => n + 1)
+  }
   const [addrStreet, setAddrStreet] = useState('')
   const [addrWard, setAddrWard] = useState('')
   const [addrProvince, setAddrProvince] = useState('')
@@ -659,6 +688,9 @@ export function ShippingPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [carrierChoice, packedGroupId, quoteTick, expressCarrier])
 
+  // Mở từ ô tìm của Lịch bàn giao (?q=): điền sẵn từ khoá và chọn đúng tab có mã đó.
+  const urlQuery = searchParams.get('q')?.trim() ?? ''
+  const [urlQueryApplied, setUrlQueryApplied] = useState<string | null>(null)
   const urlGroupId = searchParams.get('groupId')
   const [urlGroupApplied, setUrlGroupApplied] = useState<string | null>(null)
   // Dòng vừa mở từ link: chuyển tới trang (phân trang 10 dòng) có dòng đó.
@@ -668,6 +700,24 @@ export function ShippingPage() {
     setTab('packed')
     setSelectedKey(`packed:${urlGroupId}`)
     setJumpKey(`packed:${urlGroupId}`)
+  }
+
+  if (urlQuery && !loading && urlQueryApplied !== urlQuery) {
+    setUrlQueryApplied(urlQuery)
+    setScanInput(urlQuery)
+    setFilterQuery(urlQuery)
+    const upper = urlQuery.toUpperCase()
+    const group = packedGroups.find((item) => item.id.toUpperCase().includes(upper) || item.groupCode?.toUpperCase().includes(upper))
+    const shipment = group ? undefined : shipments.find((item) => shipmentMatchesQuery(item, urlQuery.toLowerCase()))
+    if (group) {
+      setTab('packed')
+      setSelectedKey(`packed:${group.id}`)
+      setJumpKey(`packed:${group.id}`)
+    } else if (shipment) {
+      setTab(tabOfShipmentStatus(shipment.status))
+      setSelectedKey(`shp:${shipment.id}`)
+      setJumpKey(`shp:${shipment.id}`)
+    }
   }
 
   // Mở từ trang Nhóm đơn (?groupId=) khi nhóm đã có vận đơn (đã giao, đang giao, hoàn về…):
@@ -870,6 +920,7 @@ export function ShippingPage() {
                 carrierCode: chosen.code,
                 serviceCode,
                 toLocation: locationBody(),
+                pickupShiftId: pickupShift?.id,
               }
             : {}),
         })
@@ -946,6 +997,7 @@ export function ShippingPage() {
       // Giao thất bại có thể sinh phiếu hoàn.
       if (modalMode === 'fail') await reload()
     } catch (err: unknown) {
+      reloadShiftsIfGone(err)
       const reason =
         formatApiError(err)
       const actionTitle: Record<string, { vi: string; en: string }> = {
@@ -1073,9 +1125,17 @@ export function ShippingPage() {
         ? selected.shipment.orderGroupId
         : null
 
+  const showShipmentColumns = tab !== 'packed'
+
+  const sideRef = useRef<HTMLElement>(null)
+  const selectRow = (key: string) => {
+    setSelectedKey(key)
+    if (window.matchMedia?.('(max-width: 1023px)').matches) sideRef.current?.scrollIntoView?.({ block: 'start' })
+  }
+
   /** Ô địa chỉ gửi hãng — dùng ở bước chọn hãng và ở banner sửa địa chỉ (AOFP-325). */
   const addressFields = () => (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-2">
                       <AddressAreaSelects
                         province={addrProvince}
                         ward={addrWard}
@@ -1162,6 +1222,7 @@ export function ShippingPage() {
         service_code: serviceCode,
         note: actionNote.trim() || undefined,
         to_location: Object.keys(location).length > 0 ? location : undefined,
+        pickup_shift_id: pickupShift?.id,
       })
       leaveBatchMode()
       await reload()
@@ -1171,6 +1232,7 @@ export function ShippingPage() {
           : `Created trip ${result.tripCode || ''}.`,
       )
     } catch (err: unknown) {
+      reloadShiftsIfGone(err)
       showToast(
         formatApiError(err),
       )
@@ -1201,21 +1263,27 @@ export function ShippingPage() {
   }
 
   const runCarrier = async (
-    action: 'book' | 'sync' | 'cancel' | 'simulate' | 'location',
+    action: 'book' | 'sync' | 'cancel' | 'simulate' | 'location' | 'shift',
   ) => {
     if (selected?.kind !== 'shipment') return
     setActionBusy(true)
     try {
       const id = selected.shipment.id
       if (action === 'location') {
-        const next = await updateShipmentLocation(id, locationBody())
+        const next = await updateShipmentLocation(id, locationBody(), rebookShift?.id)
         setFixingShipmentId(null)
         focusShipment(next)
         showToast(vi ? 'Đã gửi lại địa chỉ cho hãng.' : 'Address sent to the carrier.')
       } else if (action === 'book') {
-        const next = await bookCarrierShipment(id)
+        const next = await bookCarrierShipment(id, rebookShift?.id)
         focusShipment(next)
         showToast(vi ? 'Đã đặt lại vận đơn ở hãng.' : 'Rebooked with the carrier.')
+      } else if (action === 'shift') {
+        if (!rebookShift) return
+        const next = await changePickupShift(id, rebookShift.id)
+        setShiftEditId(null)
+        focusShipment(next)
+        showToast(vi ? `Đã đổi sang ${next.pickupShift?.title ?? 'ca mới'}.` : 'Pickup shift changed.')
       } else if (action === 'sync') {
         const next = await syncCarrierShipment(id)
         focusShipment(next)
@@ -1232,6 +1300,7 @@ export function ShippingPage() {
       }
       await reload()
     } catch (err: unknown) {
+      reloadShiftsIfGone(err)
       showToast(
         formatApiError(err),
       )
@@ -1265,6 +1334,15 @@ export function ShippingPage() {
               >
                 <RefreshCw />
               </Button>
+            }
+            actions={
+              <Link
+                to="/app/shipping/schedule"
+                className="inline-flex h-9 items-center gap-2 rounded-md border border-frame bg-surface px-3.5 text-sm font-semibold text-ink hover:bg-surface-alt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                <CalendarClock aria-hidden className="size-4" />
+                {vi ? 'Lịch bàn giao' : 'Pickup schedule'}
+              </Link>
             }
           />
           <Tabs
@@ -1323,9 +1401,8 @@ export function ShippingPage() {
                     ? 'Quét hoặc nhập SHP-… / mã nhóm kiện …'
                     : 'Scan or enter SHP-… / group id …'
                 }
-                wrapperClassName="ml-3 min-w-0 flex-1"
                 aria-label={vi ? 'Quét mã vận đơn' : 'Scan shipment code'}
-                className="border-0 bg-transparent px-0 font-mono tabular-nums hover:border-0 focus-visible:outline-0"
+                className="ml-3 min-w-0 flex-1 border-0 bg-transparent px-0 font-mono tabular-nums hover:border-0 focus-visible:outline-0"
                 autoComplete="off"
                 spellCheck={false}
               />
@@ -1345,8 +1422,8 @@ export function ShippingPage() {
         </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto portal-gutter pt-1 pb-6">
-        <div className="mx-auto max-w-7xl space-y-4">
+        <div className="min-h-0 flex-1 overflow-y-auto portal-gutter pt-1 pb-6 lg:flex lg:flex-col lg:overflow-hidden lg:pb-0">
+        <div className="mx-auto w-full max-w-7xl space-y-4 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
 
           {loadError && (
             <div className="rounded-lg border border-danger/40 bg-danger-soft px-4 py-3 text-xs font-semibold text-danger">
@@ -1355,12 +1432,372 @@ export function ShippingPage() {
           )}
 
           <div className="ship-bench grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="ship-bench-main space-y-3 lg:col-span-8">
+            <div className="ship-bench-main space-y-3 lg:col-span-7">
+                <div className="flex items-baseline justify-between gap-3">
+                  <h3 className="text-sm font-bold text-ink">
+                    {vi ? 'Hàng đợi' : 'Queue'}
+                  </h3>
+                  {tab === 'packed' && canBatch ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<Users aria-hidden />}
+                      onClick={() => (batching ? leaveBatchMode() : setBatchMode(true))}
+                    >
+                      {batching ? (vi ? 'Thoát chọn nhiều' : 'Exit multi-select') : vi ? 'Giao chung chuyến' : 'Shared trip'}
+                    </Button>
+                  ) : null}
+                </div>
+
+                {batching ? (
+                  <Alert
+                    tone="info"
+                    title={vi ? 'Chọn các nhóm giao chung một chuyến' : 'Pick the groups for one shared trip'}
+                    actions={
+                      <>
+                        <Button
+                          size="sm"
+                          disabled={
+                            actionBusy || startBlocked || batchableCount < 2 || !chosenCarrier || !serviceCode
+                          }
+                          onClick={() => void runBatch()}
+                        >
+                          {vi ? `Tạo chuyến (${String(batchableCount)} nhóm)` : `Create trip (${String(batchableCount)} groups)`}
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={leaveBatchMode}>
+                          {vi ? 'Bỏ chọn' : 'Cancel'}
+                        </Button>
+                      </>
+                    }
+                  >
+                    {batchableCount < 2
+                      ? vi
+                        ? 'Tích ít nhất 2 nhóm cùng người nhận. Nhóm không gộp được bị khoá, rê chuột để xem lý do.'
+                        : 'Tick at least 2 groups for the same recipient. Locked groups cannot join; hover to see why.'
+                      : !chosenCarrier || !serviceCode
+                        ? vi
+                          ? 'Chọn hãng và dịch vụ ở cột bên phải, rồi tạo chuyến.'
+                          : 'Choose a carrier and service on the right, then create the trip.'
+                        : vi
+                          ? 'Cả chuyến dùng chung hãng, dịch vụ và giờ lấy hàng đang chọn.'
+                          : 'The whole trip uses the carrier, service and pickup time selected.'}
+                  </Alert>
+                ) : null}
+
+                <div className="overflow-x-auto rounded-lg border border-line bg-surface">
+                  <Table containerClassName="contents" className="text-left">
+                    <TableHeader>
+                      <TableRow className="border-b border-line bg-surface-alt text-xs uppercase hover:bg-surface-alt">
+                        {batching ? (
+                          <TableHead className="w-10 px-3.5 py-3">
+                            <span className="sr-only">{vi ? 'Chọn giao chung chuyến' : 'Select for shared trip'}</span>
+                          </TableHead>
+                        ) : null}
+                        <TableHead className="px-3.5 py-3">
+                          {showShipmentColumns ? (vi ? 'MÃ VẬN ĐƠN' : 'WAYBILL') : vi ? 'MÃ NHÓM KIỆN' : 'GROUP ID'}
+                        </TableHead>
+                        <TableHead className="px-3.5 py-3">{vi ? 'TRỌNG LƯỢNG' : 'WEIGHT'}</TableHead>
+                        {showShipmentColumns ? (
+                          <TableHead className="px-3.5 py-3">{vi ? 'ĐIỂM ĐẾN' : 'DESTINATION'}</TableHead>
+                        ) : null}
+                        <TableHead className="px-3.5 py-3 text-right sm:text-left">
+                          {vi ? 'TRẠNG THÁI' : 'STATUS'}
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody className="divide-y divide-line text-xs">
+                      {loading ? (
+                        <TableRow>
+                          <TableCell colSpan={(showShipmentColumns ? 4 : 3) + (batching ? 1 : 0)} className="py-8 text-center text-ink-muted">
+                            <LoadingSkeleton label={vi ? 'Đang tải hàng đợi…' : 'Loading queue…'} />
+                          </TableCell>
+                        </TableRow>
+                      ) : visibleRows.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={(showShipmentColumns ? 4 : 3) + (batching ? 1 : 0)} className="py-8 text-center text-ink-muted">
+                            {filterQuery.trim() ? (
+                              <>
+                                <p>
+                                  {vi
+                                    ? `Không có kết quả cho «${filterQuery.trim()}» ở tab này.`
+                                    : `No results for “${filterQuery.trim()}” in this tab.`}
+                                </p>
+                                <p className="mt-1 text-xs">
+                                  {vi ? 'Nhấn Enter để tìm ở mọi tab.' : 'Press Enter to search every tab.'}
+                                </p>
+                                <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={clearSearch}>
+                                  {vi ? 'Xóa tìm kiếm' : 'Clear search'}
+                                </Button>
+                              </>
+                            ) : tab === 'packed'
+                              ? vi
+                                ? 'Chưa có nhóm đã đóng gói. Đóng gói niêm phong đủ kiện và dán tem mã nhóm thì nhóm hiện ở đây.'
+                                : 'No packed groups yet. They appear here once packing seals every parcel.'
+                              : vi
+                                ? 'Không có vận đơn ở trạng thái này.'
+                                : 'No shipments in this status.'}
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        queuePaging.pagedItems.map((row) => {
+                          const active = selected?.key === row.key
+                          const waybill =
+                            row.kind === 'shipment' ? displayRef(row.shipment.trackingCode || row.shipment.shipmentCode, '') : ''
+                          const groupId = row.kind === 'packed' ? row.group.id : row.shipment.orderGroupId
+                          const rowStatus =
+                            row.kind === 'packed' ? 'packed' : row.shipment.status
+                          const isDone =
+                            rowStatus === 'delivered' || rowStatus === 'out_for_delivery'
+                          return (
+                            <TableRow
+                              key={row.key}
+                              selected={active}
+                              tabIndex={0}
+                              onClick={() => selectRow(row.key)}
+                              onKeyDown={(event) => {
+                                if (event.target !== event.currentTarget) return
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                  event.preventDefault()
+                                  selectRow(row.key)
+                                }
+                              }}
+                              className="cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
+                              title={vi ? 'Nhấp để chọn kiện này' : 'Click to select this package'}
+                            >
+                              {batching ? (
+                                <TableCell className="w-10 px-3.5 py-3">
+                                  {row.kind === 'packed' ? (
+                                    <Checkbox
+                                      checked={batchIds.includes(row.group.id)}
+                                      disabled={!canJoinTrip(row.group)}
+                                      aria-label={
+                                        vi
+                                          ? `Giao chung chuyến: ${displayRef(row.group.groupCode)}`
+                                          : `Shared trip: ${displayRef(row.group.groupCode)}`
+                                      }
+                                      title={canJoinTrip(row.group) ? undefined : tripBlockReason(row.group, vi)}
+                                      onClick={(event) => event.stopPropagation()}
+                                      onChange={() => {
+                                        const id = row.group.id
+                                        setBatchIds((current) =>
+                                          current.includes(id)
+                                            ? current.filter((item) => item !== id)
+                                            : [...current, id],
+                                        )
+                                      }}
+                                    />
+                                  ) : null}
+                                </TableCell>
+                              ) : null}
+                              <TableCell className="py-3 px-3.5">
+                                {showShipmentColumns ? (
+                                  <div className="flex items-center gap-2 whitespace-nowrap">
+                                    <BarcodeLineIcon className="text-ink-subtle" />
+                                    {waybill ? (
+                                      <span className="font-mono tabular-nums font-bold text-ink">{waybill}</span>
+                                    ) : (
+                                      <span className="text-xs text-ink-subtle">{vi ? 'Chưa có mã' : 'No code yet'}</span>
+                                    )}
+                                  </div>
+                                ) : null}
+                                <span className={`block whitespace-nowrap font-mono tabular-nums text-ink-muted ${showShipmentColumns ? 'mt-0.5' : ''}`}>
+                                  {displayRef(row.kind === 'packed' ? row.group.groupCode : row.shipment.orderGroupCode)}
+                                </span>
+                                {rowPlatforms(row).length > 0 ? (
+                                  <span className="mt-0.5 block text-xs text-ink-subtle">
+                                    {rowPlatforms(row).map(platformName).join(' + ')}
+                                  </span>
+                                ) : null}
+                              </TableCell>
+                              <TableCell className="py-3 px-3.5 whitespace-nowrap tabular-nums font-medium text-ink">
+                                {groupId in packRecByGroupId
+                                  ? formatKg(boxWeightKg(packRecByGroupId[groupId] ?? null))
+                                  : '…'}
+                              </TableCell>
+                              {showShipmentColumns ? (
+                              <TableCell className="py-3 px-3.5">
+                                <div className="flex items-center gap-1.5 text-ink-muted">
+                                  {row.kind === 'packed' ? null : <MapPin className="h-3.5 w-3.5 text-ink-subtle shrink-0" />}
+                                  <span
+                                    className={`max-w-[9rem] truncate 2xl:max-w-[14rem] ${row.kind === 'packed' ? 'text-ink-subtle' : ''}`}
+                                    title={rowDestination(row, vi)}
+                                  >
+                                    {rowDestination(row, vi)}
+                                  </span>
+                                </div>
+                              </TableCell>
+                              ) : null}
+                              <TableCell className="py-3 px-3.5 text-right sm:text-left">
+                                <div className="flex flex-col items-end gap-1 sm:items-start">
+                                <StatusBadge
+                                  domain="shipment"
+                                  status={rowStatus}
+                                  locale={vi ? 'vi' : 'en'}
+                                  className="gap-1 whitespace-nowrap font-semibold"
+                                  icon={
+                                    isDone && rowStatus === 'delivered' ? (
+                                      <Check className="h-3 w-3 stroke-[3]" aria-hidden />
+                                    ) : null
+                                  }
+                                />
+                                {row.kind === 'shipment' && pickupMissed(row.shipment, nowMs) ? (
+                                  <span className="inline-flex rounded border border-danger/40 bg-danger-soft px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-danger">
+                                    {vi ? 'Quá ca lấy' : 'Pickup missed'}
+                                  </span>
+                                ) : null}
+                                {row.kind === 'shipment' &&
+                                isShipmentDeliveryOverdue(row.shipment) ? (
+                                  <span className="inline-flex rounded border border-danger/40 bg-danger-soft px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-danger">
+                                    {vi ? 'Quá hạn' : 'Overdue'}
+                                  </span>
+                                ) : null}
+                                {row.kind === 'packed' && row.group.orderPriority === 'express' ? (
+                                  <span
+                                    className={expressChipClass(
+                                      deliveryCountdown(
+                                        row.group.deliveryDeadline ?? row.group.packagingDeadline,
+                                        nowMs,
+                                        vi,
+                                      )?.tone ?? 'ok',
+                                    )}
+                                  >
+                                    {vi ? 'Hỏa tốc' : 'Express'}
+                                    {(() => {
+                                      const clock = deliveryCountdown(
+                                        row.group.deliveryDeadline ?? row.group.packagingDeadline,
+                                        nowMs,
+                                        vi,
+                                      )
+                                      return clock ? ` · ${clock.label}` : ''
+                                    })()}
+                                  </span>
+                                ) : null}
+                                {row.kind === 'shipment' && isAhamoveCode(row.shipment.carrierCode) ? (
+                                  <span
+                                    className={expressChipClass(
+                                      deliveryCountdown(row.shipment.dueAt, nowMs, vi)?.tone ?? 'ok',
+                                    )}
+                                  >
+                                    {vi ? 'Hỏa tốc' : 'Express'}
+                                    {(() => {
+                                      const clock = deliveryCountdown(row.shipment.dueAt, nowMs, vi)
+                                      return clock ? ` · ${clock.label}` : ''
+                                    })()}
+                                  </span>
+                                ) : null}
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          )
+                        })
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+                {!loading && visibleRows.length > 0 ? (
+                  <QueuePaginationBar
+                    vi={vi}
+                    variant="ops"
+                    className="border-0 px-3.5 pt-3"
+                    rangeStart={queuePaging.rangeStart}
+                    rangeEnd={queuePaging.rangeEnd}
+                    total={queuePaging.total}
+                    page={queuePaging.page}
+                    totalPages={queuePaging.totalPages}
+                    onPrev={() =>
+                      queuePaging.setPage((p) => Math.max(1, p - 1))
+                    }
+                    onNext={() =>
+                      queuePaging.setPage((p) =>
+                        Math.min(queuePaging.totalPages, p + 1),
+                      )
+                    }
+                  />
+                ) : null}
+            </div>
+
+            <aside ref={sideRef} className="ship-bench-side scroll-mt-4 lg:col-span-5">
+              <div className="ship-summary-card rounded-lg border border-line bg-surface p-5">
+              <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-mono text-xl font-bold tabular-nums tracking-tight text-ink">
+                      {panelCode}
+                    </h2>
+                    {slaBadge ? (
+                      <span
+                        className={
+                          slaBadge.tone === 'overdue'
+                            ? 'inline-flex items-center gap-1 rounded-full border border-danger/40 bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger'
+                            : slaBadge.tone === 'soon'
+                              ? 'inline-flex items-center gap-1 rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning'
+                              : 'inline-flex items-center gap-1 rounded-full border border-success/40 bg-success-soft px-2 py-0.5 text-xs font-semibold text-success'
+                        }
+                      >
+                        {slaBadge.tone === 'overdue' ? (
+                          <AlertTriangle className="h-3 w-3" />
+                        ) : (
+                          <Clock3 className="h-3 w-3" />
+                        )}
+                        {slaBadge.label}
+                      </span>
+                    ) : null}
+                  </div>
+                  {tab === 'packed' && documentGroupId ? (
+                    <p className="mt-1 text-xs text-ink-muted">
+                      {vi
+                        ? 'Đối chiếu tem mã nhóm trên kiện, chọn hãng rồi tạo vận đơn: nhãn mở ra để in và dán.'
+                        : 'Check the group label on the parcels, pick a carrier and create the shipment: the label opens for printing.'}
+                    </p>
+                  ) : null}
+                  {shownPlatforms.length > 0 ? (
+                    <p className="mt-1 text-sm text-ink-muted">
+                      {vi ? 'Nền tảng' : 'Platform'}{' '}
+                      <span className="font-medium text-ink">{shownPlatforms.map(platformName).join(' + ')}</span>
+                      {mixedPlatforms ? (
+                        <span className="block text-xs">{vi ? 'Đơn gộp từ nhiều sàn' : 'Merged across platforms'}</span>
+                      ) : otherPlatforms.length > 0 ? (
+                        <span className="block text-xs">
+                          {vi
+                            ? `Nhóm gộp thêm đơn ${otherPlatforms.map(platformName).join(', ')} (vận đơn riêng)`
+                            : `Group also has ${otherPlatforms.map(platformName).join(', ')} orders (separate shipment)`}
+                        </span>
+                      ) : null}
+                      {platformOrders.length > 0 ? (
+                        <span className="mt-1 block space-y-0.5 text-xs">
+                          {platformOrders.map((order) => (
+                            <span key={order.id} className="block">
+                              {platformName(order.platform)} · <span className="font-mono text-ink">{displayOrderNumber(order)}</span>
+                            </span>
+                          ))}
+                        </span>
+                      ) : null}
+                    </p>
+                  ) : null}
+                  {selectedDueAt ? (
+                    <p className="mt-1 text-sm text-ink-muted">
+                      {vi ? 'Hạn giao' : 'Deadline'}{' '}
+                      <span className="font-medium tabular-nums text-ink">
+                        {formatDateTime(selectedDueAt)}
+                      </span>
+                    </p>
+                  ) : null}
+                  {selected?.kind === 'shipment' && (selected.shipment.shipperName || selected.shipment.shipperPhone) ? (
+                    <p className="mt-1 text-sm text-ink-muted">
+                      {vi ? 'Tài xế' : 'Driver'}{' '}
+                      <span className="font-medium text-ink">
+                        {selected.shipment.shipperName ?? '—'}
+                        {selected.shipment.shipperPhone ? ` · ${selected.shipment.shipperPhone}` : ''}
+                      </span>
+                    </p>
+                  ) : null}
+              </div>
+
+              <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4">
                 {/* Chọn hãng / cài đặt chỉ cần khi TẠO vận đơn mới (tab Chờ tạo vận đơn); vận đơn đã tạo có hãng cố định, thông tin ở cột phải. 19/12/2026: bỏ khung Tiki tới lấy + nút in nhãn Tiki. */}
-                {tab === 'packed' ? (
+                {tab === 'packed' && selected?.kind === 'packed' ? (
                 <>
                 {expressCarrier ? (
-                  <section className="space-y-2 rounded-lg border border-line bg-surface p-4">
+                  <section className="space-y-2 border-t border-line pt-4">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1 rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning">
                         <Zap aria-hidden className="size-3" />
@@ -1419,7 +1856,7 @@ export function ShippingPage() {
                   </section>
                 ) : (
                 <>
-                <section className="space-y-4 rounded-lg border border-line bg-surface p-4">
+                <section className="space-y-4 border-t border-line pt-4">
                   {normalCarriers.length !== 1 ? (
                   <div>
                     <p className="mb-1.5 text-xs font-medium text-ink-muted">
@@ -1534,6 +1971,13 @@ export function ShippingPage() {
                         </div>
                       </div>
 
+                      <PickupShiftPicker
+                        key={`${chosenCarrier.code}-${shiftRefresh}`}
+                        carrierCode={chosenCarrier.code}
+                        vi={vi}
+                        onChange={setPickupShift}
+                      />
+
                       <div className="space-y-2 border-t border-line pt-3">
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 text-sm">
@@ -1591,360 +2035,6 @@ export function ShippingPage() {
                 </>
                 ) : null}
 
-                <div className={cn('flex items-baseline justify-between gap-3', tab === 'packed' && 'border-t border-line pt-3')}>
-                  <h3 className="text-sm font-bold text-ink">
-                    {vi ? 'Hàng đợi' : 'Queue'}
-                  </h3>
-                  {tab === 'packed' && canBatch ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      icon={<Users aria-hidden />}
-                      onClick={() => (batching ? leaveBatchMode() : setBatchMode(true))}
-                    >
-                      {batching ? (vi ? 'Thoát chọn nhiều' : 'Exit multi-select') : vi ? 'Giao chung chuyến' : 'Shared trip'}
-                    </Button>
-                  ) : null}
-                </div>
-
-                {batching ? (
-                  <Alert
-                    tone="info"
-                    title={vi ? 'Chọn các nhóm giao chung một chuyến' : 'Pick the groups for one shared trip'}
-                    actions={
-                      <>
-                        <Button
-                          size="sm"
-                          disabled={
-                            actionBusy || startBlocked || batchableCount < 2 || !chosenCarrier || !serviceCode
-                          }
-                          onClick={() => void runBatch()}
-                        >
-                          {vi ? `Tạo chuyến (${String(batchableCount)} nhóm)` : `Create trip (${String(batchableCount)} groups)`}
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={leaveBatchMode}>
-                          {vi ? 'Bỏ chọn' : 'Cancel'}
-                        </Button>
-                      </>
-                    }
-                  >
-                    {batchableCount < 2
-                      ? vi
-                        ? 'Tích ít nhất 2 nhóm cùng người nhận. Nhóm không gộp được bị khoá, rê chuột để xem lý do.'
-                        : 'Tick at least 2 groups for the same recipient. Locked groups cannot join; hover to see why.'
-                      : !chosenCarrier || !serviceCode
-                        ? vi
-                          ? 'Chọn hãng và dịch vụ ở cột bên phải, rồi tạo chuyến.'
-                          : 'Choose a carrier and service on the right, then create the trip.'
-                        : vi
-                          ? 'Cả chuyến dùng chung hãng, dịch vụ và giờ lấy hàng đang chọn.'
-                          : 'The whole trip uses the carrier, service and pickup time selected.'}
-                  </Alert>
-                ) : null}
-
-                <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-                  <Table containerClassName="contents" className="text-left">
-                    <TableHeader>
-                      <TableRow className="border-b border-line bg-surface-alt text-xs uppercase hover:bg-surface-alt">
-                        {batching ? (
-                          <TableHead className="w-10 px-3.5 py-3">
-                            <span className="sr-only">{vi ? 'Chọn giao chung chuyến' : 'Select for shared trip'}</span>
-                          </TableHead>
-                        ) : null}
-                        <TableHead className="px-3.5 py-3">{vi ? 'MÃ VẬN ĐƠN' : 'WAYBILL'}</TableHead>
-                        <TableHead className="px-3.5 py-3">{vi ? 'MÃ NHÓM KIỆN' : 'GROUP ID'}</TableHead>
-                        <TableHead className="px-3.5 py-3">{vi ? 'TRỌNG LƯỢNG' : 'WEIGHT'}</TableHead>
-                        <TableHead className="px-3.5 py-3">{vi ? 'ĐIỂM ĐẾN' : 'DESTINATION'}</TableHead>
-                        <TableHead className="px-3.5 py-3 text-right sm:text-left">
-                          {vi ? 'TRẠNG THÁI' : 'STATUS'}
-                        </TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody className="divide-y divide-line text-xs">
-                      {loading ? (
-                        <TableRow>
-                          <TableCell colSpan={batching ? 6 : 5} className="py-8 text-center text-ink-muted">
-                            <LoadingSkeleton label={vi ? 'Đang tải hàng đợi…' : 'Loading queue…'} />
-                          </TableCell>
-                        </TableRow>
-                      ) : visibleRows.length === 0 ? (
-                        <TableRow>
-                          <TableCell colSpan={batching ? 6 : 5} className="py-8 text-center text-ink-muted">
-                            {filterQuery.trim() ? (
-                              <>
-                                <p>
-                                  {vi
-                                    ? `Không có kết quả cho «${filterQuery.trim()}» ở tab này.`
-                                    : `No results for “${filterQuery.trim()}” in this tab.`}
-                                </p>
-                                <p className="mt-1 text-xs">
-                                  {vi ? 'Nhấn Enter để tìm ở mọi tab.' : 'Press Enter to search every tab.'}
-                                </p>
-                                <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={clearSearch}>
-                                  {vi ? 'Xóa tìm kiếm' : 'Clear search'}
-                                </Button>
-                              </>
-                            ) : tab === 'packed'
-                              ? vi
-                                ? 'Chưa có nhóm đã đóng gói. Đóng gói niêm phong đủ kiện và dán tem mã nhóm thì nhóm hiện ở đây.'
-                                : 'No packed groups yet. They appear here once packing seals every parcel.'
-                              : vi
-                                ? 'Không có vận đơn ở trạng thái này.'
-                                : 'No shipments in this status.'}
-                          </TableCell>
-                        </TableRow>
-                      ) : (
-                        queuePaging.pagedItems.map((row) => {
-                          const active = selected?.key === row.key
-                          const waybill =
-                            row.kind === 'shipment' ? displayRef(row.shipment.trackingCode || row.shipment.shipmentCode, '') : ''
-                          const groupId = row.kind === 'packed' ? row.group.id : row.shipment.orderGroupId
-                          const rowStatus =
-                            row.kind === 'packed' ? 'packed' : row.shipment.status
-                          const isDone =
-                            rowStatus === 'delivered' || rowStatus === 'out_for_delivery'
-                          return (
-                            <TableRow
-                              key={row.key}
-                              selected={active}
-                              tabIndex={0}
-                              onClick={() => setSelectedKey(row.key)}
-                              onKeyDown={(event) => {
-                                if (event.target !== event.currentTarget) return
-                                if (event.key === 'Enter' || event.key === ' ') {
-                                  event.preventDefault()
-                                  setSelectedKey(row.key)
-                                }
-                              }}
-                              className="cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
-                              title={vi ? 'Nhấp để chọn kiện này' : 'Click to select this package'}
-                            >
-                              {batching ? (
-                                <TableCell className="w-10 px-3.5 py-3">
-                                  {row.kind === 'packed' ? (
-                                    <Checkbox
-                                      checked={batchIds.includes(row.group.id)}
-                                      disabled={!canJoinTrip(row.group)}
-                                      aria-label={
-                                        vi
-                                          ? `Giao chung chuyến: ${displayRef(row.group.groupCode)}`
-                                          : `Shared trip: ${displayRef(row.group.groupCode)}`
-                                      }
-                                      title={canJoinTrip(row.group) ? undefined : tripBlockReason(row.group, vi)}
-                                      onClick={(event) => event.stopPropagation()}
-                                      onChange={() => {
-                                        const id = row.group.id
-                                        setBatchIds((current) =>
-                                          current.includes(id)
-                                            ? current.filter((item) => item !== id)
-                                            : [...current, id],
-                                        )
-                                      }}
-                                    />
-                                  ) : null}
-                                </TableCell>
-                              ) : null}
-                              <TableCell className="py-3 px-3.5">
-                                <div className="flex items-center gap-2">
-                                  <BarcodeLineIcon className="text-ink-subtle" />
-                                  {waybill ? (
-                                    <span className="font-mono tabular-nums font-bold text-ink">
-                                      {waybill}
-                                    </span>
-                                  ) : (
-                                    <span className="whitespace-nowrap text-xs text-ink-subtle">
-                                      {vi ? 'Chưa có mã' : 'No code yet'}
-                                    </span>
-                                  )}
-                                </div>
-                              </TableCell>
-                              <TableCell className="py-3 px-3.5">
-                                <span className="font-mono tabular-nums text-ink-muted">
-                                  {displayRef(row.kind === 'packed' ? row.group.groupCode : row.shipment.orderGroupCode)}
-                                </span>
-                                {rowPlatforms(row).length > 0 ? (
-                                  <span className="mt-0.5 block text-xs text-ink-subtle">
-                                    {rowPlatforms(row).map(platformName).join(' + ')}
-                                  </span>
-                                ) : null}
-                              </TableCell>
-                              <TableCell className="py-3 px-3.5 whitespace-nowrap tabular-nums font-medium text-ink">
-                                {groupId in packRecByGroupId
-                                  ? formatKg(boxWeightKg(packRecByGroupId[groupId] ?? null))
-                                  : '…'}
-                              </TableCell>
-                              <TableCell className="py-3 px-3.5">
-                                <div className="flex items-center gap-1.5 text-ink-muted">
-                                  {row.kind === 'packed' ? null : <MapPin className="h-3.5 w-3.5 text-ink-subtle shrink-0" />}
-                                  <span
-                                    className={`max-w-[9rem] truncate 2xl:max-w-[14rem] ${row.kind === 'packed' ? 'text-ink-subtle' : ''}`}
-                                    title={rowDestination(row, vi)}
-                                  >
-                                    {rowDestination(row, vi)}
-                                  </span>
-                                </div>
-                              </TableCell>
-                              <TableCell className="py-3 px-3.5 text-right sm:text-left">
-                                <div className="flex flex-col items-end gap-1 sm:items-start">
-                                <StatusBadge
-                                  domain="shipment"
-                                  status={rowStatus}
-                                  locale={vi ? 'vi' : 'en'}
-                                  className="gap-1 whitespace-nowrap font-semibold"
-                                  icon={
-                                    isDone && rowStatus === 'delivered' ? (
-                                      <Check className="h-3 w-3 stroke-[3]" aria-hidden />
-                                    ) : null
-                                  }
-                                />
-                                {row.kind === 'shipment' &&
-                                isShipmentDeliveryOverdue(row.shipment) ? (
-                                  <span className="inline-flex rounded border border-danger/40 bg-danger-soft px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-danger">
-                                    {vi ? 'Quá hạn' : 'Overdue'}
-                                  </span>
-                                ) : null}
-                                {row.kind === 'packed' && row.group.orderPriority === 'express' ? (
-                                  <span
-                                    className={expressChipClass(
-                                      deliveryCountdown(
-                                        row.group.deliveryDeadline ?? row.group.packagingDeadline,
-                                        nowMs,
-                                        vi,
-                                      )?.tone ?? 'ok',
-                                    )}
-                                  >
-                                    {vi ? 'Hỏa tốc' : 'Express'}
-                                    {(() => {
-                                      const clock = deliveryCountdown(
-                                        row.group.deliveryDeadline ?? row.group.packagingDeadline,
-                                        nowMs,
-                                        vi,
-                                      )
-                                      return clock ? ` · ${clock.label}` : ''
-                                    })()}
-                                  </span>
-                                ) : null}
-                                {row.kind === 'shipment' && isAhamoveCode(row.shipment.carrierCode) ? (
-                                  <span
-                                    className={expressChipClass(
-                                      deliveryCountdown(row.shipment.dueAt, nowMs, vi)?.tone ?? 'ok',
-                                    )}
-                                  >
-                                    {vi ? 'Hỏa tốc' : 'Express'}
-                                    {(() => {
-                                      const clock = deliveryCountdown(row.shipment.dueAt, nowMs, vi)
-                                      return clock ? ` · ${clock.label}` : ''
-                                    })()}
-                                  </span>
-                                ) : null}
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          )
-                        })
-                      )}
-                    </TableBody>
-                  </Table>
-                </div>
-                {!loading && visibleRows.length > 0 ? (
-                  <QueuePaginationBar
-                    vi={vi}
-                    variant="ops"
-                    className="border-0 px-3.5 pt-3"
-                    rangeStart={queuePaging.rangeStart}
-                    rangeEnd={queuePaging.rangeEnd}
-                    total={queuePaging.total}
-                    page={queuePaging.page}
-                    totalPages={queuePaging.totalPages}
-                    onPrev={() =>
-                      queuePaging.setPage((p) => Math.max(1, p - 1))
-                    }
-                    onNext={() =>
-                      queuePaging.setPage((p) =>
-                        Math.min(queuePaging.totalPages, p + 1),
-                      )
-                    }
-                  />
-                ) : null}
-            </div>
-
-            <aside className="ship-bench-side select-none lg:col-span-4">
-              <div className="ship-summary-card rounded-lg border border-line bg-surface p-5">
-              <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-mono text-xl font-bold tabular-nums tracking-tight text-ink">
-                      {panelCode}
-                    </h2>
-                    {slaBadge ? (
-                      <span
-                        className={
-                          slaBadge.tone === 'overdue'
-                            ? 'inline-flex items-center gap-1 rounded-full border border-danger/40 bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger'
-                            : slaBadge.tone === 'soon'
-                              ? 'inline-flex items-center gap-1 rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs font-semibold text-warning'
-                              : 'inline-flex items-center gap-1 rounded-full border border-success/40 bg-success-soft px-2 py-0.5 text-xs font-semibold text-success'
-                        }
-                      >
-                        {slaBadge.tone === 'overdue' ? (
-                          <AlertTriangle className="h-3 w-3" />
-                        ) : (
-                          <Clock3 className="h-3 w-3" />
-                        )}
-                        {slaBadge.label}
-                      </span>
-                    ) : null}
-                  </div>
-                  {tab === 'packed' && documentGroupId ? (
-                    <p className="mt-1 text-xs text-ink-muted">
-                      {vi
-                        ? 'Đối chiếu tem mã nhóm trên kiện, chọn hãng rồi tạo vận đơn: nhãn mở ra để in và dán.'
-                        : 'Check the group label on the parcels, pick a carrier and create the shipment: the label opens for printing.'}
-                    </p>
-                  ) : null}
-                  {shownPlatforms.length > 0 ? (
-                    <p className="mt-1 text-sm text-ink-muted">
-                      {vi ? 'Nền tảng' : 'Platform'}{' '}
-                      <span className="font-medium text-ink">{shownPlatforms.map(platformName).join(' + ')}</span>
-                      {mixedPlatforms ? (
-                        <span className="block text-xs">{vi ? 'Đơn gộp từ nhiều sàn' : 'Merged across platforms'}</span>
-                      ) : otherPlatforms.length > 0 ? (
-                        <span className="block text-xs">
-                          {vi
-                            ? `Nhóm gộp thêm đơn ${otherPlatforms.map(platformName).join(', ')} (vận đơn riêng)`
-                            : `Group also has ${otherPlatforms.map(platformName).join(', ')} orders (separate shipment)`}
-                        </span>
-                      ) : null}
-                      {platformOrders.length > 0 ? (
-                        <span className="mt-1 block space-y-0.5 text-xs">
-                          {platformOrders.map((order) => (
-                            <span key={order.id} className="block">
-                              {platformName(order.platform)} · <span className="font-mono text-ink">{displayOrderNumber(order)}</span>
-                            </span>
-                          ))}
-                        </span>
-                      ) : null}
-                    </p>
-                  ) : null}
-                  {selectedDueAt ? (
-                    <p className="mt-1 text-sm text-ink-muted">
-                      {vi ? 'Hạn giao' : 'Deadline'}{' '}
-                      <span className="font-medium tabular-nums text-ink">
-                        {formatDateTime(selectedDueAt)}
-                      </span>
-                    </p>
-                  ) : null}
-                  {selected?.kind === 'shipment' && (selected.shipment.shipperName || selected.shipment.shipperPhone) ? (
-                    <p className="mt-1 text-sm text-ink-muted">
-                      {vi ? 'Tài xế' : 'Driver'}{' '}
-                      <span className="font-medium text-ink">
-                        {selected.shipment.shipperName ?? '—'}
-                        {selected.shipment.shipperPhone ? ` · ${selected.shipment.shipperPhone}` : ''}
-                      </span>
-                    </p>
-                  ) : null}
-              </div>
-
-              <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4">
                 {/* AOFP-358: nặng thật · kích thước thùng · tính phí ship theo.
                     Không hiện số "cân quy đổi" vì dễ hiểu nhầm là sức chứa của thùng. */}
                 {selected?.kind === 'shipment' ? (
@@ -2085,12 +2175,69 @@ export function ShippingPage() {
                           ? ` · ${formatCurrency(selected.shipment.estimatedCostVnd)}`
                           : ''}
                       </p>
+                      {selected.shipment.pickupShift ? (
+                        <p className="text-xs text-ink">
+                          {vi ? 'Ca lấy hàng: ' : 'Pickup shift: '}
+                          <span className="font-semibold">{selected.shipment.pickupShift.title}</span>
+                        </p>
+                      ) : selected.shipment.pickupAt ? (
+                        <p className="text-xs text-ink">
+                          {vi ? 'Giờ hẹn (không theo ca): ' : 'Scheduled (no shift): '}
+                          {new Date(selected.shipment.pickupAt).toLocaleString(vi ? 'vi-VN' : 'en-US')}
+                        </p>
+                      ) : null}
+                      {pickupMissed(selected.shipment, nowMs) ? (
+                        <p role="alert" className="rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-xs font-medium text-danger">
+                          {vi
+                            ? 'Quá ca lấy hàng mà hãng chưa lấy. Bấm "Cập nhật từ hãng" để kiểm tra, rồi đổi ca.'
+                            : 'The shift has passed and the carrier has not picked up. Refresh from carrier, then change the shift.'}
+                        </p>
+                      ) : null}
+                      {selected.shipment.status === 'awaiting_pickup' &&
+                      selected.shipment.pickupShift &&
+                      !hasUnbookedParcels(selected.shipment) &&
+                      !allHandedOver(selected.shipment) ? (
+                        shiftEditId === selected.shipment.id ? (
+                          <div className="space-y-2">
+                            <PickupShiftPicker
+                              key={`${selected.shipment.id}-${shiftRefresh}`}
+                              carrierCode={selected.shipment.carrierCode ?? ''}
+                              vi={vi}
+                              onChange={setRebookShift}
+                            />
+                            <div className="flex gap-2">
+                              <Button
+                                size="sm"
+                                className="text-xs"
+                                disabled={actionBusy || !rebookShift}
+                                onClick={() => void runCarrier('shift')}
+                              >
+                                {vi ? 'Xác nhận đổi ca' : 'Confirm new shift'}
+                              </Button>
+                              <Button size="sm" variant="secondary" className="text-xs" onClick={() => setShiftEditId(null)}>
+                                {vi ? 'Thôi' : 'Keep current'}
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="text-xs"
+                            disabled={actionBusy}
+                            onClick={() => setShiftEditId(selected.shipment.id)}
+                          >
+                            {vi ? 'Đổi ca' : 'Change shift'}
+                          </Button>
+                        )
+                      ) : null}
                       {carrierBookingProblems(selected.shipment, vi).length > 0 ? (
                         // AOFP-325 — lỗi đặt hãng: câu cho người đọc + nút chính sửa địa chỉ rồi tạo lại.
                         <div role="alert" className="space-y-2 rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-xs text-danger">
                           {carrierBookingProblems(selected.shipment, vi).map((line) => (
                             <p key={line} className="font-medium">{line}</p>
                           ))}
+
                           {fixingShipmentId === selected.shipment.id ? (
                             <div className="space-y-2">
                               {addressFields()}
@@ -2190,6 +2337,20 @@ export function ShippingPage() {
                         >
                           {vi ? 'Cập nhật từ hãng' : 'Refresh from carrier'}
                         </Button>
+                        {/* AOFP-771 — cùng điều kiện với nút đặt lại (kiện lỗi hoặc bị hãng huỷ), và ca đã qua. */}
+                        {hasUnbookedParcels(selected.shipment) && shiftExpired(selected.shipment, nowMs) ? (
+                          <div className="w-full space-y-1">
+                            <p className="text-xs font-medium text-ink">
+                              {vi ? 'Ca đã hẹn đã qua. Chọn ca mới rồi tạo lại.' : 'The booked shift has passed. Pick a new one, then rebook.'}
+                            </p>
+                            <PickupShiftPicker
+                              key={`${selected.shipment.id}-${shiftRefresh}`}
+                              carrierCode={selected.shipment.carrierCode ?? ''}
+                              vi={vi}
+                              onChange={setRebookShift}
+                            />
+                          </div>
+                        ) : null}
                         {hasUnbookedParcels(selected.shipment) ? (
                           <Button
                             disabled={actionBusy}
@@ -2487,6 +2648,12 @@ export function ShippingPage() {
                 {expressCarrier ? 'Ahamove' : (chosenCarrier?.name ?? selectedCarrierName ?? '—')}
               </span>
             </div>
+            {modalMode === 'start' && !expressCarrier && pickupShift ? (
+              <div className="flex justify-between gap-3">
+                <span className="text-ink-subtle">{vi ? 'Ca lấy:' : 'Pickup:'}</span>
+                <span className="text-right font-bold text-ink">{pickupShift.title}</span>
+              </div>
+            ) : null}
           </div>
 
           {modalMode === 'fail' ? (

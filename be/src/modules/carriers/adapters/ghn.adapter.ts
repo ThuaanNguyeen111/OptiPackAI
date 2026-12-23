@@ -12,6 +12,7 @@ import {
   CarrierLabel,
   CarrierOrderDetail,
   CarrierParcel,
+  CarrierPickShift,
   CarrierRecipient,
   CarrierService,
   CreateShipmentInput,
@@ -19,6 +20,7 @@ import {
 } from '../carrier.types';
 import { CARRIER_ERROR_CODES, CarrierErrorCode } from '../carriers.errors';
 import { validateParcel } from '../utils/parcel.util';
+import { pickShiftFromSeconds } from '../utils/pick-shift.util';
 
 /**
  * ===================================================================
@@ -79,6 +81,7 @@ interface GhnOrderDetailData {
   status: string;
   converted_weight?: number;
   updated_date?: string;
+  pickup_shift?: { from_time?: string; to_time?: string } | null;
 }
 
 interface GhnCancelItem {
@@ -299,6 +302,31 @@ export class GhnAdapter implements CarrierAdapter {
 
   // --------------------------------------------------------------- private
 
+  /** AOFP-771 — Pick Shift: GET /v2/shift/date (không tham số). */
+  async listPickShifts(): Promise<CarrierPickShift[]> {
+    const rows = await this.request<{ id: number; title: string; from_time: number; to_time: number }[] | null>(
+      'get',
+      '/v2/shift/date',
+      {},
+      { retry: true },
+    );
+    const now = new Date();
+    return (rows ?? []).map((row) => pickShiftFromSeconds(row, now));
+  }
+
+  /**
+   * AOFP-771 — Update Order với `pick_shift`: thử GHN staging 23/12, đơn `ready_to_pick` đổi ca được
+   * và giữ mã. Lệnh ghi nên không tự thử lại.
+   */
+  async updatePickShift(carrierOrderCode: string, pickShiftId: number): Promise<void> {
+    await this.request<unknown>(
+      'post',
+      '/v2/shipping-order/update',
+      { order_code: carrierOrderCode, pick_shift: [pickShiftId] },
+      { retry: false },
+    );
+  }
+
   private async submitOrder(
     path: string,
     input: CreateShipmentInput,
@@ -329,6 +357,7 @@ export class GhnAdapter implements CarrierAdapter {
         cod_amount: input.cod_amount,
         insurance_value: input.insurance_value ?? 0,
         note: input.note ?? '',
+        ...(input.pick_shift_id !== undefined ? { pick_shift: [input.pick_shift_id] } : {}),
         items: input.items.map((item) => ({
           name: item.name,
           code: item.code,
@@ -423,6 +452,9 @@ export class GhnAdapter implements CarrierAdapter {
       carrier_status: data.status,
       converted_weight_g: data.converted_weight ?? null,
       updated_at: data.updated_date ? new Date(data.updated_date) : null,
+      ...(data.pickup_shift?.from_time && data.pickup_shift.to_time
+        ? { pickup_shift: { from: new Date(data.pickup_shift.from_time), to: new Date(data.pickup_shift.to_time) } }
+        : {}),
     };
   }
 

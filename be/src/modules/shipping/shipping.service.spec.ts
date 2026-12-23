@@ -390,6 +390,7 @@ describe('ShippingService', () => {
         defaultCarrierCode: null,
         defaultServiceCode: null,
         sender: { name: null, phone: null, address: null },
+        expressWarnMinutes: 60,
       });
     });
 

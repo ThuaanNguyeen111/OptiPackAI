@@ -9,12 +9,14 @@ import {
   CarrierLabel,
   CarrierOrderDetail,
   CarrierParcel,
+  CarrierPickShift,
   CarrierService,
   CreateShipmentInput,
   CreateShipmentResult,
 } from '../carrier.types';
 import { CARRIER_ERROR_CODES } from '../carriers.errors';
 import { chargeableWeightG, validateParcel } from '../utils/parcel.util';
+import { vnStartOfDay } from '../utils/pick-shift.util';
 
 /**
  * ===================================================================
@@ -40,6 +42,7 @@ const DELIVERY_DAYS = 2;
 export class MockCarrierAdapter implements CarrierAdapter {
   readonly code = CarrierCode.MOCK;
   private readonly cancelled = new Set<string>();
+  private readonly movedShifts = new Map<string, { from: Date; to: Date }>();
 
   calculateFee(input: CalculateFeeInput): Promise<CarrierFeeBreakdown> {
     return this.defer(() => {
@@ -65,8 +68,15 @@ export class MockCarrierAdapter implements CarrierAdapter {
     return Promise.resolve({ carrier_order_code: carrierOrderCode, cancelled: true, message: null });
   }
 
+  async updatePickShift(carrierOrderCode: string, pickShiftId: number): Promise<void> {
+    const shift = (await this.listPickShifts()).find((row) => row.id === pickShiftId);
+    if (shift) this.movedShifts.set(carrierOrderCode, { from: shift.from, to: shift.to });
+  }
+
   getShipmentDetail(carrierOrderCode: string): Promise<CarrierOrderDetail> {
+    const moved = this.movedShifts.get(carrierOrderCode);
     return Promise.resolve({
+      ...(moved ? { pickup_shift: moved } : {}),
       carrier_order_code: carrierOrderCode,
       client_order_code: null,
       carrier_status: this.cancelled.has(carrierOrderCode) ? 'cancel' : 'ready_to_pick',
@@ -77,6 +87,31 @@ export class MockCarrierAdapter implements CarrierAdapter {
 
   getShipmentDetailByClientCode(): Promise<CarrierOrderDetail | null> {
     return Promise.resolve(null);
+  }
+
+  /**
+   * AOFP-771 — 2 ca giả mỗi ngày (8–12h, 13–18h) cho hôm nay và ngày mai. Mã 1–4 đếm lại từ hôm nay
+   * như GHN: cùng một mã ở hai ngày khác nhau là hai ca khác nhau.
+   */
+  listPickShifts(): Promise<CarrierPickShift[]> {
+    const today = vnStartOfDay(new Date()).getTime();
+    const hour = 60 * 60 * 1000;
+    const shifts: CarrierPickShift[] = [];
+    for (const day of [0, 1]) {
+      const start = today + day * 24 * hour;
+      const vn = new Date(start + 7 * hour);
+      const dd = String(vn.getUTCDate()).padStart(2, '0');
+      const mm = String(vn.getUTCMonth() + 1).padStart(2, '0');
+      for (const [index, [from, to]] of [[8, 12], [13, 18]].entries()) {
+        shifts.push({
+          id: day * 2 + index + 1,
+          title: `Ca lấy ${dd}-${mm} (${String(from)}h - ${String(to)}h)`,
+          from: new Date(start + (from ?? 0) * hour),
+          to: new Date(start + (to ?? 0) * hour),
+        });
+      }
+    }
+    return Promise.resolve(shifts);
   }
 
   createLabel(carrierOrderCodes: string[]): Promise<CarrierLabel> {

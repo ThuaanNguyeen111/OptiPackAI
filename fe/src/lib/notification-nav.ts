@@ -95,7 +95,9 @@ export function resolveNotificationPath(
     type === 'delivery_failed' ||
     type === 'carrier_booking_failed' ||
     type === 'carrier_incident' ||
-    type === 'delivery_overdue'
+    type === 'delivery_overdue' ||
+    type === 'pickup_shift_missed' ||
+    type === 'pickup_unconfirmed'
   ) {
     return '/app/shipping'
   }
