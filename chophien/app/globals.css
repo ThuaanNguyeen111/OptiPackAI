@@ -452,4 +452,3 @@ strong, .summary-line, .checkout-summary-line, .order-cost-line, td, .ticket-lin
 .refund-summary-line strong { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .refund-summary.done strong { color:var(--green); }
 .refund-summary p { margin:6px 0 0; color:var(--ink-2); font-size:13px; line-height:1.55; }
-.return-item-sku { font-size:12px; }

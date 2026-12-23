@@ -122,6 +122,8 @@ export type StorefrontOrder = {
   publicOrderId: number | null
   /** Yêu cầu trả hàng chưa xử lý xong của đơn (null nếu không có). */
   activeReturn?: { id: string; status: string; statusLabel: string } | null
+  /** 23/12/2026 — đã trả hết hàng của đơn (yêu cầu trả đã xong). */
+  fullyReturned?: boolean
   /** 22/10/2026 — ai hủy đơn: khách tự hủy hay người bán hủy (hết hàng...). */
   cancelSource?: 'customer' | 'seller' | null
   cancelReason?: string | null

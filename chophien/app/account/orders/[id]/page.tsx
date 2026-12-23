@@ -93,7 +93,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       .catch(() => setOrderReturns([]))
   }, [orderId, delivered])
   const openReturn = orderReturns.find((item) => OPEN_RETURN_STATUSES.includes(item.status))
-  const canReturn = delivered && !openReturn
+  const canReturn = delivered && !openReturn && !order?.fullyReturned
 
   const subtotal = order?.subtotal ?? order?.items.reduce((sum, item) => sum + item.line_total, 0) ?? 0
   const discount = order?.discountAmount ?? 0

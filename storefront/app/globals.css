@@ -540,4 +540,3 @@ body { font-family:'Be Vietnam Pro', Arial, sans-serif; font-weight:400; letter-
 .refund-summary-line strong { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .refund-summary.done strong { color:#2e6845; }
 .refund-summary p { margin:6px 0 0; color:#5f5a55; font-size:13px; line-height:1.55; }
-.return-item-sku { font-size:12px; }

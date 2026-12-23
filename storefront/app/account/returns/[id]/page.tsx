@@ -90,9 +90,7 @@ export default function ReturnDetailPage({ params }: { params: Promise<{ id: str
                 <div className="order-detail-image">{item.image ? <Image src={item.image} alt={item.name ?? item.sku} fill sizes="88px" /> : null}</div>
                 <div className="order-detail-item-copy">
                   <h3>{item.name ?? item.sku}</h3>
-                  {item.variant && <p>{item.variant} × {item.quantity}</p>}
-                  {item.name && <p className="return-item-sku">{item.sku}</p>}
-                  <p>Lý do: {item.reasonLabel}</p>
+                  <p>{[item.variant ? `${item.variant} × ${String(item.quantity)}` : '', item.name ? item.sku : '', `Lý do: ${item.reasonLabel}`].filter(Boolean).join(' · ')}</p>
                 </div>
                 <strong className="order-detail-item-price">{typeof item.amount === 'number' ? `${item.amount.toLocaleString('en-US')}₫` : `× ${String(item.quantity)}`}</strong>
               </div>)}
