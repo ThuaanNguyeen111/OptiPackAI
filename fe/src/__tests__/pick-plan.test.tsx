@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyPickToLine, formatPickPlan, partialPickMessage, type PickPlanLine } from '../utils/pick-plan'
+import { applyPickToLine, binStockChanges, extraStockWhenShort, formatPickPlan, partialPickMessage, type PickPlanLine } from '../utils/pick-plan'
 import { matchPickScan } from '../utils/pick-scan'
 
 // 21/12/2026 — cần 25, ô lấy hàng KA còn 20, ô dự trữ KR còn 200.
@@ -15,6 +15,7 @@ function line(): PickPlanLine {
       { bin_location_id: 'bin-kr', bin_code: 'KR-D1-P01-T01-1', zone_type: 'reserve', quantity: 5, quantity_on_hand: 200 },
     ],
     pick_plan_shortfall: 0,
+    picked_bins: [],
   }
 }
 
@@ -74,5 +75,50 @@ describe('matchPickScan — quét mã ô trong kế hoạch (21/12/2026)', () =>
     }
     expect(matchPickScan(line, 'kr-d1-p01-t01-1')).toEqual({ kind: 'other_bin', code: 'KR-D1-P01-T01-1', binLocationId: 'b-res', quantityOnHand: 40 })
     expect(matchPickScan(line, 'KA-D1-P01-T01-1')?.kind).toBe('bin')
+  })
+})
+
+describe('tồn ô trước / sau khi lấy (23/12/2026)', () => {
+  // Đơn cần 1, ô có 30, khu lưu trữ 480 (đúng trường hợp Thuận chụp).
+  const enough: PickPlanLine = {
+    ...line(),
+    other_bins: [{ bin_location_id: 'luu-tru', bin_code: 'LUU-TRU', zone_type: 'reserve', quantity_on_hand: 480, oldest_lot: null }],
+    pick_plan: [{ bin_location_id: 'bin-ka', bin_code: 'KA-D1-P02-T01-1', zone_type: 'pick', quantity: 1, quantity_on_hand: 30 }],
+  }
+
+  it('ô đủ cho đơn → 30 / 29, không hiện khu lưu trữ', () => {
+    expect(binStockChanges(enough)).toEqual([{ key: 'bin-ka', binCode: 'KA-D1-P02-T01-1', before: 30, after: 29 }])
+    expect(extraStockWhenShort(enough)).toBeNull()
+  })
+
+  it('lấy xong vẫn giữ 30 / 29', () => {
+    const { line: done } = applyPickToLine(enough, 'bin-ka', 1, 29)
+    expect(done.pick_plan).toEqual([])
+    expect(binStockChanges(done)).toEqual([{ key: 'bin-ka', binCode: 'KA-D1-P02-T01-1', before: 30, after: 29 }])
+    expect(extraStockWhenShort(done)).toBeNull()
+  })
+
+  it('ô không đủ → hiện số còn trong khu lưu trữ', () => {
+    expect(binStockChanges(line())).toEqual([{ key: 'bin-ka', binCode: 'KA-D1-P02-T01-1', before: 20, after: 0 }])
+    expect(extraStockWhenShort(line())).toEqual({ storage: 200, others: [] })
+  })
+
+  it('ô không đủ mà khu lưu trữ hết → hiện 0', () => {
+    const empty = { ...line(), other_bins: [], pick_plan: line().pick_plan.slice(0, 1), pick_plan_shortfall: 5 }
+    expect(extraStockWhenShort(empty)).toEqual({ storage: 0, others: [] })
+  })
+
+  it('lấy hết ô rồi sang khu dự trữ → mỗi ô một dòng, không lặp số khu dự trữ', () => {
+    const { line: next } = applyPickToLine(line(), 'bin-ka', 20, 0)
+    expect(binStockChanges(next)).toEqual([
+      { key: 'bin-ka', binCode: 'KA-D1-P02-T01-1', before: 20, after: 0 },
+      { key: 'bin-kr', binCode: 'KR-D1-P01-T01-1', before: 200, after: 195 },
+    ])
+    expect(extraStockWhenShort(next)).toBeNull()
+  })
+
+  it('lấy dở 8 trong 20 → tồn trước vẫn là 20', () => {
+    const { line: next } = applyPickToLine(line(), 'bin-ka', 8, 12)
+    expect(binStockChanges(next)[0]).toMatchObject({ before: 20, after: 0 })
   })
 })

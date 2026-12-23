@@ -1,4 +1,6 @@
 /** Kiểu + hàm đọc nhóm đơn, dùng chung web (fe) và app (mobile-rn). Dời từ fe/src/types/order-groups.ts + api/order-groups.api.ts. */
+import { pickProductLines, type ProductLine } from './parse'
+
 /** Khớp `OrderGroupResponse` camelCase từ BE `order-groups.controller.ts`. */
 
 export const GROUP_FULFILLMENT_STATUSES = [
@@ -160,6 +162,8 @@ export type OrderGroup = {
   assignedPackerName: string | null
   /** Tên người nhận khác nhau của các đơn còn hiệu lực. */
   recipientNames: string[]
+  /** 23/12/2026 — sản phẩm của các đơn còn hiệu lực; BE cũ không trả. */
+  products?: ProductLine[]
   recipientNamesDiffer: boolean
   /**
    * BE: đơn còn hiệu lực ≥ 2 hoặc tên người nhận khác nhau.
@@ -564,6 +568,7 @@ export function mapOrderGroup(raw: unknown): OrderGroup | null {
     assignedPackerName:
       pickString(row.assignedPackerName, row.assigned_packer_name) || null,
     recipientNames: pickStringList(row.recipientNames ?? row.recipient_names),
+    products: pickProductLines(row.products),
     recipientNamesDiffer:
       row.recipientNamesDiffer === true || row.recipient_names_differ === true,
     packScanRequired:

@@ -70,7 +70,7 @@ function build(options: {
     orderModel as never,
     shipmentModel as never,
     integration as never,
-    { [MarketplacePlatform.AURELLE]: { updateOrderStatus, updateReturnStatus } } as never,
+    { [MarketplacePlatform.AURELLE]: { updateOrderStatus, updateReturnStatus }, [MarketplacePlatform.CHOPHIEN]: { updateOrderStatus, updateReturnStatus } } as never,
     returnModel as never,
     (options.notify ? { notify: options.notify } : undefined) as never,
     (options.demoGroup === undefined ? undefined : { exists: jest.fn().mockResolvedValue(options.demoGroup ? { _id: 'g' } : null) }) as never,
@@ -142,6 +142,24 @@ describe('MarketplaceWritebackService.processPending', () => {
     const set = outboxUpdate.mock.calls[0]?.[1].$set ?? {};
     expect(set).toMatchObject({ attempts: 2, state: 'pending', last_error: '502' });
     expect((set.next_attempt_at as Date).getTime()).toBe(now.getTime() + backoffMs(2));
+  });
+
+  it.each(['aurelle', 'chophien'])('23/12/2026 — 2 back end chung DB, %s: máy này lỗi sau khi máy kia đã gửi xong → không đổi "đã gửi" về "chờ", không báo Admin', async (platform) => {
+    const notify = jest.fn();
+    const { service, outboxUpdate } = build({
+      rows: [makeRow({ attempts: MAX_WRITEBACK_ATTEMPTS - 1 })],
+      orders: [{ platform, platform_order_id: '820000048', shop_id: 's1' }],
+      updateOrderStatus: jest.fn<Promise<void>, [string, Record<string, unknown>]>().mockRejectedValue(new Error('ECONNREFUSED')),
+      notify,
+    });
+    // DB: dòng đã là `sent` nên điều kiện state = pending không khớp dòng nào.
+    outboxUpdate.mockResolvedValue({ matchedCount: 0 });
+
+    const result = await service.processPending();
+
+    expect(outboxUpdate.mock.calls.map((call) => call[0].state)).toEqual(['pending']);
+    expect(result).toMatchObject({ skipped: 1, failed: 0, retrying: 0 });
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it('quá số lần thử thì đánh dấu failed', async () => {

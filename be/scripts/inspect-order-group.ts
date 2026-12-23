@@ -30,6 +30,15 @@ async function main(): Promise<void> {
   const plans = await db.collection('packing_plans').find({ order_group_id: id }).project({ status: 1, is_active: 1, assigned_packer_id: 1, created_at: 1 }).sort({ created_at: 1 }).toArray();
   for (const p of plans) console.log(`  - kế hoạch ${String(p._id)} · ${String(p.status)} · còn hiệu lực ${String(p.is_active)} · người đóng ${String(p.assigned_packer_id ?? '-')}`);
   if (plans.length === 0) console.log('  - CHƯA có kế hoạch đóng gói');
+  // 23/12/2026 — các lần báo trạng thái lên website (AURELLE / Chợ Phiên): dòng nào gửi rồi, dòng nào còn chờ, lỗi gì.
+  const pushes = await db.collection('marketplace_status_outbox').find({ order_group_id: id }).sort({ event_time: 1 }).toArray();
+  const at = (value: unknown): string => (value instanceof Date ? value.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '-');
+  for (const p of pushes) console.log(`  - báo website "${String(p.status)}" · ${String(p.state)} · lúc ${at(p.event_time)} · gửi ${at(p.sent_at)} · lỗi ${String(p.attempts)} lần · thử lại ${at(p.next_attempt_at)} · ${String(p.last_error ?? 'không có lỗi')}`);
+  if (pushes.length === 0) console.log('  - CHƯA có dòng báo website nào');
+  const waiting = await db.collection('marketplace_status_outbox').find({ state: 'pending' }).sort({ event_time: 1 }).project({ event_time: 1 }).toArray();
+  console.log(`  toàn hệ thống: ${String(waiting.length)} dòng báo website đang chờ, cũ nhất lúc ${at(waiting.at(0)?.event_time as unknown)}`);
+  const lastSent = await db.collection('marketplace_status_outbox').find({ state: 'sent' }).sort({ sent_at: -1 }).limit(1).toArray();
+  console.log(`  lần gửi website thành công gần nhất: ${at(lastSent.at(0)?.sent_at as unknown)} · bây giờ: ${at(new Date())}`);
   const newer = await db.collection('order_groups').countDocuments({ created_at: { $gt: g.created_at } });
   console.log(`  số nhóm tạo SAU nhóm này: ${String(newer)} (trang Đóng gói chỉ tải 100 nhóm mới nhất → ${newer >= 100 ? 'NHÓM NÀY BỊ CẮT KHỎI DANH SÁCH' : 'nằm trong danh sách'})`);
   await conn.close();

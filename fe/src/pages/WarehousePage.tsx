@@ -103,7 +103,7 @@ import { displayRef } from '../utils/displayRef'
 import { formatDimsCm, formatKg } from '../utils/units'
 import { newClientEventId } from '../utils/client-event-id'
 import { createPickEventIds, matchPickScan, pickScanLabel } from '../utils/pick-scan'
-import { applyPickToLine, formatPickPlan, partialPickMessage, type MovedToBin } from '../utils/pick-plan'
+import { applyPickToLine, binStockChanges, extraStockWhenShort, formatPickPlan, partialPickMessage, type MovedToBin, type PickPlanLine } from '../utils/pick-plan'
 import { setVisibleInterval } from '../utils/visible-interval'
 import { listenGroupEvents } from '../lib/group-events'
 import { platformName } from '../lib/platforms'
@@ -146,6 +146,8 @@ type PickLine = {
   /** 21/12/2026 — số còn phải lấy chia theo ô (khu lấy hàng trước, rồi dự trữ). */
   pick_plan: WarehousePickingListItem['pick_plan']
   pick_plan_shortfall: number
+  /** 23/12/2026 — ô đã lấy: tồn trước / sau. */
+  picked_bins: WarehousePickingListItem['picked_bins']
   qtyPicked: number
   remainingStock: number | null
   /** AOFP-563 — khách đã đồng ý thiếu; Hoàn tất được khi qtyPicked >= quantity − số này. */
@@ -173,6 +175,37 @@ function formatLocationLabel(binCode: string, zoneCode: string): string {
   const bin = isBinAssigned(binCode) ? binCode.trim() : UNASSIGNED_BIN
   if (zoneCode.trim()) return `${bin} · ${zoneCode.trim()}`
   return bin
+}
+
+/** 23/12/2026 — tồn ô trước / sau khi lấy; ô không đủ cho đơn mới hiện thêm số còn trong Khu lưu trữ. */
+function BinStockLines({ line, vi, className }: { line: PickPlanLine; vi: boolean; className?: string }) {
+  const changes = binStockChanges(line)
+  const extra = extraStockWhenShort(line)
+  if (changes.length === 0 && !extra) return null
+  return (
+    <div className={cn('space-y-0.5 text-xs text-ink', className)}>
+      {changes.map((row) => (
+        <p key={row.key} className="tabular-nums">
+          {changes.length > 1 ? <span className="text-ink-muted">{row.binCode} · </span> : null}
+          {vi ? 'Tồn ô trước khi lấy: ' : 'Bin stock before: '}
+          <span className="font-semibold">{row.before}</span>
+          {vi ? ' · sau khi lấy: ' : ' · after: '}
+          <span className="font-semibold">{row.after}</span>
+        </p>
+      ))}
+      {extra ? (
+        <p className="font-medium text-warning tabular-nums">
+          {[
+            vi ? 'Ô không đủ' : 'Not enough in this bin',
+            extra.storage === null ? '' : vi ? `Khu lưu trữ còn ${String(extra.storage)}` : `Storage has ${String(extra.storage)}`,
+            ...extra.others.map((bin) => (vi ? `ô ${bin.binCode} còn ${String(bin.quantity)}` : `bin ${bin.binCode} has ${String(bin.quantity)}`)),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+      ) : null}
+    </div>
+  )
 }
 
 function LocationBadge({
@@ -388,6 +421,7 @@ function mergeLines(
       pick_plan: Array.isArray(enriched.pick_plan) ? enriched.pick_plan : [],
       pick_plan_shortfall:
         typeof enriched.pick_plan_shortfall === 'number' ? enriched.pick_plan_shortfall : 0,
+      picked_bins: Array.isArray(enriched.picked_bins) ? enriched.picked_bins : [],
       // AOFP-327 — tiến độ theo server (đổi máy / tab mới / sau «Lấy lại» vẫn đúng); sessionStorage chỉ là đường lùi BE cũ.
       qtyPicked: typeof item.picked_quantity === 'number' ? item.picked_quantity : (saved?.qtyPicked ?? 0),
       remainingStock: saved?.remainingStock ?? null,
@@ -653,6 +687,7 @@ function mergeServerPickList(
         oldest_lot: w.oldest_lot ?? null,
         pick_plan: w.pick_plan,
         pick_plan_shortfall: typeof w.pick_plan_shortfall === 'number' ? w.pick_plan_shortfall : 0,
+        picked_bins: Array.isArray(w.picked_bins) ? w.picked_bins : [],
       })
     }
   }
@@ -2754,6 +2789,7 @@ export function WarehousePage() {
                                 binCode={activeLine.bin_code}
                                 zoneCode={activeLine.zone_code}
                               />
+                              <BinStockLines line={activeLine} vi={vi} className="mt-1.5 text-sm" />
                               {activeLine.pick_plan.length > 1 || activeLine.pick_plan_shortfall > 0 ? (
                                 <p className="mt-1 text-xs text-ink">
                                   <span className="font-medium">{vi ? 'Lấy lần lượt: ' : 'Pick in order: '}</span>
@@ -2787,7 +2823,7 @@ export function WarehousePage() {
                               {formatDimsCm(activeLine.length_cm, activeLine.width_cm, activeLine.height_cm)}
                 {' · '}
                               {formatKg(activeLine.weight_kg)}
-                              {activeLine.remainingStock != null
+                              {activeLine.remainingStock != null && binStockChanges(activeLine).length === 0
                                 ? ` · ${vi ? 'Tồn kệ còn' : 'Bin left'} ${activeLine.remainingStock}`
                                 : ''}
                               {activeLine.short_allowed_quantity > 0
@@ -3101,6 +3137,7 @@ export function WarehousePage() {
                                     zoneCode={line.zone_code}
                                   />
                                 </div>
+                                <BinStockLines line={line} vi={vi} className="mt-1" />
                                 {line.oldest_lot ? (
                                   <p className="mt-0.5 truncate text-xs text-ink-muted">
                                     {formatLotReceived(
@@ -3116,14 +3153,6 @@ export function WarehousePage() {
                                   counts={trayCounts}
                                   onOpen={() => openTrayEditor(line)}
                                 />
-                                {line.other_bins.length > 0 ? (
-                                  <p className="mt-0.5 truncate text-xs text-ink-muted">
-                                    {vi ? 'Ô khác' : 'Also at'}{' '}
-                                    {line.other_bins
-                                      .map((bin) => `${bin.bin_code} (${bin.quantity_on_hand})`)
-                                      .join(', ')}
-                                  </p>
-                                ) : null}
               </div>
                               <span className="shrink-0 font-mono text-xs font-bold text-ink">
                                 {line.qtyPicked}/{line.quantity}
