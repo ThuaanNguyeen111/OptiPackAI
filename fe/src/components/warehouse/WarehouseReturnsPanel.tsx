@@ -26,6 +26,7 @@ import {
 import { listSingleUseMaterialCodes } from '../../api/packaging-catalog.api'
 import { listShipments, receiveReturnedShipment } from '../../api/shipments.api'
 import { GroupSealPhotos } from './GroupSealPhotos'
+import { RefundSummary } from '../returns/RefundSummary'
 import type { Shipment } from '../../types/shipments'
 import { getPackingPlan } from '../../api/packing-plan.api'
 import { listSkuBinAssignments, listWarehouseBinLocations, listWarehouseZones } from '../../api/warehouse.api'
@@ -482,6 +483,7 @@ export function WarehouseReturnsPanel({
                   <span className="font-mono">{displayRef(selected.orderGroupCode)}</span>
                 </p>
               </div>
+              <RefundSummary slip={selected} vi={vi} className="max-w-md" />
               <GroupSealPhotos groupId={selected.orderGroupId} vi={vi} />
               {mode === 'awaiting_receipt' ? (
                 <div className="space-y-3">
@@ -657,7 +659,8 @@ function InspectForm({
               className="grid gap-x-6 gap-y-3 py-4 lg:grid-cols-[minmax(0,15rem)_minmax(0,16rem)_minmax(0,1fr)]"
             >
               <div className="min-w-0">
-                <p className="font-mono text-sm font-semibold break-all text-ink">{line.sellerSku}</p>
+                {item?.name ? <p className="text-sm font-semibold text-ink">{item.name}{item.variation ? <span className="font-normal text-ink-muted"> · {item.variation}</span> : null}</p> : null}
+                <p className={cn('font-mono text-sm break-all', item?.name ? 'mt-0.5 text-ink-muted' : 'font-semibold text-ink')}>{line.sellerSku}</p>
                 <p className="mt-1 text-sm text-ink-muted">
                   <span className="font-medium tabular-nums text-ink">× {line.quantity}</span>
                   {item?.reasonLabel ? ` · ${item.reasonLabel}` : ''}

@@ -444,3 +444,12 @@ strong, .summary-line, .checkout-summary-line, .order-cost-line, td, .ticket-lin
 .orders-search input { width: 100%; padding: 12px 14px; color: var(--ink); border: 2px solid var(--ink); background: var(--sheet); outline: 0; font-size: 15px; }
 .orders-search input:focus { outline: 2px solid var(--red); outline-offset: 2px; }
 .orders-search-clear { padding: 0; color: var(--red); border: 0; background: none; text-decoration: underline; font-size: inherit; }
+
+/* 23/12/2026 — tiền hoàn của yêu cầu trả hàng */
+.refund-summary { padding:16px 18px; margin:18px 0; border:1px solid var(--line); background:var(--yellow); }
+.refund-summary.done { border-color:var(--green); background:#edf6ee; }
+.refund-summary-line { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 18px; font-size:14px; }
+.refund-summary-line strong { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.refund-summary.done strong { color:var(--green); }
+.refund-summary p { margin:6px 0 0; color:var(--ink-2); font-size:13px; line-height:1.55; }
+.return-item-sku { font-size:12px; }

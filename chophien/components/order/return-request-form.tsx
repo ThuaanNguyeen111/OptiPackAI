@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { createReturn } from '@optipack/storefront-core/api-client'
 import { RETURN_REASON_OPTIONS } from '@optipack/storefront-core/order-labels'
+import { RefundSummary } from './refund-summary'
 import type { StorefrontOrderItem, StorefrontReturn } from '@optipack/storefront-core/types'
 
 type Props = {
@@ -17,13 +18,15 @@ type Props = {
  * số đã nhận: bỏ phần người bán báo giao thiếu (`short_quantity`), khách chưa nhận phần đó.
  */
 function groupBySku(items: StorefrontOrderItem[]) {
-  const map = new Map<string, { sku: string; name: string; variant: string; quantity: number }>()
+  const map = new Map<string, { sku: string; name: string; variant: string; quantity: number; amount: number }>()
   for (const item of items) {
     const received = item.quantity - (item.short_quantity ?? 0)
     if (received <= 0) continue
+    // Cùng công thức với cửa hàng: đơn giá thực trả × số trả, không gồm phí vận chuyển.
+    const amount = Math.round((item.line_total / item.quantity) * received)
     const current = map.get(item.sku_snapshot)
-    if (current) current.quantity += received
-    else map.set(item.sku_snapshot, { sku: item.sku_snapshot, name: item.product_name_snapshot, variant: item.variant_snapshot, quantity: received })
+    if (current) { current.quantity += received; current.amount += amount }
+    else map.set(item.sku_snapshot, { sku: item.sku_snapshot, name: item.product_name_snapshot, variant: item.variant_snapshot, quantity: received, amount })
   }
   return [...map.values()]
 }
@@ -60,9 +63,10 @@ export function ReturnRequestForm({ orderId, items, onCreated, onCancel }: Props
     <div className="return-form-lines">
       {lines.map((line) => <div className="return-form-line" key={line.sku} style={{ gridTemplateColumns: '1fr auto', cursor: 'default' }}>
         <span className="return-form-line-copy"><strong>{line.name}</strong><small>{line.variant} · {line.sku}</small></span>
-        <span aria-label={`Số lượng trả của ${line.name}`}>× {line.quantity}</span>
+        <span style={{ textAlign: 'right' }}><strong>{line.amount.toLocaleString('en-US')}₫</strong><br /><small aria-label={`Số lượng trả của ${line.name}`}>× {line.quantity}</small></span>
       </div>)}
     </div>
+    {lines.length > 0 && <RefundSummary amount={lines.reduce((sum, line) => sum + line.amount, 0)} done={false} note="Không gồm phí vận chuyển. Cửa hàng hoàn tiền sau khi nhận và kiểm tra hàng trả." />}
 
     <div className="form-field">
       <label htmlFor="return-reason">Lý do</label>

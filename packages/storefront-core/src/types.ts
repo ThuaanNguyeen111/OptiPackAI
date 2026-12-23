@@ -253,6 +253,11 @@ export type StorefrontReturnItem = {
   quantity: number
   reasonCode: string
   reasonLabel: string
+  /** 23/12/2026 — lấy từ đơn gốc; BE cũ không trả. */
+  name?: string | null
+  variant?: string | null
+  image?: string | null
+  amount?: number | null
 }
 
 export type StorefrontReturn = {
@@ -277,6 +282,8 @@ export type StorefrontReturn = {
   decisionNote: string | null
   /** 22/10/2026 — số tiền hoàn khi yêu cầu hoàn tất (null = chưa hoàn tất). */
   refundAmount?: number | null
+  /** 23/12/2026 — số tiền dự kiến hoàn khi yêu cầu đang xử lý (không gồm phí vận chuyển). */
+  expectedRefundAmount?: number | null
   refundedAt?: string | null
   createdAt: string
   updatedAt: string
