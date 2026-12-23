@@ -5,7 +5,7 @@ import { AppException } from '../../common/exceptions/app-exception';
 import { mapWithConcurrency } from '../../common/utils/concurrency.util';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-plan.schema';
-import { parcelsOfPlan } from '../packing/utils/parcels.util';
+import { itemsInParcels, parcelsOfPlan } from '../packing/utils/parcels.util';
 import {
   CreateCarrierDto,
   UpdateCarrierDto,
@@ -354,6 +354,19 @@ export class ShippingService {
       actualG: p.actualWeightKg !== null ? kgToGCeil(p.actualWeightKg) : p.estimatedWeightG,
       outer: p.outerMm,
     }));
+  }
+
+  /** Hàng thật trong các kiện của nhóm (kiện hoàn về kho). null = không đọc được từ kế hoạch đóng gói. */
+  async itemsOfParcels(groupId: string, parcelNos: readonly number[]): Promise<{ sku: string; quantity: number }[] | null> {
+    const plan = await this.planModel
+      .findOne({
+        order_group_id: new Types.ObjectId(groupId),
+        is_active: true,
+        status: { $in: ['approved', 'packing', 'packed'] },
+      })
+      .select('parcels.parcel_no parcels.placements')
+      .lean();
+    return plan ? itemsInParcels(plan, parcelNos) : null;
   }
 
   /**

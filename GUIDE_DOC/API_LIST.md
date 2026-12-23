@@ -992,6 +992,13 @@ Mỗi lần nhập hàng tạo **lô** có **ngày nhập kho** (`received_at`).
 - **Lịch sử** (`activity_logs`, loại `orders`): `order_group.split`, `order_group.merged`, `order_group.recipient_names_differ`.
 - So tên không phân biệt hoa thường, dấu, khoảng trắng; tên có `*` (sàn che) không đem so.
 
+## 49. 🔄 23/12/2026 — Giao thất bại, kiện mất, trả hàng đơn gộp (đổi hành vi, không đổi route)
+
+- **Kiện mất / hỏng (`lost`, `damage`, `scrap`, `exception`):** vận đơn nhiều kiện không còn thành `delivered` khi các kiện còn lại giao xong. Trạng thái giữ nguyên, `carrierIncident` có giá trị. Đơn khác trong nhóm mà kiện của nó đã giao thì website vẫn nhận `delivered` cho đơn đó.
+- **`POST /shipments/:id/receive-return`:** phiếu hoàn (`failed_delivery`) chỉ gồm món nằm trong các kiện đang hoàn, theo kế hoạch đóng gói. Kế hoạch thiếu dữ liệu → số đặt của đơn như trước.
+- **Yêu cầu trả hàng từ website:** xét đã giao theo từng đơn. Nhóm còn `shipped` vì kiện của đơn khác thì đơn đã giao xong vẫn tạo được phiếu; nhóm không đổi trạng thái cho tới khi vận đơn xong.
+- **`platform` của phiếu trả:** với yêu cầu từ website là sàn của đơn khách gửi, không phải sàn của nhóm. Nhóm gộp AURELLE + Chợ Phiên có thể có phiếu của cả hai sàn.
+
 ## 48. 🆕 23/12/2026 — Lịch bàn giao, bàn giao theo kiện, ngưỡng hỏa tốc (AOFP-771, đợt 2)
 
 | Method | Route | Role | Nội dung |

@@ -4,6 +4,7 @@ import {
   SIMULATABLE_GHN_STATUSES,
   aggregateCarrierStatus,
   canCarrierMove,
+  carrierStatusOfOrder,
   mapGhnFailureReason,
   mapGhnStatus,
 } from './carrier-status.util';
@@ -47,6 +48,29 @@ describe('carrier-status.util', () => {
       expect(aggregateCarrierStatus(['cancel', 'cancel'])).toBe(ShipmentStatus.CANCELLED);
       expect(aggregateCarrierStatus([null, 'picked'])).toBe(ShipmentStatus.AWAITING_PICKUP);
       expect(aggregateCarrierStatus([])).toBeNull();
+    });
+
+    it('một kiện mất / hỏng thì kiện kia giao xong cũng KHÔNG thành "đã giao" (đơn không bị ghi đã thu tiền)', () => {
+      for (const incident of ['lost', 'damage', 'scrap', 'exception']) {
+        expect(aggregateCarrierStatus([incident, 'delivered'])).toBeNull();
+        expect(aggregateCarrierStatus(['delivered', incident])).toBeNull();
+        expect(aggregateCarrierStatus([incident, 'cancel'])).toBeNull();
+      }
+      // Kiện còn chạy / đang hoàn vẫn quyết định trạng thái như cũ.
+      expect(aggregateCarrierStatus(['lost', 'transporting'])).toBe(ShipmentStatus.IN_TRANSIT);
+      expect(aggregateCarrierStatus(['lost', 'returning'])).toBe(ShipmentStatus.RETURNING_TO_WAREHOUSE);
+    });
+
+    it('đơn gộp: kiện của đơn B mất không ảnh hưởng đơn A đã giao; đơn 2 kiện mất 1 thì chưa giao', () => {
+      const parcels = [
+        { order_id: 'A', carrier_status: 'delivered' },
+        { order_id: 'B', carrier_status: 'lost' },
+        { order_id: 'C', carrier_status: 'delivered' },
+        { order_id: 'C', carrier_status: 'lost' },
+      ];
+      expect(carrierStatusOfOrder(parcels, 'A')).toBe(ShipmentStatus.DELIVERED);
+      expect(carrierStatusOfOrder(parcels, 'B')).toBeNull();
+      expect(carrierStatusOfOrder(parcels, 'C')).toBeNull();
     });
   });
 

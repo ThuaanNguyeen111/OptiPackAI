@@ -644,13 +644,17 @@ export class ShipmentsService {
     const returnedOrderIds = [...new Map(returning.flatMap((p) => carrierParcelOrderIds(p)).map((id) => [String(id), id])).values()];
     const perOrder = returnedOrderIds.length > 0;
     const partlyDelivered = perOrder && parcels.some((p) => mapGhnStatus(p.carrier_status ?? '') === ShipmentStatus.DELIVERED);
+    // Phiếu hoàn ghi đúng món nằm trong kiện về (đơn giao thiếu, hoặc đơn 2 kiện chỉ 1 kiện về).
+    const returnedItems = perOrder
+      ? await this.shippingService.itemsOfParcels(shipment.order_group_id.toString(), returning.map((p) => p.parcel_no))
+      : null;
     const at = new Date();
     return this.applyTransition(shipment, expectedVersion, [
       { to: ShipmentStatus.RETURNED_TO_WAREHOUSE, eventType: ShipmentEventType.RETURN_RECEIVED, actor, note, skipWriteback: perOrder },
     ], { returned_at: at }, { target: partlyDelivered ? GroupFulfillmentStatus.DELIVERED : GroupFulfillmentStatus.RETURNED, expectedVersion: groupExpectedVersion }, false,
     // G3 — kiện về kho -> tự tạo phiếu hoàn (trạng thái "received") để kho kiểm hàng, nhập lại tồn.
     async (session, updated) => {
-      await this.returnsService.createFromFailedDelivery(updated.order_group_id.toString(), updated._id.toString(), actor.userId, session, perOrder ? returnedOrderIds : undefined);
+      await this.returnsService.createFromFailedDelivery(updated.order_group_id.toString(), updated._id.toString(), actor.userId, session, perOrder ? returnedOrderIds : undefined, returnedItems);
       for (const orderId of returnedOrderIds) await this.enqueueOrderPush(updated, { orderId, status: 'returned' }, at, note ?? null, session);
     });
   }
