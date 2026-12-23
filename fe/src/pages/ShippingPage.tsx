@@ -54,6 +54,7 @@ import {
   type ShippingServiceQuote,
 } from '../api/shipping.api'
 import { formatApiError } from '../lib/api'
+import type { ProductLine } from '@optipack/ops-core/parse'
 import { dedupeRecipients } from '@optipack/ops-core/shipping-recipients'
 import {
   compactAddress,
@@ -183,6 +184,15 @@ function rowRecipient(row: QueueRow): string {
   if (row.kind === 'packed') return row.group.recipientNames.join(', ')
   const names = (row.shipment.carrierParcels ?? []).flatMap((parcel) => parcel.recipientName?.trim() || [])
   return names.length > 0 ? [...new Set(names)].join(', ') : (row.shipment.recipientName ?? '')
+}
+
+function rowProducts(row: QueueRow): ProductLine[] {
+  return (row.kind === 'packed' ? row.group.products : row.shipment.products) ?? []
+}
+
+/** VD "Áo thun ulzzang (Be / S) × 1". */
+function productText(line: ProductLine): string {
+  return `${line.name}${line.variation ? ` (${line.variation})` : ''} × ${String(line.quantity)}`
 }
 
 function rowDestination(row: QueueRow, vi: boolean): string {
@@ -1143,8 +1153,20 @@ export function ShippingPage() {
     ...(addrPhone.trim() ? { phone: addrPhone.trim() } : {}),
   })
 
-  const focusShipment = (next: Shipment) => {
-    const groupCode = next.orderGroupCode ?? packedGroups.find((row) => row.id === next.orderGroupId)?.groupCode
+  const focusShipment = (response: Shipment) => {
+    const packedGroup = packedGroups.find((row) => row.id === response.orderGroupId)
+    const known = shipments.find((row) => row.id === response.id)
+    // API của các thao tác (tạo, giao, mô phỏng…) không trả người nhận / sản phẩm: giữ số đã có để dòng không bị trống.
+    const next: Shipment = {
+      ...response,
+      recipientName: response.recipientName ?? known?.recipientName ?? packedGroup?.recipientNames.join(', ') ?? null,
+      recipientAddress: response.recipientAddress ?? known?.recipientAddress ?? null,
+      products: response.products?.length ? response.products : (known?.products ?? packedGroup?.products),
+      platforms: response.platforms?.length
+        ? response.platforms
+        : (known?.platforms ?? (packedGroup ? rowPlatforms({ key: '', kind: 'packed', group: packedGroup }) : [])),
+    }
+    const groupCode = next.orderGroupCode ?? packedGroup?.groupCode
     const shownTab = tabOfShipmentStatus(next.status)
     const nextTab = TABS.some((item) => item.id === shownTab) ? shownTab : tab
     // Ghi trạng thái mới vào danh sách ngay: chưa có thì tab mới không thấy dòng này và tự chọn dòng đầu.
@@ -1779,6 +1801,20 @@ export function ShippingPage() {
                                     {rowPlatforms(row).map(platformName).join(' + ')}
                                   </span>
                                 ) : null}
+                                {rowProducts(row).slice(0, 1).map((line) => (
+                                  <span
+                                    key="product"
+                                    className="mt-0.5 block max-w-[14rem] truncate text-xs font-medium text-ink 2xl:max-w-[20rem]"
+                                    title={rowProducts(row).map(productText).join('\n')}
+                                  >
+                                    {productText(line)}
+                                  </span>
+                                ))}
+                                {rowProducts(row).length > 1 ? (
+                                  <span className="block text-xs text-ink-subtle">
+                                    {vi ? `+${String(rowProducts(row).length - 1)} sản phẩm khác` : `+${String(rowProducts(row).length - 1)} more`}
+                                  </span>
+                                ) : null}
                               </TableCell>
                               <TableCell className="py-3 px-3.5 whitespace-nowrap tabular-nums font-medium text-ink">
                                 {groupId in packRecByGroupId
@@ -1962,6 +1998,22 @@ export function ShippingPage() {
               </div>
 
               <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4">
+                {selected && rowProducts(selected).length > 0 ? (
+                  <div className="border-t border-line pt-4">
+                    <p className="text-sm font-semibold text-ink">{vi ? 'Sản phẩm' : 'Products'}</p>
+                    <ul className="mt-1 max-h-36 space-y-1 overflow-y-auto pr-1 text-sm">
+                      {rowProducts(selected).map((line) => (
+                        <li key={`${line.name}|${line.variation ?? ''}`} className="flex items-start justify-between gap-3">
+                          <span className="min-w-0 text-ink">
+                            {line.name}
+                            {line.variation ? <span className="block text-xs text-ink-muted">{line.variation}</span> : null}
+                          </span>
+                          <span className="shrink-0 font-semibold tabular-nums text-ink">× {line.quantity}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
                 {/* AOFP-358: nặng thật · kích thước thùng · tính phí ship theo.
                     Không hiện số "cân quy đổi" vì dễ hiểu nhầm là sức chứa của thùng. */}
                 {selected?.kind === 'shipment' ? (

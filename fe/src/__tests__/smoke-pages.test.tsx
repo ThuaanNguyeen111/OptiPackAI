@@ -80,7 +80,8 @@ describe('smoke: các màn chính render được', () => {
 
 it('xác nhận giao chuyển đúng vận đơn sang Đã giao mà không tải lại hàng đợi', async () => {
   const shipment = { id: 's1', shipmentCode: 'SHP-1', orderGroupId: 'g1', status: 'out_for_delivery', version: 1 }
-  const listShipments = vi.fn(() => Response.json([shipment]))
+  const people = { recipientName: 'Lan Anh', products: [{ name: 'Túi vải', variation: null, quantity: 3 }] }
+  const listShipments = vi.fn(() => Response.json([{ ...shipment, ...people }]))
   vi.stubGlobal('fetch', vi.fn((input: string) => {
     const path = new URL(input, 'http://localhost').pathname
     if (path.endsWith('/shipments')) return Promise.resolve(listShipments())
@@ -100,6 +101,9 @@ it('xác nhận giao chuyển đúng vận đơn sang Đã giao mà không tải
   fireEvent.click(within(result).getByText('Đóng', { selector: 'button' }))
   expect(screen.getByRole('tab', { name: /Đã giao/ }).getAttribute('aria-selected')).toBe('true')
   expect(listShipments).toHaveBeenCalledTimes(1)
+  // Kết quả thao tác không trả người nhận / sản phẩm: dòng vẫn giữ tên đã có.
+  expect(screen.getAllByText('Lan Anh').length).toBeGreaterThan(0)
+  expect(screen.getAllByText('Túi vải × 3').length).toBeGreaterThan(0)
 })
 
 it('hiện hàng đợi đóng gói khi request tóm tắt còn chờ', async () => {
@@ -116,9 +120,11 @@ it('hiện hàng đợi đóng gói khi request tóm tắt còn chờ', async ()
   expect(summary).toHaveBeenCalledOnce()
 })
 
-it('23/12/2026 — trang Giao hàng hiện tên người nhận ở hàng đợi và ô Giao tới', async () => {
-  const group = { id: 'g1', groupCode: 'NG-SHIP-1', orderCount: 1, fulfillmentStatus: 'packed', recipientNames: ['Thuận Minh'] }
-  const shipment = { id: 's1', shipmentCode: 'SHP-1', orderGroupId: 'g2', status: 'delivered', version: 1, recipientName: 'Lan Anh', recipientAddress: '12 Lê Lợi' }
+it('23/12/2026 — trang Giao hàng hiện tên người nhận và tên sản phẩm ở hàng đợi và ô Giao tới', async () => {
+  const group = { id: 'g1', groupCode: 'NG-SHIP-1', orderCount: 1, fulfillmentStatus: 'packed', recipientNames: ['Thuận Minh'],
+    products: [{ name: 'Áo thun ulzzang', variation: 'Be / S', quantity: 1 }, { name: 'Quần jean', variation: null, quantity: 2 }] }
+  const shipment = { id: 's1', shipmentCode: 'SHP-1', orderGroupId: 'g2', status: 'delivered', version: 1, recipientName: 'Lan Anh', recipientAddress: '12 Lê Lợi',
+    products: [{ name: 'Túi vải', variation: null, quantity: 3 }] }
   vi.stubGlobal('fetch', vi.fn((input: string) => {
     const path = new URL(input, 'http://localhost').pathname
     if (path.endsWith('/shipments')) return Promise.resolve(Response.json([shipment]))
@@ -127,6 +133,10 @@ it('23/12/2026 — trang Giao hàng hiện tên người nhận ở hàng đợi
   }))
   renderPage('/app/shipping', ShippingPage)
   expect((await screen.findAllByText('Thuận Minh')).length).toBeGreaterThan(0)
+  expect(screen.getAllByText('Áo thun ulzzang (Be / S) × 1').length).toBeGreaterThan(0)
+  expect(screen.getByText('+1 sản phẩm khác')).toBeTruthy()
+  expect(screen.getByText('Quần jean')).toBeTruthy()
   fireEvent.mouseDown(await screen.findByRole('tab', { name: /Đã giao\s*1/ }), { button: 0 })
   expect((await screen.findAllByText('Lan Anh')).length).toBeGreaterThan(0)
+  expect(screen.getAllByText('Túi vải × 3').length).toBeGreaterThan(0)
 })

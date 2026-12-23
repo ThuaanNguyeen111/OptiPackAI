@@ -44,6 +44,8 @@ import {
 } from '../orders/enums/order-status.enum';
 import {
   aggregateOrderItems,
+  summarizeOrderProducts,
+  type OrderProductLine,
   type AggregatedOrderItemView,
   RawOrderItemForAggregation,
 } from '../orders/utils/aggregate-order-items.util';
@@ -122,6 +124,8 @@ export interface GroupOrderCounts {
   hasMaskedRecipientName?: boolean;
   /** Lý do gộp (trường trùng giữa các đơn còn hiệu lực); null khi < 2 đơn hiệu lực. */
   consolidation?: ConsolidationReason | null;
+  /** 23/12/2026 — sản phẩm của các đơn còn hiệu lực (trang Giao hàng). */
+  products?: OrderProductLine[];
 }
 
 /** Một đơn trong nhóm — trả kèm chi tiết nhóm đơn. */
@@ -1399,6 +1403,7 @@ export class OrderGroupsService {
       active: number;
       canceled: number;
       names?: (string | null)[];
+      items?: (RawOrderItemForAggregation[] | null)[];
       recipients?: ({ platform?: string; phone?: string; address?: string; city?: string; name?: string } | null)[];
     }>([
       { $match: { consolidated_group_id: { $in: groupIds } } },
@@ -1417,6 +1422,22 @@ export class OrderGroupsService {
           names: {
             $push: {
               $cond: [{ $in: ['$status', notPackableStatuses()] }, null, '$recipient.full_name'],
+            },
+          },
+          // 23/12/2026 — sản phẩm của đơn còn hiệu lực, chỉ các field cần hiện.
+          items: {
+            $push: {
+              $cond: [
+                { $in: ['$status', notPackableStatuses()] },
+                null,
+                {
+                  $map: {
+                    input: { $ifNull: ['$items', []] },
+                    as: 'i',
+                    in: { sku: '$$i.sku', name: '$$i.name', variation: '$$i.variation', quantity: '$$i.quantity', status: '$$i.status' },
+                  },
+                },
+              ],
             },
           },
           // Để giải thích "vì sao gộp" (trường trùng giữa các đơn còn hiệu lực).
@@ -1446,6 +1467,7 @@ export class OrderGroupsService {
         recipientNames: names.names,
         recipientNamesDiffer: names.differ,
         hasMaskedRecipientName: names.hasMasked,
+        products: summarizeOrderProducts((row.items ?? []).flatMap((list) => list ?? [])),
         consolidation: buildConsolidationReason(
           (row.recipients ?? []).filter((r): r is NonNullable<typeof r> => r !== null),
         ),
