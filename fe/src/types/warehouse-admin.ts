@@ -159,6 +159,16 @@ export type WarehousePickingListItem = {
   pick_plan: PickPlanStep[]
   /** 21/12/2026 — phần còn thiếu mà các ô trong kho không đủ. */
   pick_plan_shortfall: number
+  /** 23/12/2026 — ô đã lấy trong lượt này: tồn ô trước và sau khi lấy. Rỗng khi chưa lấy / BE cũ. */
+  picked_bins: PickedBin[]
+}
+
+export type PickedBin = {
+  bin_location_id: string
+  bin_code: string
+  quantity: number
+  stock_before: number
+  stock_after: number
 }
 
 export type PickPlanStep = {
@@ -179,6 +189,8 @@ export type OldestLot = {
 export type OtherBin = {
   bin_location_id: string
   bin_code: string
+  /** 23/12/2026 — BE cũ không trả. */
+  zone_type?: 'pick' | 'reserve'
   quantity_on_hand: number
   oldest_lot: OldestLot | null
 }

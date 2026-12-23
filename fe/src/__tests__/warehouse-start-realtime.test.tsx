@@ -19,7 +19,7 @@ const groupAt = (status: string, version: number) =>
     fulfillmentStatus: status, version, pickRound: 1, warehouseId: WAREHOUSE_ID,
     createdAt: '2026-12-21T07:00:00.000Z', updatedAt: '2026-12-21T07:00:00.000Z',
   })
-const server = vi.hoisted(() => ({ status: 'awaiting_packaging', version: 1, onGroup: null as null | ((id: string) => void) }))
+const server = vi.hoisted(() => ({ status: 'awaiting_packaging', version: 1, onGroup: null as null | ((id: string) => void), plan: [] as unknown[] }))
 
 vi.mock('../lib/group-events', () => ({
   listenGroupEvents: (cb: (id: string) => void) => {
@@ -46,7 +46,9 @@ vi.mock('../api/warehouse.api', async (importOriginal) => ({
   listWarehouses: () => Promise.resolve([{ id: WAREHOUSE_ID, warehouseCode: 'WH1', warehouseName: 'Kho 1', address: '', isActive: true }]),
   getWarehousePickingList: () => Promise.resolve([{
     sku: 'QUAN-1', quantity: 2, picked_quantity: 0, bin_code: 'A-01', bin_location_id: 'cccccccccccccccccccccccc',
-    zone_code: 'A', other_bins: [], oldest_lot: null, order_allocations: [], pick_plan: [], pick_plan_shortfall: 0,
+    zone_code: 'A', oldest_lot: null, order_allocations: [], pick_plan_shortfall: 0, picked_bins: [],
+    other_bins: [{ bin_location_id: 'dddddddddddddddddddddddd', bin_code: 'LUU-TRU', zone_type: 'reserve', quantity_on_hand: 480, oldest_lot: null }],
+    pick_plan: server.plan,
   }]),
 }))
 vi.mock('../api/history.api', async (importOriginal) => ({
@@ -55,6 +57,7 @@ vi.mock('../api/history.api', async (importOriginal) => ({
 }))
 
 beforeEach(() => {
+  server.plan = []
   server.status = 'awaiting_packaging'
   server.version = 1
   writeSession({ accessToken: 'test', refreshToken: 'test', role: UserRole.ADMIN, mustChangePassword: false })
@@ -115,3 +118,24 @@ it('luồng tin đẩy rớt: nhóm chờ bắt đầu vẫn tự cập nhật n
   await waitFor(() => expect(screen.queryByRole('button', { name: /Bắt đầu lấy hàng/ })).toBeNull(), { timeout: 7000 })
   expect((document.getElementById('barcode-input') as HTMLInputElement | null)?.disabled).toBe(false)
 }, 12_000)
+
+const step = (id: string, code: string, zone: string, quantity: number, onHand: number) => ({
+  bin_location_id: id.repeat(24), bin_code: code, zone_type: zone, quantity, quantity_on_hand: onHand,
+})
+
+it('23/12/2026 — ô đủ cho đơn: hiện tồn trước 30 / sau 28, không hiện khu lưu trữ', async () => {
+  server.status = 'picking'
+  server.plan = [step('c', 'A-01', 'pick', 2, 30)]
+  renderPage()
+  await waitFor(() => expect(document.body.textContent).toContain('Tồn ô trước khi lấy: 30 · sau khi lấy: 28'))
+  expect(document.body.textContent).not.toContain('Khu lưu trữ còn')
+  expect(document.body.textContent).not.toContain('LUU-TRU')
+})
+
+it('23/12/2026 — ô không đủ cho đơn: hiện thêm số còn trong khu lưu trữ', async () => {
+  server.status = 'picking'
+  server.plan = [step('c', 'A-01', 'pick', 1, 1), step('d', 'LUU-TRU', 'reserve', 1, 480)]
+  renderPage()
+  await waitFor(() => expect(document.body.textContent).toContain('Tồn ô trước khi lấy: 1 · sau khi lấy: 0'))
+  expect(document.body.textContent).toContain('Khu lưu trữ còn 480')
+})

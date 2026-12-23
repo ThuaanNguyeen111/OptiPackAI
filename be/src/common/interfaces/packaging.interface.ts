@@ -65,6 +65,18 @@ export interface PickableItem {
     recipient_name: string | null;
     quantity: number;
   }[];
+  /**
+   * 23/12/2026 — các ô ĐÃ LẤY trong lượt hiện tại: số lấy, tồn ô trước và sau khi lấy (từ `pick_events`).
+   * VD ô có 30, quét 1 → { quantity: 1, stock_before: 30, stock_after: 29 }. Rỗng khi chưa quét.
+   */
+  picked_bins?: PickedBinStock[];
+}
+
+export interface PickedBinStock {
+  bin_location_id: string;
+  quantity: number;
+  stock_before: number;
+  stock_after: number;
 }
 
 export interface OrderGroupForPicking {
