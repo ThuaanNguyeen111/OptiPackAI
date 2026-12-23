@@ -93,7 +93,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       .catch(() => setOrderReturns([]))
   }, [orderId, delivered])
   const openReturn = orderReturns.find((item) => OPEN_RETURN_STATUSES.includes(item.status))
-  const canReturn = delivered && !openReturn
+  const canReturn = delivered && !openReturn && !order?.fullyReturned
 
   const subtotal = order?.subtotal ?? order?.items.reduce((sum, item) => sum + item.line_total, 0) ?? 0
   const discount = order?.discountAmount ?? 0
@@ -221,6 +221,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               {shortRefund > 0 && <div className="order-cost-line"><span>Giảm trừ do giao thiếu</span><strong>− {formatVnd(shortRefund)}</strong></div>}
               {/* 26/11/2026 — giao thiếu: số khách thật sự trả khi nhận (COD), phí ship giữ nguyên */}
               {shortRefund > 0 && order.status !== 'cancelled' && <div className="order-cost-total"><span>{order.paymentStatus === 'paid' ? 'Đã thanh toán' : 'Cần trả khi nhận hàng'}</span><strong>{formatVnd(Math.max(0, order.totalAmount - shortRefund))}</strong></div>}
+              {/* 23/12/2026 — đang có yêu cầu trả hàng: số tiền dự kiến hoàn */}
+              {openReturn?.expectedRefundAmount ? <div className="order-cost-line"><span>Dự kiến hoàn (trả hàng)</span><strong>{formatVnd(openReturn.expectedRefundAmount)}</strong></div> : null}
               {refunded > 0 && <div className="order-cost-line"><span>Đã hoàn tiền</span><strong>{formatVnd(refunded)}</strong></div>}
             </aside>
           </div>

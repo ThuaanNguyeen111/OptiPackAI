@@ -38,12 +38,12 @@ export default function ReturnsPage() {
           <div className="order-row-main">
             <span className="order-label">Đơn hàng</span>
             <h3>{item.orderNumber}</h3>
-            <p>{RETURN_TYPE_LABELS[item.type] ?? item.type} · {new Date(item.createdAt).toLocaleDateString('vi-VN')}</p>
+            <p>{RETURN_TYPE_LABELS[item.type] ?? item.type} · {new Date(item.createdAt).toLocaleDateString('vi-VN')} · {item.items.reduce((sum, line) => sum + line.quantity, 0)} sản phẩm</p>
           </div>
           <span className="order-status">{item.statusLabel}</span>
           <div className="order-total">
-            <span>Số sản phẩm</span>
-            <strong>{item.items.reduce((sum, line) => sum + line.quantity, 0)}</strong>
+            <span>{item.status === 'closed' && item.refundAmount ? 'Đã hoàn' : item.expectedRefundAmount ? 'Dự kiến hoàn' : 'Tiền hoàn'}</span>
+            <strong>{(amount => amount ? `${amount.toLocaleString('en-US')}₫` : '—')(item.status === 'closed' ? item.refundAmount : item.expectedRefundAmount)}</strong>
           </div>
           <span className="order-arrow" aria-hidden="true">→</span>
         </Link>)}

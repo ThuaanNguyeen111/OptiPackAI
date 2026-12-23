@@ -41,6 +41,17 @@ describe('buildOrderProgress (23/10/2026 — thanh tiến trình đơn AURELLE)'
     expect(p.displayStatus).toEqual({ label: 'Đã nhận hàng', tone: 'success', isFinal: true });
   });
 
+  it('23/12/2026 — đã giao rồi khách trả hàng xong: nhãn "Đã trả hàng", các mốc giao giữ nguyên', () => {
+    const delivered = { ...base, status: 'completed', fulfillmentStatus: 'delivered', trackingStage: 'delivered' };
+    const p = buildOrderProgress({ ...delivered, customerReturn: { full: true, refundAmount: 85_000 }, events: [{ status: 'delivered', occurredAt: t(90) }] });
+    expect(p.displayStatus).toEqual({ label: 'Đã trả hàng', tone: 'info', isFinal: true });
+    expect(p.hint).toContain('85,000₫');
+    expect(p.steps.every((s) => s.state === 'done')).toBe(true);
+    expect(orderDisplayStatus({ ...delivered, customerReturn: { full: true, refundAmount: 85_000 } }).label).toBe('Đã trả hàng');
+    expect(orderDisplayStatus({ ...delivered, customerReturn: { full: false, refundAmount: 0 } }).label).toBe('Đã trả hàng một phần');
+    expect(orderDisplayStatus({ ...delivered, customerReturn: null }).label).toBe('Đã nhận hàng');
+  });
+
   it('giao thất bại: chặng "Đang giao tới bạn" báo lỗi, nhánh có lý do lần gần nhất', () => {
     const p = buildOrderProgress({
       ...base,

@@ -1,6 +1,7 @@
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
+import { quoteReturnRefund, type ReturnRefundQuote } from './return-refund.util';
 import { PackagingMaterialsService } from '../packaging-materials/packaging-materials.service';
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
@@ -109,6 +110,28 @@ export class ReturnsService {
     const doc = await this.returnModel.findById(id);
     if (!doc) this.fail(RETURN_ERROR_CODES.NOT_FOUND, `Không tìm thấy phiếu trả hàng "${id}".`, HttpStatus.NOT_FOUND);
     return doc;
+  }
+
+  // Chức năng: Tính tiền hoàn cho khách của nhiều phiếu (1 truy vấn đơn cho cả danh sách).
+  /** Phiếu của khách gắn 1 đơn → giá lấy đúng đơn đó; phiếu không gắn đơn → mọi đơn của nhóm. */
+  async refundQuotes(rows: readonly ReturnRequestDocument[]): Promise<Map<string, ReturnRefundQuote>> {
+    if (rows.length === 0) return new Map();
+    const orderIds = rows.flatMap((row) => (row.source_order_id ? [row.source_order_id] : []));
+    const groupIds = rows.flatMap((row) => (row.source_order_id ? [] : [row.order_group_id]));
+    const orders = await this.orderModel
+      .find({ $or: [{ _id: { $in: orderIds } }, { consolidated_group_id: { $in: groupIds } }] })
+      .select('consolidated_group_id items.sku items.name items.variation items.quantity items.unit_price items.status')
+      .lean();
+    return new Map(
+      rows.map((row) => {
+        const own = orders.filter((order) =>
+          row.source_order_id
+            ? String(order._id) === String(row.source_order_id)
+            : String(order.consolidated_group_id) === String(row.order_group_id),
+        );
+        return [row._id.toString(), quoteReturnRefund(row, own.flatMap((order) => order.items))];
+      }),
+    );
   }
 
   async list(params: { status?: ReturnStatus; orderGroupId?: string; page: number; limit: number }): Promise<{ items: ReturnRequestDocument[]; total: number }> {

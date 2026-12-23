@@ -47,11 +47,20 @@
 .admin-variants input { width:100%; min-width:70px; padding:9px; border:1px solid var(--line); border-radius:4px; }
 .admin-variants td:first-child { max-width:175px; overflow-wrap:anywhere; }
 .admin-sku { font-size:11px; color:var(--ink-2); }
-/* 23/12/2026 — mã SKU: phần đầu chung + nhãn từng biến thể */
-.admin-sku-cell { display:grid; gap:7px; max-width:260px; }
-.admin-sku-cell strong { font-size:13px; font-weight:600; letter-spacing:.02em; }
-.admin-sku-cell ul { display:flex; flex-wrap:wrap; gap:5px; margin:0; padding:0; list-style:none; }
-.admin-sku-cell li,.admin-code { padding:3px 8px; border:1px solid var(--line); border-radius:4px; background:var(--paper); font-size:11px; line-height:1.4; white-space:nowrap; }
+/* 23/12/2026 — mã SKU: phần đầu chung, mỗi biến thể một dòng màu / size / nút copy */
+.admin-sku-list { width:230px; }
+.admin-sku-list strong { display:block; padding-bottom:6px; border-bottom:1px solid var(--line); font-size:13px; font-weight:600; }
+.admin-sku-list ul { margin:0; padding:0; list-style:none; }
+.admin-sku-list li { display:grid; grid-template-columns:minmax(0,1fr) 34px 70px; align-items:center; gap:8px; min-height:30px; font-size:12px; }
+.admin-sku-list li+li { border-top:1px dotted var(--line); }
+.admin-sku-size { font-weight:600; }
+.admin-sku-full { grid-column:1/3; overflow-wrap:anywhere; }
+.admin-sku-list li button { display:inline-flex; align-items:center; justify-content:flex-end; gap:5px; padding:4px 0; border:0; background:none; color:var(--ink-2); font:inherit; font-size:12px; white-space:nowrap; }
+.admin-sku-list li button:hover { color:var(--ink); text-decoration:underline; text-underline-offset:3px; }
+.admin-sku-list li button.done { color:var(--green); font-weight:600; }
+.admin-sku-list li button.failed { color:#a43232; }
+.admin-sku-more { padding:6px 0 0; border:0; background:none; color:var(--ink-2); font:inherit; font-size:12px; text-decoration:underline; text-underline-offset:3px; }
+.admin-code { padding:3px 8px; border:1px solid var(--line); border-radius:4px; background:var(--paper); font-size:11px; line-height:1.4; white-space:nowrap; }
 /* 23/12/2026 — bảng danh mục: cột thẳng hàng */
 .admin-category-table { min-width:720px; }
 .admin-category-table .admin-code { margin-right:8px; }

@@ -17,6 +17,7 @@ import { useTheme } from '@/theme/theme';
 import { RETURN_STATUS_LABELS, RETURN_TYPE_LABELS, type ReturnRequest } from '@optipack/ops-core/returns';
 import { followReturnTab, returnActions, type ReturnAction } from './returns-model';
 import { returns } from './returns-repository';
+import { RefundCard } from './RefundCard';
 
 type Decision = 'approve' | 'reject' | 'cancel';
 
@@ -91,12 +92,17 @@ export function ReturnScreen({ id }: { id: string }): React.JSX.Element {
         {slip.decisionNote ? <Text className="text-ink-muted">Ghi chú duyệt: {slip.decisionNote}</Text> : null}
       </Card>
 
+      <RefundCard slip={slip} />
+
       <Card className="gap-2 p-4">
         <Text className="text-base font-semibold">Hàng trả</Text>
         {slip.items.map((item, index) => (
           <View key={`${item.sellerSku}-${String(index)}`} className="gap-0.5 border-t border-line pt-2">
             <View className="flex-row justify-between gap-3">
-              <Text className="min-w-0 flex-1 font-mono">{item.sellerSku}</Text>
+              <View className="min-w-0 flex-1">
+                {item.name ? <Text className="font-semibold">{[item.name, item.variation].filter(Boolean).join(' · ')}</Text> : null}
+                <Text className={item.name ? 'font-mono text-ink-muted' : 'font-mono'}>{item.sellerSku}</Text>
+              </View>
               <Text className="font-medium tabular-nums">×{item.quantity}</Text>
             </View>
             {item.reasonLabel ? <Text className="text-ink-muted">{item.reasonLabel}</Text> : null}
