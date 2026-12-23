@@ -28,6 +28,9 @@ import {
   MarketplaceStatusOutboxSchema,
 } from '../marketplace-writeback/schemas/status-outbox.schema';
 import { ActivityLog, ActivityLogSchema } from '../activity-log/schemas/activity-log.schema';
+import { PackingPlan, PackingPlanSchema } from '../packing/schemas/packing-plan.schema';
+import { User, UserSchema } from '../users/schemas/user.schema';
+import { PickupScheduleService } from './pickup-schedule.service';
 
 // G1 (27/09/2026). Phụ thuộc 1 chiều: shipments -> order-groups. OrderGroupsModule
 // KHÔNG import module này (tránh vòng).
@@ -45,6 +48,8 @@ import { ActivityLog, ActivityLogSchema } from '../activity-log/schemas/activity
       { name: RawPayload.name, schema: RawPayloadSchema }, // AOFP-324 — payload gốc webhook hãng
       { name: MarketplaceStatusOutbox.name, schema: MarketplaceStatusOutboxSchema }, // 20/10/2026 — ghi ngược trạng thái
       { name: ActivityLog.name, schema: ActivityLogSchema }, // 23/10/2026 — sổ hoạt động (lịch sử phiếu trả hàng)
+      { name: PackingPlan.name, schema: PackingPlanSchema }, // AOFP-771 — cân kiện chưa có vận đơn
+      { name: User.name, schema: UserSchema }, // AOFP-771 — tên người bàn giao
     ]),
     OrderGroupsModule,
     WarehouseModule, // G3 — nhập lại hàng trả qua sổ cái (restockReturnedItem)
@@ -54,7 +59,7 @@ import { ActivityLog, ActivityLogSchema } from '../activity-log/schemas/activity
     MarketplaceIntegrationModule, // 20/10/2026 — kéo yêu cầu trả hàng của khách từ sàn (AURELLE)
   ],
   controllers: [ShipmentsController, LegacyFulfillmentController, ReturnsController, CarrierWebhookController],
-  providers: [ShipmentsService, ReturnsService, ReturnsMarketplaceSyncService, ShipmentSlaScheduler],
+  providers: [ShipmentsService, PickupScheduleService, ReturnsService, ReturnsMarketplaceSyncService, ShipmentSlaScheduler],
   exports: [ShipmentsService, ReturnsMarketplaceSyncService],
 })
 export class ShipmentsModule {}

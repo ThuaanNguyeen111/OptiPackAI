@@ -582,6 +582,8 @@ export class HistoryService {
         return_received: 'Kho đã nhận lại kiện hoàn',
         carrier_cancelled: 'Đã hủy vận đơn ở hãng',
         carrier_incident: `Hãng báo sự cố${e.note ? `: ${e.note}` : ''}`,
+        pickup_shift_changed: e.note ?? 'Đổi ca lấy hàng',
+        handed_over: e.note ?? 'Bàn giao kiện cho hãng',
       };
       return {
         id: `se:${String(e._id)}`,

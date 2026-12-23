@@ -5,7 +5,7 @@ import { AppException } from '../../common/exceptions/app-exception';
 import { mapWithConcurrency } from '../../common/utils/concurrency.util';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-plan.schema';
-import { parcelsOfPlan } from '../packing/utils/parcels.util';
+import { itemsInParcels, parcelsOfPlan } from '../packing/utils/parcels.util';
 import {
   CreateCarrierDto,
   UpdateCarrierDto,
@@ -47,6 +47,7 @@ export interface ShippingSettingsView {
   defaultServiceCode: string | null;
   /** (21/10/2026) Người gửi in trên nhãn vận đơn tự in. */
   sender: { name: string | null; phone: string | null; address: string | null };
+  expressWarnMinutes: number;
 }
 
 /** "" hoặc khoảng trắng → null (xóa); undefined → giữ nguyên. */
@@ -262,7 +263,18 @@ export class ShippingService {
         phone: doc?.sender_phone ?? null,
         address: doc?.sender_address ?? null,
       },
+      expressWarnMinutes: doc?.express_warn_minutes ?? 60,
     };
+  }
+
+  /** AOFP-771 — Admin chỉnh ngưỡng tô vàng đồng hồ hỏa tốc. */
+  async setExpressWarnMinutes(minutes: number, userId: string): Promise<ShippingSettingsView> {
+    await this.settingsModel.updateOne(
+      { key: 'default' },
+      { $set: { express_warn_minutes: minutes, updated_by: new Types.ObjectId(userId) } },
+      { upsert: true },
+    );
+    return this.getSettings();
   }
 
   async updateSettings(
@@ -342,6 +354,19 @@ export class ShippingService {
       actualG: p.actualWeightKg !== null ? kgToGCeil(p.actualWeightKg) : p.estimatedWeightG,
       outer: p.outerMm,
     }));
+  }
+
+  /** Hàng thật trong các kiện của nhóm (kiện hoàn về kho). null = không đọc được từ kế hoạch đóng gói. */
+  async itemsOfParcels(groupId: string, parcelNos: readonly number[]): Promise<{ sku: string; quantity: number }[] | null> {
+    const plan = await this.planModel
+      .findOne({
+        order_group_id: new Types.ObjectId(groupId),
+        is_active: true,
+        status: { $in: ['approved', 'packing', 'packed'] },
+      })
+      .select('parcels.parcel_no parcels.placements')
+      .lean();
+    return plan ? itemsInParcels(plan, parcelNos) : null;
   }
 
   /**

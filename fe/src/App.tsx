@@ -89,6 +89,9 @@ const OrderSyncSettingsPage = lazy(() =>
 const ShipperSimPage = lazy(() =>
   import('./pages/ShipperSimPage').then((m) => ({ default: m.ShipperSimPage })),
 )
+const PickupSchedulePage = lazy(() =>
+  import('./pages/PickupSchedulePage').then((m) => ({ default: m.PickupSchedulePage })),
+)
 const ShippingPage = lazy(() =>
   import('./pages/ShippingPage').then((m) => ({ default: m.ShippingPage })),
 )
@@ -182,6 +185,7 @@ function App() {
                 <Route path="inventory/reserve" element={<WarehouseInventoryPage />} />
                 <Route path="packing" element={<PackingPage />} />
                 <Route path="shipping" element={<ShippingPage />} />
+                <Route path="shipping/schedule" element={<PickupSchedulePage />} />
                 <Route path="packaging-rules" element={<PackagingRulesPage />} />
                 <Route path="packaging-materials" element={<PackagingMaterialsPage />} />
                 <Route path="staff" element={<StaffManagementPage />} />

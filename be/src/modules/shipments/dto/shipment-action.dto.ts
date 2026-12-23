@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDateString, IsEnum, IsInt, IsMongoId, IsOptional, IsString, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsDateString, IsEnum, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { HANDOVER_MISSING_REASONS, type HandoverMissingReason } from '../pickup-handover.util';
 import { IsProofPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import { DeliveryFailureReason } from '../enums/delivery-failure-reason.enum';
 import { ToLocationDto } from '../../shipping/dto/shipping.dto';
@@ -28,6 +29,10 @@ export class StartShipmentDto {
   @IsOptional() @IsDateString()
   pickup_at?: string;
 
+  @ApiPropertyOptional({ example: 202612231, description: 'AOFP-771 — mã ca từ GET /shipments/pickup-shifts; bỏ trống = ca sớm nhất' })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1)
+  pickup_shift_id?: number;
+
   // C4 (14/10/2026) — chỉ dùng khi hãng là API (GHN): sửa/bổ sung địa chỉ gửi hãng cho đơn bị che.
   @ApiPropertyOptional({ type: () => ToLocationDto })
   @IsOptional() @ValidateNested() @Type(() => ToLocationDto)
@@ -36,7 +41,11 @@ export class StartShipmentDto {
 }
 
 /** C4 (14/10/2026) — PATCH /shipments/:id/to-location. */
-export class UpdateToLocationDto extends ToLocationDto {}
+export class UpdateToLocationDto extends ToLocationDto {
+  @ApiPropertyOptional({ example: 202612231, description: 'AOFP-771 — ca mới khi ca đã hẹn qua giờ' })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1)
+  pickup_shift_id?: number;
+}
 
 /** C4 — POST /shipments/:id/carrier/cancel. */
 export class CancelCarrierDto {
@@ -66,6 +75,58 @@ export class SimulateCarrierStatusDto {
   @ApiPropertyOptional({ example: 'L88K7P', description: 'Chỉ mô phỏng kiện mang mã hãng này (trang shipper quét nhãn). Bỏ trống = mọi kiện.' })
   @IsOptional() @IsString() @MaxLength(60)
   order_code?: string;
+}
+
+/** AOFP-771 — POST /shipments/:id/carrier/book: chọn ca mới khi ca cũ đã qua. */
+export class BookCarrierDto {
+  @ApiPropertyOptional({ example: 202612231 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1)
+  pickup_shift_id?: number;
+}
+
+/** AOFP-771 — POST /shipments/:id/carrier/pickup-shift. */
+export class ChangePickupShiftDto {
+  @ApiProperty({ example: 3, description: 'Mã ca từ GET /shipments/pickup-shifts' })
+  @Type(() => Number) @IsInt() @Min(1)
+  pickup_shift_id!: number;
+}
+
+export class HandoverParcelDto {
+  @ApiProperty() @IsMongoId()
+  shipment_id!: string;
+
+  @ApiProperty({ example: 1 }) @Type(() => Number) @IsInt() @Min(1)
+  parcel_no!: number;
+}
+
+export class MissingParcelDto extends HandoverParcelDto {
+  @ApiProperty({ enum: HANDOVER_MISSING_REASONS }) @IsIn(HANDOVER_MISSING_REASONS)
+  reason!: HandoverMissingReason;
+}
+
+/** AOFP-771 — POST /shipments/handover. */
+export class HandoverDto {
+  @ApiProperty({ type: [HandoverParcelDto] })
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => HandoverParcelDto)
+  items!: HandoverParcelDto[];
+
+  @ApiPropertyOptional({ type: [MissingParcelDto] })
+  @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => MissingParcelDto)
+  missing?: MissingParcelDto[];
+}
+
+/** AOFP-771 — GET /shipments/pickup-schedule. */
+export class PickupScheduleQueryDto {
+  @ApiPropertyOptional({ example: '2026-12-23', description: 'Ngày theo giờ VN; bỏ trống = hôm nay' })
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'date phải có dạng YYYY-MM-DD' })
+  date?: string;
+}
+
+/** AOFP-771 — GET /shipments/pickup-shifts. */
+export class PickupShiftQueryDto {
+  @ApiProperty({ example: 'GHN' })
+  @IsString() @MinLength(1) @MaxLength(30)
+  carrier_code!: string;
 }
 
 export class SchedulePickupDto {

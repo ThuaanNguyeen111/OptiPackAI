@@ -279,6 +279,18 @@ Màn Danh mục / SKU (`features/admin/catalog_screen.dart`, `_replaceSku`) đan
 | Ảnh phiếu NCC chống gian lận, nhập không đối chiếu, quét nhãn khi giao (handoff OCR bản 1.1, R1–R9) | Màn nhập kho có phiếu (mục 9g) | 🔄 07/12/2026: BE **có** ảnh dùng lại (R6), AI đọc phiếu + "không phải phiếu" (R1), số phiếu NCC; **không làm** R4 / R7 / R9 — thay bằng lần thử thất bại `ocrAttemptId` + cờ "Chưa đối chiếu AI" (AOFP-436); quét nhãn khi giao đã bỏ cùng shop tự giao |
 | `GET /app/version` (phiên bản app tối thiểu) | Bắt cập nhật app cũ; không cần khi chỉ demo trên máy nhóm | ✖ Bỏ 10/11/2026 (app không đưa lên store) |
 
+### 9i. 🆕 Ca GHN tới lấy hàng (AOFP-771, BE + web xong 23/12/2026; app chưa làm)
+
+- ⚠ Nút **Hẹn hãng lấy** (`PickupSheet`, `PATCH /shipments/:id/pickup`) giờ trả 409 `SHP_PICKUP_ALREADY_BOOKED` với vận đơn đã hẹn ca (mọi vận đơn GHN mới). Cần ẩn nút khi `pickupShift` có giá trị.
+- Hiện `pickupShift.title` ở chi tiết vận đơn.
+- Khi tạo vận đơn: `GET /shipments/pickup-shifts?carrier_code=` rồi gửi `pickup_shift_id`. Không gửi thì máy chủ tự lấy ca sớm nhất, app không bị lỗi.
+
+**Đợt 2 (BE + web xong 23/12/2026), phần app cần làm — chi tiết `API_LIST.md` mục 48:**
+
+- Lịch bàn giao theo ngày: `GET /shipments/pickup-schedule?date=` (Điều phối, Admin; Nhân viên kho chỉ xem).
+- Quét kiện để bàn giao: quét mã hãng trên nhãn, tìm kiện theo `carrierOrderCode` trong lịch, gửi `POST /shipments/handover`; kiện thiếu gửi kèm `missing[]` và lý do.
+- Thông báo mới `pickup_unconfirmed` (đã bàn giao hơn 2 giờ mà hãng chưa lấy): mở lịch bàn giao.
+
 ### 9a. Ảnh bằng chứng (BE xong 10/11/2026)
 
 🟡 **App đã nối 13/11/2026 (chưa thử trên máy thật):** `features/proof/` (`ProofPhotoField` chụp / chọn ≤ 3 ảnh, thu nhỏ 1600 px, JPG 80; `ProofPhotoRepository.upload` gọi `POST /proof-photos`), `ApiClient.upload` (multipart, gửi tối đa 60 giây). Đã gắn: giao thành công (🔄 07/12: ảnh không còn bắt buộc — bỏ khoá nút), giao thất bại, kiểm hàng hoàn, báo lỗi kiện (không bắt buộc). Ảnh tải lên lúc bấm xác nhận, **chưa** vào hàng đợi ngoại tuyến (bước 4 dưới chưa làm): mất mạng thì báo lỗi, người dùng bấm lại. Repository giao hàng / hoàn hàng / đóng gói vẫn là dữ liệu giả, nên `photo_urls` mới chỉ kiểm ở mock; riêng tải ảnh gọi BE thật.

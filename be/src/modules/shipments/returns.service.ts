@@ -21,6 +21,8 @@ import { OrderStatus } from '../orders/enums/order-status.enum';
 import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { ProductMaster, ProductMasterDocument } from '../product-master/schemas/product-master.schema';
 import { RETURN_ERROR_CODES } from './returns.errors';
+import { carrierParcelHasOrder, carrierStatusOfOrder } from './carrier-status.util';
+import { ShipmentStatus } from './enums/shipment-status.enum';
 import { isStorefrontPlatform, MarketplacePlatform, PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
 import type { MarketplaceReturnRaw } from '../marketplace-integration/interfaces/marketplace-adapter.interface';
 import {
@@ -38,6 +40,8 @@ export interface MarketplaceReturnExtra {
   externalRef?: string;
   /** Đơn gốc của khách: số lượng được trả tính theo ĐƠN này, không phải cả nhóm gộp nhiều đơn. */
   orderId?: Types.ObjectId;
+  /** Sàn + shop của đơn gốc. Nhóm gộp AURELLE + Chợ Phiên chỉ mang sàn của đơn đầu tiên. */
+  owner?: { platform: MarketplacePlatform; shopId: string };
   /** Số lượng đã mua theo SKU của đơn gốc (bỏ qua việc đọc cả nhóm, vốn đòi hồ sơ đóng gói). */
   bought?: Map<string, number>;
 }
@@ -148,13 +152,24 @@ export class ReturnsService {
   /**
    * Gọi TRONG transaction của ShipmentsService.receiveReturn.
    * AOFP-326 — `orderIds`: chỉ các đơn có kiện hoàn về (vận đơn hãng nhiều kiện, đơn khác đã giao
-   * xong) → phiếu chỉ gồm hàng ĐẶT của các đơn đó; không truyền → cả nhóm như cũ.
+   * xong) → phiếu chỉ gồm hàng của các đơn đó; không truyền → cả nhóm như cũ.
+   * `parcelItems`: món thật trong kiện về (theo kế hoạch đóng gói) — được ưu tiên; thiếu thì
+   * lùi về số ĐẶT của các đơn.
    */
-  async createFromFailedDelivery(orderGroupId: string, shipmentId: string, actorId: string, session: ClientSession, orderIds?: Types.ObjectId[]): Promise<void> {
+  async createFromFailedDelivery(
+    orderGroupId: string,
+    shipmentId: string,
+    actorId: string,
+    session: ClientSession,
+    orderIds?: Types.ObjectId[],
+    parcelItems?: { sku: string; quantity: number }[] | null,
+  ): Promise<void> {
     const group = await this.orderGroupsService.findOrderGroupById(orderGroupId);
-    const items = orderIds && orderIds.length > 0
-      ? await this.orderedItemsOf(orderIds)
-      : await this.pickedItemsOfGroup(orderGroupId);
+    const items = parcelItems && parcelItems.length > 0
+      ? parcelItems.map(({ sku, quantity }) => ({ seller_sku: sku, quantity, reason_code: ReturnReason.FAILED_DELIVERY }))
+      : orderIds && orderIds.length > 0
+        ? await this.orderedItemsOf(orderIds)
+        : await this.pickedItemsOfGroup(orderGroupId);
     await this.returnModel.create([{
       rma_code: this.newCode(),
       order_group_id: group._id,
@@ -208,10 +223,17 @@ export class ReturnsService {
     const group = await this.orderGroupsService.findOrderGroupById(dto.order_group_id);
     // 21/10/2026 — đơn AURELLE: khách tự gửi yêu cầu trên website, hệ thống tự nhận
     // phiếu (createFromMarketplace). Chặn Admin giả lập để không ra 2 phiếu cho 1 lần trả.
+    const platform = extra.owner?.platform ?? group.platform;
+    const shopId = extra.owner?.shopId ?? group.shop_id;
     if (extra.source !== 'marketplace' && isStorefrontPlatform(group.platform)) {
       this.fail(RETURN_ERROR_CODES.MARKETPLACE_MANAGED, `Đơn ${PLATFORM_LABELS[group.platform]}: khách tự yêu cầu trả hàng trên website, phiếu tự hiện ở danh sách — không tạo giả lập.`, HttpStatus.CONFLICT);
     }
-    if (group.fulfillment_status !== GroupFulfillmentStatus.DELIVERED) {
+    const shipment = await this.shipmentModel.findOne({ order_group_id: group._id, direction: 'forward' });
+    // Nhóm gộp: đơn của khách này đã giao xong trong khi kiện của đơn khác còn đi → vẫn trả được.
+    const orderDeliveredAt = extra.orderId && group.fulfillment_status === GroupFulfillmentStatus.SHIPPED
+      ? this.orderDeliveredAt(shipment, extra.orderId)
+      : null;
+    if (group.fulfillment_status !== GroupFulfillmentStatus.DELIVERED && !orderDeliveredAt) {
       this.fail(RETURN_ERROR_CODES.ORDER_NOT_DELIVERED, `Nhóm đơn đang "${group.fulfillment_status}" — chỉ trả hàng được khi đã giao thành công.`, HttpStatus.CONFLICT);
     }
     // 21/10/2026 — phiếu của khách trên sàn tính theo ĐƠN: 2 đơn trong cùng nhóm gộp trả song song
@@ -230,12 +252,12 @@ export class ReturnsService {
       );
     }
 
-    const shipment = await this.shipmentModel.findOne({ order_group_id: group._id, direction: 'forward' });
     const earlier = await this.returnModel
       .find({ order_group_id: group._id })
       .select('items status delivered_at_snapshot source_order_id')
       .lean();
-    const deliveredAt = shipment?.delivered_at
+    const deliveredAt = orderDeliveredAt
+      ?? shipment?.delivered_at
       ?? earlier.find((r) => r.delivered_at_snapshot)?.delivered_at_snapshot
       ?? group.updated_at ?? new Date();
     const ageDays = (Date.now() - deliveredAt.getTime()) / 86_400_000;
@@ -268,7 +290,7 @@ export class ReturnsService {
       if (exchangeItems.length === 0) {
         this.fail(RETURN_ERROR_CODES.EXCHANGE_ITEMS_REQUIRED, 'Phiếu đổi hàng phải khai hàng khách muốn đổi sang (exchange_items).', HttpStatus.BAD_REQUEST);
       }
-      const known = await this.productMasterModel.find({ platform: group.platform, shop_id: group.shop_id, seller_sku: { $in: exchangeItems.map((i) => i.seller_sku) } }).select('seller_sku').lean();
+      const known = await this.productMasterModel.find({ platform, shop_id: shopId, seller_sku: { $in: exchangeItems.map((i) => i.seller_sku) } }).select('seller_sku').lean();
       const knownSet = new Set(known.map((k) => k.seller_sku));
       const unknown = exchangeItems.filter((i) => !knownSet.has(i.seller_sku)).map((i) => i.seller_sku);
       if (unknown.length > 0) {
@@ -287,8 +309,8 @@ export class ReturnsService {
         external_ref: extra.externalRef ?? null,
         source_order_id: extra.orderId ?? null,
         status: ReturnStatus.REQUESTED,
-        platform: group.platform,
-        shop_id: group.shop_id,
+        platform,
+        shop_id: shopId,
         items: dto.items,
         customer_note: dto.customer_note ?? null,
         created_by: actorId,
@@ -364,6 +386,7 @@ export class ReturnsService {
         source: 'marketplace',
         externalRef,
         orderId: order._id,
+        owner: { platform, shopId },
         bought,
       });
       return { outcome: 'created', rma };
@@ -566,7 +589,10 @@ export class ReturnsService {
     if (rma.replacement_status === 'created') {
       this.fail(RETURN_ERROR_CODES.REPLACEMENT_EXISTS, 'Phiếu này đã có đơn thay thế.', HttpStatus.CONFLICT, { replacementGroupId: rma.replacement_group_id?.toString() });
     }
-    const original = await this.orderModel.findOne({ consolidated_group_id: rma.order_group_id });
+    // Phiếu của khách gắn đúng 1 đơn: chép sàn + người nhận của đơn đó, không phải đơn bất kỳ trong nhóm gộp.
+    const original = await this.orderModel.findOne(
+      rma.source_order_id ? { _id: rma.source_order_id } : { consolidated_group_id: rma.order_group_id },
+    );
     if (!original) throw new Error('Không tìm thấy đơn gốc của nhóm đơn để chép thông tin người nhận');
 
     const platformOrderId = `EXC-${rma.rma_code}`;
@@ -617,6 +643,17 @@ export class ReturnsService {
 
   // ------------------------------------------------------------ nội bộ
 
+  /** Lúc hãng giao xong mọi kiện của RIÊNG đơn này; null = còn kiện chưa giao (hoặc vận đơn không theo kiện). */
+  private orderDeliveredAt(shipment: Pick<Shipment, 'carrier_parcels' | 'updated_at'> | null, orderId: Types.ObjectId): Date | null {
+    const parcels = shipment?.carrier_parcels ?? [];
+    if (carrierStatusOfOrder(parcels, orderId.toString()) !== ShipmentStatus.DELIVERED) return null;
+    const times = parcels
+      .filter((p) => carrierParcelHasOrder(p, orderId))
+      .map((p) => p.carrier_status_at?.getTime() ?? 0);
+    const latest = Math.max(...times);
+    return latest > 0 ? new Date(latest) : (shipment?.updated_at ?? new Date());
+  }
+
   private async updateReturnGroup(
     rma: ReturnRequestDocument,
     target: GroupFulfillmentStatus,
@@ -641,6 +678,8 @@ export class ReturnsService {
     if (bought.length === 0 || !bought.every((b) => quantities.get(b.sku) === b.quantity)) return;
 
     const group = await this.orderGroupsService.findOrderGroupById(groupId, session);
+    // Nhóm còn kiện đang giao: trạng thái nhóm đi theo vận đơn, phiếu trả của 1 đơn không đổi nó.
+    if (group.fulfillment_status === GroupFulfillmentStatus.SHIPPED) return;
     if (target === GroupFulfillmentStatus.RETURNING && group.fulfillment_status !== GroupFulfillmentStatus.DELIVERED) {
       this.fail(RETURN_ERROR_CODES.OPEN_EXISTS, 'Nhóm đơn đang có phiếu trả hàng chưa xử lý xong.', HttpStatus.CONFLICT);
     }

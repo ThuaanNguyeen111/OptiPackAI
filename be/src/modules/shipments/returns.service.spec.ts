@@ -221,6 +221,15 @@ describe('ReturnsService — G3', () => {
       expect((orderModel.find.mock.calls[0] as [{ _id: { $in: Types.ObjectId[] } }])[0]._id.$in).toEqual([orderB]);
     });
 
+    it('biết món thật trong kiện về → ghi đúng số đó, kể cả khi đơn đặt nhiều hơn (giao thiếu)', async () => {
+      const orderB = new Types.ObjectId();
+      orderModel.find.mockReturnValue({ select: () => ({ lean: () => Promise.resolve([{ _id: orderB, items: [{ sku: 'B', quantity: 3, status: 'pending' }] }]) }) });
+      await service.createFromFailedDelivery(groupId.toString(), new Types.ObjectId().toString(), 'wh-1', {} as never, [orderB], [{ sku: 'B', quantity: 2 }]);
+      const created = (returnModel.create.mock.calls[0] as [[{ items: { seller_sku: string; quantity: number }[]; source_order_id: unknown }]])[0][0];
+      expect(created.items).toEqual([expect.objectContaining({ seller_sku: 'B', quantity: 2 })]);
+      expect(created.source_order_id).toEqual(orderB);
+    });
+
     it('chưa quét gì (dữ liệu cũ) → dùng số lượng đặt', async () => {
       await service.createFromFailedDelivery(groupId.toString(), new Types.ObjectId().toString(), 'wh-1', {} as never);
       const created = (returnModel.create.mock.calls[0] as [[{ items: { seller_sku: string; quantity: number }[] }]])[0][0];

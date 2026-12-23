@@ -64,6 +64,8 @@ const NATURAL_HOME: Record<Role, string> = {
   [UserRole.SHIPPING_COORDINATOR]: '/app/shipping',
 }
 
+export const PICKUP_SCHEDULE_PATH = '/app/shipping/schedule'
+
 function normalizePath(pathname: string): string {
   if (pathname.length > 1 && pathname.endsWith('/')) {
     return pathname.slice(0, -1)
@@ -102,6 +104,8 @@ export function canAccessPath(
   if (role === UserRole.ADMIN) return true
   if (ALWAYS_ALLOWED.some((p) => path === p || path.startsWith(`${p}/`))) return true
   if (path === '/app/admin' || path.startsWith('/app/admin/')) return false
+  // Lịch bàn giao: điều phối vận chuyển thao tác, nhân viên kho (trang lấy hàng) chỉ xem.
+  if (path === PICKUP_SCHEDULE_PATH) return (features ?? []).some((f) => f === 'shipping' || f === 'picking')
   const feature = featureOfPath(path)
   return feature !== null && (features ?? []).includes(feature)
 }

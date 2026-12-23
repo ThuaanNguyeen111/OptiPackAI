@@ -218,3 +218,12 @@ export class PackagingOptionsQueryDto extends ToLocationDto {
   @Matches(/^[A-Z0-9_-]{2,30}$/, { message: 'service_code không hợp lệ' })
   service_code!: string;
 }
+
+/** AOFP-771 — PUT /shipping/express-warning. */
+export class ExpressWarningDto {
+  @ApiProperty({ example: 60 })
+  @IsInt()
+  @Min(5)
+  @Max(240)
+  minutes!: number;
+}

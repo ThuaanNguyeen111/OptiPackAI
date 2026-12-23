@@ -26,7 +26,17 @@ export const DELIVERY_FAILURE_REASONS = [
 
 export type DeliveryFailureReason = (typeof DELIVERY_FAILURE_REASONS)[number]
 
+/** AOFP-771 — ca hãng tới kho lấy hàng (GHN). Mã ca đổi theo ngày. */
+export type PickupShift = {
+  id: number
+  title: string
+  from: string
+  to: string
+}
+
 export type Shipment = {
+  /** AOFP-771 — ca đã hẹn với hãng; null = không hẹn theo ca. */
+  pickupShift?: PickupShift | null
   id: string
   shipmentCode: string
   orderGroupId: string
@@ -89,6 +99,8 @@ export type Shipment = {
     orderId?: string | null
     /** Mọi đơn có hàng trong kiện (kiện gộp nhiều đơn); thiếu thì chỉ `orderId`. */
     orderIds?: string[]
+    /** AOFP-771 — giờ kho bàn giao kiện cho hãng. */
+    handedOverAt?: string | null
   }[]
   version: number
   createdAt: string | null
@@ -175,6 +187,18 @@ export const SHIPMENT_ERROR_MESSAGES: Record<string, string> = {
   SHP_AHAMOVE_EXPRESS_ONLY: 'Ahamove chỉ dùng cho đơn hỏa tốc. Đơn thường giao qua GHN.',
   SHP_EXPRESS_HANDOVER_EXPIRED:
     'Đơn hỏa tốc đã quá 4 giờ kể từ lúc khách đặt mà chưa bàn giao — không giao nữa, hệ thống sẽ tự hủy đơn.',
+  SHP_PICKUP_SHIFT_UNAVAILABLE: 'Ca lấy hàng không còn nhận nữa. Chọn ca khác.',
+  SHP_PICKUP_ALREADY_BOOKED: 'Đã hẹn ca với hãng cho vận đơn này, không đổi giờ riêng được.',
+}
+
+export function mapPickupShift(raw: unknown): PickupShift | null {
+  const row = asRecord(raw)
+  if (!row) return null
+  const id = pickNumber(row.id)
+  const from = toIso(row.from)
+  const to = toIso(row.to)
+  if (!id || !from || !to) return null
+  return { id, title: pickString(row.title), from, to }
 }
 
 export function mapShipment(raw: unknown): Shipment | null {
@@ -220,6 +244,7 @@ export function mapShipment(raw: unknown): Shipment | null {
           : null,
     tripCode: pickString(row.tripCode, row.trip_code) || null,
     pickupAt: toIso(row.pickupAt) ?? toIso(row.pickup_at),
+    pickupShift: mapPickupShift(row.pickupShift),
     recipientAddress: pickString(row.recipientAddress, row.recipient_address) || null,
     recipientName: pickString(row.recipientName, row.recipient_name) || null,
     products: pickProductLines(row.products),
@@ -265,6 +290,7 @@ function mapCarrierParcels(raw: unknown): Shipment['carrierParcels'] {
         recipientName: pickString(row.recipientName, row.recipient_name) || null,
         orderId: pickString(row.orderId, row.order_id) || null,
         orderIds: stringList(row.orderIds ?? row.order_ids),
+        handedOverAt: pickString(row.handedOverAt, row.handed_over_at) || null,
       },
     ]
   })
@@ -338,6 +364,8 @@ export const SHIPMENT_EVENT_LABELS: Record<string, { vi: string; en: string }> =
   carrier_status: { vi: 'Hãng cập nhật trạng thái', en: 'Carrier status update' },
   carrier_cancelled: { vi: 'Đã huỷ ở hãng', en: 'Cancelled at carrier' },
   carrier_incident: { vi: 'Hãng báo sự cố', en: 'Carrier incident' },
+  pickup_shift_changed: { vi: 'Đổi ca lấy hàng', en: 'Pickup shift changed' },
+  handed_over: { vi: 'Bàn giao kiện cho hãng', en: 'Handed over to carrier' },
 }
 
 export function eventLabel(eventType: string, vi: boolean): string {

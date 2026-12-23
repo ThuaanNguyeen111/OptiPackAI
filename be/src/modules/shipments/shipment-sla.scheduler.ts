@@ -19,6 +19,28 @@ export class ShipmentSlaScheduler {
     }
   }
 
+  /** AOFP-771 — mỗi 15 phút: vận đơn qua ca mà hãng chưa lấy → hỏi lại hãng rồi mới báo. */
+  @Cron('5-59/15 * * * *')
+  async missedPickups(): Promise<void> {
+    try {
+      const flagged = await this.shipmentsService.flagMissedPickups();
+      if (flagged > 0) this.logger.warn(`Quá ca lấy hàng: ${String(flagged)} vận đơn.`);
+    } catch (error) {
+      this.logger.error('Quét vận đơn quá ca lấy hàng thất bại.', error);
+    }
+  }
+
+  /** AOFP-771 — mỗi 15 phút: kiện đã bàn giao quá 2 giờ mà hãng chưa báo đã lấy. */
+  @Cron('10-59/15 * * * *')
+  async unconfirmedHandovers(): Promise<void> {
+    try {
+      const flagged = await this.shipmentsService.flagUnconfirmedHandovers();
+      if (flagged > 0) this.logger.warn(`Hãng chưa xác nhận đã lấy: ${String(flagged)} vận đơn.`);
+    } catch (error) {
+      this.logger.error('Quét bàn giao chưa được hãng xác nhận thất bại.', error);
+    }
+  }
+
   /** AOFP-324 — mỗi 30 phút: hỏi lại hãng các vận đơn chưa kết thúc, im lặng ≥ 6 giờ (mất webhook). */
   @Cron('*/30 * * * *')
   async syncStaleCarrier(): Promise<void> {

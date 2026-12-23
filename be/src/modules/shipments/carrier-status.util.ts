@@ -76,18 +76,20 @@ const PROGRESS: Record<ShipmentStatus, number> = {
  * - mọi kiện đã giao → delivered (nhóm đơn chỉ "đã giao" khi đủ kiện);
  * - còn lại lấy kiện CHẬM nhất (chờ lấy < trung chuyển < đang giao).
  * Kiện chưa có trạng thái hãng (chưa tạo được / chưa báo) coi như chờ lấy.
- * Trả null khi mọi kiện đều đang ở trạng thái sự cố.
+ * Kiện đang sự cố (mất, hư hỏng…) chưa có kết cục: các kiện khác xong hết cũng KHÔNG ra
+ * delivered / cancelled → null (giữ nguyên trạng thái, chờ người xử lý sự cố).
  */
 export function aggregateCarrierStatus(parcelStatuses: (string | null)[]): ShipmentStatus | null {
   if (parcelStatuses.length === 0) return null;
   const mapped = parcelStatuses.map((s) => (s === null ? ShipmentStatus.AWAITING_PICKUP : mapGhnStatus(s)));
   const known = mapped.filter((m): m is ShipmentStatus => m !== null);
   if (known.length === 0) return null;
-  if (known.every((m) => m === ShipmentStatus.CANCELLED)) return ShipmentStatus.CANCELLED;
+  const hasIncident = known.length < mapped.length;
+  if (known.every((m) => m === ShipmentStatus.CANCELLED)) return hasIncident ? null : ShipmentStatus.CANCELLED;
   const live = known.filter((m) => m !== ShipmentStatus.CANCELLED);
   if (live.includes(ShipmentStatus.RETURNING_TO_WAREHOUSE)) return ShipmentStatus.RETURNING_TO_WAREHOUSE;
   if (live.includes(ShipmentStatus.DELIVERY_FAILED)) return ShipmentStatus.DELIVERY_FAILED;
-  if (live.every((m) => m === ShipmentStatus.DELIVERED)) return live.length === known.length ? ShipmentStatus.DELIVERED : null;
+  if (live.every((m) => m === ShipmentStatus.DELIVERED)) return live.length === mapped.length ? ShipmentStatus.DELIVERED : null;
   const pending = live.filter((m) => m !== ShipmentStatus.DELIVERED);
   return pending.reduce((slowest, m) => (PROGRESS[m] < PROGRESS[slowest] ? m : slowest));
 }

@@ -108,6 +108,23 @@ export function parcelsOfPlan(plan: { parcels: PlanParcel[] }): ParcelView[] {
 }
 
 /**
+ * Hàng thật nằm trong các kiện `parcelNos`, gộp theo SKU. null khi kế hoạch thiếu một kiện
+ * được hỏi hoặc kiện không ghi món nào (dữ liệu cũ) — nơi gọi tự chọn nguồn khác.
+ */
+export function itemsInParcels(
+  plan: { parcels: { parcel_no: number; placements?: { sku: string }[] }[] },
+  parcelNos: readonly number[],
+): { sku: string; quantity: number }[] | null {
+  const quantities = new Map<string, number>();
+  for (const no of new Set(parcelNos)) {
+    const placements = plan.parcels.find((p) => p.parcel_no === no)?.placements ?? []; // bản ghi cũ đọc bằng lean có thể thiếu mảng
+    if (placements.length === 0) return null;
+    for (const item of placements) quantities.set(item.sku, (quantities.get(item.sku) ?? 0) + 1);
+  }
+  return quantities.size === 0 ? null : [...quantities].map(([sku, quantity]) => ({ sku, quantity }));
+}
+
+/**
  * Đánh lại số kiện 1..N: theo thứ tự đơn (như `orderIds`), trong mỗi đơn giữ
  * thứ tự cũ. Gọi sau mọi thao tác thêm/bớt/đổi kiện.
  */

@@ -8,9 +8,11 @@ import { CARRIER_ADAPTER } from '../carriers/carrier-adapter.interface';
 import type { CarrierAdapter } from '../carriers/carrier-adapter.interface';
 import type {
   CarrierParcel,
+  CarrierPickShift,
   CarrierRecipient,
   CreateShipmentResult,
 } from '../carriers/carrier.types';
+import { openPickShifts } from '../carriers/utils/pick-shift.util';
 import { buildCarrierRecipient } from '../carriers/utils/recipient-address.util';
 import { CARRIER_ERROR_CODES } from '../carriers/carriers.errors';
 import type { DemoRecipientValue } from '../carriers/utils/demo-recipient.util';
@@ -91,6 +93,8 @@ export interface ParcelBookingInput {
   note?: string | null;
   /** AOFP-319 — các đơn thu COD ở kiện này (xem codOrderIdsPerParcel); bỏ trống = không thu. */
   codOrderIds?: string[];
+  /** AOFP-771 — ca lấy hàng; mọi kiện của một vận đơn gửi cùng ca. */
+  pickShiftId?: number;
 }
 
 export interface ParcelBookingResult {
@@ -437,6 +441,13 @@ export class LiveCarrierService {
   }
 
   /** Tạo vận đơn ở hãng cho 1 kiện (gọi lại cùng clientOrderCode an toàn — hãng trả đơn cũ). */
+  /** AOFP-771 — ca còn nhận được của hãng; hãng không có ca trả mảng rỗng. */
+  async listPickShifts(carrierCode: string): Promise<CarrierPickShift[]> {
+    const adapter = this.adapterFor(carrierCode);
+    if (typeof adapter.listPickShifts !== 'function') return [];
+    return openPickShifts(await adapter.listPickShifts(), new Date());
+  }
+
   async bookParcel(input: ParcelBookingInput): Promise<ParcelBookingResult> {
     const order = await this.loadOrder(input.parcel.orderId ?? '');
     const resolved = await this.prepareRecipient(order, input.toLocation);
@@ -452,6 +463,7 @@ export class LiveCarrierService {
         cod_amount: codAmount,
         ...(input.note ? { note: input.note.slice(0, 500) } : {}),
         ...(input.service.serviceTypeId !== null ? { service_type_id: input.service.serviceTypeId } : {}),
+        ...(input.pickShiftId !== undefined ? { pick_shift_id: input.pickShiftId } : {}),
       }),
     );
     this.logger.log(`Đã tạo vận đơn hãng ${this.adapterCodeFor(input.service.carrierCode)} ${result.carrier_order_code} cho ${input.clientOrderCode}.`);

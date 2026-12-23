@@ -28,6 +28,7 @@ import {
   type ToLocationDto,
   UpdateCarrierDto,
   UpdateShippingSettingsDto,
+  ExpressWarningDto,
 } from './dto/shipping.dto';
 import type { ShippingCarrierDocument } from './schemas/shipping-carrier.schema';
 import { ShippingService, type GroupQuote, type PackagingOptionsResult, type ShippingSettingsView } from './shipping.service';
@@ -188,6 +189,13 @@ export class ShippingController {
   })
   async getSettings(): Promise<ShippingSettingsView> {
     return this.shippingService.getSettings();
+  }
+
+  @Put('express-warning')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'AOFP-771 — số phút còn lại thì tô vàng đơn hỏa tốc trên Lịch bàn giao (5–240).' })
+  async setExpressWarning(@Body() body: ExpressWarningDto, @CurrentUser() user: AuthenticatedUser): Promise<ShippingSettingsView> {
+    return this.shippingService.setExpressWarnMinutes(body.minutes, user.userId);
   }
 
   @Put('settings')

@@ -38,6 +38,8 @@ export enum NotificationType {
   // AOFP-338 F-52 — hãng báo sự cố (thất lạc, hư hỏng…) mà vận đơn KHÔNG hoàn về; trước dùng nhầm DELIVERY_RETURNING.
   CARRIER_INCIDENT = 'carrier_incident',
   DELIVERY_OVERDUE = 'delivery_overdue',
+  PICKUP_SHIFT_MISSED = 'pickup_shift_missed', // AOFP-771 — qua ca mà hãng chưa lấy hàng
+  PICKUP_UNCONFIRMED = 'pickup_unconfirmed', // AOFP-771 — đã bàn giao quá 2 giờ, hãng chưa báo đã lấy
   RETURN_REQUESTED = 'return_requested',
   STOCK_SHORTAGE = 'stock_shortage',
   // 22/10/2026 — nhóm đã lấy xong nhưng không tính được kế hoạch đóng gói vì SKU chưa đo.

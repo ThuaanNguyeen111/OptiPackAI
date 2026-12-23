@@ -45,6 +45,10 @@ export class ShippingSettings {
   @Prop({ type: String, default: null })
   sender_address!: string | null;
 
+  /** AOFP-771 — đơn hỏa tốc còn dưới số phút này thì màn Lịch bàn giao tô vàng. */
+  @Prop({ type: Number, default: 60 })
+  express_warn_minutes!: number;
+
   @Prop({ type: SchemaTypes.ObjectId, default: null })
   updated_by!: Types.ObjectId | null;
 

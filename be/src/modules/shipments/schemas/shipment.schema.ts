@@ -22,6 +22,11 @@ export const CarrierParcelFeeSchema = SchemaFactory.createForClass(CarrierParcel
 @Schema({ _id: false })
 export class CarrierParcel {
   @Prop({ type: Number, required: true }) parcel_no!: number; // số kiện trong kế hoạch đóng gói
+  /** AOFP-771 — lúc đưa kiện cho tài xế (chỉ ghi ở nhà mình) và người ghi. */
+  @Prop({ type: Date, default: null }) handed_over_at?: Date | null;
+  @Prop({ type: String, default: null }) handed_over_by?: string | null;
+  /** AOFP-771 — vì sao kiện chưa bàn giao khi tài xế đã tới (not_found / label_damaged / carrier_refused). */
+  @Prop({ type: String, default: null }) handover_missing_reason?: string | null;
   @Prop({ type: SchemaTypes.ObjectId, required: true }) order_id!: Types.ObjectId; // đơn chủ của kiện
   /** AOFP-224 — mọi đơn có hàng trong kiện (kiện gộp cùng người nhận); vận đơn cũ không có = [order_id]. */
   @Prop({ type: [SchemaTypes.ObjectId], default: [] }) order_ids?: Types.ObjectId[];
@@ -57,6 +62,16 @@ export const CarrierToLocationSchema = SchemaFactory.createForClass(CarrierToLoc
  * Mở rộng sau (GPS, ảnh bằng chứng, chuyến giao nhiều điểm) chỉ THÊM field,
  * không phải đổi cấu trúc — xem CLAUDE.md "PHẦN II".
  */
+/** AOFP-771 — ca hãng tới lấy đã hẹn (chụp lại lúc đặt vì mã ca của hãng đổi theo ngày). */
+@Schema({ _id: false })
+export class PickupShift {
+  @Prop({ type: Number, required: true }) shift_id!: number;
+  @Prop({ type: String, required: true }) title!: string;
+  @Prop({ type: Date, required: true }) from!: Date;
+  @Prop({ type: Date, required: true }) to!: Date;
+}
+export const PickupShiftSchema = SchemaFactory.createForClass(PickupShift);
+
 @Schema({ collection: 'shipments', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class Shipment {
   @Prop({ required: true, unique: true })
@@ -146,6 +161,18 @@ export class Shipment {
   @Prop({ type: Date, default: null })
   pickup_at!: Date | null;
 
+  /** AOFP-771 — null = không hẹn theo ca (vận đơn cũ, hãng không có ca, hoặc hãng tự xếp). */
+  @Prop({ type: PickupShiftSchema, default: null })
+  pickup_shift!: PickupShift | null;
+
+  /** AOFP-771 — lúc đã báo "qua ca mà hãng chưa lấy" (chỉ báo 1 lần cho mỗi ca). */
+  @Prop({ type: Date, default: null })
+  pickup_missed_at!: Date | null;
+
+  /** AOFP-771 — lúc đã báo "bàn giao quá 2 giờ mà hãng chưa lấy" (một lần). */
+  @Prop({ type: Date, default: null })
+  handover_unconfirmed_at!: Date | null;
+
   // ---------------------------------------------------------------------------
   // C4/C5 (14/10/2026) — giao qua HÃNG THẬT (GHN). Vận đơn cũ (G1 / hãng mẫu)
   // không có các field này → đọc như `carrier_kind = null` = không do hãng quản lý.
@@ -207,6 +234,10 @@ export class Shipment {
 
 export type ShipmentDocument = HydratedDocument<Shipment>;
 export const ShipmentSchema = SchemaFactory.createForClass(Shipment);
+// AOFP-771 — cron quét vận đơn chờ lấy đã qua ca.
+ShipmentSchema.index({ status: 1, 'pickup_shift.to': 1 });
+// AOFP-771 — màn Lịch bàn giao theo ngày.
+ShipmentSchema.index({ pickup_at: 1, status: 1 });
 // 1 nhóm đơn chỉ có 1 vận đơn chiều đi — chặn tạo trùng ở tầng DB (2 người bấm cùng lúc).
 ShipmentSchema.index({ order_group_id: 1, direction: 1 }, { unique: true });
 ShipmentSchema.index({ status: 1, updated_at: -1 });
