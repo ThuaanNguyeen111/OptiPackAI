@@ -254,6 +254,21 @@ export type PackingPlan = {
   } | null
 }
 
+/** AOFP-780 — tồn trước → sau của 1 loại thùng/túi/vật tư mà 1 kiện dùng (be: PackagingUsageLine). */
+export type PackagingUsageLine = {
+  parcelNo: number
+  code: string
+  name: string
+  kind: 'box' | 'mailer' | 'cushioning' | 'bag'
+  quantity: number
+  /** null = sổ kho cũ không ghi tồn. */
+  before: number | null
+  after: number | null
+  missing: number
+  /** true = đã trừ kho lúc niêm phong; false = dự kiến. */
+  consumed: boolean
+}
+
 export type PackingBoxSourceParcel = {
   parcelNo: number
   boxCode: string

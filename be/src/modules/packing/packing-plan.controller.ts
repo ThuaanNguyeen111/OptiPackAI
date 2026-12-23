@@ -18,6 +18,7 @@ import {
   type SessionResult,
 } from './packing-session.service';
 import type { BoxSourcePlan } from './utils/box-source.util';
+import type { PackagingUsageLine } from './utils/packaging-usage.util';
 import { PackingSettingsService, type ActivePackingSettings } from './packing-settings.service';
 import { allowedWeightRangeG, type WeightRangeG } from './utils/weight-tolerance.util';
 import { PackingReportService, type PackingReport } from './packing-report.service';
@@ -991,6 +992,22 @@ export class PackingPlanController {
   @ApiOperation({ summary: "kho đang hoạt động để chọn chỗ lấy món thay khi báo sự cố lúc đóng.", description: "Chỉ đọc." })
   replacementWarehouses(): Promise<ReplacementWarehouse[]> {
     return this.sessionService.replacementWarehouses();
+  }
+
+  @Get('packaging-usage')
+  @Roles(
+    UserRole.PACKAGING_STAFF,
+    UserRole.WAREHOUSE_STAFF,
+    UserRole.SHIPPING_COORDINATOR,
+    UserRole.STORE_OWNER,
+    UserRole.ADMIN,
+  )
+  @ApiOperation({
+    summary: 'Tồn trước → sau của thùng, túi, vật tư mà từng kiện dùng (AOFP-780).',
+    description: 'Chỉ đọc. consumed = true: số thật lúc niêm phong (sổ kho); false: dự kiến trên tồn hiện tại.',
+  })
+  packagingUsage(@Param('groupId') groupId: string): Promise<{ version: number; lines: PackagingUsageLine[] }> {
+    return this.sessionService.packagingUsagePreview(groupId);
   }
 
   @Get('box-sources')

@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { Mail, Package, Scissors, Truck } from 'lucide-react'
-import type { PackingPlanParcel } from '../../types/packing-plan'
+import type { PackagingUsageLine, PackingPlanParcel } from '../../types/packing-plan'
 import { formatCurrency } from '../../utils/format'
 import { formatCm, formatGAsKg, mmToCm } from '../../utils/units'
 import { MaterialTags } from './MaterialTags'
+import { PackagingUsageTable } from './PackagingUsageTable'
 
 const dims = (l: number, w: number, h: number): string => `${formatCm(l)} × ${formatCm(w)} × ${formatCm(h)}`
 
@@ -17,6 +18,7 @@ export function ParcelPlanCard({
   caption,
   trackingAction,
   items,
+  usage = [],
   accentClass = '',
   vi,
 }: {
@@ -25,6 +27,8 @@ export function ParcelPlanCard({
   caption?: string | null
   trackingAction?: ReactNode
   items?: ReactNode
+  /** Tồn trước → sau của thùng/túi/vật tư kiện này dùng; rỗng khi chưa tải được. */
+  usage?: PackagingUsageLine[]
   accentClass?: string
   vi: boolean
 }) {
@@ -69,6 +73,8 @@ export function ParcelPlanCard({
           </div>
         ))}
       </dl>
+
+      <PackagingUsageTable lines={usage} vi={vi} />
 
       {cutFrom != null && box.innerMm ? (
         <p className="flex items-center gap-2 border-t border-warning/25 bg-warning-soft px-3.5 py-2 text-xs text-ink">
