@@ -202,7 +202,7 @@ export class MarketplaceWritebackService {
       } catch (error: unknown) {
         if (error instanceof WaitingForCarrierCodeError) {
           await this.outboxModel.updateOne(
-            { _id: row._id },
+            { _id: row._id, state: 'pending' },
             { $set: { last_error: error.message, next_attempt_at: new Date(now.getTime() + BACKOFF_BASE_MS) } },
           );
           result.retrying += 1;
@@ -211,8 +211,10 @@ export class MarketplaceWritebackService {
         const message = error instanceof Error ? error.message : String(error);
         const attempts = row.attempts + 1;
         const giveUp = attempts >= MAX_WRITEBACK_ATTEMPTS;
-        await this.outboxModel.updateOne(
-          { _id: row._id },
+        // 23/12/2026 — chỉ ghi lỗi khi dòng CÒN chờ: một back end khác dùng chung DB có thể vừa gửi xong dòng này.
+        // Trước đây ghi đè "đã gửi" thành "chờ gửi lại" → các mốc sau (đang giao, đã giao) phải xếp hàng theo.
+        const written = await this.outboxModel.updateOne(
+          { _id: row._id, state: 'pending' },
           {
             $set: {
               attempts,
@@ -222,6 +224,11 @@ export class MarketplaceWritebackService {
             },
           },
         );
+        if (written.matchedCount === 0) {
+          result.skipped += 1;
+          this.logger.warn(`Ghi ngược ${row.idempotency_key} lỗi ở máy này nhưng nơi khác đã gửi xong — bỏ qua. ${message}`);
+          continue;
+        }
         if (giveUp) {
           result.failed += 1;
           this.logger.error(`Ghi ngược ${row.idempotency_key} thất bại ${String(attempts)} lần — dừng. ${message}`);
