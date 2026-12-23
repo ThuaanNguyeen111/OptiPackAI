@@ -68,6 +68,13 @@ export const warehouseReturns = {
       return warehouse ? [warehouse] : [];
     });
   },
+  /** 23/12/2026 — mã vật liệu chỉ dùng một lần (`reusable = false`), như web: kiểm hàng hoàn tự chọn Loại bỏ. */
+  async singleUseCodes(): Promise<string[]> {
+    return readList(await api.get('/packaging-materials', { query: { include_inactive: 'true' } })).flatMap((row) => {
+      const material = row as { code?: unknown; reusable?: unknown };
+      return typeof material.code === 'string' && material.reusable === false ? [material.code.trim().toUpperCase()] : [];
+    });
+  },
   stock: (warehouse: Warehouse) => stock.overview(warehouse),
   /** Mã ô quét được → ô trong kho đã chọn. */
   async binByCode(warehouseId: string, code: string): Promise<BinPick> {
