@@ -64,6 +64,7 @@ describe('applyServerBins (21/12/2026 — quét ở app làm ô kệ hết hàng
       { bin_location_id: 'b-res', bin_code: 'KR-D1-P01-T01-1', zone_type: 'reserve' as const, quantity: 2, quantity_on_hand: 40 },
     ],
     pick_plan_shortfall: 0,
+    picked_bins: [],
     qtyPicked: 0,
   }
 
@@ -76,6 +77,7 @@ describe('applyServerBins (21/12/2026 — quét ở app làm ô kệ hết hàng
       oldest_lot: null,
       pick_plan: [{ bin_location_id: 'b-res', bin_code: 'KR-D1-P01-T01-1', zone_type: 'reserve' as const, quantity: 2, quantity_on_hand: 40 }],
       pick_plan_shortfall: 0,
+      picked_bins: [],
     }]])
     const { lines, moved } = applyServerBins([base], server)
     expect(lines[0]?.bin_code).toBe('KR-D1-P01-T01-1')
@@ -86,9 +88,9 @@ describe('applyServerBins (21/12/2026 — quét ở app làm ô kệ hết hàng
   })
 
   it('máy chủ không đổi gì → giữ nguyên mảng cũ (không vẽ lại)', () => {
-    const { bin_location_id, bin_code, zone_code, other_bins, oldest_lot, pick_plan, pick_plan_shortfall } = base
+    const { bin_location_id, bin_code, zone_code, other_bins, oldest_lot, pick_plan, pick_plan_shortfall, picked_bins } = base
     const lines = [base]
-    const out = applyServerBins(lines, new Map([[base.key, { bin_location_id, bin_code, zone_code, other_bins, oldest_lot, pick_plan, pick_plan_shortfall }]]))
+    const out = applyServerBins(lines, new Map([[base.key, { bin_location_id, bin_code, zone_code, other_bins, oldest_lot, pick_plan, pick_plan_shortfall, picked_bins }]]))
     expect(out.lines).toBe(lines)
     expect(out.moved).toEqual([])
   })

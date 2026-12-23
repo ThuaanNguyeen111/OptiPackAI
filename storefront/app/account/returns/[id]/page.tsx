@@ -1,8 +1,10 @@
 'use client'
 
+import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
+import { RefundSummary } from '@/components/order/refund-summary'
 import { Footer } from '@/components/layout/footer'
 import { Header } from '@/components/layout/header'
 import { ApiError, cancelReturn, getReturn } from '@optipack/storefront-core/api-client'
@@ -62,15 +64,15 @@ export default function ReturnDetailPage({ params }: { params: Promise<{ id: str
           </div>
 
           {data.status === 'rejected' && data.decisionNote && <p className="error" role="status">Lý do từ chối: {data.decisionNote}</p>}
+          {data.expectedRefundAmount ? <RefundSummary amount={data.expectedRefundAmount} done={false} note={`Không gồm phí vận chuyển. ${data.status === 'received' ? 'Cửa hàng đã nhận hàng và đang kiểm tra, sau đó sẽ hoàn tiền cho bạn.' : 'Cửa hàng hoàn tiền sau khi nhận và kiểm tra hàng trả.'}`} /> : null}
           {data.status === 'requested' && <div className="return-form-actions">
             <button className="button light" disabled={canceling} onClick={() => void cancel()} type="button">{canceling ? 'Đang hủy...' : 'Hủy yêu cầu'}</button>
           </div>}
           {data.status === 'approved' && <p className="return-hint">Cửa hàng đã duyệt. Vui lòng đóng gói và gửi sản phẩm về cửa hàng; chúng tôi sẽ cập nhật khi nhận được hàng.</p>}
           {/* 22/10/2026 — số tiền hoàn khi yêu cầu hoàn tất (đổi hàng không hoàn tiền) */}
-          {data.status === 'closed' && data.type !== 'exchange' && <div className="order-seller-notice" role="status">
-            <strong>{data.refundAmount ? `Đã hoàn ${data.refundAmount.toLocaleString('en-US')}₫` : 'Yêu cầu đã hoàn tất'}</strong>
-            {data.refundAmount ? <p>Tiền được hoàn theo phương thức thanh toán ban đầu{data.refundedAt ? ` — ngày ${new Date(data.refundedAt).toLocaleDateString('vi-VN')}` : ''}.</p> : null}
-          </div>}
+          {data.status === 'closed' && data.type !== 'exchange' && (data.refundAmount
+            ? <RefundSummary amount={data.refundAmount} done note={`Tiền được hoàn theo phương thức thanh toán ban đầu${data.refundedAt ? `, ngày ${new Date(data.refundedAt).toLocaleDateString('vi-VN')}` : ''}. Không gồm phí vận chuyển.`} />
+            : <div className="order-seller-notice" role="status"><strong>Yêu cầu đã hoàn tất</strong></div>)}
           {data.type === 'exchange' && data.status === 'closed' && !data.exchangeShipment && <p className="return-hint">Cửa hàng đã nhận và kiểm hàng của bạn. Hàng đổi đang được chuẩn bị để gửi đi.</p>}
 
           {data.exchangeShipment && <section className="order-timeline-panel" aria-labelledby="exchange-shipment-title">
@@ -85,8 +87,12 @@ export default function ReturnDetailPage({ params }: { params: Promise<{ id: str
             <div className="order-section-heading"><h2 id="return-items-title">Sản phẩm trả</h2></div>
             <div className="order-detail-items">
               {data.items.map((item) => <div className="order-detail-item" key={item.sku}>
-                <div className="order-detail-item-copy"><h3>{item.sku}</h3><p>{item.reasonLabel}</p></div>
-                <strong className="order-detail-item-price">× {item.quantity}</strong>
+                <div className="order-detail-image">{item.image ? <Image src={item.image} alt={item.name ?? item.sku} fill sizes="88px" /> : null}</div>
+                <div className="order-detail-item-copy">
+                  <h3>{item.name ?? item.sku}</h3>
+                  <p>{[item.variant ? `${item.variant} × ${String(item.quantity)}` : '', item.name ? item.sku : '', `Lý do: ${item.reasonLabel}`].filter(Boolean).join(' · ')}</p>
+                </div>
+                <strong className="order-detail-item-price">{typeof item.amount === 'number' ? `${item.amount.toLocaleString('en-US')}₫` : `× ${String(item.quantity)}`}</strong>
               </div>)}
             </div>
             {data.exchangeItems.length > 0 && <p className="order-timeline-tracking">Đổi sang: {data.exchangeItems.map((item) => `${item.sku} × ${String(item.quantity)}`).join(', ')}</p>}

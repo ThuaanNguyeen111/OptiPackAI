@@ -40,6 +40,12 @@ import { StorefrontCustomerMailer } from './storefront-customer-mailer';
 import { DEFAULT_EXPRESS_WARDS } from './express-delivery-wards';
 import { EXPRESS_UNAVAILABLE_TEXT, expressUnavailableReason, isExpressLate, promisedDeliveryAt } from './express-delivery.policy';
 
+/** 23/12/2026 — kết quả trả hàng đã xong của 1 đơn. */
+interface CompletedReturn {
+  full: boolean;
+  refundAmount: number;
+}
+
 @Injectable()
 export class StorefrontOrdersService {
   constructor(
@@ -73,6 +79,34 @@ export class StorefrontOrdersService {
     for (const row of rows) {
       const status = row.status as keyof typeof STOREFRONT_RETURN_LABELS;
       result.set(String(row.order_id), { id: String(row._id), status, statusLabel: STOREFRONT_RETURN_LABELS[status] });
+    }
+    return result;
+  }
+
+  /**
+   * 23/12/2026 — đơn khách ĐÃ TRẢ XONG (yêu cầu trả đã đóng; đổi hàng không tính). `full` = đã trả hết số đã nhận.
+   * Cả danh sách tốn tối đa 2 truy vấn; không đơn nào từng trả thì chỉ 1.
+   */
+  private async completedReturnsByOrder(orderIds: Types.ObjectId[]): Promise<Map<string, CompletedReturn>> {
+    const result = new Map<string, CompletedReturn>();
+    if (!this.returnModel || orderIds.length === 0) return result;
+    const rows = await this.returnModel
+      .find({ order_id: { $in: orderIds }, status: 'closed', type: { $ne: 'exchange' } })
+      .select('order_id items refund_amount')
+      .lean();
+    if (rows.length === 0) return result;
+    const lines = await this.itemModel
+      .find({ order_id: { $in: rows.map((row) => row.order_id) } })
+      .select('order_id quantity short_quantity')
+      .lean();
+    for (const row of rows) {
+      const key = String(row.order_id);
+      const mine = rows.filter((other) => String(other.order_id) === key);
+      const returned = mine.flatMap((other) => other.items).reduce((sum, item) => sum + item.quantity, 0);
+      const received = lines
+        .filter((line) => String(line.order_id) === key)
+        .reduce((sum, line) => sum + line.quantity - ((line.short_quantity as number | undefined) ?? 0), 0);
+      result.set(key, { full: returned >= received, refundAmount: mine.reduce((sum, other) => sum + (other.refund_amount ?? 0), 0) });
     }
     return result;
   }
@@ -221,8 +255,11 @@ export class StorefrontOrdersService {
       .find({ customer_id: new Types.ObjectId(customerId) })
       .sort({ created_at: -1 })
       .limit(50);
-    const openReturns = await this.openReturnsByOrder(orders.map((order) => order._id));
-    return orders.map((order) => this.toResponse(order, openReturns.get(String(order._id)) ?? null));
+    const ids = orders.map((order) => order._id);
+    const [openReturns, completedReturns] = await Promise.all([this.openReturnsByOrder(ids), this.completedReturnsByOrder(ids)]);
+    return orders.map((order) =>
+      this.toResponse(order, openReturns.get(String(order._id)) ?? null, completedReturns.get(String(order._id)) ?? null),
+    );
   }
 
   async findOne(customerId: string, id: string) {
@@ -231,16 +268,18 @@ export class StorefrontOrdersService {
       ? await this.orderModel.findOne({ _id: id, customer_id: new Types.ObjectId(customerId) })
       : null;
     if (!order) throw new NotFoundException(sfError(SF_ERROR_CODES.ORDER_NOT_FOUND, 'Không tìm thấy đơn hàng'));
-    const [items, payment, shipment, events, openReturns] = await Promise.all([
+    const [items, payment, shipment, events, openReturns, completedReturns] = await Promise.all([
       this.itemModel.find({ order_id: order._id }).lean(),
       this.paymentModel.findOne({ order_id: order._id }).lean(),
       this.shipmentModel.findOne({ order_id: order._id }).lean(),
       // Hành trình: sự kiện đối tác (đóng gói, giao...) theo thứ tự thời gian.
       this.eventModel.find({ order_id: order._id }).sort({ occurred_at: 1 }).limit(100).lean(),
       this.openReturnsByOrder([order._id]),
+      this.completedReturnsByOrder([order._id]),
     ]);
+    const customerReturn = completedReturns.get(String(order._id)) ?? null;
     return {
-      ...this.toResponse(order, openReturns.get(String(order._id)) ?? null),
+      ...this.toResponse(order, openReturns.get(String(order._id)) ?? null, customerReturn),
       shippingAddress: order.shipping_address_snapshot,
       paymentMethod: payment?.payment_method ?? null,
       items,
@@ -261,6 +300,7 @@ export class StorefrontOrdersService {
       // 23/10/2026 — thanh tiến trình 7 bước + nhánh hủy/giao thất bại/hoàn (storefront-order-progress.ts).
       progress: buildOrderProgress({
         ...this.progressInput(order),
+        customerReturn,
         events: events.map((event) => ({ status: event.status, reason: event.reason, occurredAt: event.occurred_at })),
       }),
     };
@@ -362,9 +402,15 @@ export class StorefrontOrdersService {
     return this.toResponse(accepted);
   }
 
-  private toResponse(order: StorefrontOrderDocument, activeReturn: { id: string; status: string; statusLabel: string } | null = null) {
+  private toResponse(
+    order: StorefrontOrderDocument,
+    activeReturn: { id: string; status: string; statusLabel: string } | null = null,
+    customerReturn: CompletedReturn | null = null,
+  ) {
     return {
       activeReturn,
+      // 23/12/2026 — đã trả hết hàng: website không cho gửi thêm yêu cầu trả.
+      fullyReturned: customerReturn?.full === true,
       id: order.id,
       orderNumber: order.order_number,
       status: order.status,
@@ -394,7 +440,7 @@ export class StorefrontOrdersService {
       backorder: order.backorder ? { items: order.backorder.items, since: order.backorder.since } : null,
       // 23/10/2026 — chặng chi tiết + nhãn trạng thái DUY NHẤT cho cả danh sách lẫn chi tiết đơn.
       trackingStage: (order.tracking_stage as string | null | undefined) ?? null,
-      displayStatus: orderDisplayStatus(this.progressInput(order)),
+      displayStatus: orderDisplayStatus({ ...this.progressInput(order), customerReturn }),
       // 29/10/2026 — cách giao + giờ hẹn (hỏa tốc) + trễ hẹn (chưa giao mà quá giờ, hoặc giao sau giờ hẹn).
       deliveryOption: (order.delivery_option as 'standard' | 'express' | undefined) ?? 'standard',
       promisedDeliveryAt: (order.promised_delivery_at as Date | null | undefined) ?? null,

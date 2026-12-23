@@ -9,6 +9,7 @@ import {
 } from '@optipack/storefront-core/api-client'
 import { siteConfig } from '@/lib/site-config'
 import { CategoryManager } from '@/components/admin/category-manager'
+import { SkuList } from '@/components/admin/sku-list'
 import { ExpressManager } from '@/components/admin/express-manager'
 import { NumberField } from '@/components/ui/number-field'
 import type { AdminCategory, AdminProduct, SaveAdminProduct, SkuOptions } from '@optipack/storefront-core/types'
@@ -276,15 +277,16 @@ export default function AdminPage() {
         <div className="admin-toolbar"><label className="form-field">Tìm sản phẩm<input type="search" placeholder="Tên hoặc SKU…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
           <label className="form-field">Trạng thái<select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Tất cả</option>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         </div>
-        {loading ? <p role="status">Đang tải sản phẩm…</p> : <div className="admin-table-wrap"><table className="admin-products"><thead><tr><th>Sản phẩm</th><th>Giá từ</th><th>Tồn bán được</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
+        {loading ? <p role="status">Đang tải sản phẩm…</p> : <div className="admin-table-wrap"><table className="admin-products"><thead><tr><th>Sản phẩm</th><th>Mã SKU</th><th>Giá từ</th><th>Tồn bán được</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
           {visible.map((product) => <tr key={product.id}>
             <td><div className="admin-product-cell"><img src={product.thumbnailUrl} alt="" width={56} height={70} /><div><strong>{product.name}</strong><span>{product.categoryName ?? 'Chưa phân loại'} · {product.variants.length} biến thể</span></div></div></td>
+            <td><SkuList skus={product.variants.map((variant) => variant.sku)} /></td>
             <td>{product.variants.length ? `${Math.min(...product.variants.map((variant) => variant.price)).toLocaleString('en-US')}₫` : '—'}</td>
             <td>{product.variants.reduce((sum, variant) => sum + variant.availableQuantity, 0)}</td>
             <td><span className={`admin-status ${product.status}`}>{statusLabels[product.status]}</span></td>
             <td><div className="admin-actions"><button className="admin-secondary" disabled={locked} onClick={() => void edit(product)}>Sửa</button><button className="admin-danger" disabled={locked} onClick={() => { setPendingDelete(product); setError(''); setNotice('') }}>Xóa</button></div></td>
           </tr>)}
-          {!visible.length && <tr><td colSpan={5} className="empty">{products.length ? 'Không tìm thấy sản phẩm phù hợp.' : 'Chưa có sản phẩm. Bấm Thêm sản phẩm để bắt đầu.'}</td></tr>}
+          {!visible.length && <tr><td colSpan={6} className="empty">{products.length ? 'Không tìm thấy sản phẩm phù hợp.' : 'Chưa có sản phẩm. Bấm Thêm sản phẩm để bắt đầu.'}</td></tr>}
         </tbody></table></div>}
         <CategoryManager categories={categories} skuOptions={skuOptions} onChanged={setCategories} onUnauthorized={() => router.replace('/admin/login')} />
         <ExpressManager onUnauthorized={() => router.replace('/admin/login')} />

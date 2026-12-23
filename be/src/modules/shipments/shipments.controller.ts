@@ -116,6 +116,8 @@ export interface ShipmentResponse {
   recipientAddress: string | null;
   /** Các sàn có đơn còn hiệu lực trong nhóm (nhóm gộp đa sàn có từ 2 sàn). */
   platforms: string[];
+  /** 23/12/2026 — sản phẩm của các đơn còn hiệu lực trong nhóm (tên, phân loại, số lượng). */
+  products: { name: string; variation: string | null; quantity: number }[];
   /** AOFP-336 — tổng tiền thu hộ (đơn COD) của nhóm; người giao (hãng) thu số này. */
   recipientCodVnd: number;
 }
@@ -199,6 +201,7 @@ export function toShipmentResponse(doc: ShipmentDocument, recipient?: ShipmentRe
     recipientPhone: recipient?.phone ?? null,
     recipientAddress: recipient?.address ?? null,
     platforms: recipient?.platforms ?? [],
+    products: recipient?.products ?? [],
     recipientCodVnd: recipient?.codAmountVnd ?? 0,
   };
 }

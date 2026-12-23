@@ -62,6 +62,8 @@ export interface ProgressInput {
   fulfillmentStatus: string;
   trackingStage?: string | null;
   placedAt: Date | null;
+  /** 23/12/2026 — khách đã trả hàng xong (yêu cầu đã đóng): `full` = trả hết đơn. */
+  customerReturn?: { full: boolean; refundAmount: number } | null;
   events?: { status: string; reason?: string | null; occurredAt: Date }[];
 }
 
@@ -181,6 +183,13 @@ export function buildOrderProgress(input: ProgressInput): OrderProgress {
   } else if (branch?.key === 'returned') {
     hint = 'Người bán đã nhận lại hàng hoàn. Nếu bạn đã thanh toán, tiền sẽ được hoàn theo phương thức ban đầu.';
     displayStatus = { label: branch.label, tone: 'danger', isFinal: true };
+  }
+  // 23/12/2026 — đơn đã giao rồi khách trả xong: trước đây vẫn ghi "Đã nhận hàng" ở cả danh sách lẫn chi tiết.
+  // Các mốc giao giữ nguyên (đã xảy ra thật), chỉ đổi nhãn và câu giải thích.
+  if (!branch && input.fulfillmentStatus === 'delivered' && input.customerReturn) {
+    const { full, refundAmount } = input.customerReturn;
+    displayStatus = { label: full ? 'Đã trả hàng' : 'Đã trả hàng một phần', tone: 'info', isFinal: true };
+    hint = `Người bán đã nhận và kiểm xong hàng bạn trả.${refundAmount > 0 ? ` Số tiền hoàn: ${refundAmount.toLocaleString('en-US')}₫.` : ''}`;
   }
   return { steps, branch, hint, displayStatus };
 }

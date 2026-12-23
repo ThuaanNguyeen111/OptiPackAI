@@ -13,6 +13,8 @@ import { Text } from '@/components/ui/Text';
 import { uploadProofPhotos } from '@/features/proof-photos/proof-photos';
 import { packing } from '@/features/packing/packing-repository';
 import { errorMessage } from '@/lib/errors';
+import { ApiError } from '@/lib/api/api-error';
+import { RefundCard } from '@/features/returns/RefundCard';
 import { preferredReturnedPackaging, type ReturnedPackagingHint } from '@optipack/ops-core/return-inspect-defaults';
 import { RETURN_TYPE_LABELS, type ReturnRequest } from '@optipack/ops-core/returns';
 import { INSPECT_OPTIONS, draftFor, missingBins, otherBinMessage, packagingInput, preferredReturnBin, type InspectDraft } from './warehouse-returns-model';
@@ -32,6 +34,8 @@ export function InspectReturnScreen({ id }: { id: string }): React.JSX.Element {
   const [materialQuantity, setMaterialQuantity] = useState<string | null>(null);
   const [usable, setUsable] = useState(true);
   const [labelRemoved, setLabelRemoved] = useState(false);
+  /** Mã vật liệu chỉ dùng một lần (VD túi niêm phong): luôn Loại bỏ, không cho chọn dùng lại. */
+  const [singleUse, setSingleUse] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -53,13 +57,26 @@ export function InspectReturnScreen({ id }: { id: string }): React.JSX.Element {
     return () => { active = false; };
   }, [id, attempt]);
 
+  useEffect(() => {
+    let active = true;
+    // Không tải được danh mục thì vẫn kiểm bình thường: máy chủ chặn lúc lưu và mã đó được khóa lại (submit).
+    warehouseReturns.singleUseCodes()
+      .then((codes) => { if (active) setSingleUse((current) => new Set([...current, ...codes])); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
   const update = (index: number, patch: Partial<InspectDraft>) => setLines((current) => current.map((line, i) => (i === index ? { ...line, ...patch } : line)));
 
   const filledLines = lines.map((line) => ({
     ...line,
     bin: line.bin?.warehouseId === selection.stock?.warehouse.id ? line.bin : preferredReturnBin(line.sellerSku, selection.stock),
   }));
-  const packagingDraft = { code: materialCode ?? hint?.materialCode ?? '', quantity: materialQuantity ?? String(hint?.quantity ?? 1), usable, labelRemoved };
+  const packagingCode = materialCode ?? hint?.materialCode ?? '';
+  const packagingKey = packagingCode.trim().toUpperCase();
+  const locked = singleUse.has(packagingKey);
+  const canReuse = usable && !locked;
+  const packagingDraft = { code: packagingCode, quantity: materialQuantity ?? String(hint?.quantity ?? 1), usable: canReuse, labelRemoved };
   const missing = missingBins(filledLines);
 
   async function submit(confirmOtherBin: boolean) {
@@ -84,6 +101,7 @@ export function InspectReturnScreen({ id }: { id: string }): React.JSX.Element {
     } catch (err) {
       const ask = otherBinMessage(err);
       if (ask) setConfirm(ask);
+      else if (err instanceof ApiError && err.errorCode === 'PKG_MATERIAL_NOT_REUSABLE') setSingleUse((current) => new Set([...current, packagingKey]));
       else setError(errorMessage(err));
     } finally {
       submitting.current = false;
@@ -109,12 +127,16 @@ export function InspectReturnScreen({ id }: { id: string }): React.JSX.Element {
         <Text className="text-ink-muted">{[RETURN_TYPE_LABELS[slip.type]?.vi, slip.orderGroupCode].filter(Boolean).join(' · ')}</Text>
         <SealPhotos groupId={slip.orderGroupId} />
       </Card>
+      <RefundCard slip={slip} />
       <ReturnWarehousePicker selection={selection} disabled={busy} />
 
       {filledLines.map((line, index) => (
         <Card key={`${line.sellerSku}-${String(index)}`} className="gap-3 p-4">
           <View className="flex-row justify-between gap-3">
-            <Text className="min-w-0 flex-1 font-mono text-base">{line.sellerSku}</Text>
+            <View className="min-w-0 flex-1">
+              {slip.items[index]?.name ? <Text className="text-base font-semibold">{[slip.items[index].name, slip.items[index].variation].filter(Boolean).join(' · ')}</Text> : null}
+              <Text className={slip.items[index]?.name ? 'font-mono text-ink-muted' : 'font-mono text-base'}>{line.sellerSku}</Text>
+            </View>
             <Text className="font-medium tabular-nums">×{line.quantity}</Text>
           </View>
           {slip.items[index]?.reasonLabel ? <Text className="text-ink-muted">{slip.items[index].reasonLabel}</Text> : null}
@@ -137,9 +159,14 @@ export function InspectReturnScreen({ id }: { id: string }): React.JSX.Element {
             <Input label="Số lượng" accessibilityLabel="Số lượng vật tư hoàn" inputMode="numeric" maxLength={4} value={packagingDraft.quantity}
               onChangeText={setMaterialQuantity} editable={!busy} />
             <Text className="font-medium">Còn dùng lại được không?</Text>
-            <Segmented value={usable ? 'reuse' : 'discard'} options={[{ value: 'reuse', label: 'Dùng lại được' }, { value: 'discard', label: 'Loại bỏ' }]}
-              disabled={busy} onChange={(result) => setUsable(result === 'reuse')} />
-            {usable ? <Checkbox checked={labelRemoved} label="Đã gỡ nhãn vận chuyển cũ" onChange={(checked) => { if (!busy) setLabelRemoved(checked); }} /> : null}
+            <Segmented value={canReuse ? 'reuse' : 'discard'} options={[{ value: 'reuse', label: 'Dùng lại được', disabled: locked }, { value: 'discard', label: 'Loại bỏ' }]}
+              disabled={busy} onChange={(result) => { if (!locked) setUsable(result === 'reuse'); }} />
+            {locked ? (
+              <Alert tone="warning" title={`${packagingKey} không tái sử dụng được`}>
+                Vật liệu này chỉ dùng một lần, nên hệ thống tự chọn «Loại bỏ» và không cộng vào tồn. Không thể chuyển sang «Dùng lại được».
+              </Alert>
+            ) : null}
+            {canReuse ? <Checkbox checked={labelRemoved} label="Đã gỡ nhãn vận chuyển cũ" onChange={(checked) => { if (!busy) setLabelRemoved(checked); }} /> : null}
           </>
         ) : null}
       </Card>

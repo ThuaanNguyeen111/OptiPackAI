@@ -29,3 +29,17 @@ export function toIso(value: unknown): string | null {
   if (typeof value === 'string' && value.length > 0) return value
   return null
 }
+
+/** 23/12/2026 — 1 dòng sản phẩm của nhóm đơn / vận đơn (trang Giao hàng). */
+export type ProductLine = { name: string; variation: string | null; quantity: number }
+
+export function pickProductLines(raw: unknown): ProductLine[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((item) => {
+    const row = asRecord(item)
+    const name = pickString(row?.name)
+    return row && name
+      ? [{ name, variation: pickString(row.variation) || null, quantity: pickNumber(row.quantity) }]
+      : []
+  })
+}

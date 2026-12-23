@@ -290,8 +290,7 @@ body { font-family:'Be Vietnam Pro', Arial, sans-serif; font-weight:400; letter-
 .admin-warning { margin:6px 0 0; color:#a2482a; font-size:12px; line-height:1.5; }
 .admin-dim-grid { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; }
 .admin-categories { margin-top:32px; }
-.admin-category-row { display:grid; grid-template-columns:2fr 1.4fr 80px 1fr auto; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line, #e6e1db); font-size:13px; }
-@media (max-width: 720px) { .admin-dim-grid { grid-template-columns:repeat(2, minmax(0,1fr)); } .admin-category-row { grid-template-columns:1fr 1fr; } }
+@media (max-width: 720px) { .admin-dim-grid { grid-template-columns:repeat(2, minmax(0,1fr)); } }
 /* 22/10/2026 — nút Hiện/Ẩn mật khẩu */
 .password-field { position:relative; display:block; }
 .password-field input { width:100%; padding-right:64px; }
@@ -533,3 +532,11 @@ body { font-family:'Be Vietnam Pro', Arial, sans-serif; font-weight:400; letter-
 .orders-search input { width: 100%; padding: 13px 16px; color: var(--ink); border: 1px solid var(--line); background: #fff; outline: 0; font-size: 15px; letter-spacing: .02em; }
 .orders-search input:focus { border-color: var(--ink); }
 .orders-search-clear { padding: 0; color: var(--accent); border: 0; background: none; text-decoration: underline; font-size: inherit; }
+
+/* 23/12/2026 — tiền hoàn của yêu cầu trả hàng */
+.refund-summary { padding:16px 18px; margin:18px 0; border:1px solid var(--line); background:#f0e9e1; }
+.refund-summary.done { border-color:#b9d8c1; background:#edf6ee; }
+.refund-summary-line { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:4px 18px; font-size:14px; }
+.refund-summary-line strong { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.refund-summary.done strong { color:#2e6845; }
+.refund-summary p { margin:6px 0 0; color:#5f5a55; font-size:13px; line-height:1.55; }

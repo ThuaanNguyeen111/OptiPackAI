@@ -40,6 +40,7 @@ import type { CarrierParcel, PickupShift } from './schemas/shipment.schema';
 import type { CarrierPickShift } from '../carriers/carrier.types';
 import { pickShiftTitle } from '../carriers/utils/pick-shift.util';
 import { parcelAtShop, parcelAwaitingHandover } from './pickup-handover.util';
+import { summarizeOrderProducts, type OrderProductLine } from '../orders/utils/aggregate-order-items.util';
 import {
   GHN_INCIDENT_STATUSES,
   GHN_STATUS_LABELS,
@@ -245,6 +246,8 @@ export interface ShipmentRecipient {
   codAmountVnd: number;
   /** Các sàn có đơn còn hiệu lực trong nhóm (nhóm gộp đa sàn có từ 2 sàn), theo thứ tự đơn về. */
   platforms: string[];
+  /** 23/12/2026 — sản phẩm của các đơn còn hiệu lực trong nhóm. */
+  products?: OrderProductLine[];
 }
 
 @Injectable()
@@ -282,12 +285,14 @@ export class ShipmentsService {
     if (!this.orderModel || ids.length === 0) return out;
     const orders = await this.orderModel
       .find({ consolidated_group_id: { $in: ids }, status: { $nin: notPackableStatuses() } })
-      .select('consolidated_group_id platform payment_method total_amount short_shipped_amount recipient')
+      .select('consolidated_group_id platform payment_method total_amount short_shipped_amount recipient items')
       .sort({ created_at: 1 })
-      .lean<(Pick<Order, 'platform' | 'total_amount' | 'short_shipped_amount' | 'recipient'> & { consolidated_group_id?: Types.ObjectId | null; payment_method?: string | null })[]>();
+      .lean<(Pick<Order, 'platform' | 'total_amount' | 'short_shipped_amount' | 'recipient' | 'items'> & { consolidated_group_id?: Types.ObjectId | null; payment_method?: string | null })[]>();
+    const itemsOf = new Map<string, Order['items']>();
     for (const order of orders) {
       const key = order.consolidated_group_id?.toString();
       if (!key) continue;
+      itemsOf.set(key, [...(itemsOf.get(key) ?? []), ...((order.items as Order['items'] | undefined) ?? [])]);
       const cod = codAmountOf(order);
       const known = out.get(key);
       if (known) {
@@ -302,6 +307,7 @@ export class ShipmentsService {
         .join(', ');
       out.set(key, { name: r.full_name, phone: r.phone || null, address: address || null, codAmountVnd: cod, platforms: [order.platform] });
     }
+    for (const [key, recipient] of out) recipient.products = summarizeOrderProducts(itemsOf.get(key) ?? []);
     return out;
   }
 

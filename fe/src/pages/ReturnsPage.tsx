@@ -35,18 +35,20 @@ import { formatApiError, isRequestCanceled } from '../lib/api'
 import { cn } from '../lib/cn'
 import { QUEUE_PAGE_SIZE, useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
+import { RETURN_REFUND_LABELS } from '@optipack/ops-core/returns'
 import {
   RETURN_STATUS_LABELS,
   RETURN_TYPE_LABELS,
   slipMatchesQuery,
   type ReturnRequest,
 } from '../types/returns'
-import { formatDateTime } from '../utils/format'
+import { formatCurrency, formatDateTime } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
 import { Input, Textarea } from '../components/ui/Input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
 import { platformName } from '../lib/platforms'
+import { RefundSummary } from '../components/returns/RefundSummary'
 import {
   returnsEmptyCopy,
   type ReturnsStatusFilter,
@@ -302,6 +304,7 @@ export function ReturnsPage({
              <p>${escapeHtml(vi ? 'Trạng thái' : 'Status')}: ${escapeHtml(statusText)}</p>
              <p>${escapeHtml(vi ? 'Loại' : 'Type')}: ${escapeHtml(typeText)}</p>
              <p>${escapeHtml(vi ? 'Nhóm đơn' : 'Group')}: ${escapeHtml(displayRef(selected.orderGroupCode))}</p>
+             ${typeof selected.refundAmount === 'number' ? `<p>${escapeHtml(RETURN_REFUND_LABELS[selected.refundState ?? 'none'][vi ? 'vi' : 'en'])}: <strong>${escapeHtml(formatCurrency(selected.refundAmount))}</strong></p>` : ''}
              <table><thead><tr><th>SKU</th><th>${escapeHtml(vi ? 'Số lượng' : 'Qty')}</th><th>${escapeHtml(vi ? 'Lý do' : 'Reason')}</th></tr></thead><tbody>${rows}</tbody></table>`,
           )
         : openPrintDocument(
@@ -557,13 +560,14 @@ export function ReturnsPage({
                   }
                 />
               ) : (
-                <Table className="w-full min-w-[560px] text-left text-sm">
+                <Table className="w-full min-w-[640px] text-left text-sm">
                   <TableHeader className="sticky top-0 z-10 border-b border-line bg-surface-alt/95">
                     <TableRow className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
                       <TableHead className="px-4 py-3">RMA</TableHead>
                       <TableHead className="px-3 py-3">{vi ? 'Loại' : 'Type'}</TableHead>
                       <TableHead className="px-3 py-3">{vi ? 'Trạng thái' : 'Status'}</TableHead>
                       <TableHead className="px-3 py-3">{vi ? 'Nhóm đơn' : 'Group'}</TableHead>
+                      <TableHead className="px-3 py-3 text-right whitespace-nowrap">{vi ? 'Tiền hoàn' : 'Refund'}</TableHead>
                       <TableHead className="px-4 py-3">{vi ? 'Tạo lúc' : 'Created'}</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -597,6 +601,18 @@ export function ReturnsPage({
                           </TableCell>
                           <TableCell className="px-3 py-3 font-mono text-xs text-ink-muted">
                             {displayRef(row.orderGroupCode)}
+                          </TableCell>
+                          <TableCell className="px-3 py-3 text-right text-xs whitespace-nowrap tabular-nums">
+                            {typeof row.refundAmount === 'number' ? (
+                              <>
+                                <span className="block text-sm font-semibold text-ink">{formatCurrency(row.refundAmount)}</span>
+                                <span className={row.refundState === 'refunded' ? 'text-success' : 'text-ink-muted'}>
+                                  {RETURN_REFUND_LABELS[row.refundState ?? 'none'][vi ? 'vi' : 'en']}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-ink-subtle">—</span>
+                            )}
                           </TableCell>
                           <TableCell className="px-4 py-3 text-xs text-ink-muted">
                             {row.createdAt
@@ -671,6 +687,8 @@ export function ReturnsPage({
                   </div>
                 </dl>
 
+                <RefundSummary slip={selected} vi={vi} />
+
                 {selected.customerNote ? (
                   <p className="rounded-lg border border-line bg-surface-alt/60 px-3 py-2 text-xs text-ink">
                     <span className="font-semibold">
@@ -737,10 +755,24 @@ export function ReturnsPage({
                         key={`${item.sellerSku}-${item.reasonCode}`}
                         className="rounded-lg border border-line px-2.5 py-2 text-xs"
                       >
-                        <span className="font-mono font-semibold">{item.sellerSku}</span>
-                        <span className="text-ink-muted"> × {item.quantity}</span>
+                        <div className="flex items-baseline justify-between gap-3">
+                          <span className="min-w-0 text-sm font-semibold text-ink">
+                            {item.name ?? <span className="font-mono">{item.sellerSku}</span>}
+                          </span>
+                          {typeof item.refundAmount === 'number' ? (
+                            <span className="shrink-0 font-semibold tabular-nums text-ink">{formatCurrency(item.refundAmount)}</span>
+                          ) : null}
+                        </div>
+                        <p className="mt-0.5 text-ink-muted">
+                          {item.variation ? `${item.variation} · ` : ''}
+                          {typeof item.unitPrice === 'number' ? `${formatCurrency(item.unitPrice)} ` : ''}× {item.quantity}
+                        </p>
+                        {item.name ? <p className="mt-0.5 font-mono text-ink-subtle">{item.sellerSku}</p> : null}
                         {item.reasonLabel ? (
-                          <p className="mt-0.5 text-ink-subtle">{item.reasonLabel}</p>
+                          <p className="mt-1 text-ink-muted">
+                            {vi ? 'Lý do: ' : 'Reason: '}
+                            {item.reasonLabel}
+                          </p>
                         ) : null}
                       </li>
                     ))}

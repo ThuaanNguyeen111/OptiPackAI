@@ -33,6 +33,19 @@ describe('ShipmentsService.recipientsByGroup', () => {
     expect(new Set(r?.platforms).size).toBe(r?.platforms.length);
   });
 
+  it('23/12/2026 — trả sản phẩm của mọi đơn trong nhóm: gộp món giống nhau, bỏ món đã hủy', async () => {
+    const item = (over: Record<string, unknown>): Record<string, unknown> => ({ sku: 'AO-BE-S', name: 'Áo thun ulzzang', variation: 'Be / S', quantity: 1, status: 'pending', ...over });
+    const service = serviceWith([
+      order({ items: [item({}), item({ sku: 'QUAN', name: 'Quần jean', variation: undefined, quantity: 2 }), item({ sku: 'MU', name: 'Mũ', status: 'canceled' })] }),
+      order({ platform: 'chophien', items: [item({ quantity: 2 })] }),
+    ]);
+    const r = (await service.recipientsByGroup([groupId.toString()])).get(groupId.toString());
+    expect(r?.products).toEqual([
+      { name: 'Áo thun ulzzang', variation: 'Be / S', quantity: 3 },
+      { name: 'Quần jean', variation: null, quantity: 2 },
+    ]);
+  });
+
   it('không có id hợp lệ → map rỗng, không truy vấn', async () => {
     const service = serviceWith([]);
     expect((await service.recipientsByGroup(['x'])).size).toBe(0);
