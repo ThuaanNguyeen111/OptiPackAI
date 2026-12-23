@@ -647,3 +647,13 @@ export async function saveMaterialRules(rules: MaterialRule[]): Promise<Material
   })
   return mapRules(res)
 }
+
+/** 23/12/2026 — mã thùng / túi / vật liệu chỉ dùng một lần (`reusable = false`), gồm cả mã đã ngừng dùng. */
+export async function listSingleUseMaterialCodes(): Promise<string[]> {
+  const res = await apiRequest<unknown>('/packaging-materials?include_inactive=true', { auth: true })
+  return rowsOf(res).flatMap((raw) => {
+    const row = asRecord(raw)
+    const code = str(row?.code)
+    return code && row?.reusable === false ? [code.trim().toUpperCase()] : []
+  })
+}

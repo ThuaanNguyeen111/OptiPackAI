@@ -23,6 +23,7 @@ import {
   receiveReturn,
   type PackagingInspectInput,
 } from '../../api/returns.api'
+import { listSingleUseMaterialCodes } from '../../api/packaging-catalog.api'
 import { listShipments, receiveReturnedShipment } from '../../api/shipments.api'
 import { GroupSealPhotos } from './GroupSealPhotos'
 import type { Shipment } from '../../types/shipments'
@@ -110,6 +111,8 @@ export function WarehouseReturnsPanel({
   const [packagingError, setPackagingError] = useState<{ slipId: string; message: string } | null>(null)
   /** (13/11/2026) Ảnh tình trạng hàng hoàn, chưa tải lên. */
   const [inspectPhotos, setInspectPhotos] = useDraft<File[]>(`return-inspect-photos:${selectedId ?? ''}`, NO_INSPECT_PHOTOS)
+  /** 23/12/2026 — mã vật liệu chỉ dùng một lần (VD túi niêm phong): kiểm hàng hoàn tự chọn "Không dùng được, bỏ". */
+  const [singleUseCodes, setSingleUseCodes] = useState<ReadonlySet<string>>(new Set())
   const [loading, setLoading] = useState(true)
   const [confirmRequest, setConfirmRequest] = useState<{
     message: string
@@ -161,6 +164,19 @@ export function WarehouseReturnsPanel({
     }, 0)
     return () => window.clearTimeout(timer)
   }, [load])
+
+  useEffect(() => {
+    let cancelled = false
+    // Không tải được thì vẫn kiểm bình thường: máy chủ chặn lúc lưu và mã đó được thêm vào danh sách (reportError).
+    void listSingleUseMaterialCodes()
+      .then((codes) => {
+        if (!cancelled) setSingleUseCodes((current) => new Set([...current, ...codes]))
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     if (!warehouseId) return
@@ -269,7 +285,10 @@ export function WarehouseReturnsPanel({
         : null,
     }
     const reportError = (err: unknown): void => {
-      if (getApiErrorCode(err) === 'PKG_MATERIAL_NOT_REUSABLE') {
+      const code = packaging?.[0]?.material_code
+      if (getApiErrorCode(err) === 'PKG_MATERIAL_NOT_REUSABLE' && code) {
+        setSingleUseCodes((current) => new Set([...current, code]))
+      } else if (getApiErrorCode(err)?.startsWith('PKG_')) {
         setPackagingError({ slipId, message: formatApiError(err) })
       } else {
         setError(formatApiError(err))
@@ -489,6 +508,7 @@ export function WarehouseReturnsPanel({
                   bins={binOptions}
                   assignments={assignments}
                   packagingHint={packagingHint}
+                  singleUseCodes={singleUseCodes}
                   busy={busy}
                   photos={
                     <ProofPhotoPicker
@@ -566,6 +586,7 @@ function InspectForm({
   bins,
   assignments,
   packagingHint,
+  singleUseCodes,
   busy,
   photos,
   onError,
@@ -578,6 +599,7 @@ function InspectForm({
   bins: BinGridOption[]
   assignments: SkuBinAssignmentRecord[]
   packagingHint: ReturnedPackagingHint | null
+  singleUseCodes: ReadonlySet<string>
   busy: boolean
   photos?: ReactNode
   onError: (message: string) => void
@@ -611,6 +633,9 @@ function InspectForm({
     ? materialCode
     : materialCode || packagingHint?.materialCode || ''
   const shownMaterialQty = materialTouched ? materialQty : (packagingHint?.quantity ?? materialQty)
+  // Vật liệu dùng một lần: luôn là "bỏ", không cho chọn dùng lại (đổi sang mã khác thì trở về lựa chọn trước).
+  const singleUse = singleUseCodes.has(shownMaterialCode.trim())
+  const usable = materialUsable && !singleUse
   const filledDrafts = drafts.map((row) =>
     row.binLocationId
       ? row
@@ -779,7 +804,8 @@ function InspectForm({
                   <Radio
                     name="returned-packaging-usable"
                     label={vi ? 'Dùng lại được, nhập vào tồn' : 'Usable, add to stock'}
-                    checked={materialUsable}
+                    checked={usable}
+                    disabled={singleUse}
                     onChange={() => {
                       editPackaging()
                       setMaterialUsable(true)
@@ -788,14 +814,29 @@ function InspectForm({
                   <Radio
                     name="returned-packaging-usable"
                     label={vi ? 'Không dùng được, bỏ' : 'Not usable, discard'}
-                    checked={!materialUsable}
+                    checked={!usable}
                     onChange={() => {
+                      if (singleUse) return
                       editPackaging()
                       setMaterialUsable(false)
                     }}
                   />
                 </div>
-                {materialUsable ? (
+                {singleUse ? (
+                  <Alert tone="warning">
+                    <p className="font-semibold">
+                      {vi
+                        ? `${shownMaterialCode.trim()} không tái sử dụng được`
+                        : `${shownMaterialCode.trim()} cannot be reused`}
+                    </p>
+                    <p className="mt-0.5">
+                      {vi
+                        ? 'Vật liệu này chỉ dùng một lần, nên hệ thống tự chọn "Không dùng được, bỏ" và không cộng vào tồn. Không thể chuyển sang "Dùng lại được".'
+                        : 'This material is single-use, so it is set to "Not usable, discard" and not added to stock. It cannot be switched to "Usable".'}
+                    </p>
+                  </Alert>
+                ) : null}
+                {usable ? (
                   <Checkbox
                     label={vi ? 'Đã gỡ nhãn vận chuyển cũ' : 'Old shipping label removed'}
                     checked={labelRemoved}
@@ -829,7 +870,7 @@ function InspectForm({
               return
             }
             const code = packagingMine ? shownMaterialCode.trim() : ''
-            if (code && materialUsable && !labelRemoved) {
+            if (code && usable && !labelRemoved) {
               setLocalPackagingError(
                 vi
                   ? 'Thùng dùng lại được phải xác nhận đã gỡ nhãn cũ.'
@@ -844,8 +885,8 @@ function InspectForm({
                     material_code: code,
                     quantity: shownMaterialQty,
                     // BE vẫn nhận mã hạng (app mobile dùng): A = dùng lại được, C = bỏ.
-                    grade: materialUsable ? ('A' as const) : ('C' as const),
-                    ...(materialUsable ? { old_label_removed: true } : {}),
+                    grade: usable ? ('A' as const) : ('C' as const),
+                    ...(usable ? { old_label_removed: true } : {}),
                   },
                 ]
               : undefined
