@@ -65,6 +65,8 @@ export type Shipment = {
   pickupAt?: string | null
   /** Người nhận của nhóm đơn (BE tự đọc từ đơn); null khi không đọc được. */
   recipientAddress?: string | null
+  /** 23/12/2026 — tên người nhận trên đơn. */
+  recipientName?: string | null
   /** Các sàn có đơn còn hiệu lực trong nhóm của vận đơn; thiếu thì không biết. */
   platforms?: string[]
   toLocation?: {
@@ -217,6 +219,7 @@ export function mapShipment(raw: unknown): Shipment | null {
     tripCode: pickString(row.tripCode, row.trip_code) || null,
     pickupAt: toIso(row.pickupAt) ?? toIso(row.pickup_at),
     recipientAddress: pickString(row.recipientAddress, row.recipient_address) || null,
+    recipientName: pickString(row.recipientName, row.recipient_name) || null,
     platforms: stringList(row.platforms),
     toLocation: mapToLocation(row.toLocation ?? row.to_location),
     carrierParcels: mapCarrierParcels(row.carrierParcels ?? row.carrier_parcels),

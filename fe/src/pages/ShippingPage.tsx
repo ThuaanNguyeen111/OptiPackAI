@@ -178,6 +178,13 @@ function rowPlatforms(row: QueueRow): string[] {
   return row.group.platform ? [row.group.platform] : []
 }
 
+/** 23/12/2026 — tên người nhận của dòng hàng đợi (nhóm gộp nhiều người: nối bằng dấu phẩy) để không lẫn kiện. */
+function rowRecipient(row: QueueRow): string {
+  if (row.kind === 'packed') return row.group.recipientNames.join(', ')
+  const names = (row.shipment.carrierParcels ?? []).flatMap((parcel) => parcel.recipientName?.trim() || [])
+  return names.length > 0 ? [...new Set(names)].join(', ') : (row.shipment.recipientName ?? '')
+}
+
 function rowDestination(row: QueueRow, vi: boolean): string {
   if (row.kind === 'packed') return vi ? 'Chưa tạo vận đơn' : 'No shipment yet'
   const { toLocation, recipientAddress, carrierName, carrierCode } = row.shipment
@@ -334,6 +341,7 @@ export function ShippingPage() {
   /** Mở bốn ô địa chỉ để sửa tay; mặc định chỉ hiện địa chỉ đã điền sẵn. */
   const [addrEditing, setAddrEditing] = useState(false)
   const [recipientHint, setRecipientHint] = useState<{
+    names: string[]
     isDemo: boolean
     demoSeq: number | null
     errorMessage: string | null
@@ -569,6 +577,7 @@ export function ShippingPage() {
         const shown = ok ?? bad
         if (!shown) return
         setRecipientHint({
+          names: [...new Set(res.recipients.flatMap((row) => row.name.trim() || []))],
           isDemo: shown.isDemo,
           demoSeq: shown.demoSeq,
           errorMessage: shown.errorCode ? shown.errorMessage : null,
@@ -1538,6 +1547,9 @@ export function ShippingPage() {
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 text-sm">
                             <p className="text-xs font-medium text-ink-muted">{vi ? 'Giao tới' : 'Deliver to'}</p>
+                            {recipientHint && recipientHint.names.length > 0 ? (
+                              <p className="font-semibold text-ink">{recipientHint.names.join(', ')}</p>
+                            ) : null}
                             <p className="text-ink">
                               {addressSummary || (vi ? 'Chưa có địa chỉ' : 'No address yet')}
                             </p>
@@ -1774,6 +1786,11 @@ export function ShippingPage() {
                                   : '…'}
                               </TableCell>
                               <TableCell className="py-3 px-3.5">
+                                {rowRecipient(row) ? (
+                                  <span className="block max-w-[10rem] truncate font-semibold text-ink 2xl:max-w-[15rem]" title={rowRecipient(row)}>
+                                    {rowRecipient(row)}
+                                  </span>
+                                ) : null}
                                 <div className="flex items-center gap-1.5 text-ink-muted">
                                   {row.kind === 'packed' ? null : <MapPin className="h-3.5 w-3.5 text-ink-subtle shrink-0" />}
                                   <span

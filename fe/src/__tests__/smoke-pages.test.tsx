@@ -115,3 +115,18 @@ it('hiện hàng đợi đóng gói khi request tóm tắt còn chờ', async ()
   expect((await screen.findAllByText('GRP-323')).length).toBeGreaterThan(0)
   expect(summary).toHaveBeenCalledOnce()
 })
+
+it('23/12/2026 — trang Giao hàng hiện tên người nhận ở hàng đợi và ô Giao tới', async () => {
+  const group = { id: 'g1', groupCode: 'NG-SHIP-1', orderCount: 1, fulfillmentStatus: 'packed', recipientNames: ['Thuận Minh'] }
+  const shipment = { id: 's1', shipmentCode: 'SHP-1', orderGroupId: 'g2', status: 'delivered', version: 1, recipientName: 'Lan Anh', recipientAddress: '12 Lê Lợi' }
+  vi.stubGlobal('fetch', vi.fn((input: string) => {
+    const path = new URL(input, 'http://localhost').pathname
+    if (path.endsWith('/shipments')) return Promise.resolve(Response.json([shipment]))
+    if (path.endsWith('/order-groups')) return Promise.resolve(Response.json([group]))
+    return Promise.resolve(Response.json([]))
+  }))
+  renderPage('/app/shipping', ShippingPage)
+  expect((await screen.findAllByText('Thuận Minh')).length).toBeGreaterThan(0)
+  fireEvent.mouseDown(await screen.findByRole('tab', { name: /Đã giao\s*1/ }), { button: 0 })
+  expect((await screen.findAllByText('Lan Anh')).length).toBeGreaterThan(0)
+})
