@@ -38,7 +38,7 @@
 .store-admin th,.store-admin td { padding:14px; text-align:left; border-bottom:1px solid var(--line); }
 .store-admin th { background:#f4f1ed; color:var(--muted); font-weight:500; white-space:nowrap; }
 .store-admin tr:last-child td { border-bottom:0; }
-.admin-products { min-width:700px; }
+.admin-products { min-width:860px; }
 .admin-product-cell { display:flex; align-items:center; gap:14px; }
 .admin-product-cell img { flex-shrink:0; object-fit:cover; border-radius:4px; background:var(--paper); }
 .admin-product-cell span { display:block; margin-top:7px; color:var(--muted); font-size:11px; }
@@ -46,6 +46,7 @@
 .admin-variants input { width:100%; min-width:70px; padding:9px; border:1px solid var(--line); border-radius:4px; }
 .admin-variants td:first-child { max-width:175px; overflow-wrap:anywhere; }
 .admin-sku { font-size:11px; color:var(--muted); }
+.admin-sku-list { display:grid; gap:4px; margin:0; padding:0; list-style:none; font-size:12px; white-space:nowrap; }
 /* 21/10/2026 — tồn do kho OptiPack quản lý (chỉ xem) */
 .admin-stock-managed { display:inline-grid; gap:2px; font-weight:600; }
 .admin-stock-managed small { font-size:10px; font-weight:400; color:var(--muted); letter-spacing:.06em; text-transform:uppercase; }
