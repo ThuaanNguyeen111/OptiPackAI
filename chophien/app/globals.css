@@ -423,12 +423,11 @@ strong, .summary-line, .checkout-summary-line, .order-cost-line, td, .ticket-lin
 .admin-warning { margin: 4px 0 0; color: var(--red-deep); font-size: 13px; }
 .admin-dim-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .admin-categories { margin-top: 32px; }
-.admin-category-row { display: grid; grid-template-columns: 2fr 1.4fr 80px 1fr auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .admin-express table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .admin-express th, .admin-express td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .admin-express textarea { width: 100%; min-height: 180px; padding: 8px; border: 1px solid var(--rule); font: 13px/1.5 var(--body); }
 .admin-express-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
-@media (max-width: 720px) { .admin-dim-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .admin-category-row { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 720px) { .admin-dim-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* 11/12/2026 — hỏa tốc thiếu hàng: 2 lựa chọn trong khung hỏi khách */
 .order-short-options { margin: 8px 0 4px; padding-left: 18px; }
