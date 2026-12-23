@@ -103,7 +103,7 @@ it('xác nhận giao chuyển đúng vận đơn sang Đã giao mà không tải
   expect(listShipments).toHaveBeenCalledTimes(1)
   // Kết quả thao tác không trả người nhận / sản phẩm: dòng vẫn giữ tên đã có.
   expect(screen.getAllByText('Lan Anh').length).toBeGreaterThan(0)
-  expect(screen.getAllByText('Túi vải × 3').length).toBeGreaterThan(0)
+  expect(screen.getAllByText('Túi vải').length).toBeGreaterThan(0)
 })
 
 it('hiện hàng đợi đóng gói khi request tóm tắt còn chờ', async () => {
@@ -133,10 +133,10 @@ it('23/12/2026 — trang Giao hàng hiện tên người nhận và tên sản p
   }))
   renderPage('/app/shipping', ShippingPage)
   expect((await screen.findAllByText('Thuận Minh')).length).toBeGreaterThan(0)
-  expect(screen.getAllByText('Áo thun ulzzang (Be / S) × 1').length).toBeGreaterThan(0)
-  expect(screen.getByText('+1 sản phẩm khác')).toBeTruthy()
+  expect(screen.getAllByText('Áo thun ulzzang').length).toBeGreaterThan(0)
+  expect(screen.getByText('+1 món')).toBeTruthy()
   expect(screen.getByText('Quần jean')).toBeTruthy()
   fireEvent.mouseDown(await screen.findByRole('tab', { name: /Đã giao\s*1/ }), { button: 0 })
   expect((await screen.findAllByText('Lan Anh')).length).toBeGreaterThan(0)
-  expect(screen.getAllByText('Túi vải × 3').length).toBeGreaterThan(0)
+  expect(screen.getAllByText('Túi vải').length).toBeGreaterThan(0)
 })

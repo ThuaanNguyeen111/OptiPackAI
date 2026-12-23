@@ -1,10 +1,9 @@
 import { StatusBadge } from '../components/ui/StatusBadge'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Truck,
   CheckCircle2,
-  MapPin,
   Check,
   RefreshCw,
   Clock3,
@@ -83,6 +82,7 @@ import { ProofPhotoPicker } from '../components/proof/ProofPhotoPicker'
 import { Alert } from '../components/ui/Alert'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Button } from '../components/ui/Button'
+import { Tooltip } from '../components/ui/Tooltip'
 import { Checkbox } from '../components/ui/Choice'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { Input, Textarea } from '../components/ui/Input'
@@ -128,8 +128,8 @@ function BarcodeLineIcon({ className = 'text-ink' }: { className?: string }) {
 }
 
 function expressChipClass(tone: ExpressClock['tone'] | 'idle'): string {
-  // Nhãn hỏa tốc luôn một dòng, có khung riêng; để dài thì cột trạng thái rộng ra chứ không bóp các cột khác.
-  const base = 'inline-flex w-fit rounded border px-1.5 py-0.5 text-xs font-semibold whitespace-nowrap'
+  // 23/12/2026 — nhãn hỏa tốc kèm giờ còn lại dài thì xuống dòng trong khung của nó, không tràn khỏi bảng.
+  const base = 'inline-block w-fit max-w-full rounded border px-1.5 py-0.5 text-xs font-semibold leading-snug'
   if (tone === 'late') return `${base} border-danger/40 bg-danger-soft text-danger`
   return `${base} border-warning/40 bg-warning-soft text-warning`
 }
@@ -193,6 +193,79 @@ function rowProducts(row: QueueRow): ProductLine[] {
 /** VD "Áo thun ulzzang (Be / S) × 1". */
 function productText(line: ProductLine): string {
   return `${line.name}${line.variation ? ` (${line.variation})` : ''} × ${String(line.quantity)}`
+}
+
+/** Sản phẩm của một dòng hàng đợi: món đầu + số món còn lại; rê chuột / bấm Tab vào để xem đủ danh sách. */
+function RowProducts({ lines, vi }: { lines: ProductLine[]; vi: boolean }) {
+  const first = lines[0]
+  if (!first) return <span className="text-ink-subtle">—</span>
+  const more = lines.length - 1
+  return (
+    <Tooltip
+      className="block"
+      content={
+        <span className="block space-y-1 py-0.5 text-left">
+          {lines.map((line) => (
+            <span key={`${line.name}|${line.variation ?? ''}`} className="block">{productText(line)}</span>
+          ))}
+        </span>
+      }
+    >
+      <span
+        tabIndex={0}
+        className="block w-full rounded-sm focus-visible:outline-2 focus-visible:outline-focus"
+      >
+        <span className="block truncate text-sm font-medium text-ink">{first.name}</span>
+        <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-muted">
+          <span className="truncate">
+            {first.variation ? `${first.variation} ` : ''}× {first.quantity}
+          </span>
+          {more > 0 ? (
+            <span className="shrink-0 rounded-full bg-surface-alt px-1.5 py-px font-semibold text-ink ring-1 ring-line">
+              {vi ? `+${String(more)} món` : `+${String(more)}`}
+            </span>
+          ) : null}
+        </span>
+      </span>
+    </Tooltip>
+  )
+}
+
+/** Khung chi tiết: mỗi sản phẩm một dòng; nhiều hơn mức này thì bấm "Xem thêm" (không dùng thanh cuộn lồng nhau). */
+const PRODUCTS_SHOWN = 4
+
+function ProductList({ lines, vi }: { lines: ProductLine[]; vi: boolean }) {
+  const [open, setOpen] = useState(false)
+  const shown = open ? lines : lines.slice(0, PRODUCTS_SHOWN)
+  const units = lines.reduce((sum, line) => sum + line.quantity, 0)
+  return (
+    <div className="border-t border-line pt-4">
+      <p className="flex items-baseline justify-between gap-3 text-sm font-semibold text-ink">
+        {vi ? 'Sản phẩm' : 'Products'}
+        <span className="text-xs font-normal tabular-nums text-ink-muted">
+          {vi ? `${String(units)} cái` : `${String(units)} units`}
+        </span>
+      </p>
+      <ul className="mt-2 space-y-1.5 text-sm">
+        {shown.map((line) => (
+          <li key={`${line.name}|${line.variation ?? ''}`} className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 text-ink">
+              {line.name}
+              {line.variation ? <span className="text-ink-muted"> · {line.variation}</span> : null}
+            </span>
+            <span className="shrink-0 font-semibold tabular-nums text-ink">× {line.quantity}</span>
+          </li>
+        ))}
+      </ul>
+      {lines.length > PRODUCTS_SHOWN ? (
+        <Button variant="ghost" size="sm" className="mt-1 -ml-2 text-xs" onClick={() => setOpen((value) => !value)}>
+          {open
+            ? vi ? 'Thu gọn' : 'Show less'
+            : vi ? `Xem thêm ${String(lines.length - PRODUCTS_SHOWN)} sản phẩm` : `Show ${String(lines.length - PRODUCTS_SHOWN)} more`}
+        </Button>
+      ) : null}
+    </div>
+  )
 }
 
 function rowDestination(row: QueueRow, vi: boolean): string {
@@ -1677,7 +1750,7 @@ export function ShippingPage() {
                 ) : null}
 
                 <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-                  <Table containerClassName="contents" className="text-left">
+                  <Table containerClassName="contents" className="min-w-[44rem] table-fixed text-left max-sm:min-w-0">
                     <TableHeader>
                       <TableRow className="border-b border-line bg-surface-alt text-xs uppercase hover:bg-surface-alt">
                         {batching ? (
@@ -1685,13 +1758,11 @@ export function ShippingPage() {
                             <span className="sr-only">{vi ? 'Chọn giao chung chuyến' : 'Select for shared trip'}</span>
                           </TableHead>
                         ) : null}
-                        <TableHead className="px-3.5 py-3">{vi ? 'MÃ VẬN ĐƠN' : 'WAYBILL'}</TableHead>
-                        <TableHead className="px-3.5 py-3">{vi ? 'MÃ NHÓM KIỆN' : 'GROUP ID'}</TableHead>
-                        <TableHead className="px-3.5 py-3">{vi ? 'TRỌNG LƯỢNG' : 'WEIGHT'}</TableHead>
-                        <TableHead className="px-3.5 py-3">{vi ? 'ĐIỂM ĐẾN' : 'DESTINATION'}</TableHead>
-                        <TableHead className="px-3.5 py-3 text-right sm:text-left">
-                          {vi ? 'TRẠNG THÁI' : 'STATUS'}
-                        </TableHead>
+                        <TableHead className="w-[12rem] px-3.5 py-3">{vi ? 'KIỆN HÀNG' : 'PARCEL'}</TableHead>
+                        <TableHead className="px-3.5 py-3">{vi ? 'NGƯỜI NHẬN' : 'RECIPIENT'}</TableHead>
+                        <TableHead className="px-3.5 py-3">{vi ? 'SẢN PHẨM' : 'PRODUCTS'}</TableHead>
+                        <TableHead className="w-[5.5rem] px-3.5 py-3 whitespace-nowrap">{vi ? 'NẶNG' : 'WEIGHT'}</TableHead>
+                        <TableHead className="w-[10rem] px-3.5 py-3">{vi ? 'TRẠNG THÁI' : 'STATUS'}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody className="divide-y divide-line text-xs">
@@ -1779,66 +1850,45 @@ export function ShippingPage() {
                                 </TableCell>
                               ) : null}
                               <TableCell className="py-3 px-3.5">
-                                <div className="flex items-center gap-2">
-                                  <BarcodeLineIcon className="text-ink-subtle" />
-                                  {waybill ? (
-                                    <span className="font-mono tabular-nums font-bold text-ink">
-                                      {waybill}
-                                    </span>
-                                  ) : (
-                                    <span className="whitespace-nowrap text-xs text-ink-subtle">
-                                      {vi ? 'Chưa có mã' : 'No code yet'}
-                                    </span>
+                                {waybill ? (
+                                  <span className="block truncate font-mono text-xs font-bold tabular-nums text-ink" title={waybill}>
+                                    {waybill}
+                                  </span>
+                                ) : null}
+                                <span
+                                  className={cn(
+                                    'block truncate font-mono text-xs tabular-nums',
+                                    waybill ? 'mt-0.5 text-ink-muted' : 'font-bold text-ink',
                                   )}
-                                </div>
-                              </TableCell>
-                              <TableCell className="py-3 px-3.5">
-                                <span className="font-mono tabular-nums text-ink-muted">
+                                >
                                   {displayRef(row.kind === 'packed' ? row.group.groupCode : row.shipment.orderGroupCode)}
                                 </span>
                                 {rowPlatforms(row).length > 0 ? (
-                                  <span className="mt-0.5 block text-xs text-ink-subtle">
+                                  <span className="mt-0.5 block truncate text-ink-subtle">
                                     {rowPlatforms(row).map(platformName).join(' + ')}
                                   </span>
                                 ) : null}
-                                {rowProducts(row).slice(0, 1).map((line) => (
-                                  <span
-                                    key="product"
-                                    className="mt-0.5 block max-w-[14rem] truncate text-xs font-medium text-ink 2xl:max-w-[20rem]"
-                                    title={rowProducts(row).map(productText).join('\n')}
-                                  >
-                                    {productText(line)}
-                                  </span>
-                                ))}
-                                {rowProducts(row).length > 1 ? (
-                                  <span className="block text-xs text-ink-subtle">
-                                    {vi ? `+${String(rowProducts(row).length - 1)} sản phẩm khác` : `+${String(rowProducts(row).length - 1)} more`}
+                              </TableCell>
+                              <TableCell className="py-3 px-3.5">
+                                <span className="block truncate text-sm font-semibold text-ink" title={rowRecipient(row) || undefined}>
+                                  {rowRecipient(row) || '—'}
+                                </span>
+                                {row.kind === 'shipment' ? (
+                                  <span className="mt-0.5 block truncate text-ink-muted" title={rowDestination(row, vi)}>
+                                    {rowDestination(row, vi)}
                                   </span>
                                 ) : null}
                               </TableCell>
-                              <TableCell className="py-3 px-3.5 whitespace-nowrap tabular-nums font-medium text-ink">
+                              <TableCell className="py-3 px-3.5">
+                                <RowProducts lines={rowProducts(row)} vi={vi} />
+                              </TableCell>
+                              <TableCell className="py-3 px-3.5 whitespace-nowrap text-sm tabular-nums text-ink">
                                 {groupId in packRecByGroupId
                                   ? formatKg(boxWeightKg(packRecByGroupId[groupId] ?? null))
                                   : '…'}
                               </TableCell>
                               <TableCell className="py-3 px-3.5">
-                                {rowRecipient(row) ? (
-                                  <span className="block max-w-[10rem] truncate font-semibold text-ink 2xl:max-w-[15rem]" title={rowRecipient(row)}>
-                                    {rowRecipient(row)}
-                                  </span>
-                                ) : null}
-                                <div className="flex items-center gap-1.5 text-ink-muted">
-                                  {row.kind === 'packed' ? null : <MapPin className="h-3.5 w-3.5 text-ink-subtle shrink-0" />}
-                                  <span
-                                    className={`max-w-[9rem] truncate 2xl:max-w-[14rem] ${row.kind === 'packed' ? 'text-ink-subtle' : ''}`}
-                                    title={rowDestination(row, vi)}
-                                  >
-                                    {rowDestination(row, vi)}
-                                  </span>
-                                </div>
-                              </TableCell>
-                              <TableCell className="py-3 px-3.5 text-right sm:text-left">
-                                <div className="flex flex-col items-end gap-1 sm:items-start">
+                                <div className="flex flex-col items-start gap-1">
                                 <StatusBadge
                                   domain="shipment"
                                   status={rowStatus}
@@ -1954,66 +2004,46 @@ export function ShippingPage() {
                         : 'Check the group label on the parcels, pick a carrier and create the shipment: the label opens for printing.'}
                     </p>
                   ) : null}
-                  {shownPlatforms.length > 0 ? (
-                    <p className="mt-1 text-sm text-ink-muted">
-                      {vi ? 'Nền tảng' : 'Platform'}{' '}
-                      <span className="font-medium text-ink">{shownPlatforms.map(platformName).join(' + ')}</span>
-                      {mixedPlatforms ? (
-                        <span className="block text-xs">{vi ? 'Đơn gộp từ nhiều sàn' : 'Merged across platforms'}</span>
-                      ) : otherPlatforms.length > 0 ? (
-                        <span className="block text-xs">
-                          {vi
-                            ? `Nhóm gộp thêm đơn ${otherPlatforms.map(platformName).join(', ')} (vận đơn riêng)`
-                            : `Group also has ${otherPlatforms.map(platformName).join(', ')} orders (separate shipment)`}
-                        </span>
-                      ) : null}
-                      {platformOrders.length > 0 ? (
-                        <span className="mt-1 block space-y-0.5 text-xs">
-                          {platformOrders.map((order) => (
-                            <span key={order.id} className="block">
-                              {platformName(order.platform)} · <span className="font-mono text-ink">{displayOrderNumber(order)}</span>
-                            </span>
-                          ))}
-                        </span>
-                      ) : null}
-                    </p>
-                  ) : null}
-                  {selectedDueAt ? (
-                    <p className="mt-1 text-sm text-ink-muted">
-                      {vi ? 'Hạn giao' : 'Deadline'}{' '}
-                      <span className="font-medium tabular-nums text-ink">
-                        {formatDateTime(selectedDueAt)}
-                      </span>
-                    </p>
-                  ) : null}
-                  {selected?.kind === 'shipment' && (selected.shipment.shipperName || selected.shipment.shipperPhone) ? (
-                    <p className="mt-1 text-sm text-ink-muted">
-                      {vi ? 'Tài xế' : 'Driver'}{' '}
-                      <span className="font-medium text-ink">
-                        {selected.shipment.shipperName ?? '—'}
-                        {selected.shipment.shipperPhone ? ` · ${selected.shipment.shipperPhone}` : ''}
-                      </span>
+                  <dl className="mt-3 grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1.5 text-sm">
+                    {platformOrders.length > 0
+                      ? platformOrders.map((order) => (
+                          <Fragment key={order.id}>
+                            <dt className="text-ink-muted">{platformName(order.platform)}</dt>
+                            <dd className="min-w-0 break-words text-right font-mono text-ink">{displayOrderNumber(order)}</dd>
+                          </Fragment>
+                        ))
+                      : shownPlatforms.length > 0 ? (
+                          <>
+                            <dt className="text-ink-muted">{vi ? 'Nền tảng' : 'Platform'}</dt>
+                            <dd className="text-right font-medium text-ink">{shownPlatforms.map(platformName).join(' + ')}</dd>
+                          </>
+                        ) : null}
+                    {selectedDueAt ? (
+                      <>
+                        <dt className="text-ink-muted">{vi ? 'Hạn giao' : 'Deadline'}</dt>
+                        <dd className="text-right font-medium tabular-nums text-ink">{formatDateTime(selectedDueAt)}</dd>
+                      </>
+                    ) : null}
+                    {selected?.kind === 'shipment' && (selected.shipment.shipperName || selected.shipment.shipperPhone) ? (
+                      <>
+                        <dt className="text-ink-muted">{vi ? 'Tài xế' : 'Driver'}</dt>
+                        <dd className="text-right font-medium text-ink">
+                          {selected.shipment.shipperName ?? '—'}
+                          {selected.shipment.shipperPhone ? ` · ${selected.shipment.shipperPhone}` : ''}
+                        </dd>
+                      </>
+                    ) : null}
+                  </dl>
+                  {!mixedPlatforms && otherPlatforms.length > 0 ? (
+                    <p className="mt-1.5 text-xs text-ink-muted">
+                      {vi
+                        ? `Nhóm gộp thêm đơn ${otherPlatforms.map(platformName).join(', ')} (vận đơn riêng)`
+                        : `Group also has ${otherPlatforms.map(platformName).join(', ')} orders (separate shipment)`}
                     </p>
                   ) : null}
               </div>
 
               <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4">
-                {selected && rowProducts(selected).length > 0 ? (
-                  <div className="border-t border-line pt-4">
-                    <p className="text-sm font-semibold text-ink">{vi ? 'Sản phẩm' : 'Products'}</p>
-                    <ul className="mt-1 max-h-36 space-y-1 overflow-y-auto pr-1 text-sm">
-                      {rowProducts(selected).map((line) => (
-                        <li key={`${line.name}|${line.variation ?? ''}`} className="flex items-start justify-between gap-3">
-                          <span className="min-w-0 text-ink">
-                            {line.name}
-                            {line.variation ? <span className="block text-xs text-ink-muted">{line.variation}</span> : null}
-                          </span>
-                          <span className="shrink-0 font-semibold tabular-nums text-ink">× {line.quantity}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
                 {/* AOFP-358: nặng thật · kích thước thùng · tính phí ship theo.
                     Không hiện số "cân quy đổi" vì dễ hiểu nhầm là sức chứa của thùng. */}
                 {selected?.kind === 'shipment' ? (
@@ -2022,12 +2052,14 @@ export function ShippingPage() {
                     {(() => {
                       const recipient = shipmentRecipients(selected.shipment, detailGroup, mixedPlatforms)
                       const several = recipient.lines.length > 1
+                      const fallbackName = recipient.lines.length === 0 ? rowRecipient(selected) : ''
                       return (
                         <>
+                          {fallbackName ? <p className="mt-1 text-sm font-medium text-ink">{fallbackName}</p> : null}
                           {recipient.lines.map((line) => (
                             <p key={line.name} className="mt-1 text-sm font-medium text-ink">
                               {line.name}
-                              {line.platforms.length > 0 ? (
+                              {several && line.platforms.length > 0 ? (
                                 <span className="block text-xs font-normal text-ink-muted">
                                   {vi ? 'Đặt trên ' : 'Ordered on '}
                                   {line.platforms.map(platformName).join(', ')}
@@ -2041,7 +2073,7 @@ export function ShippingPage() {
                             </p>
                           ) : null}
                           <p className="mt-0.5 text-sm text-ink-muted">{rowDestination(selected, vi)}</p>
-                          {several || mixedPlatforms ? (
+                          {several ? (
                             <p className="mt-1 text-xs text-ink-muted">
                               {vi ? 'Một địa chỉ cho mọi kiện của vận đơn này.' : 'One address for every parcel of this shipment.'}
                             </p>
@@ -2050,6 +2082,10 @@ export function ShippingPage() {
                       )
                     })()}
                   </div>
+                ) : null}
+
+                {selected && rowProducts(selected).length > 0 ? (
+                  <ProductList key={selected.key} lines={rowProducts(selected)} vi={vi} />
                 ) : null}
 
                 <div className="border-t border-line pt-4">
