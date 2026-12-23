@@ -80,20 +80,24 @@ export function CategoryManager({ categories, skuOptions, onChanged, onUnauthori
         </div>
       </fieldset>
     </form>
-    <div role="table" aria-label="Danh sách danh mục">
-      {categories.map((category) => <div className="admin-category-row" role="row" key={category.id}>
-        <span role="cell"><strong>{category.name}</strong>{!category.isActive && <em> · Đã ẩn</em>}</span>
-        <span role="cell">{category.skuCategoryCode
-          ? `${category.skuCategoryCode}${codeName(category.skuCategoryCode) ? ` · ${codeName(category.skuCategoryCode) ?? ''}` : ''}`
-          : <span className="admin-warning">Chưa nối OptiPack</span>}</span>
-        <span role="cell">{category.productCount} SP</span>
-        <span role="cell">Thứ tự {category.sortOrder}</span>
-        <span role="cell" className="admin-actions">
+    <div className="admin-table-wrap"><table className="admin-category-table" aria-label="Danh sách danh mục">
+      <thead><tr><th>Danh mục</th><th>Mã kho OptiPack</th><th className="admin-num">Sản phẩm</th><th className="admin-num">Thứ tự</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+      <tbody>
+      {categories.map((category) => <tr key={category.id} className={category.isActive ? undefined : 'admin-row-hidden'}>
+        <td><strong>{category.name}</strong></td>
+        <td>{category.skuCategoryCode
+          ? <><span className="admin-code">{category.skuCategoryCode}</span>{codeName(category.skuCategoryCode)}</>
+          : <span className="admin-warning">Chưa nối</span>}</td>
+        <td className="admin-num">{category.productCount}</td>
+        <td className="admin-num">{category.sortOrder}</td>
+        <td><span className={`admin-status ${category.isActive ? 'active' : ''}`}>{category.isActive ? 'Đang hiện' : 'Đã ẩn'}</span></td>
+        <td><div className="admin-actions">
           <button className="admin-secondary" type="button" disabled={busy} onClick={() => edit(category)}>Sửa</button>
           <button className={category.isActive ? 'admin-danger' : 'admin-secondary'} type="button" disabled={busy} onClick={() => void toggle(category)}>{category.isActive ? 'Ẩn' : 'Hiện lại'}</button>
-        </span>
-      </div>)}
-      {!categories.length && <p className="empty">Chưa có danh mục.</p>}
-    </div>
+        </div></td>
+      </tr>)}
+      {!categories.length && <tr><td colSpan={6} className="empty">Chưa có danh mục.</td></tr>}
+      </tbody>
+    </table></div>
   </section>
 }

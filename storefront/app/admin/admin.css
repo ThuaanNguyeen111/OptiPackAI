@@ -46,7 +46,18 @@
 .admin-variants input { width:100%; min-width:70px; padding:9px; border:1px solid var(--line); border-radius:4px; }
 .admin-variants td:first-child { max-width:175px; overflow-wrap:anywhere; }
 .admin-sku { font-size:11px; color:var(--muted); }
-.admin-sku-list { display:grid; gap:4px; margin:0; padding:0; list-style:none; font-size:12px; white-space:nowrap; }
+/* 23/12/2026 — mã SKU: phần đầu chung + nhãn từng biến thể */
+.admin-sku-cell { display:grid; gap:7px; max-width:260px; }
+.admin-sku-cell strong { font-size:13px; font-weight:600; letter-spacing:.02em; }
+.admin-sku-cell ul { display:flex; flex-wrap:wrap; gap:5px; margin:0; padding:0; list-style:none; }
+.admin-sku-cell li,.admin-code { padding:3px 8px; border:1px solid var(--line); border-radius:4px; background:#f4f1ed; font-size:11px; line-height:1.4; white-space:nowrap; }
+/* 23/12/2026 — bảng danh mục: cột thẳng hàng */
+.admin-category-table { min-width:720px; }
+.admin-category-table .admin-code { margin-right:8px; }
+.admin-category-table td { padding-top:10px; padding-bottom:10px; }
+.admin-category-table .admin-actions button { min-width:64px; text-align:center; }
+.store-admin .admin-num { text-align:right; font-variant-numeric:tabular-nums; }
+.admin-row-hidden td { color:var(--muted); }
 /* 21/10/2026 — tồn do kho OptiPack quản lý (chỉ xem) */
 .admin-stock-managed { display:inline-grid; gap:2px; font-weight:600; }
 .admin-stock-managed small { font-size:10px; font-weight:400; color:var(--muted); letter-spacing:.06em; text-transform:uppercase; }
@@ -55,3 +66,26 @@
 .admin-status.draft { color:#8e7028; background:#faf1d7; }
 .admin-sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 @media (max-width:700px) { .admin-header { gap:12px; } .admin-header nav { width:100%; margin:0; justify-content:space-between; flex-wrap:wrap; } .admin-header nav>span { display:none; } .admin-main { padding-top:26px; } .admin-title h1 { font-size:27px; } .admin-editor { padding:18px; } .admin-editor .form-grid { grid-template-columns:1fr; } }
+/* 23/12/2026 — chọn phường hỏa tốc: lưới ô nhiều cột, khung cuộn riêng, nút lưu luôn thấy */
+.admin-wards { border:1px solid var(--line); border-radius:6px; background:#fff; font-size:13px; }
+.admin-wards-bar,.admin-wards-foot { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:14px; }
+.admin-wards-bar { border-bottom:1px solid var(--line); }
+.admin-wards-foot { border-top:1px solid var(--line); }
+.admin-wards-foot>span { margin-right:auto; color:var(--muted); }
+.admin-wards-foot .button { margin-top:0; }
+.admin-wards-bar input[type=search] { flex:1 1 220px; min-width:0; padding:10px 12px; border:1px solid var(--line); border-radius:4px; background:#fff; font:inherit; }
+.admin-segments { display:flex; border:1px solid var(--line); border-radius:4px; overflow:hidden; }
+.admin-segments button { padding:10px 12px; border:0; border-right:1px solid var(--line); background:#fff; color:var(--muted); font:inherit; white-space:nowrap; }
+.admin-segments button:last-child { border-right:0; }
+.admin-segments button[aria-pressed=true] { background:var(--ink); color:#fff; }
+.admin-segments b { font-weight:600; font-variant-numeric:tabular-nums; }
+.admin-wards-bulk { display:flex; gap:14px; }
+.admin-wards-bulk button { padding:4px 0; border:0; background:none; color:var(--muted); font:inherit; text-decoration:underline; text-underline-offset:3px; }
+.admin-wards-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); align-content:start; gap:8px; height:340px; padding:14px; overflow-y:auto; }
+.admin-wards-grid label { display:flex; align-items:center; gap:9px; min-width:0; padding:9px 11px; border:1px solid var(--line); border-radius:4px; cursor:pointer; }
+.admin-wards-grid label:hover { background:#f4f1ed; }
+.admin-wards-grid label.on { border-color:#326442; background:#edf6ee; }
+.admin-wards-grid label span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.admin-wards-grid input { flex-shrink:0; margin:0; accent-color:#326442; }
+.admin-wards-grid .empty { grid-column:1/-1; }
+@media (max-width:700px) { .admin-wards-grid { grid-template-columns:1fr 1fr; height:380px; } .admin-segments { width:100%; } .admin-segments button { flex:1; padding:10px 6px; } }
