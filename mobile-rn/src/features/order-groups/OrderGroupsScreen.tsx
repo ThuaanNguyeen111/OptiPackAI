@@ -9,19 +9,21 @@ import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { ScrollTabs } from '@/components/ui/ScrollTabs';
 import { Text } from '@/components/ui/Text';
+import { useAuth } from '@/features/auth/auth-store';
 import { openWeb } from '@/features/web/web-store';
 import { errorMessage } from '@/lib/errors';
 import { formatWhen } from '@/lib/format';
 import { useTheme } from '@/theme/theme';
 import type { GroupStageId } from '@optipack/ops-core/group-stages';
 import { GROUP_FULFILLMENT_STATUS_LABELS, type OrderGroup } from '@optipack/ops-core/order-groups';
-import { STAGE_TABS, groupPlatforms } from './order-groups-model';
+import { STAGE_TABS, groupPlatforms, isOwnGroupsRole } from './order-groups-model';
 import { orderGroups } from './order-groups-repository';
 
 export const openOrderGroup = (id: string) => router.push({ pathname: '/order-group/[id]', params: { id } });
 
 export function OrderGroupsScreen(): React.JSX.Element {
   const { hex } = useTheme();
+  const own = isOwnGroupsRole(useAuth((s) => s.user?.role));
   const [stage, setStage] = useState<GroupStageId>('wait');
   const [query, setQuery] = useState('');
   const [submitted, setSubmitted] = useState('');
@@ -35,14 +37,14 @@ export function OrderGroupsScreen(): React.JSX.Element {
     setLoading(true);
     setError('');
     try {
-      const next = await orderGroups.list(stage, submitted);
+      const next = await orderGroups.list(stage, submitted, own);
       if (request === loadId.current) setRows(next);
     } catch (err) {
       if (request === loadId.current) setError(errorMessage(err));
     } finally {
       if (request === loadId.current) setLoading(false);
     }
-  }, [stage, submitted]);
+  }, [stage, submitted, own]);
 
   useFocusEffect(useCallback(() => {
     void load();
@@ -82,11 +84,11 @@ export function OrderGroupsScreen(): React.JSX.Element {
           <View className="items-center gap-3 px-8 py-14">
             <PackageX size={40} color={hex['ui-ink-tertiary']} strokeWidth={1.75} />
             <Text className="text-center text-base text-ink-muted">
-              {error ? 'Kéo xuống để tải lại.' : submitted ? 'Không thấy nhóm khớp.' : 'Không có nhóm nào ở chặng này.'}
+              {error ? 'Kéo xuống để tải lại.' : submitted ? 'Không thấy nhóm khớp.' : own ? 'Không có nhóm nào giao cho bạn ở chặng này.' : 'Không có nhóm nào ở chặng này.'}
             </Text>
           </View>
         )}
-        ListFooterComponent={<Button variant="ghost" size="md" onPress={() => openWeb('/app/order-groups')}>Lọc thiếu hàng: mở bản đầy đủ</Button>}
+        ListFooterComponent={own ? undefined : <Button variant="ghost" size="md" onPress={() => openWeb('/app/order-groups')}>Lọc thiếu hàng: mở bản đầy đủ</Button>}
         renderItem={({ item }) => <GroupRow group={item} />}
       />
     </View>

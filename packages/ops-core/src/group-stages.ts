@@ -1,3 +1,9 @@
+import { WAREHOUSE_STAFF_QUEUE_STATUSES } from './order-groups'
+
+/** Khớp `UserRole` của BE. */
+const WAREHOUSE_STAFF_ROLE = 1
+const PACKAGING_STAFF_ROLE = 2
+
 export type GroupStageId = 'wait' | 'pick' | 'pack' | 'ship' | 'closed'
 
 export type GroupStage = {
@@ -100,3 +106,21 @@ export function nextStepFor(status: string, groupId: string, isAdmin: boolean): 
   }
 }
 
+/** Trạng thái nhóm mà trang Đóng gói mở được (kể cả tab "Đã đóng"). */
+const PACKING_PAGE_STATUSES = ['partial_needs_review', 'pending_approval', 'approved_for_packing', 'packed', 'shipped']
+
+/** Nhân viên kho / đóng gói: nút mở trang làm việc của chính họ tại nhóm này; null khi trang đó không mở được nhóm. */
+export function ownWorkPage(role: number, status: string, groupId: string): NextStep | null {
+  const id = encodeURIComponent(groupId)
+  if (role === WAREHOUSE_STAFF_ROLE) {
+    return (WAREHOUSE_STAFF_QUEUE_STATUSES as readonly string[]).includes(status)
+      ? { label: ['Mở trang lấy hàng', 'Open picking'], path: `/app/warehouse?groupId=${id}` }
+      : null
+  }
+  if (role === PACKAGING_STAFF_ROLE) {
+    return PACKING_PAGE_STATUSES.includes(status)
+      ? { label: ['Mở trạm đóng gói', 'Open packing'], path: `/app/packing?group=${id}` }
+      : null
+  }
+  return null
+}

@@ -238,6 +238,8 @@ export type ListOrderGroupsParams = {
   order_priority?: OrderPriority
   assigned_staff_id?: string
   assigned_packer_id?: string
+  /** true = chỉ nhóm giao cho tài khoản đang đăng nhập (nhân viên kho / đóng gói). */
+  mine?: boolean
   stock_shortage?: boolean
   is_overdue?: boolean
   packing_blocked?: boolean

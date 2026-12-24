@@ -40,6 +40,23 @@ export function nextStepRoute(group: Pick<OrderGroup, 'id' | 'fulfillmentStatus'
   }
 }
 
+/** Nhân viên kho / đóng gói: chỉ nhóm được giao cho mình, chỉ xem. */
+export function isOwnGroupsRole(role: UserRole | undefined): boolean {
+  return role === UserRole.WAREHOUSE_STAFF || role === UserRole.PACKAGING_STAFF;
+}
+
+/** Nút mở trang làm việc của chính nhân viên tại nhóm này; null khi trang đó không còn việc với nhóm. */
+export function ownWorkRoute(group: Pick<OrderGroup, 'id' | 'fulfillmentStatus'>, role: UserRole | undefined): { label: string; href: Href } | null {
+  const status = group.fulfillmentStatus;
+  if (role === UserRole.WAREHOUSE_STAFF && ['awaiting_packaging', 'picking', 'partial_needs_review', 'picked'].includes(status)) {
+    return { label: 'Mở trang lấy hàng', href: { pathname: '/pick-group/[groupId]', params: { groupId: group.id } } };
+  }
+  if (role === UserRole.PACKAGING_STAFF && ['partial_needs_review', 'pending_approval', 'approved_for_packing', 'packed'].includes(status)) {
+    return { label: 'Mở trạm đóng gói', href: { pathname: '/packing-group/[id]', params: { id: group.id } } };
+  }
+  return null;
+}
+
 /** Gộp kết quả nhiều trạng thái của một chặng: bỏ trùng, mới nhất lên đầu, nhóm đã gộp vào nhóm khác thì ẩn. */
 export function mergeStage(lists: OrderGroup[][]): OrderGroup[] {
   const byId = new Map<string, OrderGroup>();

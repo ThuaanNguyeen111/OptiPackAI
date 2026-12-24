@@ -37,6 +37,14 @@ export class ListOrderGroupsQueryDto {
   @IsMongoId({ message: 'assigned_packer_id phải là ObjectId hợp lệ' })
   assigned_packer_id?: string;
 
+  @ApiPropertyOptional({
+    enum: ['true', 'false'],
+    description: 'true = chỉ nhóm giao cho tài khoản đang đăng nhập (nhân viên kho: nhóm được giao lấy; nhân viên đóng gói: nhóm được giao đóng). Vai trò khác: bỏ qua.',
+  })
+  @IsOptional()
+  @IsIn(['true', 'false'], { message: 'mine chỉ nhận true/false' })
+  mine?: 'true' | 'false';
+
   @ApiPropertyOptional({ enum: ['true', 'false'], description: '(09/10/2026) true = chỉ nhóm đang thiếu hàng (K5).' })
   @IsOptional()
   @IsIn(['true', 'false'], { message: 'stock_shortage chỉ nhận true/false' })
@@ -93,4 +101,15 @@ export class ListOrderGroupsQueryDto {
   @Min(1, { message: 'limit phải ≥ 1' })
   @Max(200, { message: 'limit tối đa 200' })
   limit?: number;
+}
+
+/** Query của GET /order-groups/:id. */
+export class OrderGroupDetailQueryDto {
+  @ApiPropertyOptional({
+    enum: ['true', 'false'],
+    description: 'true = chỉ nhóm giao cho tài khoản đang đăng nhập (nhân viên kho: nhóm được giao lấy; nhân viên đóng gói: nhóm được giao đóng). Vai trò khác: bỏ qua.',
+  })
+  @IsOptional()
+  @IsIn(['true', 'false'], { message: 'mine chỉ nhận true/false' })
+  mine?: 'true' | 'false';
 }
