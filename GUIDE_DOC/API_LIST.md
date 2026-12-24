@@ -539,6 +539,7 @@ POST  .../packing-plan/parcels/:no/unseal                       Hoàn tác niêm
 GET   /packing/settings, PUT /packing/settings                  Cài đặt đóng gói
 GET   /packing/reports/summary, /packing/reports/feedback       Báo cáo hiệu suất, vòng phản hồi
 GET   /dashboard/summary                                        🆕 28/10 Số liệu Bảng điều khiển (cả Admin)
+GET   /dashboard/money, /money/entries, /money/order-groups/:groupId, /dashboard/orders-by-day   🆕 25/12 Khung tiền, đơn theo ngày (mục 55)
 GET   /packing/staff                                            🆕 09/10 Danh sách Packaging Staff
 GET   /product-master, /:id, /categories*, /colors, /master-skus*, /master-skus/unmapped-seller-skus, /unpooled-stock
 GET   /packaging/boxes|bags|materials, /packaging-materials*, /packaging-materials/savings
@@ -1357,13 +1358,13 @@ Admin bật/tắt từng **trang** cho mỗi vai trò (trừ Admin — luôn to�
 
 ## 27. 🆕 29/10/2026 — Giao hỏa tốc AURELLE 3 giờ (shop tự giao)
 
-**Nghiệp vụ (Thuận chốt 29/10):** website có 2 cách giao — Tiêu chuẩn 30.000₫ (GHN) và Hỏa tốc 45.000₫ (shop tự giao trong 3 giờ); đơn từ 1 triệu miễn phí cả hai. Hỏa tốc chỉ chọn được khi phường nhận hàng thuộc danh sách (mặc định 91 phường TP.HCM mới, tương ứng 16 quận nội thành cũ + TP Thủ Đức + Thủ Dầu Một/Thuận An/Dĩ An; Admin website sửa được) **và** đặt trong 8:00–14:00, thứ 2 – thứ 7 (giờ VN). Hẹn khách: giao trước giờ đặt + 3 giờ; kho: đóng gói xong trước giờ đặt + 1 giờ. Trễ không hoàn tiền. Đơn Lazada đánh dấu hỏa tốc tay **giữ nguyên** (4 giờ làm việc, vẫn giao GHN).
+**Nghiệp vụ (Thuận chốt 29/10):** website có 2 cách giao — Tiêu chuẩn 30.000₫ (GHN) và Hỏa tốc 45.000₫ (shop tự giao trong 3 giờ); ~~đơn từ 1 triệu miễn phí cả hai~~ (25/12/2026 bỏ miễn ship, khách trả đúng giá hãng báo, mục 55). Hỏa tốc chỉ chọn được khi phường nhận hàng thuộc danh sách (mặc định 91 phường TP.HCM mới, tương ứng 16 quận nội thành cũ + TP Thủ Đức + Thủ Dầu Một/Thuận An/Dĩ An; Admin website sửa được) **và** đặt trong 8:00–14:00, thứ 2 – thứ 7 (giờ VN). Hẹn khách: giao trước giờ đặt + 3 giờ; kho: đóng gói xong trước giờ đặt + 1 giờ. Trễ không hoàn tiền. Đơn Lazada đánh dấu hỏa tốc tay **giữ nguyên** (4 giờ làm việc, vẫn giao GHN).
 
 **Website AURELLE (BE storefront):**
 
 | Method | Route | Auth | Mô tả |
 | ------ | ----- | ---- | ----- |
-| 🆕 GET | `/storefront/delivery-options?province&ward&street&subtotal` | Public | Tên tỉnh + tên phường (địa chỉ mới) + 🆕 01/12 `street` (số nhà, đường — phí hỏa tốc theo cước Ahamove: cước + 10.000đ, làm tròn 5.000đ, tối đa 100.000đ; quá xa 3 giờ → `unavailableReason: too_far`) + tạm tính → `{ options: [{ code: standard\|express, label, feeVnd, listFeeVnd, available, unavailableReason: missing_address\|outside_area\|outside_hours\|null, unavailableText, promise, promisedDeliveryAt }], freeShippingThreshold }` |
+| 🆕 GET | `/storefront/delivery-options?province&ward&street&subtotal` | Public | Tên tỉnh + tên phường (địa chỉ mới) + 🆕 01/12 `street` (số nhà, đường — phí hỏa tốc = đúng giá Ahamove báo, 25/12 bỏ phần cộng thêm và mức trần, mục 55; quá xa 3 giờ → `unavailableReason: too_far`) + tạm tính → `{ options: [{ code: standard\|express, label, feeVnd, listFeeVnd, available, unavailableReason: missing_address\|outside_area\|outside_hours\|null, unavailableText, promise, promisedDeliveryAt }] }` (25/12 bỏ `freeShippingThreshold`) |
 | 🔄 POST | `/storefront/orders/checkout` | Khách | Body thêm `delivery_option` (`standard` mặc định \| `express`). BE kiểm lại vùng + giờ; không đạt → 400 `SF_EXPRESS_UNAVAILABLE`. Phí ship tính theo cách giao. 🔄 01/12: phí hỏa tốc theo báo giá Ahamove cho địa chỉ giao, quá xa → 400 `SF_EXPRESS_UNAVAILABLE` |
 | 🔄 GET | `/storefront/orders`, `/storefront/orders/:id` | Khách | Thêm `deliveryOption`, `promisedDeliveryAt`, `isLate` (hỏa tốc chưa giao mà quá giờ hẹn, hoặc giao sau giờ hẹn). Chi tiết thêm `shipperName`, `shipperPhone` |
 | 🆕 GET · PUT · DELETE | `/storefront/admin/express/wards` | Admin website | Xem / lưu (`{ wards: string[] }`, ≥ 1 phường, rỗng → 400 `SF_EXPRESS_WARDS_INVALID`) / quay về mặc định. Trả `{ wards, isDefault }`. Lưu ở collection mới `storefront_settings` (`_id: express_delivery`) |
@@ -1483,3 +1484,26 @@ Luồng: hãng báo `lost` / `damage` / `scrap` → báo Điều phối → Đi�
 - `POST /rest/order/status/update` (Open API website) nhận thêm `shared_delivery` (JSON), chỉ đi kèm trạng thái `shipped`.
 - Trang Giao hàng: nhóm có người nhận khác SĐT hoặc địa chỉ thì web không gửi phần khác nhau trong `to_location`, máy chủ lấy theo từng đơn. Giao chung chuyến chỉ gửi `to_location` khi người dùng tự sửa địa chỉ.
 - Kế hoạch `ready` tính theo luật cũ không tự tính lại. Xem trước bằng `be/scripts/recompute-ready-plans.ts --mixed-recipients`, thêm `--apply` mới ghi. Kế hoạch đã duyệt hoặc đang đóng không được script tính lại.
+
+## 55. 🆕 25/12/2026 — Tiền của đơn: chênh lệch ship, lỗ do trả hàng, bồi thường, báo giá ship lúc đặt
+
+Chỉ tính cho AURELLE và Chợ Phiên. Số tính lúc gọi nên đơn cũ cũng có. Chi phí mang dấu **âm**: cộng thẳng các dòng ra "Còn lại".
+
+`Còn lại = doanh thu sau hoàn trả + chênh lệch ship − ship trả về và hàng đổi − thùng, vật tư + thùng thu hồi + hãng bồi thường`. Chưa trừ giá nhập hàng nên không gọi là lợi nhuận.
+
+| Method | Route | Role | Mô tả |
+|---|---|---|---|
+| 🆕 GET | `/dashboard/money?from&to&platform` | Store Owner, Admin | `{ money: { range, platforms, current, previous, notCounted } }`. `current/previous`: `totals { revenue, shipping_difference, return_shipping, packaging, box_recovered, compensation, remaining }`, `deliveredOrders`, `returnLoss { totalVnd, count, estimatedCount, byReason[] }` (chỉ để xem, đã nằm trong `totals`). `notCounted`: `ordersInTransit`, `returnsNotInspected`, `damagedUnits`, `lostParcelsWithoutCompensation`, `groupsMissingCarrierFee`. Lọc Lazada / Tiki → `platforms: []` |
+| 🆕 GET | `/dashboard/money/entries?line&from&to&platform&page&limit` | Store Owner, Admin | Mở 1 dòng tiền. `line` = 1 trong 6 khóa ở trên. Mỗi dòng: `date`, `amountVnd`, `reason`, `estimated`, `groupId`, `groupCode`, `orders[]`, `returnId`, `rmaCode`, `parts` (chênh lệch ship: `customerPaidVnd`, `carrierChargedVnd`). `totalVnd` bằng đúng số của dòng |
+| 🆕 GET | `/dashboard/money/order-groups/:groupId` | Store Owner, Admin | Tiền của 1 nhóm đơn cho màn chi tiết đơn. `applicable: false` với Lazada, Tiki |
+| 🆕 GET | `/dashboard/orders-by-day?from&to&platform` | Store Owner, Admin | `days[]` và `total`: `ordersReceived`, `ordersCounted`, `receivedVnd`, `ordersDelivered`, `deliveredVnd`, `refundedVnd`, `revenueNetVnd`, `whereNow`, `receivedAgo`, `byPlatform[]`; `returns { closed, rate }` chia cho đơn giao trong đúng kỳ. Web bán hàng: chỉ tiền hàng, không gồm ship |
+| 🔄 GET | `/returns` | như cũ | Thêm lọc `reason_code`, `from`, `to`. Riêng Store Owner, Admin: thêm `sort=loss_desc\|loss_asc`, mỗi phiếu có `cost`, và `totals { lossVnd, countedCount, notCountedCount, notApplicableCount, refundedVnd }`. Vai trò khác gửi `sort` → 403 |
+| 🔄 GET | `/returns/:id` | như cũ | Thêm `boxState`; `cost` chỉ có trong câu trả lời cho Store Owner, Admin. `cost.status`: `ready`, `pending`, `missing_fee`, `not_applicable`, `no_cost`; `cost.returnShipping.source`: `carrier`, `manual`, `outbound` (bằng phí chuyến đi), `default` (30.000) |
+| 🆕 PUT | `/returns/:id/return-shipping-fee` | Store Owner, Admin | `{ amount_vnd, note? }`; `null` = quay về ước tính. Giữ lịch sử. 409 `RMA_COST_NOT_APPLICABLE` khi phiếu không có chuyến về |
+| 🔄 POST | `/returns/:id/inspect` | Warehouse, Admin | Thêm `box_state?`: `own_reusable`, `own_damaged`, `other_packaging`. Không khớp `packaging` → 400 `RMA_BOX_STATE_MISMATCH`. Bỏ trống vẫn chạy như cũ |
+| 🆕 GET | `/shipments/lost-parcels?page&limit` | Store Owner, Admin | Mọi kiện đã xác nhận mất, hỏng: hàng mất, khách chọn gì, đơn gửi lại, tiền bồi thường và lịch sử sửa, `totals` |
+| 🆕 PUT | `/shipments/:id/parcels/:parcelNo/compensation` | Store Owner, Admin | `{ amount_vnd, note? }`. Tính vào **ngày xác nhận mất**. Kiện chưa xác nhận mất → 409 `SHP_COMPENSATION_NOT_ALLOWED` |
+| 🔄 GET | `/shipping/quote/:groupId` | như cũ | Thêm `customerShippingVnd`: tiền ship khách đã trả theo giá báo lúc đặt; null với sàn khác |
+| 🔄 GET | `/history` | như cũ | 2 loại dòng mới có số tiền: `return.shipping_fee_updated`, `shipment.compensation_updated` (`details.fromVnd`, `details.toVnd`). Chỉ Store Owner, Admin nhận được |
+| 🔄 GET | `/storefront/delivery-options` | Public | Thêm tham số `items=variantId:số lượng,…`; `feeVnd` = đúng giá GHN / Ahamove báo, `quotedByCarrier: false` khi hãng chưa báo được (dùng tạm 30.000 / 45.000). Bỏ `freeShippingThreshold` |
+| 🔄 POST | `/storefront/orders/checkout` | Khách | Thêm `quoted_shipping_fee?`: phí khách đang thấy. Khác giá vừa báo → 409 `SF_SHIPPING_FEE_CHANGED`. Phí khóa theo đơn. Bỏ miễn ship từ 1 triệu |

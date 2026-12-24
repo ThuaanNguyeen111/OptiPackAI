@@ -451,3 +451,9 @@ BE: `POST /auth/google/mobile` body `{ id_token }` → trả **cùng dạng `POS
 - Chạy được trên máy Android cấu hình thấp và với máy quét Bluetooth.
 
 > 15/11/2026 bổ sung: báo lỗi khi đóng gói có lựa chọn "Trả cả nhóm về bước lấy hàng" (`resolution: back_to_picking`); thông báo phân trang 30/trang + "Xem thông báo cũ hơn" (`before`). Các danh sách khác (đơn, vận đơn, phiếu hoàn) giữ `limit` 50–100, chưa có nút tải thêm.
+
+---
+
+## 🆕 25/12/2026 — Kiểm hàng trả: tình trạng thùng
+
+`POST /returns/:id/inspect` nhận thêm `box_state` (không bắt buộc): `own_reusable` (thùng của shop, dùng lại được; phải kèm dòng `packaging` hạng A), `own_damaged` (thùng của shop, không dùng lại được), `other_packaging` (bao bì khác; không gửi `packaging`). Không khớp → 400 `RMA_BOX_STATE_MISMATCH`. Chưa gửi thì phiếu ghi "chưa kiểm thùng" và thùng tính như mất.
