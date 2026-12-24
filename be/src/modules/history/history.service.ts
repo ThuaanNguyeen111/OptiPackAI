@@ -23,6 +23,7 @@ import {
   RETURN_TYPE_LABELS, ROLE_HISTORY_CATEGORIES, ROLE_LABELS, SHIPMENT_STATUS_LABELS,
 } from './history.labels';
 import { formatKg } from '../../common/utils/measure-format.util';
+import { canSeeMoney } from '../../common/utils/money-visibility.util';
 import { PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
 
 type Detail = string | number | boolean | null;
@@ -82,9 +83,12 @@ interface Ctx {
   /** Phiếu trả hàng của các nhóm (để lọc sổ cái/vật liệu theo đơn). */
   returnIds: Types.ObjectId[];
   timeline: boolean;
+  /** Admin, Chủ cửa hàng: thấy dòng có số tiền nội bộ (phí ship hoàn, tiền bồi thường). */
+  money: boolean;
 }
 
 const DAY_MS = 86_400_000;
+const vnd = (amount: number | null): string => (amount === null ? 'chưa nhập' : `${amount.toLocaleString('vi-VN')} ₫`);
 const DEFAULT_WINDOW_DAYS = 30;
 const TIMELINE_CAP = 2000;
 const EXPORT_CAP = 5000;
@@ -161,7 +165,7 @@ export class HistoryService {
   }
 
   /** Dòng thời gian đầy đủ của 1 nhóm đơn (cũ → mới), mọi loại trừ đăng nhập. */
-  async timeline(groupRef: string): Promise<{ orderGroupId: string; items: HistoryItem[] }> {
+  async timeline(groupRef: string, role?: UserRole): Promise<{ orderGroupId: string; items: HistoryItem[] }> {
     const code = parseGroupCode(groupRef);
     if (!code && !Types.ObjectId.isValid(groupRef)) throw new BadRequestException('Mã nhóm đơn không hợp lệ');
     const group = code ? await this.groupModel.findOne({ group_code: code }).select('_id').lean() : null;
@@ -180,6 +184,7 @@ export class HistoryService {
       groupIds,
       returnIds: returns.map((r) => r._id),
       timeline: true,
+      money: canSeeMoney(role),
     };
     const [items, orders] = await Promise.all([this.collect(ctx), this.fromOrders(groupIds)]);
     if (items.length === 0 && orders.length === 0) throw new NotFoundException('Không có lịch sử cho nhóm đơn này');
@@ -240,6 +245,7 @@ export class HistoryService {
       groupIds,
       returnIds,
       timeline: false,
+      money: canSeeMoney(user.role),
     };
   }
 
@@ -314,6 +320,7 @@ export class HistoryService {
     if (ctx.groupIds) filter.order_group_id = { $in: ctx.groupIds };
     if (ctx.sku) filter.skus = ctx.sku;
     if (ctx.actions) filter.action = { $in: ctx.actions };
+    if (!ctx.money) filter.amounts = null; // không có hoặc rỗng
     return filter;
   }
 
@@ -465,7 +472,7 @@ export class HistoryService {
       occurredAt: r.occurred_at,
       category: r.category,
       action: r.action,
-      summary: r.summary,
+      summary: r.amounts ? `${r.summary} (${vnd(r.amounts.from_vnd)} → ${vnd(r.amounts.to_vnd)})` : r.summary,
       actorId: r.actor_id,
       orderGroupId: idStr(r.order_group_id),
       entity: { type: r.entity_type, id: idStr(r.entity_id), code: r.entity_code },
@@ -473,7 +480,7 @@ export class HistoryService {
       quantity: r.quantity,
       fromStatus: r.from_status,
       toStatus: r.to_status,
-      details: { note: r.note },
+      details: { note: r.note, ...(r.amounts ? { fromVnd: r.amounts.from_vnd, toVnd: r.amounts.to_vnd } : {}) },
       ...(photos?.length ? { photoUrls: photos } : {}),
     };
     });

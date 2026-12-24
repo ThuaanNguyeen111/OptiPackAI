@@ -76,6 +76,14 @@ function isOpenReturnDuplicate(error: unknown): boolean {
 }
 
 
+export interface ReturnListFilter {
+  status?: ReturnStatus;
+  orderGroupId?: string;
+  reasonCode?: ReturnReason;
+  from?: Date;
+  to?: Date;
+}
+
 /**
  * ===================================================================
  * G3 (27/09/2026) — TRẢ HÀNG / HOÀN HÀNG (bản gọn, bấm nút)
@@ -141,10 +149,25 @@ export class ReturnsService {
     );
   }
 
-  async list(params: { status?: ReturnStatus; orderGroupId?: string; page: number; limit: number }): Promise<{ items: ReturnRequestDocument[]; total: number }> {
+  /** 25/12/2026 — bộ lọc của danh sách phiếu, dùng chung cho 1 trang và cho dòng tổng. */
+  private listFilter(params: ReturnListFilter): Record<string, unknown> {
     const filter: Record<string, unknown> = {};
     if (params.status) filter.status = params.status;
+    if (params.reasonCode) filter['items.reason_code'] = params.reasonCode;
+    if (params.from || params.to) {
+      filter.created_at = { ...(params.from ? { $gte: params.from } : {}), ...(params.to ? { $lt: params.to } : {}) };
+    }
     if (params.orderGroupId && Types.ObjectId.isValid(params.orderGroupId)) filter.order_group_id = new Types.ObjectId(params.orderGroupId);
+    return filter;
+  }
+
+  /** Mọi phiếu khớp bộ lọc (để cộng tổng, xếp theo tiền lỗ). */
+  listAll(params: ReturnListFilter): Promise<ReturnRequestDocument[]> {
+    return this.returnModel.find(this.listFilter(params)).sort({ updated_at: -1 }).exec();
+  }
+
+  async list(params: ReturnListFilter & { page: number; limit: number }): Promise<{ items: ReturnRequestDocument[]; total: number }> {
+    const filter = this.listFilter(params);
     const [items, total] = await Promise.all([
       this.returnModel.find(filter).sort({ updated_at: -1 }).skip((params.page - 1) * params.limit).limit(params.limit),
       this.returnModel.countDocuments(filter),
@@ -517,6 +540,17 @@ export class ReturnsService {
       }
     }
 
+    // 25/12/2026 — "thùng còn tốt" phải đi kèm việc nhập lại thùng, nếu không sổ kho và tiền lỗ sẽ lệch nhau.
+    if (dto.box_state) {
+      const restocksBox = (dto.packaging ?? []).some((p) => p.grade === 'A');
+      if (dto.box_state === 'own_reusable' && !restocksBox) {
+        this.fail(RETURN_ERROR_CODES.BOX_STATE_MISMATCH, 'Chọn "Thùng của mình, còn tốt" thì phải khai thùng nhập lại kho.', HttpStatus.BAD_REQUEST);
+      }
+      if (dto.box_state === 'other_packaging' && (dto.packaging ?? []).length > 0) {
+        this.fail(RETURN_ERROR_CODES.BOX_STATE_MISMATCH, 'Khách gửi bằng bao bì khác thì không có thùng của mình để kiểm.', HttpStatus.BAD_REQUEST);
+      }
+    }
+
     const closed = await this.runTx(async (session) => {
       // G4 — thu hồi vật liệu đóng gói (hạng A đã gỡ nhãn -> kho tái sử dụng), cùng transaction.
       const packagingOutcomes = dto.packaging?.length
@@ -550,6 +584,7 @@ export class ReturnsService {
         ...(rma.type === ReturnType.RETURN_REFUND ? { refund_items: refundableItems(rma.items, dto.lines) } : {}),
         inspected_by: actorId,
         inspection_photo_urls: dto.photo_urls ?? [],
+        box_state: dto.box_state ?? null,
         closed_at: new Date(),
         packaging_inspection: packagingOutcomes.map((o) => ({
           material_code: o.line.material_code,

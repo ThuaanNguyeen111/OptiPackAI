@@ -2,9 +2,10 @@ import { PackagingInspectionLineDto } from '../../packaging-materials/dto/packag
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsMongoId, IsOptional, IsString, MaxLength, Min, ValidateNested,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsMongoId, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { InspectionResult, ReturnReason, ReturnType } from '../enums/return.enums';
+import { RETURN_BOX_STATES, type ReturnBoxState } from '../return-cost.util';
 import { IsProofPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 
 export class ReturnItemDto {
@@ -68,7 +69,22 @@ export class InspectReturnDto {
   @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PackagingInspectionLineDto)
   packaging?: PackagingInspectionLineDto[];
 
+  @ApiPropertyOptional({
+    enum: RETURN_BOX_STATES,
+    description: '25/12/2026 — khách gửi về bằng gì: own_reusable = thùng của mình còn tốt (phải kèm dòng `packaging` để nhập lại kho), own_damaged = thùng của mình đã hỏng, other_packaging = bao bì khác.',
+  })
+  @IsOptional() @IsIn(RETURN_BOX_STATES)
+  box_state?: ReturnBoxState;
+
   @ApiPropertyOptional({ type: [String], description: '10/11/2026 — ảnh hàng hoàn lúc kiểm (tối đa 3, URL từ POST /proof-photos). Không bắt buộc.' })
   @IsOptional() @IsProofPhotoUrls()
   photo_urls?: string[];
+}
+
+/** 25/12/2026 — [Admin, Chủ cửa hàng] ghi phí ship chuyến về thật của 1 phiếu trả. */
+export class SetReturnFeeDto {
+  @ApiProperty({ example: 25000, nullable: true, description: 'Đồng. null = bỏ số đã nhập, quay về số ước tính.' })
+  @ValidateIf((o: SetReturnFeeDto) => o.amount_vnd !== null) @IsInt() @Min(0) @Max(10_000_000)
+  amount_vnd!: number | null;
+  @ApiPropertyOptional({ example: 'Theo hóa đơn GHN ngày 24/12' }) @IsOptional() @IsString() @MaxLength(500) note?: string;
 }

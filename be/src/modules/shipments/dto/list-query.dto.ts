@@ -2,7 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsEnum, IsIn, IsInt, IsISO8601, IsMongoId, IsOptional, IsString, Max, Min } from 'class-validator';
 import { ShipmentStatus } from '../enums/shipment-status.enum';
-import { ReturnStatus } from '../enums/return.enums';
+import { ReturnReason, ReturnStatus } from '../enums/return.enums';
 
 /** (09/10/2026) Phân trang chung — trước đây đọc chuỗi trần, id sai định dạng lọt thành 500. */
 class PageQueryDto {
@@ -55,6 +55,9 @@ export class ListShipmentsQueryDto extends PageQueryDto {
   before?: string;
 }
 
+/** 25/12/2026 — GET /shipments/lost-parcels. */
+export class LostParcelsQueryDto extends PageQueryDto {}
+
 export class ListReturnsQueryDto extends PageQueryDto {
   @ApiPropertyOptional({ enum: ReturnStatus })
   @IsOptional()
@@ -65,4 +68,25 @@ export class ListReturnsQueryDto extends PageQueryDto {
   @IsOptional()
   @IsMongoId({ message: 'order_group_id phải là ObjectId hợp lệ' })
   order_group_id?: string;
+
+  /** 25/12/2026 — lọc theo lý do của món trong phiếu. */
+  @ApiPropertyOptional({ enum: ReturnReason })
+  @IsOptional()
+  @IsEnum(ReturnReason, { message: 'reason_code không hợp lệ' })
+  reason_code?: ReturnReason;
+
+  @ApiPropertyOptional({ description: 'Phiếu tạo từ lúc này (ISO)' })
+  @IsOptional()
+  @IsISO8601({}, { message: 'from phải là thời điểm ISO' })
+  from?: string;
+
+  @ApiPropertyOptional({ description: 'Phiếu tạo trước lúc này (ISO)' })
+  @IsOptional()
+  @IsISO8601({}, { message: 'to phải là thời điểm ISO' })
+  to?: string;
+
+  @ApiPropertyOptional({ enum: ['loss_desc', 'loss_asc'], description: 'Xếp theo tiền lỗ — chỉ Admin, Chủ cửa hàng' })
+  @IsOptional()
+  @IsIn(['loss_desc', 'loss_asc'], { message: 'sort chỉ nhận loss_desc / loss_asc' })
+  sort?: 'loss_desc' | 'loss_asc';
 }

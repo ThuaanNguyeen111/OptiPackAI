@@ -43,8 +43,8 @@ export class HistoryController {
   @Get('order-groups/:id/timeline')
   @Roles(...ALL_ROLES)
   @ApiOperation({ summary: 'Xem dòng thời gian của nhóm đơn.', description: 'Truyền mã nhóm nghiệp vụ hoặc ID hiện có của nhóm vào tham số id.' })
-  timeline(@Param('id') id: string) {
-    return this.history.timeline(id);
+  timeline(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.history.timeline(id, user.role);
   }
 
   @Get('export')

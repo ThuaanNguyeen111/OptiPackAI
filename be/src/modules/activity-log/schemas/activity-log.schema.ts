@@ -27,6 +27,9 @@ export class ActivityLog {
   @Prop({ type: String, required: true }) summary!: string;
   /** Id người làm (ObjectId dạng chuỗi) hoặc `system` / `system:...`; null = không rõ (thao tác dây chuyền). */
   @Prop({ type: String, default: null }) actor_id!: string | null;
+  /** 25/12/2026 — số tiền nội bộ cũ / mới (phí ship hoàn, tiền bồi thường). Có field này = chỉ Admin, Chủ cửa hàng thấy. */
+  @Prop({ type: { from_vnd: { type: Number, default: null }, to_vnd: { type: Number, default: null } }, _id: false, default: undefined })
+  amounts?: { from_vnd: number | null; to_vnd: number | null };
   @Prop({ type: SchemaTypes.ObjectId, default: null }) order_group_id!: Types.ObjectId | null;
   @Prop({ type: String, required: true }) entity_type!: string;
   @Prop({ type: SchemaTypes.ObjectId, default: null }) entity_id!: Types.ObjectId | null;

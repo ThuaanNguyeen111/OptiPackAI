@@ -32,6 +32,7 @@ import { PackingPlan, PackingPlanSchema } from '../packing/schemas/packing-plan.
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { PickupScheduleService } from './pickup-schedule.service';
 import { LostParcelsService } from './lost-parcels.service';
+import { ReturnCostService } from './return-cost.service';
 
 // G1 (27/09/2026). Phụ thuộc 1 chiều: shipments -> order-groups. OrderGroupsModule
 // KHÔNG import module này (tránh vòng).
@@ -60,7 +61,7 @@ import { LostParcelsService } from './lost-parcels.service';
     MarketplaceIntegrationModule, // 20/10/2026 — kéo yêu cầu trả hàng của khách từ sàn (AURELLE)
   ],
   controllers: [ShipmentsController, LegacyFulfillmentController, ReturnsController, CarrierWebhookController],
-  providers: [ShipmentsService, LostParcelsService, PickupScheduleService, ReturnsService, ReturnsMarketplaceSyncService, ShipmentSlaScheduler],
-  exports: [ShipmentsService, ReturnsMarketplaceSyncService],
+  providers: [ShipmentsService, LostParcelsService, PickupScheduleService, ReturnsService, ReturnCostService, ReturnsMarketplaceSyncService, ShipmentSlaScheduler],
+  exports: [ShipmentsService, ReturnsMarketplaceSyncService, ReturnCostService],
 })
 export class ShipmentsModule {}

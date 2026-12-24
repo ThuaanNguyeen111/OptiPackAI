@@ -17,6 +17,8 @@ export interface ActivityEntry {
   quantity?: number | null;
   note?: string | null;
   photoUrls?: string[];
+  /** 25/12/2026 — dòng có số tiền nội bộ: chỉ Admin và Chủ cửa hàng thấy trong Lịch sử. */
+  amounts?: { fromVnd: number | null; toVnd: number | null };
   occurredAt?: Date;
 }
 
@@ -49,6 +51,7 @@ export async function recordActivity(
     quantity: entry.quantity ?? null,
     note: entry.note ?? null,
     photo_urls: entry.photoUrls ?? [],
+    ...(entry.amounts ? { amounts: { from_vnd: entry.amounts.fromVnd, to_vnd: entry.amounts.toVnd } } : {}),
   };
   if (session) {
     await model.create([doc], { session });

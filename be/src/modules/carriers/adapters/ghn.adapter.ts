@@ -10,6 +10,7 @@ import {
   CarrierCode,
   CarrierFeeBreakdown,
   CarrierLabel,
+  CarrierOrderCharges,
   CarrierOrderDetail,
   CarrierParcel,
   CarrierPickShift,
@@ -86,6 +87,17 @@ interface GhnOrderDetailData {
   converted_weight?: number;
   updated_date?: string;
   pickup_shift?: { from_time?: string; to_time?: string } | null;
+}
+
+/** GET /v2/shipping-order/soc — developer.ghn.vn/vi/docs/order/fee (đọc 25/12/2026). `total` bị bỏ khi bằng 0. */
+interface GhnOrderChargesData {
+  detail?: {
+    return?: number;
+    return_again?: number;
+    pick_remote_areas_fee_return?: number;
+    deliver_remote_areas_fee_return?: number;
+    total?: number;
+  } | null;
 }
 
 interface GhnCancelItem {
@@ -277,6 +289,21 @@ export class GhnAdapter implements CarrierAdapter {
       );
     }
     return this.toDetail(data);
+  }
+
+  async getOrderCharges(carrierOrderCode: string): Promise<CarrierOrderCharges> {
+    const data = await this.request<GhnOrderChargesData | null>(
+      'get',
+      '/v2/shipping-order/soc',
+      { order_code: carrierOrderCode },
+      { retry: true },
+    );
+    const d = data?.detail ?? {};
+    return {
+      returnFeeVnd:
+        (d.return ?? 0) + (d.return_again ?? 0) + (d.pick_remote_areas_fee_return ?? 0) + (d.deliver_remote_areas_fee_return ?? 0),
+      totalVnd: d.total ?? 0,
+    };
   }
 
   async getShipmentDetailByClientCode(

@@ -101,6 +101,13 @@ export interface CreateShipmentResult {
   expected_delivery_at: Date | null;
 }
 
+/** 25/12/2026 — phí hãng ĐÃ TÍNH cho 1 vận đơn (khác báo giá lúc tạo). */
+export interface CarrierOrderCharges {
+  /** Phí chở hàng về shop khi giao không được, gồm phụ phí vùng xa chiều về. */
+  returnFeeVnd: number;
+  totalVnd: number;
+}
+
 export interface CarrierOrderDetail {
   carrier_order_code: string;
   client_order_code: string | null;
