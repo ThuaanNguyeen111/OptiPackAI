@@ -129,7 +129,7 @@ export function ExpressManager({ onUnauthorized }: Props) {
   return <section className="admin-categories admin-express" aria-labelledby="admin-express-title">
     <h2 id="admin-express-title">Giao hỏa tốc</h2>
     <p className="admin-hint">
-      Hỏa tốc giao qua Ahamove trong 3 giờ, phí theo quãng đường (cước Ahamove + 10.000₫, tối đa 100.000₫; miễn phí từ 1 triệu).
+      Hỏa tốc giao qua Ahamove trong 3 giờ, khách trả đúng giá Ahamove báo theo quãng đường.
       Khách chỉ chọn được khi phường nhận hàng nằm trong danh sách dưới đây
       và đặt trong 8:00–14:00, thứ 2 – thứ 7. {isDefault ? 'Đang dùng danh sách mặc định.' : 'Đang dùng danh sách đã chỉnh.'}
     </p>

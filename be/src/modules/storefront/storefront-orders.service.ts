@@ -32,10 +32,11 @@ import { STOREFRONT_RETURN_LABELS } from './aurelle-return-api';
 import { DEFAULT_STORE_CODE, storeCodes } from './store-context';
 import { InjectStoreCode, storeModel } from './store-collections';
 import { nextPublicOrderId, type CounterCollection } from './storefront-counter.util';
-import { calculateOrderTotal } from './storefront-pricing';
+import { calculateOrderTotal, EXPRESS_SHIPPING_FEE, STANDARD_SHIPPING_FEE } from './storefront-pricing';
+import { estimateParcel } from './estimate-parcel.util';
 import { sellableQuantity } from './storefront-stock.util';
 import { buildOrderProgress, orderDisplayStatus, type ProgressInput } from './storefront-order-progress';
-import { StorefrontExpressService } from './storefront-express.service';
+import { estimateItemOf, StorefrontExpressService } from './storefront-express.service';
 import { StorefrontCustomerMailer } from './storefront-customer-mailer';
 import { DEFAULT_EXPRESS_WARDS } from './express-delivery-wards';
 import { EXPRESS_UNAVAILABLE_TEXT, expressUnavailableReason, isExpressLate, promisedDeliveryAt } from './express-delivery.policy';
@@ -165,25 +166,36 @@ export class StorefrontOrdersService {
     const deliveryOption = dto.delivery_option ?? 'standard';
     const placedAt = new Date();
     // 01/12/2026 — phí hỏa tốc theo cước Ahamove (kho → địa chỉ khách), quá xa 3 giờ thì chặn.
-    let expressFee: number | undefined;
+    // 25/12/2026 — giao thường theo giá GHN báo; hãng không báo giá được → mức dự phòng.
+    const subtotal = itemDocs.reduce((sum, item) => sum + item.line_total, 0);
+    const address = dto.shipping_address;
+    let carrierFee = deliveryOption === 'express' ? EXPRESS_SHIPPING_FEE : STANDARD_SHIPPING_FEE;
     if (deliveryOption === 'express') {
-      const address = dto.shipping_address;
       if (this.express) {
         const quote = await this.express.expressQuote(
           { province: address.province, ward: address.ward, street: address.address_line, phone: address.phone, name: address.recipient_name },
           placedAt,
         );
         if (quote.reason) throw new BadRequestException(sfError(SF_ERROR_CODES.EXPRESS_UNAVAILABLE, EXPRESS_UNAVAILABLE_TEXT[quote.reason]));
-        expressFee = quote.listFeeVnd;
+        carrierFee = quote.listFeeVnd;
       } else {
         const reason = expressUnavailableReason(address.province, address.ward, placedAt, [...DEFAULT_EXPRESS_WARDS]);
         if (reason) throw new BadRequestException(sfError(SF_ERROR_CODES.EXPRESS_UNAVAILABLE, EXPRESS_UNAVAILABLE_TEXT[reason]));
       }
+    } else if (this.express) {
+      const parcel = estimateParcel(dto.items.flatMap((input) => {
+        const variant = variants.find((candidate) => candidate.id === input.variant_id);
+        return variant ? [estimateItemOf(variant, input.quantity)] : [];
+      }));
+      carrierFee = (await this.express.standardQuote({ province: address.province, ward: address.ward }, parcel, subtotal, placedAt)) ?? carrierFee;
+    }
+    // Khách đã thấy một giá trước khi bấm đặt: hãng vừa đổi giá thì báo lại, không âm thầm thu khác.
+    if (dto.quoted_shipping_fee !== undefined && dto.quoted_shipping_fee !== carrierFee) {
+      throw new ConflictException(sfError(SF_ERROR_CODES.SHIPPING_FEE_CHANGED, `Phí vận chuyển vừa đổi thành ${carrierFee.toLocaleString('vi-VN')}₫. Vui lòng xem lại rồi đặt hàng.`));
     }
 
-    const subtotal = itemDocs.reduce((sum, item) => sum + item.line_total, 0);
     const discountAmount = 0;
-    const { shippingFee, total } = calculateOrderTotal(subtotal, discountAmount, deliveryOption, expressFee);
+    const { shippingFee, total } = calculateOrderTotal(subtotal, discountAmount, carrierFee);
     let order: StorefrontOrderDocument;
     try {
       order = await this.orderModel.create({

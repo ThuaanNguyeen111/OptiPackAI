@@ -162,6 +162,8 @@ export type DeliveryOptionView = {
   label: string
   feeVnd: number
   listFeeVnd: number
+  /** false = hãng chưa báo giá được, đang dùng mức dự phòng. */
+  quotedByCarrier?: boolean
   available: boolean
   unavailableReason: 'missing_address' | 'outside_area' | 'outside_hours' | null
   unavailableText: string | null

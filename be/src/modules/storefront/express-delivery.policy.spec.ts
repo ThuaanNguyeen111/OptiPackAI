@@ -6,14 +6,13 @@ import {
   isExpressProvince,
   isExpressWindowOpen,
   promisedDeliveryAt,
-  shippingFeeFor,
 } from './express-delivery.policy';
 import { DEFAULT_EXPRESS_WARDS } from './express-delivery-wards';
 import { STANDARD_SHIPPING_FEE } from './storefront-pricing';
 
 //!=============================================
-// 29/10/2026 — Giao hỏa tốc AURELLE (Thuận chốt): 45.000đ, phường trong danh sách,
-// 8:00–14:00 thứ 2–7 (giờ VN), hẹn giao giờ đặt + 3 giờ, đơn từ 1 triệu miễn phí cả 2 cách giao.
+// 29/10/2026 — Giao hỏa tốc AURELLE (Thuận chốt): phường trong danh sách,
+// 8:00–14:00 thứ 2–7 (giờ VN), hẹn giao giờ đặt + 3 giờ. 25/12/2026 — khách trả đúng giá hãng báo.
 //!=============================================
 describe('express-delivery.policy', () => {
   // 29/10/2026 là thứ năm. 09:00 VN = 02:00 UTC.
@@ -57,19 +56,19 @@ describe('express-delivery.policy', () => {
     // expect(expressUnavailableReason('Thành phố Hồ Chí Minh', 'Phường Bến Thành', sun1000, DEFAULT_EXPRESS_WARDS)).toBe('outside_hours');
   });
 
-  it('phí: thường 30k, hỏa tốc 45k, đơn từ 1 triệu miễn phí cả hai', () => {
-    expect(shippingFeeFor('standard', 500_000)).toBe(STANDARD_SHIPPING_FEE);
-    expect(shippingFeeFor('express', 500_000)).toBe(EXPRESS_SHIPPING_FEE);
-    expect(EXPRESS_SHIPPING_FEE).toBe(45_000);
-    expect(shippingFeeFor('express', 1_000_000)).toBe(0);
+  it('phí = giá hãng báo; chưa báo được thì thường 30k, hỏa tốc 45k', () => {
+    const base = { province: 'Thành phố Hồ Chí Minh', ward: 'Phường Bến Thành', at: thu0900, wards: DEFAULT_EXPRESS_WARDS };
+    const fees = (input: Partial<Parameters<typeof deliveryOptionsFor>[0]>): number[] => deliveryOptionsFor({ ...base, ...input }).options.map((o) => o.feeVnd);
+    expect(fees({})).toEqual([STANDARD_SHIPPING_FEE, EXPRESS_SHIPPING_FEE]);
+    expect(fees({ standardFeeVnd: 28_000, express: { listFeeVnd: 32_000, carrierFeeVnd: 32_000, reason: null } })).toEqual([28_000, 32_000]);
   });
 
   it('báo lựa chọn cho trang thanh toán: hỏa tốc được chọn kèm giờ hẹn = giờ đặt + 3 giờ', () => {
-    const { options } = deliveryOptionsFor({ province: 'Thành phố Hồ Chí Minh', ward: 'Phường Bến Thành', subtotal: 300_000, at: thu0900, wards: DEFAULT_EXPRESS_WARDS });
+    const { options } = deliveryOptionsFor({ province: 'Thành phố Hồ Chí Minh', ward: 'Phường Bến Thành', at: thu0900, wards: DEFAULT_EXPRESS_WARDS });
     const express = options.find((o) => o.code === 'express');
     expect(express).toMatchObject({ available: true, feeVnd: 45_000, unavailableReason: null });
     expect(express?.promisedDeliveryAt?.toISOString()).toBe('2026-10-29T05:00:00.000Z');
-    const outside = deliveryOptionsFor({ province: 'Hà Nội', ward: 'Phường Ba Đình', subtotal: 300_000, at: thu0900, wards: DEFAULT_EXPRESS_WARDS });
+    const outside = deliveryOptionsFor({ province: 'Hà Nội', ward: 'Phường Ba Đình', at: thu0900, wards: DEFAULT_EXPRESS_WARDS });
     expect(outside.options.find((o) => o.code === 'express')).toMatchObject({ available: false, unavailableReason: 'outside_area', promisedDeliveryAt: null });
     expect(promisedDeliveryAt(thu0900).toISOString()).toBe('2026-10-29T05:00:00.000Z');
   });

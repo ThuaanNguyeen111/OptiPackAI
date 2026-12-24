@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getShippingFee, FREE_SHIPPING_THRESHOLD, STANDARD_SHIPPING_FEE, EXPRESS_SHIPPING_FEE } from './order-pricing'
+import { getShippingFee, STANDARD_SHIPPING_FEE, EXPRESS_SHIPPING_FEE } from './order-pricing'
 import { formatThousands, formatVnd, maxDiscountPercent, normalizeText, priceRange, totalAvailable } from './product-pricing'
 import { demoCheckoutPrefill } from './demo-checkout'
 import { getOrderStatusLabel } from './order-labels'
@@ -9,10 +9,9 @@ const variant = (v: Partial<ProductVariant>) => ({ price: 0, availableQuantity: 
 const product = (variants: ProductVariant[]) => ({ variants }) as Product
 
 describe('order-pricing', () => {
-  it('miễn phí ship từ ngưỡng, còn lại theo cách giao', () => {
-    expect(getShippingFee(FREE_SHIPPING_THRESHOLD, 'express')).toBe(0)
-    expect(getShippingFee(FREE_SHIPPING_THRESHOLD - 1)).toBe(STANDARD_SHIPPING_FEE)
-    expect(getShippingFee(1, 'express')).toBe(EXPRESS_SHIPPING_FEE)
+  it('phí hiện tạm theo cách giao, không còn miễn ship', () => {
+    expect(getShippingFee()).toBe(STANDARD_SHIPPING_FEE)
+    expect(getShippingFee('express')).toBe(EXPRESS_SHIPPING_FEE)
   })
 })
 
