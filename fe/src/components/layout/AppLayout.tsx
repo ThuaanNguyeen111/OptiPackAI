@@ -3,6 +3,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/use-auth'
 import { isEmbedMode, sendToApp } from '../../lib/embed-session'
 import { UserRole } from '../../types/auth'
+import { ErrorBoundary } from '../ErrorBoundary'
 import { Sidebar } from './Sidebar'
 
 export function AppLayout() {
@@ -32,12 +33,19 @@ export function AppLayout() {
   }
 
   // B1 — khung chung: menu bên + vùng nội dung (mỗi trang tự đặt thanh trên với breadcrumb).
+  // Lỗi của một trang chỉ thay phần nội dung, menu bên vẫn dùng được.
+  const page = (
+    <ErrorBoundary resetKey={location.pathname}>
+      <Outlet />
+    </ErrorBoundary>
+  )
+
   // Trong app: thanh tab và menu là của app — bỏ menu bên của web.
   if (embedded) {
     return (
       <div className="owner-shell">
         <div className="owner-stage">
-          <Outlet />
+          {page}
         </div>
       </div>
     )
@@ -47,7 +55,7 @@ export function AppLayout() {
     <div className="owner-shell">
       <Sidebar />
       <div className="owner-stage">
-        <Outlet />
+        {page}
       </div>
     </div>
   )
