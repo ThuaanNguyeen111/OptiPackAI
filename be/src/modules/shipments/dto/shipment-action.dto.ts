@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsDateString, IsEnum, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsDateString, IsEnum, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 import { HANDOVER_MISSING_REASONS, type HandoverMissingReason } from '../pickup-handover.util';
 import { IsProofPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import { DeliveryFailureReason } from '../enums/delivery-failure-reason.enum';
@@ -96,6 +96,16 @@ export class ConfirmLostDto {
   @ApiProperty({ example: 'Đã gọi GHN, kho Tân Bình xác nhận không tìm thấy kiện.' })
   @IsString() @MinLength(5) @MaxLength(500)
   note!: string;
+}
+
+/** 25/12/2026 — PUT /shipments/:id/parcels/:parcelNo/compensation. */
+export class SetCompensationDto {
+  @ApiProperty({ example: 300000, nullable: true, description: 'Đồng, số thực nhận. null = bỏ số đã nhập.' })
+  @ValidateIf((o: SetCompensationDto) => o.amount_vnd !== null) @IsInt() @Min(0) @Max(100_000_000)
+  amount_vnd!: number | null;
+
+  @ApiPropertyOptional({ example: 'GHN chuyển khoản ngày 23/12' }) @IsOptional() @IsString() @MaxLength(500)
+  note?: string;
 }
 
 /** POST /shipments/lost/:lossId/answer. */

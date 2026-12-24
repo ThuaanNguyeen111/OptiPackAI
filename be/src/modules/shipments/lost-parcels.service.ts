@@ -3,6 +3,8 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
 import { UserRole } from '../../common/enums/user-role.enum';
+import { recordActivity } from '../activity-log/activity-log.util';
+import { ActivityLog, ActivityLogDocument } from '../activity-log/schemas/activity-log.schema';
 import { isStorefrontPlatform } from '../marketplace-integration/enums/platform.enum';
 import {
   MarketplaceStatusOutbox,
@@ -18,6 +20,8 @@ import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-gr
 import { StockReservationService } from '../order-groups/stock-reservation.service';
 import { OrderStatus } from '../orders/enums/order-status.enum';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
+import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-plan.schema';
+import { packagingCostOf } from './return-cost.service';
 import { LiveCarrierService } from '../shipping/live-carrier.service';
 import { ShippingService } from '../shipping/shipping.service';
 import { codAmountOf } from '../shipping/utils/cod.util';
@@ -41,6 +45,16 @@ export type LossDecision = 'resend' | 'decline';
 interface Actor {
   userId: string;
   role: number | null;
+}
+
+/** Thông tin tra thêm cho danh sách kiện mất. */
+export interface LostParcelContext {
+  orders: Map<string, { id: string; code: string; platform: string; goodsVnd: number }>;
+  /** `${orderId}|${sku}` → tên món. */
+  itemNames: Map<string, string>;
+  names: Map<string, string>;
+  /** `${groupId}:${parcelNo}` → tiền thùng + vật tư. */
+  packaging: Map<string, number>;
 }
 
 /** Khách tự trả lời trên website. */
@@ -72,6 +86,8 @@ export class LostParcelsService {
     private readonly liveCarrier: LiveCarrierService,
     private readonly notificationsService: NotificationsService,
     @Optional() private readonly stock?: StockReservationService,
+    @Optional() @InjectModel(ActivityLog.name) private readonly activityLogModel?: Model<ActivityLogDocument>,
+    @Optional() @InjectModel(PackingPlan.name) private readonly planModel?: Model<PackingPlanDocument>,
   ) {}
 
   // ------------------------------------------------------------ xác nhận mất
@@ -161,6 +177,85 @@ export class LostParcelsService {
       },
     });
     return updated;
+  }
+
+  /**
+   * 25/12/2026 — [Admin, Chủ cửa hàng] Ghi số tiền hãng THỰC SỰ đã bồi thường cho kiện mất / hỏng;
+   * null = bỏ số đã nhập. Không đổi trạng thái vận đơn.
+   */
+  async setCompensation(shipmentId: string, parcelNo: number, amountVnd: number | null, note: string | null, actor: Actor): Promise<ShipmentDocument> {
+    const shipment = await this.load(shipmentId);
+    const parcel = (shipment.carrier_parcels ?? []).find((p) => p.parcel_no === parcelNo);
+    if (!parcel?.lost_confirmed_at) {
+      throw new AppException(SHIPMENT_ERROR_CODES.COMPENSATION_NOT_ALLOWED, 'Chỉ ghi bồi thường cho kiện đã xác nhận mất hoặc hỏng.', HttpStatus.CONFLICT, { shipmentId, parcelNo });
+    }
+    const from = parcel.compensation_vnd ?? null;
+    const at = new Date();
+    const updated = await this.shipmentModel.findOneAndUpdate(
+      { _id: shipment._id, __v: shipment.__v },
+      {
+        $set: {
+          'carrier_parcels.$[p].compensation_vnd': amountVnd,
+          'carrier_parcels.$[p].compensation_note': note,
+          'carrier_parcels.$[p].compensation_by': actor.userId,
+          'carrier_parcels.$[p].compensation_at': at,
+        },
+        $push: { 'carrier_parcels.$[p].compensation_history': { from_vnd: from, to_vnd: amountVnd, note, by: actor.userId, at } },
+        $inc: { __v: 1 },
+      },
+      { returnDocument: 'after', arrayFilters: [{ 'p.parcel_no': parcelNo }] },
+    );
+    if (!updated) this.conflict(shipmentId);
+    await recordActivity(this.activityLogModel, {
+      category: 'returns',
+      action: 'shipment.compensation_updated',
+      summary: `Vận đơn ${updated.shipment_code}, kiện ${String(parcelNo)}: ${amountVnd === null ? 'bỏ tiền hãng bồi thường đã nhập' : 'nhập tiền hãng bồi thường'}`,
+      actorId: actor.userId,
+      orderGroupId: updated.order_group_id,
+      entityType: 'shipment',
+      entityId: updated._id,
+      entityCode: updated.shipment_code,
+      note,
+      amounts: { fromVnd: from, toVnd: amountVnd },
+    });
+    return updated;
+  }
+
+  /** 25/12/2026 — [Admin, Chủ cửa hàng] mọi kiện đã xác nhận mất / hỏng, mới xác nhận trước. */
+  async listLost(params: { page: number; limit: number }): Promise<{ rows: { shipment: ShipmentDocument; parcel: CarrierParcel }[]; total: number; compensatedVnd: number; waiting: number }> {
+    const shipments = await this.shipmentModel.find({ 'carrier_parcels.lost_confirmed_at': { $ne: null } });
+    const all = shipments
+      .flatMap((shipment) => (shipment.carrier_parcels ?? []).filter((p) => p.lost_confirmed_at).map((parcel) => ({ shipment, parcel })))
+      .sort((a, b) => (b.parcel.lost_confirmed_at?.getTime() ?? 0) - (a.parcel.lost_confirmed_at?.getTime() ?? 0));
+    return {
+      rows: all.slice((params.page - 1) * params.limit, params.page * params.limit),
+      total: all.length,
+      compensatedVnd: all.reduce((sum, r) => sum + (r.parcel.compensation_vnd ?? 0), 0),
+      waiting: all.filter((r) => r.parcel.compensation_vnd === null || r.parcel.compensation_vnd === undefined).length,
+    };
+  }
+
+  /** Đơn, tên món, tên người và tiền bao bì của các kiện trong danh sách. */
+  async contextOf(rows: readonly { shipment: ShipmentDocument; parcel: CarrierParcel }[]): Promise<LostParcelContext> {
+    const people = rows.flatMap(({ parcel: p }) => [p.lost_confirmed_by, p.compensation_by, ...(p.compensation_history ?? []).map((h) => h.by)]);
+    const staffIds = people.flatMap((id) => (id && Types.ObjectId.isValid(id) ? [new Types.ObjectId(id)] : []));
+    const [orders, names, plans] = await Promise.all([
+      this.orderModel.find({ _id: { $in: rows.flatMap((r) => carrierParcelOrderIds(r.parcel)) } }).select('platform platform_order_id platform_order_number items').lean(),
+      this.orderGroupsService.getStaffNames(staffIds),
+      this.planModel
+        ? this.planModel.find({ order_group_id: { $in: rows.map((r) => r.shipment.order_group_id) }, is_active: true, status: 'packed' }).select('order_group_id parcels').lean()
+        : [],
+    ]);
+    return {
+      orders: new Map(orders.map((o) => {
+        const id = String(o._id);
+        const goodsVnd = o.items.reduce((sum, i) => sum + i.unit_price * i.quantity, 0);
+        return [id, { id, code: o.platform_order_number ?? o.platform_order_id, platform: o.platform, goodsVnd }];
+      })),
+      itemNames: new Map(orders.flatMap((o) => o.items.map((i): [string, string] => [`${String(o._id)}|${i.sku}`, i.name]))),
+      names,
+      packaging: new Map(plans.flatMap((plan) => plan.parcels.map((p): [string, number] => [`${String(plan.order_group_id)}:${String(p.parcel_no)}`, packagingCostOf(p)]))),
+    };
   }
 
   /** Mỗi đơn trong kiện: hàng gì, bao nhiêu tiền chưa thu, kho còn đủ hàng gửi lại không. */
