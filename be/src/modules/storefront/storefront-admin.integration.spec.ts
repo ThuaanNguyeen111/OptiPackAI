@@ -8,6 +8,8 @@ import helmet from 'helmet';
 import { Connection, Model, Types } from 'mongoose';
 import request from 'supertest';
 import type { App } from 'supertest/types';
+import { Category, CategorySchema } from '../categories/schemas/category.schema';
+import { Color, ColorSchema } from '../master-skus/schemas/color.schema';
 import { CatalogService } from './catalog.service';
 import { SaveAdminProductDto } from './dto/storefront-admin.dto';
 import {
@@ -32,8 +34,8 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 const productInput = {
     name: 'Áo thử nghiệm', description: 'Sản phẩm kiểm thử', categoryId: null,
     thumbnailUrl: '/kaira-assets/images/product-item-1.jpg', galleryImages: [] as string[],
-    status: 'active', isFeatured: false,
-    variants: [{ color: 'Đỏ', size: 'M', price: 100000, quantityOnHand: 10 }],
+    status: 'active', isFeatured: false, skuCategoryCode: 'ATHUN', skuModelNo: 1,
+    variants: [{ colorCode: 'DO', size: 'M', price: 100000, quantityOnHand: 10 }],
 } satisfies SaveAdminProductDto;
 
 function input(): typeof productInput {
@@ -51,7 +53,11 @@ describeWithDatabase('storefront admin with an isolated replica-set database', (
   let cookie: string;
   let product: AdminCatalogProduct;
 
+  const requireOptipackStockBefore = process.env.STOREFRONT_REQUIRE_OPTIPACK_STOCK;
+
   beforeAll(async () => {
+    // Website chạy độc lập, không có OptiPack đẩy tồn: bán theo tồn Admin nhập.
+    process.env.STOREFRONT_REQUIRE_OPTIPACK_STOCK = 'false';
     const config = new ConfigService({ NODE_ENV: 'test', CORS_ORIGIN: origin, storefront: { admin: {
       email: 'admin@example.com', passwordHash: await bcrypt.hash('test-password', 4),
       jwtSecret: 'isolated-test-secret-at-least-32-characters',
@@ -67,6 +73,9 @@ describeWithDatabase('storefront admin with an isolated replica-set database', (
           { name: StorefrontInventoryStock.name, schema: StorefrontInventoryStockSchema },
           { name: StorefrontCategory.name, schema: StorefrontCategorySchema },
           { name: StorefrontImage.name, schema: StorefrontImageSchema },
+          // Danh mục cấp 2 + màu của OptiPack: StorefrontAdminService cần cho quy tắc SKU (TC-IT27).
+          { name: Category.name, schema: CategorySchema },
+          { name: Color.name, schema: ColorSchema },
         ]),
       ],
       providers: [
@@ -83,12 +92,19 @@ describeWithDatabase('storefront admin with an isolated replica-set database', (
     products = app.get<Model<StorefrontProductDocument>>(getModelToken(StorefrontProduct.name));
     variants = app.get<Model<StorefrontProductVariantDocument>>(getModelToken(StorefrontProductVariant.name));
     stocks = app.get<Model<StorefrontInventoryStockDocument>>(getModelToken(StorefrontInventoryStock.name));
+    // SKU biến thể mới bắt buộc theo quy tắc OptiPack nên cần danh mục cấp 2 và màu.
+    await app.get<Model<Category>>(getModelToken(Category.name)).create({ code: 'ATHUN', name: 'Áo thun', parent_code: 'AO', level: 2, size_scale: ['S', 'M', 'L', 'XL'] });
+    await app.get<Model<Color>>(getModelToken(Color.name)).create([{ code: 'DO', name: 'Đỏ' }, { code: 'DEN', name: 'Đen' }]);
     service = app.get(StorefrontAdminService);
     catalog = app.get(CatalogService);
     await Promise.all([products.init(), variants.init(), stocks.init()]);
   }, 30000);
 
-  afterAll(async () => { await app.close(); });
+  afterAll(async () => {
+    if (requireOptipackStockBefore === undefined) delete process.env.STOREFRONT_REQUIRE_OPTIPACK_STOCK;
+    else process.env.STOREFRONT_REQUIRE_OPTIPACK_STOCK = requireOptipackStockBefore;
+    await app.close();
+  });
 
   it('blocks unauthenticated requests, logs in and clears the cookie on logout', async () => {
     await request(app.getHttpServer()).get('/storefront/admin/products').expect(401);
@@ -109,6 +125,7 @@ describeWithDatabase('storefront admin with an isolated replica-set database', (
     const response = await request(app.getHttpServer()).post('/storefront/admin/products').set('Origin', origin).set('Cookie', cookie).send(input()).expect(201);
     product = response.body as AdminCatalogProduct;
     expect(product.name).toBe('Áo thử nghiệm');
+    expect(product.variants[0]?.sku).toBe('ATHUN-001-DO-M');
     expect(product.variants[0]?.availableQuantity).toBe(10);
     expect(product.galleryImages).toEqual([input().thumbnailUrl]);
     expect((await catalog.findBySlug(product.slug)).id).toBe(product.id);
@@ -118,11 +135,13 @@ describeWithDatabase('storefront admin with an isolated replica-set database', (
     const post = (body: object): request.Test => request(app.getHttpServer()).post('/storefront/admin/products')
       .set('Origin', origin).set('Cookie', cookie).send(body).expect(400);
     await post({ ...input(), variants: [] });
-    await post({ ...input(), variants: [{ price: -1, quantityOnHand: 1 }] });
-    await post({ ...input(), variants: [{ price: 1, quantityOnHand: 1.5 }] });
+    await post({ ...input(), variants: [{ ...input().variants[0], price: -1 }] });
+    await post({ ...input(), variants: [{ ...input().variants[0], quantityOnHand: 1.5 }] });
     await post({ ...input(), thumbnailUrl: 'javascript:alert(1)' });
     await post({ ...input(), categoryId: new Types.ObjectId().toHexString() });
     await post({ ...input(), deleted_at: null });
+    await post({ ...input(), skuModelNo: undefined });
+    await post({ ...input(), skuModelNo: 9, variants: [{ ...input().variants[0], size: '42' }] });
     await request(app.getHttpServer()).patch(`/storefront/admin/products/${product.id}`).set('Origin', origin).set('Cookie', cookie)
       .send({ ...input(), name: 'Không được lưu', variants: [{ ...input().variants[0], id: new Types.ObjectId().toHexString() }] }).expect(400);
     expect((await service.findOne(product.id)).name).toBe('Áo thử nghiệm');
@@ -137,9 +156,10 @@ describeWithDatabase('storefront admin with an isolated replica-set database', (
     await expect(service.save({ ...input(), name: 'Rollback', variants: [{ id: variant.id, price: 200000, quantityOnHand: 2 }] }, product.id)).rejects.toThrow('giữ chỗ');
     expect((await service.findOne(product.id)).name).toBe('Áo thử nghiệm');
     expect((await variants.findById(variant.id))?.price).toBe(100000);
+    await expect(service.save({ ...input(), variants: [{ id: variant.id, size: 'L', price: 120000, quantityOnHand: 8 }] }, product.id)).rejects.toThrow('không đổi được');
     const updated = await service.save({ ...input(), name: 'Áo đã sửa', variants: [
-      { id: variant.id, color: 'Xanh', size: 'L', price: 120000, quantityOnHand: 8 },
-      { color: 'Đen', size: 'XL', price: 130000, quantityOnHand: 4 },
+      { id: variant.id, price: 120000, quantityOnHand: 8 },
+      { colorCode: 'DEN', size: 'XL', price: 130000, quantityOnHand: 4 },
     ] }, product.id);
     expect(updated.slug).toBe(product.slug);
     expect(updated.variants[0]?.sku).toBe(variant.sku);
@@ -169,6 +189,7 @@ describeWithDatabase('storefront admin with an isolated replica-set database', (
     const dto = input();
     dto.thumbnailUrl = '/kaira-assets/images/product-item-9.jpg';
     dto.galleryImages = [dto.thumbnailUrl];
+    dto.skuModelNo = 2;
     await service.save(dto, seeded.id);
     await app.get(StorefrontSeedService).onModuleInit();
     const after = await service.findOne(seeded.id);
