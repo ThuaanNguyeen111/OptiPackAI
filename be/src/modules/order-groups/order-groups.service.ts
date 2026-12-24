@@ -49,6 +49,7 @@ import {
   type AggregatedOrderItemView,
   RawOrderItemForAggregation,
 } from '../orders/utils/aggregate-order-items.util';
+import { productsByRecipient, type RecipientProducts } from '../orders/utils/products-by-recipient.util';
 import { computeRecipientKey } from '../orders/utils/consolidation-key.util';
 import { summarizeRecipientNames, type RecipientNameSummary } from './utils/recipient-name.util';
 import { buildConsolidationReason, type ConsolidationReason } from './utils/consolidation-reason.util';
@@ -126,6 +127,8 @@ export interface GroupOrderCounts {
   consolidation?: ConsolidationReason | null;
   /** 23/12/2026 — sản phẩm của các đơn còn hiệu lực (trang Giao hàng). */
   products?: OrderProductLine[];
+  /** 24/12/2026 — sản phẩm chia theo tên người nhận, kèm sàn từng người đặt. */
+  recipientProducts?: RecipientProducts[];
 }
 
 /** Một đơn trong nhóm — trả kèm chi tiết nhóm đơn. */
@@ -1488,6 +1491,12 @@ export class OrderGroupsService {
         recipientNamesDiffer: names.differ,
         hasMaskedRecipientName: names.hasMasked,
         products: summarizeOrderProducts((row.items ?? []).flatMap((list) => list ?? [])),
+        // `items` và `recipients` được $push cùng lượt nên cùng thứ tự đơn.
+        recipientProducts: productsByRecipient(
+          (row.recipients ?? []).flatMap((r, index) =>
+            r ? [{ name: r.name, platform: r.platform, items: row.items?.[index] ?? [] }] : [],
+          ),
+        ),
         consolidation: buildConsolidationReason(
           (row.recipients ?? []).filter((r): r is NonNullable<typeof r> => r !== null),
         ),

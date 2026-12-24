@@ -1,4 +1,4 @@
-import { asRecord, pickNumber, pickProductLines, pickString, toIso, type ProductLine } from './parse'
+import { asRecord, pickNumber, pickProductLines, pickRecipientProducts, pickString, toIso, type ProductLine, type RecipientProducts } from './parse'
 
 /** Khớp `ShipmentResponse` / events camelCase từ `shipments.controller.ts`. */
 
@@ -92,6 +92,8 @@ export type Shipment = {
   recipientName?: string | null
   /** 23/12/2026 — sản phẩm của các đơn còn hiệu lực; BE cũ không trả. */
   products?: ProductLine[]
+  /** 24/12/2026 — sản phẩm chia theo tên người nhận; BE cũ không trả. */
+  recipientProducts?: RecipientProducts[]
   /** Các sàn có đơn còn hiệu lực trong nhóm của vận đơn; thiếu thì không biết. */
   platforms?: string[]
   toLocation?: {
@@ -286,6 +288,7 @@ export function mapShipment(raw: unknown): Shipment | null {
     recipientAddress: pickString(row.recipientAddress, row.recipient_address) || null,
     recipientName: pickString(row.recipientName, row.recipient_name) || null,
     products: pickProductLines(row.products),
+    recipientProducts: pickRecipientProducts(row.recipientProducts),
     platforms: stringList(row.platforms),
     toLocation: mapToLocation(row.toLocation ?? row.to_location),
     carrierParcels: mapCarrierParcels(row.carrierParcels ?? row.carrier_parcels),

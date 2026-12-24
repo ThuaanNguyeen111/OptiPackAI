@@ -1,10 +1,12 @@
 import type { OrderProductLine } from '../orders/utils/aggregate-order-items.util';
+import type { RecipientProducts } from '../orders/utils/products-by-recipient.util';
 import { NotifyGroupChangedInterceptor } from './notify-group-changed.interceptor';
 import {
   Body,
   Controller,
   Delete,
   Get,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -18,7 +20,7 @@ import type { ConsolidationReason } from './utils/consolidation-reason.util';
 import { OrderGroupsService, GroupOrderCounts, type GroupOrderView, type OpenIncident } from './order-groups.service';
 import { OrderGroupRegroupService } from './order-group-regroup.service';
 import { OrderGroupPickingService, type PickItemResult } from './order-group-picking.service';
-import { ListOrderGroupsQueryDto } from './dto/list-order-groups-query.dto';
+import { ListOrderGroupsQueryDto, OrderGroupDetailQueryDto } from './dto/list-order-groups-query.dto';
 import { TransitionOrderGroupDto } from './dto/transition-order-group.dto';
 import { PickItemDto } from './dto/pick-item.dto';
 import { ReportMissingDto } from './dto/report-missing.dto';
@@ -38,6 +40,8 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { OrderGroupDocument } from './schemas/order-group.schema';
 import { Features } from '../role-permissions/feature-scope';
+import { AppException } from '../../common/exceptions/app-exception';
+import { ORD_GROUP_ERROR_CODES } from './order-groups.errors';
 
 // Response tối thiểu — cùng nguyên tắc "không trả thẳng Document ra
 // ngoài" đã áp dụng ở orders.controller.ts (tránh lộ __v raw của
@@ -114,6 +118,8 @@ export interface OrderGroupResponse {
   hasMaskedRecipientName: boolean;
   /** 23/12/2026 — sản phẩm của các đơn còn hiệu lực (tên, phân loại, số lượng). */
   products: OrderProductLine[];
+  /** 24/12/2026 — sản phẩm chia theo tên người nhận, kèm sàn từng người đặt. */
+  recipientProducts: RecipientProducts[];
   /**
    * Vì sao các đơn chung nhóm: sàn của các đơn và trường trùng nhau (SĐT, địa chỉ,
    * tỉnh/thành, tên). null khi nhóm còn < 2 đơn hiệu lực. FE dùng để ghi "Gộp vì cùng SĐT…".
@@ -240,6 +246,7 @@ export function toResponse(
     recipientNamesDiffer: counts.recipientNamesDiffer === true,
     hasMaskedRecipientName: counts.hasMaskedRecipientName === true,
     products: counts.products ?? [],
+    recipientProducts: counts.recipientProducts ?? [],
     consolidation: counts.consolidation ?? null,
     packScanRequired: counts.activeOrderCount >= 2 || counts.recipientNamesDiffer === true,
     splitFromGroupId: group.split_from_group_id?.toString() ?? null,
@@ -388,7 +395,8 @@ export class OrderGroupsController {
       fulfillmentStatus: query.fulfillment_status,
       platform: query.platform,
       orderPriority: query.order_priority,
-      assignedStaffId: query.assigned_staff_id,
+      // Trang Nhóm đơn của nhân viên kho: BE ép theo tài khoản, không tin tham số gửi lên.
+      assignedStaffId: query.mine === 'true' && user.role === UserRole.WAREHOUSE_STAFF ? user.userId : query.assigned_staff_id,
       assignedPackerId,
       stockShortage: query.stock_shortage === undefined ? undefined : query.stock_shortage === 'true',
       isOverdue: query.is_overdue === undefined ? undefined : query.is_overdue === 'true',
@@ -401,6 +409,19 @@ export class OrderGroupsController {
       limit: query.limit,
     });
     return buildOrderGroupResponses(this.orderGroupsService, groups);
+  }
+
+  // Chức năng: Trang Nhóm đơn của nhân viên kho / đóng gói: chỉ mở được nhóm giao cho chính mình.
+  private async assertAssignedTo(group: OrderGroupDocument, user: AuthenticatedUser): Promise<void> {
+    if (user.role !== UserRole.WAREHOUSE_STAFF && user.role !== UserRole.PACKAGING_STAFF) return;
+    const ownerId =
+      user.role === UserRole.WAREHOUSE_STAFF
+        ? group.assigned_staff_id?.toString()
+        : (await this.orderGroupsService.getPackersForGroups([group._id])).get(group._id.toString())?.id;
+    if (ownerId === user.userId) return;
+    throw new AppException(ORD_GROUP_ERROR_CODES.NOT_ASSIGNED_TO_YOU, 'Nhóm đơn này không giao cho bạn.', HttpStatus.FORBIDDEN, {
+      groupId: group._id.toString(),
+    });
   }
 
   // Chức năng: API GET /order-groups/shortage-count: số nhóm đang thiếu hàng (số trên menu).
@@ -465,8 +486,11 @@ export class OrderGroupsController {
   })
   async findOne(
     @Param('id') id: string,
+    @Query() query: OrderGroupDetailQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<OrderGroupResponse & { linkedGroupCount: number; orders: GroupOrderView[] }> {
     const group = await this.orderGroupsService.findOrderGroupById(id);
+    if (query.mine === 'true') await this.assertAssignedTo(group, user);
     const [linked, orders] = await Promise.all([
       this.regroupService.findLinkedGroups(id),
       this.orderGroupsService.listOrdersInGroup(id),

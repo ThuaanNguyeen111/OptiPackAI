@@ -20,11 +20,12 @@ import { cn } from '@/lib/cn';
 import { useTheme } from '@/theme/theme';
 import { GROUP_FULFILLMENT_STATUS_LABELS, type OrderGroup, type StaffSearchItem } from '@optipack/ops-core/order-groups';
 import { ORDER_STATUS_LABELS } from '@optipack/ops-core/orders';
-import { canReassignPicker, canSplitOrder, groupPlatforms, nextStepRoute, splitNoteError, type TimelineEntry } from './order-groups-model';
+import { canReassignPicker, canSplitOrder, groupPlatforms, isOwnGroupsRole, nextStepRoute, ownWorkRoute, splitNoteError, type TimelineEntry } from './order-groups-model';
 import { orderGroups } from './order-groups-repository';
 
 export function OrderGroupScreen({ id }: { id: string }): React.JSX.Element {
   const role = useAuth((s) => s.user?.role);
+  const own = isOwnGroupsRole(role);
   const [group, setGroup] = useState<OrderGroup | null>(null);
   const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
   const [error, setError] = useState('');
@@ -37,14 +38,14 @@ export function OrderGroupScreen({ id }: { id: string }): React.JSX.Element {
 
   const load = useCallback(async () => {
     try {
-      setGroup(await orderGroups.get(id));
+      setGroup(await orderGroups.get(id, own));
       setError('');
       // Lịch sử là phần phụ: lỗi thì để trống, không chặn màn.
       setTimeline(await orderGroups.timeline(id).catch((): TimelineEntry[] => []));
     } catch (err) {
       setError(errorMessage(err));
     }
-  }, [id]);
+  }, [id, own]);
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   if (!group) {
@@ -56,7 +57,7 @@ export function OrderGroupScreen({ id }: { id: string }): React.JSX.Element {
     );
   }
 
-  const next = nextStepRoute(group);
+  const next = own ? ownWorkRoute(group, role) : nextStepRoute(group);
   // Chủ shop chỉ mở được Trả hàng trong các bước kế tiếp.
   const showNext = next !== null && (role !== UserRole.STORE_OWNER || next.href === '/returns');
   const canOpenOrder = role === UserRole.ADMIN || role === UserRole.STORE_OWNER;
@@ -158,7 +159,7 @@ export function OrderGroupScreen({ id }: { id: string }): React.JSX.Element {
           // Khớp web AOFP-647: nhãn nhỏ "Bước tiếp theo" trên, tên bước dưới, mũi tên bên phải.
           <Button className="h-auto min-h-14 justify-between py-2" onPress={() => router.push(next.href)}>
             <View className="min-w-0 flex-1">
-              <Text className="text-xs text-on-primary opacity-80">Bước tiếp theo</Text>
+              <Text className="text-xs text-on-primary opacity-80">{own ? 'Trang làm việc của bạn' : 'Bước tiếp theo'}</Text>
               <Text className="text-base font-semibold text-on-primary">{next.label}</Text>
             </View>
             <ArrowRight size={20} color={hex['ui-on-primary']} />
@@ -167,7 +168,7 @@ export function OrderGroupScreen({ id }: { id: string }): React.JSX.Element {
         {role !== undefined && canReassignPicker(group, role) ? (
           <Button variant="secondary" onPress={() => setAssigning(true)}>{group.assignedStaffId ? 'Đổi người lấy hàng' : 'Giao người lấy hàng'}</Button>
         ) : null}
-        <Button variant="ghost" size="md" onPress={() => openWeb('/app/order-groups')}>Mở bản đầy đủ</Button>
+        {own ? null : <Button variant="ghost" size="md" onPress={() => openWeb('/app/order-groups')}>Mở bản đầy đủ</Button>}
       </View>
 
       {timeline.length > 0 ? (

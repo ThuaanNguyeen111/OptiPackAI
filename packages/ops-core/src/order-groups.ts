@@ -1,5 +1,5 @@
 /** Kiểu + hàm đọc nhóm đơn, dùng chung web (fe) và app (mobile-rn). Dời từ fe/src/types/order-groups.ts + api/order-groups.api.ts. */
-import { pickProductLines, type ProductLine } from './parse'
+import { pickProductLines, pickRecipientProducts, type ProductLine, type RecipientProducts } from './parse'
 
 /** Khớp `OrderGroupResponse` camelCase từ BE `order-groups.controller.ts`. */
 
@@ -164,6 +164,8 @@ export type OrderGroup = {
   recipientNames: string[]
   /** 23/12/2026 — sản phẩm của các đơn còn hiệu lực; BE cũ không trả. */
   products?: ProductLine[]
+  /** 24/12/2026 — sản phẩm chia theo tên người nhận; BE cũ không trả. */
+  recipientProducts?: RecipientProducts[]
   recipientNamesDiffer: boolean
   /**
    * BE: đơn còn hiệu lực ≥ 2 hoặc tên người nhận khác nhau.
@@ -236,6 +238,8 @@ export type ListOrderGroupsParams = {
   order_priority?: OrderPriority
   assigned_staff_id?: string
   assigned_packer_id?: string
+  /** true = chỉ nhóm giao cho tài khoản đang đăng nhập (nhân viên kho / đóng gói). */
+  mine?: boolean
   stock_shortage?: boolean
   is_overdue?: boolean
   packing_blocked?: boolean
@@ -569,6 +573,7 @@ export function mapOrderGroup(raw: unknown): OrderGroup | null {
       pickString(row.assignedPackerName, row.assigned_packer_name) || null,
     recipientNames: pickStringList(row.recipientNames ?? row.recipient_names),
     products: pickProductLines(row.products),
+    recipientProducts: pickRecipientProducts(row.recipientProducts),
     recipientNamesDiffer:
       row.recipientNamesDiffer === true || row.recipient_names_differ === true,
     packScanRequired:

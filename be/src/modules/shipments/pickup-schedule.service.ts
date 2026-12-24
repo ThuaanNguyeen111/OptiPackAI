@@ -22,7 +22,7 @@ import {
 import { Shipment, ShipmentDocument } from './schemas/shipment.schema';
 import { ShipmentEvent, ShipmentEventDocument } from './schemas/shipment-event.schema';
 import { SHIPMENT_ERROR_CODES } from './shipments.errors';
-import { ShipmentsService, type ShipmentActor } from './shipments.service';
+import { ShipmentsService, type ShipmentActor, type ShipmentRecipient } from './shipments.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HANDOVER_STATUSES: ShipmentStatus[] = [ShipmentStatus.AWAITING_PICKUP, ShipmentStatus.IN_TRANSIT];
@@ -67,6 +67,9 @@ export interface ScheduleRow {
   deliveryDeadline: string | null;
   /** Ca / giờ hẹn thuộc ngày trước ngày đang xem. */
   previousDay: boolean;
+  /** 24/12/2026 — người nhận (tên khác nhau) và các sàn của nhóm đơn. */
+  recipientNames: string[];
+  platforms: string[];
   parcels: ScheduleParcel[];
 }
 
@@ -78,6 +81,8 @@ export interface UnbookedRow {
   express: boolean;
   /** Mốc chậm nhất phải tạo vận đơn (chỉ đơn hỏa tốc). */
   handoverDeadline: string | null;
+  recipientNames: string[];
+  platforms: string[];
 }
 
 export interface PickupSchedule {
@@ -97,6 +102,14 @@ export function vnDateKey(at: Date): string {
 /** 00:00 giờ Việt Nam của ngày 'YYYY-MM-DD'. */
 export function vnDayStart(dateKey: string): Date {
   return new Date(`${dateKey}T00:00:00+07:00`);
+}
+
+/** Tên người nhận khác nhau và sàn của một nhóm đơn; không đọc được đơn thì rỗng. */
+function recipientOf(recipient: ShipmentRecipient | undefined): { recipientNames: string[]; platforms: string[] } {
+  return {
+    recipientNames: (recipient?.recipientProducts ?? []).flatMap((row) => row.name ?? []),
+    platforms: recipient?.platforms ?? [],
+  };
 }
 
 const iso = (at: Date | null | undefined): string | null => (at ? at.toISOString() : null);
@@ -143,6 +156,10 @@ export class PickupScheduleService {
       .select('group_code requires_express_carrier delivery_deadline')
       .lean();
     const groups = new Map(shipped.map((g) => [String(g._id), g]));
+    const recipients = await this.shipmentsService.recipientsByGroup([
+      ...shipments.map((s) => String(s.order_group_id)),
+      ...packed.map((g) => String(g._id)),
+    ]);
     const names = await this.staffNames(
       shipments.flatMap((s) => (s.carrier_parcels ?? []).map((p) => p.handed_over_by ?? null)),
     );
@@ -166,6 +183,7 @@ export class PickupScheduleService {
         express: group?.requires_express_carrier === true,
         deliveryDeadline: iso(group?.delivery_deadline),
         previousDay: Boolean(s.pickup_at && s.pickup_at.getTime() < dayStart.getTime()),
+        ...recipientOf(recipients.get(String(s.order_group_id))),
         parcels: (s.carrier_parcels ?? [])
           .filter((p) => p.carrier_status !== 'cancel')
           .map((p) => ({
@@ -189,12 +207,13 @@ export class PickupScheduleService {
       expressWarnMinutes: settings.expressWarnMinutes,
       canSimulate: this.shipmentsService.simulatableCarrierStatuses().length > 0,
       rows,
-      unbooked: await this.unbookedRows(packed),
+      unbooked: await this.unbookedRows(packed, recipients),
     };
   }
 
   private async unbookedRows(
     groups: { _id: unknown; group_code?: string | null; requires_express_carrier?: boolean; delivery_deadline?: Date | null }[],
+    recipients: Map<string, ShipmentRecipient>,
   ): Promise<UnbookedRow[]> {
     if (groups.length === 0) return [];
     const plans = await this.planModel.find({
@@ -213,6 +232,7 @@ export class PickupScheduleService {
         handoverDeadline: g.requires_express_carrier && g.delivery_deadline
           ? this.shipmentsService.expressCreateDeadline(g.delivery_deadline).toISOString()
           : null,
+        ...recipientOf(recipients.get(String(g._id))),
       };
     });
   }

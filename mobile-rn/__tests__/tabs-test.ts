@@ -6,14 +6,15 @@ const labels = (role: UserRole, features: Set<string>) => workTabsFor(role, feat
 
 describe('tab theo vai trò', () => {
   it('tối đa 4 tab việc (thêm Menu là 5), việc chính của vai trò đứng đầu', () => {
-    expect(labels(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.WAREHOUSE_STAFF))).toEqual(['Lấy hàng', 'Kho', 'Hàng hoàn']);
-    expect(labels(UserRole.PACKAGING_STAFF, defaultFeaturesFor(UserRole.PACKAGING_STAFF))).toEqual(['Đóng gói']);
+    expect(labels(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.WAREHOUSE_STAFF))).toEqual(['Lấy hàng', 'Kho', 'Hàng hoàn', 'Nhóm đơn']);
+    expect(labels(UserRole.PACKAGING_STAFF, defaultFeaturesFor(UserRole.PACKAGING_STAFF))).toEqual(['Đóng gói', 'Nhóm đơn']);
     expect(labels(UserRole.SHIPPING_COORDINATOR, defaultFeaturesFor(UserRole.SHIPPING_COORDINATOR))).toEqual(['Giao hàng']);
     expect(labels(UserRole.STORE_OWNER, defaultFeaturesFor(UserRole.STORE_OWNER))).toEqual(['Tổng quan', 'Đơn hàng', 'Nhóm đơn', 'Trả hàng']);
     expect(labels(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN))).toEqual(['Tổng quan', 'Lấy hàng', 'Đóng gói', 'Đơn hàng']);
   });
 
   it('Admin tắt trang thì tab biến mất, bật thêm thì tab mới vào sau tab quen thuộc', () => {
+    // Trang Đóng gói bị tắt thì trang Nhóm đơn của nhân viên đóng gói cũng mất theo.
     expect(labels(UserRole.PACKAGING_STAFF, new Set(['shipping']))).toEqual(['Giao hàng']);
     expect(labels(UserRole.SHIPPING_COORDINATOR, new Set(['shipping', 'dashboard', 'packing']))).toEqual(['Giao hàng', 'Tổng quan', 'Đóng gói']);
     expect(labels(UserRole.PACKAGING_STAFF, new Set(['packing', 'dashboard', 'picking', 'orders', 'shipping']))).toHaveLength(4);
@@ -51,6 +52,7 @@ describe('tab theo vai trò', () => {
   it('Menu lọc theo trang được bật; Báo cáo chỉ hiện riêng khi không xem được Tổng quan', () => {
     const items = (role: UserRole, f: Set<string>) => menuFor(role, f).flatMap((g) => g.items.map((i) => i.label));
     expect(items(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.WAREHOUSE_STAFF))).toEqual([
+      'Nhóm đơn',
       'Lấy hàng',
       'Tra cứu ô kệ & SKU',
       'Hàng hoàn về kho',

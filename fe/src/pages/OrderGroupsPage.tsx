@@ -58,10 +58,11 @@ import { groupPlatformsLabel } from './order-groups/group-platforms'
 import { GroupSummaryCards } from './order-groups/GroupSummaryCards'
 import type { GroupFilter } from './order-groups/group-summary'
 import { AssignPickerDialog } from './order-groups/AssignPickerDialog'
+import { GroupPickupShift } from './order-groups/GroupPickupShift'
 import { GroupNextStep } from './order-groups/GroupNextStep'
 import { GroupStageTabs } from './order-groups/GroupStageTabs'
 import { isGroupStageId, isKnownGroupStatus, stageById } from './order-groups/group-stages'
-import { canAccessPath } from '../lib/rbac'
+import { canAccessPath, isOwnGroupsRole } from '../lib/rbac'
 import { UserRole } from '../types/auth'
 import { PhotoThumbs } from '../components/ui/PhotoThumbs'
 import {
@@ -114,7 +115,8 @@ function RegroupLinkChips({
 }: {
   group: OrderGroup
   vi: boolean
-  onOpen: (id: string) => void
+  /** Không truyền = chỉ xem, không có nút sang nhóm khác. */
+  onOpen?: (id: string) => void
 }) {
   const jump = (id: string, label: string) => (
     <Button
@@ -123,7 +125,7 @@ function RegroupLinkChips({
       className="h-6 rounded-full px-2 text-xs"
       onClick={(event) => {
         event.stopPropagation()
-        onOpen(id)
+        onOpen?.(id)
       }}
       onKeyDown={(event) => event.stopPropagation()}
     >
@@ -133,13 +135,13 @@ function RegroupLinkChips({
   return (
     <>
       {group.hasMaskedRecipientName ? <Badge tone="neutral">{vi ? 'Tên bị che' : 'Masked name'}</Badge> : null}
-      {group.mergedIntoGroupId
+      {onOpen && group.mergedIntoGroupId
         ? jump(
             group.mergedIntoGroupId,
             vi ? 'Mở nhóm đích' : 'Open merged group',
           )
         : null}
-      {group.splitFromGroupId
+      {onOpen && group.splitFromGroupId
         ? jump(
             group.splitFromGroupId,
             vi ? 'Mở nhóm gốc' : 'Open original group',
@@ -274,7 +276,9 @@ export function OrderGroupsPage() {
   const filterKey = searchParams.toString()
   const filter = useMemo(() => readFilter(new URLSearchParams(filterKey)), [filterKey])
   const filtered = Boolean(filter.status || filter.stage || filter.express || filter.shortage || filter.overdue)
-  const shortageCount = useShortageCount(true)
+  /** Nhân viên kho / đóng gói: chỉ nhóm giao cho mình, chỉ xem. */
+  const ownOnly = isOwnGroupsRole(role)
+  const shortageCount = useShortageCount(!ownOnly)
   const pageTitle = vi ? 'Nhóm đơn' : 'Order groups'
 
   const [groups, setGroups] = useState<OrderGroup[]>([])
@@ -328,7 +332,7 @@ export function OrderGroupsPage() {
     setLoading(true)
     setError(null)
     try {
-      const rows = await fetchGroups(filter, signal)
+      const rows = await fetchGroups(filter, signal, ownOnly ? { mine: true } : {})
       setGroups(rows)
       setSelectedId((prev) => {
         if (prev && rows.some((g) => g.id === prev)) return prev
@@ -344,7 +348,7 @@ export function OrderGroupsPage() {
         setLoadTick((tick) => tick + 1)
       }
     }
-  }, [filter, nextSignal])
+  }, [filter, nextSignal, ownOnly])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -367,7 +371,7 @@ export function OrderGroupsPage() {
     const timer = window.setTimeout(() => {
       if (!cancelled && !gotFull) setDetail(fromList)
     }, 0)
-    void getOrderGroupById(selectedId)
+    void getOrderGroupById(selectedId, ownOnly ? { mine: true } : {})
       .then((full) => {
         gotFull = true
         if (!cancelled) setDetail(full)
@@ -377,7 +381,7 @@ export function OrderGroupsPage() {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [selectedId, groups, remoteGroups])
+  }, [selectedId, groups, remoteGroups, ownOnly])
 
   useEffect(() => {
     if (!inlineTimelineOpen || !selectedId) {
@@ -448,7 +452,7 @@ export function OrderGroupsPage() {
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       setRemoteSearching(true)
-      void fetchGroups(filter, controller.signal, { q: query })
+      void fetchGroups(filter, controller.signal, { q: query, ...(ownOnly ? { mine: true } : {}) })
         .then((rows) => {
           if (!cancelled) setRemoteGroups(rows)
         })
@@ -464,7 +468,7 @@ export function OrderGroupsPage() {
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [searchQuery, localVisibleGroups.length, filter])
+  }, [searchQuery, localVisibleGroups.length, filter, ownOnly])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -479,6 +483,7 @@ export function OrderGroupsPage() {
         <div className="mx-auto flex max-w-[1440px] flex-col gap-4">
           <PageHeader
             title={pageTitle}
+            description={ownOnly ? (vi ? 'Chỉ hiện nhóm đơn được giao cho bạn.' : 'Only the groups assigned to you.') : undefined}
             actions={
               <Button variant="secondary" loading={loading} icon={<RefreshCw />} onClick={() => void load()}>
                 {vi ? 'Tải lại' : 'Refresh'}
@@ -599,10 +604,12 @@ export function OrderGroupsPage() {
                     title={
                       filtered
                         ? vi ? 'Không có nhóm nào khớp bộ lọc' : 'No groups match these filters'
-                        : vi ? 'Chưa có nhóm đơn' : 'No order groups yet'
+                        : ownOnly
+                          ? vi ? 'Chưa có nhóm nào được giao cho bạn' : 'Nothing is assigned to you yet'
+                          : vi ? 'Chưa có nhóm đơn' : 'No order groups yet'
                     }
                     description={
-                      filtered
+                      filtered || ownOnly
                         ? undefined
                         : vi
                           ? 'Nhóm được tạo khi hệ thống gộp đơn. Tải lại sau khi đồng bộ đơn.'
@@ -699,7 +706,7 @@ export function OrderGroupsPage() {
                                     {vi ? `Gộp ${g.recipientNames.length} người nhận` : `Merged ${g.recipientNames.length} recipients`}
                                   </Badge>
                                 ) : null}
-                                <RegroupLinkChips group={g} vi={vi} onOpen={setSelectedId} />
+                                <RegroupLinkChips group={g} vi={vi} onOpen={ownOnly ? undefined : setSelectedId} />
                               </div>
                             </TableCell>
                             <TableCell className="whitespace-nowrap">
@@ -1004,6 +1011,7 @@ export function OrderGroupsPage() {
                           {toIso(detail.packagingDeadline) ? formatDateTime(toIso(detail.packagingDeadline)!) : '—'}
                         </dd>
                       </div>
+                      <GroupPickupShift groupId={detail.id} status={detail.fulfillmentStatus} vi={vi} />
                       <div className="flex items-start justify-between gap-2">
                         <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Số đơn' : 'Orders'}</dt>
                         <dd className="min-w-0 text-right">
@@ -1012,7 +1020,7 @@ export function OrderGroupsPage() {
                       </div>
                       {detail.activeOrderCount >= 2 ? (
                         <ConsolidationReasonBox group={detail} vi={vi}>
-                          <RegroupLinkChips group={detail} vi={vi} onOpen={setSelectedId} />
+                          <RegroupLinkChips group={detail} vi={vi} onOpen={ownOnly ? undefined : setSelectedId} />
                         </ConsolidationReasonBox>
                       ) : detail.recipientNames.length > 0 ? (
                         <div className="flex items-start justify-between gap-2">
@@ -1020,7 +1028,7 @@ export function OrderGroupsPage() {
                           <dd className="text-right text-xs text-ink">
                             {detail.recipientNames.join(' · ')}
                             <div className="mt-1 flex flex-wrap justify-end gap-1">
-                              <RegroupLinkChips group={detail} vi={vi} onOpen={setSelectedId} />
+                              <RegroupLinkChips group={detail} vi={vi} onOpen={ownOnly ? undefined : setSelectedId} />
                             </div>
                           </dd>
                         </div>

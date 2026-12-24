@@ -2,9 +2,9 @@ import { ArrowRight } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '../../components/ui/Button'
 import { useAuth } from '../../context/use-auth'
-import { canAccessPath } from '../../lib/rbac'
+import { canAccessPath, isOwnGroupsRole } from '../../lib/rbac'
 import { UserRole } from '../../types/auth'
-import { nextStepFor } from './group-stages'
+import { nextStepFor, ownWorkPage } from './group-stages'
 
 /**
  * Nút "Bước tiếp theo": chuyển sang đúng trang làm việc của bước hiện tại.
@@ -15,7 +15,9 @@ export function GroupNextStep({ status, groupId, vi }: { status: string; groupId
   const { session, features } = useAuth()
   const role = session?.role
   if (role === undefined) return null
-  const step = nextStepFor(status, groupId, role === UserRole.ADMIN)
+  const step = isOwnGroupsRole(role)
+    ? ownWorkPage(role, status, groupId)
+    : nextStepFor(status, groupId, role === UserRole.ADMIN)
   if (!step) return null
   // Quyền xét trên đường dẫn không kèm query.
   if (!canAccessPath(role, step.path.split('?')[0] ?? step.path, features)) return null
@@ -29,7 +31,9 @@ export function GroupNextStep({ status, groupId, vi }: { status: string; groupId
       onClick={() => navigate(step.path)}
     >
       <span className="flex min-w-0 flex-col">
-        <span className="text-xs font-normal opacity-80">{vi ? 'Bước tiếp theo' : 'Next step'}</span>
+        <span className="text-xs font-normal opacity-80">
+          {isOwnGroupsRole(role) ? (vi ? 'Trang làm việc của bạn' : 'Your work page') : vi ? 'Bước tiếp theo' : 'Next step'}
+        </span>
         <span className="text-sm font-semibold">{step.label[vi ? 0 : 1]}</span>
       </span>
       <ArrowRight aria-hidden />

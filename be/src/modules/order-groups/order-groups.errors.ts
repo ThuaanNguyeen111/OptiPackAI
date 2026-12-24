@@ -9,6 +9,7 @@
 export const ORD_GROUP_ERROR_CODES = {
   INVALID_GROUP_ID: 'ORD_GROUP_INVALID_ID',
   GROUP_NOT_FOUND: 'ORD_GROUP_NOT_FOUND',
+  NOT_ASSIGNED_TO_YOU: 'ORD_GROUP_NOT_ASSIGNED_TO_YOU', // 403 nhân viên mở nhóm không giao cho mình (trang Nhóm đơn)
   MISSING_REPORT_INVALID: 'ORD_GROUP_MISSING_REPORT_INVALID', // Báo thiếu SKU ngoài nhóm / vượt số còn cần
   DAMAGE_REPORT_INVALID: 'ORD_GROUP_DAMAGE_REPORT_INVALID', // Báo hỏng SKU ngoài nhóm / vượt số đã lấy
   DAMAGE_REPORT_NOT_ALLOWED: 'ORD_GROUP_DAMAGE_REPORT_NOT_ALLOWED', // chỉ báo hỏng khi nhóm đang lấy hàng hoặc đã lấy xong

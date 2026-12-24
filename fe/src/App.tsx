@@ -7,6 +7,7 @@ import {
 } from './components/auth/ProtectedRoute'
 import { MfaDisabledNotice } from './components/auth/MfaDisabledNotice'
 import { AppLayout } from './components/layout/AppLayout'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { ToastProvider } from './components/ui/Toast'
 import { AuthProvider } from './context/auth-provider'
 import { SessionExpiredDialog } from './components/auth/SessionExpiredDialog'
@@ -133,6 +134,7 @@ function App() {
       <ToastProvider>
       <AuthProvider>
         <SessionExpiredDialog />
+        <ErrorBoundary>
         <Suspense fallback={<PageFallback />}>
         <Routes>
           <Route index element={<LandingPage />} />
@@ -217,6 +219,7 @@ function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>
+        </ErrorBoundary>
       </AuthProvider>
       </ToastProvider>
     </BrowserRouter>

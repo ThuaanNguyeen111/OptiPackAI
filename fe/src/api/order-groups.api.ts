@@ -160,6 +160,7 @@ export async function listOrderGroups(
     order_priority: params.order_priority,
     assigned_staff_id: params.assigned_staff_id,
     assigned_packer_id: params.assigned_packer_id,
+    mine: params.mine ? 'true' : undefined,
     before: params.before,
     limit: params.limit === undefined ? undefined : String(params.limit),
     stock_shortage:
@@ -196,9 +197,10 @@ export async function listWarehouseStaffQueue(): Promise<OrderGroup[]> {
   return rows.filter((row) => allowed.has(row.fulfillmentStatus))
 }
 
-export async function getOrderGroupById(id: string): Promise<OrderGroup> {
+/** `mine`: nhân viên kho / đóng gói chỉ mở được nhóm giao cho mình (BE trả 403 nếu không phải). */
+export async function getOrderGroupById(id: string, opts: { mine?: boolean } = {}): Promise<OrderGroup> {
   return requireOrderGroup(
-    await apiRequest<unknown>(`/order-groups/${encodeURIComponent(id)}`, {
+    await apiRequest<unknown>(`/order-groups/${encodeURIComponent(id)}${opts.mine ? '?mine=true' : ''}`, {
       auth: true,
     }),
   )

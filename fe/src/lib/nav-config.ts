@@ -26,7 +26,7 @@ import {
   CalendarClock,
 } from 'lucide-react'
 import { UserRole } from '../types/auth'
-import { canSeeNavItem, PICKUP_SCHEDULE_PATH, type Feature } from './rbac'
+import { canSeeNavItem, isOwnGroupsRole, PICKUP_SCHEDULE_PATH, type Feature } from './rbac'
 
 export type NavItem = {
   to: string
@@ -156,12 +156,18 @@ const STAFF_NAV: NavGroup[] = [
   { id: 'history', label: null, items: [{ to: '/app/history', labelVi: 'Lịch sử thao tác', labelEn: 'Activity history', icon: Clock }] },
 ]
 
+/** Nhân viên kho / đóng gói: Nhóm đơn (việc được giao) nằm đầu mục Vận hành kho, không nằm ở Cửa hàng. */
+const FLOOR_STAFF_NAV: NavGroup[] = STAFF_NAV.map((group) => {
+  if (group.id === 'store') return { ...group, items: group.items.filter((item) => item.to !== ORDER_GROUPS_PATH) }
+  return group.id === warehouseHeader.id ? { ...group, items: [...orderGroups, ...group.items] } : group
+})
+
 /** Menu của một tài khoản; nhóm không còn mục nào thì bỏ. */
 export function buildNav(role: UserRole, features: readonly Feature[] | null): NavGroup[] {
   if (role === UserRole.ADMIN) return ADMIN_NAV
   // Báo cáo nằm trong Tổng quan; chỉ hiện mục riêng khi tài khoản không được xem Tổng quan.
   const hasDashboard = canSeeNavItem(role, dashboard.to, features)
-  return STAFF_NAV.map((group) => ({
+  return (isOwnGroupsRole(role) ? FLOOR_STAFF_NAV : STAFF_NAV).map((group) => ({
     ...group,
     items: group.items.filter(
       (item) => canSeeNavItem(role, item.to, features) && !(item === analytics && hasDashboard),
