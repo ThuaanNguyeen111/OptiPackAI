@@ -1,13 +1,33 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { ShipmentsService } from './shipments.service';
+import { LostParcelsService } from './lost-parcels.service';
 
 /** Mỗi 15 phút: gắn cờ + gửi thông báo các vận đơn quá hạn giao. */
 @Injectable()
 export class ShipmentSlaScheduler {
   private readonly logger = new Logger(ShipmentSlaScheduler.name);
 
-  constructor(private readonly shipmentsService: ShipmentsService) {}
+  private answersRunning = false;
+
+  constructor(
+    private readonly shipmentsService: ShipmentsService,
+    private readonly lostParcels: LostParcelsService,
+  ) {}
+
+  /** Mỗi 30 giây: khách vừa trả lời về kiện mất trên website → tạo đơn gửi lại hoặc khép phần đó. */
+  @Cron('*/30 * * * * *')
+  async lostParcelAnswers(): Promise<void> {
+    if (this.answersRunning) return;
+    this.answersRunning = true;
+    try {
+      await this.lostParcels.processAnswers();
+    } catch (error) {
+      this.logger.error('Nhận câu trả lời về kiện mất thất bại.', error);
+    } finally {
+      this.answersRunning = false;
+    }
+  }
 
   @Cron('*/15 * * * *')
   async run(): Promise<void> {

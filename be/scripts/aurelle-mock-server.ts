@@ -12,7 +12,7 @@ import {
   listProducts,
   setSellableQuantity,
 } from './aurelle-portal/storefront-store';
-import { isPartnerStatus } from '../src/modules/storefront/aurelle-status-update';
+import { isPartnerStatus, type StatusUpdateInput } from '../src/modules/storefront/aurelle-status-update';
 import { isExchangeShipmentStatus, isPartnerReturnStatus } from '../src/modules/storefront/aurelle-return-api';
 import { MOCK_DEFAULT_APP_KEY, MOCK_PORT, MOCK_SELLER_ID, MOCK_STORE_CODE } from './aurelle-portal/mock-store';
 
@@ -327,6 +327,43 @@ function parseMissingItems(raw: unknown): { sku: string; missing_quantity: numbe
     .filter((i) => i.missing_quantity > 0);
 }
 
+/** Phần hàng hãng làm mất: JSON { id, items?, in_stock?, decision? }. */
+function parseLostParcel(raw: unknown): StatusUpdateInput['lostParcel'] {
+  if (typeof raw !== 'string') return null;
+  try {
+    const v = JSON.parse(raw) as { id?: unknown; items?: unknown; in_stock?: unknown; decision?: unknown };
+    if (typeof v.id !== 'string' || !v.id) return null;
+    const items = Array.isArray(v.items)
+      ? (v.items as { sku?: unknown; quantity?: unknown }[]).flatMap((i) =>
+        typeof i.sku === 'string' && Number(i.quantity) > 0 ? [{ sku: i.sku, quantity: Math.floor(Number(i.quantity)) }] : [])
+      : undefined;
+    return {
+      id: v.id,
+      ...(items ? { items } : {}),
+      ...(typeof v.in_stock === 'boolean' ? { in_stock: v.in_stock } : {}),
+      ...(v.decision === 'resend' || v.decision === 'decline' ? { decision: v.decision } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Đơn đi chung kiện: JSON { orders: [{ number, shop }], collect_amount }. */
+function parseSharedDelivery(raw: unknown): StatusUpdateInput['sharedDelivery'] {
+  if (typeof raw !== 'string') return null;
+  try {
+    const v = JSON.parse(raw) as { orders?: unknown; collect_amount?: unknown };
+    const orders = Array.isArray(v.orders)
+      ? (v.orders as { number?: unknown; shop?: unknown }[]).flatMap((o) =>
+        typeof o.number === 'string' && typeof o.shop === 'string' ? [{ number: o.number, shop: o.shop }] : [])
+      : [];
+    if (orders.length === 0) return null;
+    return { orders, collect_amount: typeof v.collect_amount === 'number' ? v.collect_amount : null };
+  } catch {
+    return null;
+  }
+}
+
 app.post('/rest/order/status/update', async (req: Request, res: Response) => {
   if (!requireValidSignature(req, res)) return;
   if (!requireValidAccessToken(req, res)) return;
@@ -363,6 +400,9 @@ app.post('/rest/order/status/update', async (req: Request, res: Response) => {
       // 27/11/2026 — giao thiếu chờ khách xác nhận / chờ bổ sung hàng
       confirmDeadline: typeof body.confirm_deadline === 'string' && !Number.isNaN(Date.parse(body.confirm_deadline)) ? new Date(body.confirm_deadline) : null,
       missingItems: parseMissingItems(body.missing_items),
+      collectedAmount: body.collected_amount === undefined || Number.isNaN(Number(body.collected_amount)) ? null : Number(body.collected_amount),
+      lostParcel: parseLostParcel(body.lost_parcel),
+      sharedDelivery: parseSharedDelivery(body.shared_delivery),
     });
     if (!result) {
       res.status(404).json(errorEnvelope('ResourceNotFound', `Không có đơn "${String(orderId)}".`));
@@ -397,6 +437,22 @@ app.get('/rest/reverse/orders/get', async (req: Request, res: Response) => {
   }
 });
 
+/** `refund_items`: JSON [{ seller_sku, quantity ≥ 0 }]; bỏ trống = null. */
+function parseRefundItems(value: unknown): { sku: string; quantity: number }[] | null | 'invalid' {
+  if (value === undefined || value === '') return null;
+  try {
+    const rows: unknown = JSON.parse(String(value));
+    if (!Array.isArray(rows)) return 'invalid';
+    return rows.map((row: unknown) => {
+      const { seller_sku: sku, quantity } = row as { seller_sku?: unknown; quantity?: unknown };
+      if (typeof sku !== 'string' || typeof quantity !== 'number' || !Number.isInteger(quantity) || quantity < 0) throw new Error('invalid');
+      return { sku, quantity };
+    });
+  } catch {
+    return 'invalid';
+  }
+}
+
 app.post('/rest/reverse/order/update', async (req: Request, res: Response) => {
   if (!requireValidSignature(req, res)) return;
   if (!requireValidAccessToken(req, res)) return;
@@ -404,6 +460,11 @@ app.post('/rest/reverse/order/update', async (req: Request, res: Response) => {
   const returnId = typeof body.return_id === 'string' ? body.return_id : '';
   const eventTime = typeof body.event_time === 'string' ? new Date(body.event_time) : null;
   const idempotencyKey = typeof body.idempotency_key === 'string' ? body.idempotency_key : '';
+  const refundItems = parseRefundItems(body.refund_items);
+  if (refundItems === 'invalid') {
+    res.status(400).json(errorEnvelope('InvalidParameter', 'refund_items phải là JSON [{ seller_sku, quantity }].'));
+    return;
+  }
   if (!returnId || !isPartnerReturnStatus(body.status) || !eventTime || Number.isNaN(eventTime.getTime()) || !idempotencyKey) {
     res.status(400).json(errorEnvelope('InvalidParameter', 'Thiếu/sai return_id, status, event_time (ISO 8601) hoặc idempotency_key.'));
     return;
@@ -415,6 +476,7 @@ app.post('/rest/reverse/order/update', async (req: Request, res: Response) => {
       eventTime,
       rmaCode: typeof body.rma_code === 'string' ? body.rma_code : null,
       decisionNote: typeof body.decision_note === 'string' ? body.decision_note : null,
+      refundItems,
       idempotencyKey,
     });
     if (!result) {

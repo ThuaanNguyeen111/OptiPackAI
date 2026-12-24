@@ -158,7 +158,8 @@ interface Allocation {
   platform_order_id: string;
   /** Tên người nhận của đơn (đơn gộp có thể khác tên nhau). */
   recipient_name?: string | null;
-  /** AOFP-224 — đơn AURELLE cùng khóa gộp được đóng chung kiện. */
+  recipient_phone?: string | null;
+  /** AOFP-224 — đơn website cùng khóa gộp và cùng người nhận được đóng chung kiện. */
   consolidation_key?: string | null;
   items: PackableItem[];
 }
@@ -683,7 +684,7 @@ export class PackingPlanService {
       const pending: Omit<CpSatTask, 'planId' | 'revision'>[] = [];
       const packer = this.packerConfig();
 
-      // AOFP-224 — đơn AURELLE cùng người nhận giải CHUNG 1 bài (PACKAGING_STANDARD §8); còn lại mỗi đơn 1 bài.
+      // Đơn website cùng người nhận giải CHUNG 1 bài (PACKAGING_STANDARD §8); còn lại mỗi đơn 1 bài.
       for (const bucket of bucketAllocations(allocations, group.platform)) {
         const shared = bucket.length > 1;
         const ownerByKey = new Map<string, Allocation>();

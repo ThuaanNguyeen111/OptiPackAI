@@ -4,7 +4,7 @@ import { listPickupShifts } from '../../api/shipments.api'
 import { Button } from '../ui/Button'
 import { Select } from '../ui/Select'
 import { Spinner } from '../ui/Spinner'
-import { shiftLabel } from './shift-label'
+import { shiftLabel } from '../../lib/pickup-schedule'
 
 /**
  * AOFP-771 — chọn ca hãng tới kho lấy hàng, mặc định ca sớm nhất còn nhận. Hãng không có ca thì không

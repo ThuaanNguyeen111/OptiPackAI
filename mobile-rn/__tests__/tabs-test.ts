@@ -40,8 +40,8 @@ describe('tab theo vai trò', () => {
       const item = items.find((i) => i.label === label);
       return item && ('route' in item ? item.route : item.path);
     };
-    expect(['Tổng quan', 'Đơn hàng', 'Nhóm đơn', 'Trả hàng', 'Hàng hoàn về kho', 'Đóng gói', 'Vận chuyển'].map(target)).toEqual([
-      '/overview', '/orders', '/order-groups', '/returns', '/warehouse-returns', '/packing', '/shipping',
+    expect(['Tổng quan', 'Đơn hàng', 'Nhóm đơn', 'Trả hàng', 'Hàng hoàn về kho', 'Đóng gói', 'Vận chuyển', 'Lịch bàn giao'].map(target)).toEqual([
+      '/overview', '/orders', '/order-groups', '/returns', '/warehouse-returns', '/packing', '/shipping', '/pickup-schedule',
     ]);
     expect(['Người dùng', 'Lịch sử thao tác', 'Sự cố'].map(target)).toEqual(['/app/admin', '/app/admin/history', '/app/admin/incidents']);
     // Shipper giả lập đã bỏ khỏi app (18/12).
@@ -54,6 +54,7 @@ describe('tab theo vai trò', () => {
       'Lấy hàng',
       'Tra cứu ô kệ & SKU',
       'Hàng hoàn về kho',
+      'Lịch bàn giao',
       'Tình trạng kho',
       'Vật liệu đóng gói',
       'Lịch sử thao tác',
@@ -77,6 +78,9 @@ describe('thanh dưới sáng đúng khu của màn đang mở', () => {
     expect(keys).toContain('pick');
     expect(activeNavKey('/pick-group/abc', warehouse, null)).toBe('pick');
     expect(activeNavKey('/pick', warehouse, null)).toBe('pick');
+    const coordinator = workTabsFor(UserRole.SHIPPING_COORDINATOR, defaultFeaturesFor(UserRole.SHIPPING_COORDINATOR));
+    expect(activeNavKey('/pickup-schedule', coordinator, null)).toBe('shipping');
+    expect(activeNavKey('/pickup-schedule', warehouse, null)).toBe('menu');
   });
 
   it('Hàng hoàn và màn kiểm hàng hoàn sáng tab Hàng hoàn; đơn của Admin sáng Đơn hàng', () => {

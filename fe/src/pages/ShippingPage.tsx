@@ -23,6 +23,7 @@ import { UserRole } from '../types/auth'
 import { getOrderGroupById, listOrderGroups } from '../api/order-groups.api'
 import { platformName } from '../lib/platforms'
 import { formatEtaDays } from '../lib/eta-days'
+import { LostParcelPanel } from '../components/shipping/LostParcelPanel'
 import { defaultSimulationStatus, simulationOptions } from '../lib/carrier-simulation'
 import { listReturns } from '../api/returns.api'
 import { RETURN_STATUS_LABELS } from '../types/returns'
@@ -39,6 +40,8 @@ import {
   listShipments,
   receiveReturnedShipment,
   retryShipment,
+  answerParcelLoss,
+  confirmParcelLost,
   simulateCarrierStatus,
   startShipment,
   syncCarrierShipment,
@@ -56,7 +59,7 @@ import {
 } from '../api/shipping.api'
 import { formatApiError, getApiErrorCode } from '../lib/api'
 import type { ProductLine } from '@optipack/ops-core/parse'
-import { dedupeRecipients } from '@optipack/ops-core/shipping-recipients'
+import { agreedValue, dedupeRecipients } from '@optipack/ops-core/shipping-recipients'
 import {
   compactAddress,
   quoteUnavailableText,
@@ -101,6 +104,9 @@ import {
   deliveryCountdown,
   deliverySlaBadge,
   eventLabel,
+  allHandedOver,
+  pickupMissed,
+  shiftExpired,
   tabOfShipmentStatus,
   type ExpressClock,
   type QueueTab,
@@ -354,6 +360,7 @@ const CARRIER_TERMINAL_STATUSES: readonly string[] = [
   'returned_to_warehouse',
   'cancelled',
   'returning_to_warehouse',
+  'lost',
 ]
 
 function canJoinTrip(group: OrderGroup): boolean {
@@ -375,27 +382,12 @@ function rowGroupId(row: QueueRow): string {
 
 const NO_PROOF_FILES: File[] = []
 
-/** AOFP-771 — ca đã hẹn đã hết giờ: đặt lại ở hãng phải chọn ca mới. */
-function shiftExpired(shipment: Shipment, nowMs: number): boolean {
-  return Boolean(shipment.pickupShift) && Date.parse(shipment.pickupShift?.to ?? '') <= nowMs
-}
-
-/** AOFP-771 — kho đã bàn giao hết kiện có mã cho hãng: không còn gì để hẹn ca. */
-function allHandedOver(shipment: Shipment): boolean {
-  const booked = (shipment.carrierParcels ?? []).filter((p) => p.carrierOrderCode)
-  return booked.length > 0 && booked.every((p) => p.handedOverAt)
-}
-
-/** AOFP-771 — đã qua ca mà còn kiện chưa bàn giao cho hãng. */
-function pickupMissed(shipment: Shipment, nowMs: number): boolean {
-  return shipment.status === 'awaiting_pickup' && shiftExpired(shipment, nowMs) && !allHandedOver(shipment)
-}
-
 export function ShippingPage() {
   const { locale } = usePortal()
   const { session } = useAuth()
   const vi = locale === 'vi'
   const isAdmin = session?.role === UserRole.ADMIN
+  const canHandleLost = isAdmin || session?.role === UserRole.SHIPPING_COORDINATOR
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [tab, setTab] = useState<QueueTab>('packed')
@@ -457,6 +449,8 @@ export function ShippingPage() {
     isDemo: boolean
     demoSeq: number | null
     errorMessage: string | null
+    /** Có khi các đơn trong nhóm khác SĐT hoặc địa chỉ: hiện từng người, không gộp một dòng. */
+    people?: RecipientPreview[]
   } | null>(null)
   const locationOverrideRef = useRef<Record<string, string>>({})
   const addrEditedRef = useRef(false)
@@ -464,6 +458,8 @@ export function ShippingPage() {
   const [ghnStatuses, setGhnStatuses] = useState<{ status: string; label: string }[]>([])
   /** Trạng thái mô phỏng người dùng chọn, gắn với một vận đơn; đổi vận đơn thì quay về bước kế tiếp. */
   const [simulatePick, setSimulatePick] = useState<{ shipmentId: string; status: string } | null>(null)
+  // Kiện được mô phỏng (mã hãng); rỗng = mọi kiện của vận đơn.
+  const [simulateParcel, setSimulateParcel] = useState<{ shipmentId: string; code: string } | null>(null)
   // AOFP-325 — banner sửa địa chỉ đang mở cho vận đơn nào; hộp xác nhận huỷ ở hãng.
   const [fixingShipmentId, setFixingShipmentId] = useState<string | null>(null)
   const [confirmCarrierCancel, setConfirmCarrierCancel] = useState(false)
@@ -684,7 +680,8 @@ export function ShippingPage() {
     void getShippingRecipients(packedGroupId)
       .then((res) => {
         if (cancelled || addrEditedRef.current) return
-        const ok = res.recipients.find((row) => !row.errorCode)
+        const rows = res.recipients
+        const ok = rows.find((row) => !row.errorCode)
         const bad = res.recipients.find((row) => row.errorCode)
         const shown = ok ?? bad
         if (!shown) return
@@ -695,10 +692,14 @@ export function ShippingPage() {
           errorMessage: shown.errorCode ? shown.errorMessage : null,
         })
         if (!ok) return
-        const street = ok.street ?? ''
-        const ward = ok.wardName ?? ''
-        const province = ok.provinceName ?? ''
-        const phone = ok.phone ?? ''
+        // Địa chỉ gửi kèm áp cho MỌI kiện: chỉ điền phần mọi người nhận giống nhau, còn lại máy chủ lấy theo từng đơn.
+        const street = agreedValue(rows, (row) => row.street)
+        const ward = agreedValue(rows, (row) => row.wardName)
+        const province = agreedValue(rows, (row) => row.provinceName)
+        const phone = agreedValue(rows, (row) => row.phone)
+        const people = dedupeRecipients(rows)
+        const sameEverywhere = people.every((row) => !row.errorCode && row.phone === ok.phone && row.street === ok.street && row.wardName === ok.wardName && row.provinceName === ok.provinceName)
+        if (!sameEverywhere) setRecipientHint((hint) => (hint ? { ...hint, people } : hint))
         setAddrStreet(street)
         setAddrWard(ward)
         setAddrProvince(province)
@@ -1151,7 +1152,7 @@ export function ShippingPage() {
   // Đã giao / đang hoàn về / về kho / huỷ: không còn đếm hạn giao, kẻo nhãn "Quá hạn giao" đỏ treo mãi.
   const dueStillCounts =
     selected?.kind === 'shipment' &&
-    !['delivered', 'returning_to_warehouse', 'returned_to_warehouse', 'cancelled'].includes(selected.shipment.status)
+    !['delivered', 'returning_to_warehouse', 'returned_to_warehouse', 'cancelled', 'lost'].includes(selected.shipment.status)
   const slaBadge = dueStillCounts ? deliverySlaBadge(selectedDueAt, selectedDueOverdue, vi) : null
 
   const panelCode =
@@ -1182,7 +1183,15 @@ export function ShippingPage() {
   const chosenQuote = quotes.find((row) => row.serviceCode === serviceCode) ?? null
   // Mô phỏng: không có lựa chọn trùng trạng thái hãng hiện tại (BE từ chối → 409); mặc định chọn bước kế tiếp.
   const simulateShipmentId = selected?.kind === 'shipment' ? selected.shipment.id : ''
-  const currentCarrierStatus = selected?.kind === 'shipment' ? (selected.shipment.carrierStatus ?? '') : ''
+  const simulateParcels =
+    selected?.kind === 'shipment'
+      ? (selected.shipment.carrierParcels ?? []).filter((parcel) => parcel.carrierOrderCode && !parcel.lostConfirmedAt)
+      : []
+  const simulateTarget = simulateParcels.find(
+    (parcel) => simulateParcel?.shipmentId === simulateShipmentId && parcel.carrierOrderCode === simulateParcel.code,
+  )
+  const currentCarrierStatus =
+    simulateTarget?.carrierStatus ?? (selected?.kind === 'shipment' ? (selected.shipment.carrierStatus ?? '') : '')
   // Chỉ các trạng thái ứng với tab (Đang giao, Đã giao, Giao thất bại, Đang hoàn về), không phải ~20 mã thô của hãng.
   const simulateOptions = simulationOptions(ghnStatuses, currentCarrierStatus, vi)
   const simulateStatus =
@@ -1279,7 +1288,8 @@ export function ShippingPage() {
   )
 
   const locationBody = () => ({
-    ...(addrEditedRef.current || addrStreet.trim() ? { street: addrStreet.trim() } : {}),
+    // '' chỉ gửi khi người dùng tự xoá số nhà.
+    ...(addrStreet.trim() || locationOverrideRef.current.street !== undefined ? { street: addrStreet.trim() } : {}),
     ...(addrWard.trim() ? { ward_name: addrWard.trim() } : {}),
     ...(addrProvince.trim() ? { province_name: addrProvince.trim() } : {}),
     ...(addrPhone.trim() ? { phone: addrPhone.trim() } : {}),
@@ -1318,7 +1328,8 @@ export function ShippingPage() {
     if (!chosenCarrier || !serviceCode || ids.length < 2) return
     setActionBusy(true)
     try {
-      const location = currentLocation()
+      // Chuyến gồm nhiều nhóm: chỉ gửi địa chỉ khi người dùng tự sửa, không lấy địa chỉ của nhóm đang chọn cho nhóm khác.
+      const location = addrEditedRef.current ? currentLocation() : {}
       const result = await createShipmentBatch({
         order_group_ids: ids,
         carrier_code: chosenCarrier.code,
@@ -1365,6 +1376,22 @@ export function ShippingPage() {
     }
   }
 
+  /** Xác nhận mất kiện / ghi câu trả lời của khách. Trả true khi máy chủ đã nhận. */
+  const runLost = async (call: () => Promise<Shipment>, done: string): Promise<boolean> => {
+    setActionBusy(true)
+    try {
+      focusShipment(await call())
+      showToast(done)
+      await reload()
+      return true
+    } catch (err: unknown) {
+      showToast(formatApiError(err))
+      return false
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
   const runCarrier = async (
     action: 'book' | 'sync' | 'cancel' | 'simulate' | 'location' | 'shift',
   ) => {
@@ -1396,7 +1423,7 @@ export function ShippingPage() {
         focusShipment(next)
         showToast(vi ? 'Đã huỷ vận đơn ở hãng.' : 'Cancelled the carrier shipment.')
       } else if (simulateStatus) {
-        const next = await simulateCarrierStatus(id, simulateStatus)
+        const next = await simulateCarrierStatus(id, simulateStatus, { orderCode: simulateTarget?.carrierOrderCode ?? undefined })
         focusShipment(next)
         const label = simulateOptions.find((row) => row.status === simulateStatus)?.label ?? simulateStatus
         showToast(vi ? `Đã mô phỏng hãng báo «${label}».` : `Simulated the carrier reporting “${label}”.`)
@@ -2076,13 +2103,26 @@ export function ShippingPage() {
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 text-sm">
                             <p className="text-xs font-medium text-ink-muted">{vi ? 'Giao tới' : 'Deliver to'}</p>
-                            {recipientHint && recipientHint.names.length > 0 ? (
-                              <p className="font-semibold text-ink">{recipientHint.names.join(', ')}</p>
-                            ) : null}
-                            <p className="text-ink">
-                              {addressSummary || (vi ? 'Chưa có địa chỉ' : 'No address yet')}
-                            </p>
-                            {addrPhone ? <p className="text-xs tabular-nums text-ink-muted">{addrPhone}</p> : null}
+                            {recipientHint?.people && !addrEditing ? (
+                              recipientHint.people.map((row) => (
+                                <p key={row.orderId} className="mb-1 text-ink">
+                                  <span className="font-semibold">{row.name}</span>
+                                  {row.phone ? <span className="text-xs tabular-nums text-ink-muted"> · {row.phone}</span> : null}
+                                  <span className="block">{compactAddress(row.street, row.wardName, row.provinceName) || row.address}</span>
+                                  {row.errorMessage ? <span className="block text-xs text-danger">{row.errorMessage}</span> : null}
+                                </p>
+                              ))
+                            ) : (
+                              <>
+                                {recipientHint && recipientHint.names.length > 0 ? (
+                                  <p className="font-semibold text-ink">{recipientHint.names.join(', ')}</p>
+                                ) : null}
+                                <p className="text-ink">
+                                  {addressSummary || (vi ? 'Chưa có địa chỉ' : 'No address yet')}
+                                </p>
+                              </>
+                            )}
+                            {addrPhone && !recipientHint?.people ? <p className="text-xs tabular-nums text-ink-muted">{addrPhone}</p> : null}
                             {recipientHint?.isDemo ? (
                               <p className="mt-1 inline-flex rounded-full border border-info/40 bg-info-soft px-2 py-0.5 text-xs font-semibold text-info">
                                 {vi ? 'Địa chỉ mô phỏng' : 'Demo address'}
@@ -2118,7 +2158,7 @@ export function ShippingPage() {
                         {namesDiffer ? (
                           <Alert tone="info">
                             {vi
-                              ? `Nhóm gộp nhiều người nhận — vận đơn có kiện của ${String(selectedGroup?.recipientNames.length ?? 0)} người nhận, mỗi kiện một mã hãng riêng. Địa chỉ sửa tay áp dụng mọi kiện.`
+                              ? `Nhóm gộp nhiều người nhận — vận đơn có kiện của ${String(selectedGroup?.recipientNames.length ?? 0)} người nhận, mỗi người một kiện và một mã hãng riêng. Địa chỉ sửa tay áp dụng mọi kiện.`
                               : `Merged group with ${String(selectedGroup?.recipientNames.length ?? 0)} recipients — each parcel has its own carrier code. A manual address applies to every parcel.`}
                           </Alert>
                         ) : null}
@@ -2383,17 +2423,35 @@ export function ShippingPage() {
                           )}
                         </div>
                       ) : null}
-                      {selected.shipment.carrierIncident ? (
+                      {/* Kiện mất / hỏng đã có khung xử lý riêng ngay bên dưới. */}
+                      {selected.shipment.carrierIncident && !(selected.shipment.carrierParcels ?? []).some((parcel) => parcel.canConfirmLost || parcel.lostConfirmedAt) ? (
                         <p role="alert" className="rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-xs font-medium text-danger">
                           {vi
                             ? `Hãng báo sự cố: ${selected.shipment.carrierIncidentLabel ?? humanCarrierError(selected.shipment.carrierIncident)}. Liên hệ ${selected.shipment.carrierName ?? 'hãng'} để xử lý.`
                             : `Carrier reported an incident: ${selected.shipment.carrierIncidentLabel ?? selected.shipment.carrierIncident}. Contact ${selected.shipment.carrierName ?? 'the carrier'}.`}
                         </p>
                       ) : null}
+                      <LostParcelPanel
+                        key={`lost-${selected.shipment.id}`}
+                        shipment={selected.shipment}
+                        vi={vi}
+                        busy={actionBusy}
+                        canAct={canHandleLost}
+                        onConfirmLost={(parcelNo, note) => runLost(
+                          () => confirmParcelLost(selected.shipment.id, parcelNo, note),
+                          vi ? 'Đã xác nhận mất kiện và báo Chủ cửa hàng.' : 'Parcel confirmed lost, store owner notified.',
+                        )}
+                        onAnswer={(lossId, decision) => runLost(
+                          () => answerParcelLoss(lossId, decision),
+                          decision === 'resend'
+                            ? vi ? 'Đã tạo đơn gửi lại.' : 'Resend order created.'
+                            : vi ? 'Đã ghi khách không nhận nữa.' : 'Recorded: not resending.',
+                        )}
+                      />
                       {namesDiffer ? (
                         <p className="rounded-lg border border-primary/40 bg-primary-soft px-2 py-1.5 text-xs font-medium text-primary">
                           {vi
-                            ? `Nhóm gộp nhiều người nhận — địa chỉ sửa áp dụng mọi kiện. Vận đơn có kiện của ${String(detailGroup?.recipientNames.length ?? 0)} người nhận — mỗi kiện một mã hãng riêng.`
+                            ? `Nhóm gộp nhiều người nhận — địa chỉ sửa áp dụng mọi kiện. Vận đơn có kiện của ${String(detailGroup?.recipientNames.length ?? 0)} người nhận — mỗi người một kiện, một mã hãng riêng.`
                             : `Merged group has multiple recipients — this address override applies to every parcel. This shipment has parcels for ${String(detailGroup?.recipientNames.length ?? 0)} recipients — each parcel has its own carrier code.`}
                         </p>
                       ) : null}
@@ -2488,6 +2546,22 @@ export function ShippingPage() {
                               {vi ? 'Chọn trạng thái hãng báo về cho vận đơn này.' : 'Pick the status the carrier reports for this shipment.'}
                             </p>
                           </div>
+                          {simulateParcels.length > 1 ? (
+                            <Select
+                              aria-label={vi ? 'Kiện cần cập nhật' : 'Parcel to update'}
+                              controlSize="sm"
+                              className="w-full text-xs"
+                              value={simulateTarget?.carrierOrderCode ?? ''}
+                              onChange={(code) => setSimulateParcel({ shipmentId: simulateShipmentId, code })}
+                              options={[
+                                { value: '', label: vi ? 'Mọi kiện' : 'Every parcel' },
+                                ...simulateParcels.map((parcel) => ({
+                                  value: parcel.carrierOrderCode ?? '',
+                                  label: vi ? `Kiện ${String(parcel.parcelNo)} (${parcel.carrierOrderCode ?? ''})` : `Parcel ${String(parcel.parcelNo)} (${parcel.carrierOrderCode ?? ''})`,
+                                })),
+                              ]}
+                            />
+                          ) : null}
                           <div className="flex items-center gap-2">
                             <Select
                               aria-label={vi ? 'Trạng thái hãng báo' : 'Carrier status to simulate'}

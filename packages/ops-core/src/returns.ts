@@ -31,6 +31,8 @@ export type ReturnItem = {
   variation?: string | null
   unitPrice?: number | null
   refundAmount?: number | null
+  /** Lỗi của shop: hoàn đủ tiền dù hàng về bị hỏng. */
+  shopFault?: boolean
 }
 
 export type ExchangeItem = {
@@ -183,6 +185,7 @@ function mapItem(raw: unknown): ReturnItem | null {
     quantity: pickNumber(row.quantity) || 1,
     reasonCode: pickString(row.reasonCode, row.reason_code),
     reasonLabel: pickString(row.reasonLabel, row.reason_label),
+    shopFault: row.shopFault === true,
     name: pickString(row.name) || null,
     variation: pickString(row.variation) || null,
     unitPrice: amountOrNull(row.unitPrice),

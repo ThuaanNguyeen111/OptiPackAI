@@ -26,6 +26,7 @@ function regroupFor(core: OrderGroupsService): OrderGroupRegroupService {
 //!=============================================
 describe('OrderGroupsService — recipient_key + N1 auto-cancel', () => {
   let service: OrderGroupsService;
+  let outboxUpdate: jest.Mock;
 
   let orderGroupModel: {
     create: jest.Mock<Promise<unknown>, [{ recipient_key: string }]>;
@@ -33,6 +34,7 @@ describe('OrderGroupsService — recipient_key + N1 auto-cancel', () => {
     find: jest.Mock;
     findOneAndUpdate: jest.Mock;
     updateOne: jest.Mock;
+    exists: jest.Mock;
   };
   let orderModel: { countDocuments: jest.Mock; updateOne: jest.Mock; find: jest.Mock; aggregate: jest.Mock };
   let pickEventModel: { find: jest.Mock };
@@ -80,6 +82,7 @@ describe('OrderGroupsService — recipient_key + N1 auto-cancel', () => {
       find: jest.fn(),
       findOneAndUpdate: jest.fn(),
       updateOne: jest.fn().mockResolvedValue({}),
+      exists: jest.fn().mockResolvedValue(null), // hàng chưa rời kho
     };
     orderModel = {
       countDocuments: jest.fn(),
@@ -106,6 +109,7 @@ describe('OrderGroupsService — recipient_key + N1 auto-cancel', () => {
     };
 
     stockReservationService = { releaseGroup: jest.fn().mockResolvedValue(0), reconcile: jest.fn().mockResolvedValue([]) };
+    outboxUpdate = jest.fn().mockResolvedValue({});
     service = new OrderGroupsService(
       orderGroupModel as never,
       orderModel as never,
@@ -121,7 +125,30 @@ describe('OrderGroupsService — recipient_key + N1 auto-cancel', () => {
       {} as never, // mappingModel
       stockReservationService as never,
       {} as never, // binLocationModel
+      undefined, // stockLotModel
+      { updateOne: outboxUpdate } as never,
     );
+  });
+
+  describe('getOrCreateGroupForOrder() — đơn gộp vào nhóm đang lấy hàng (AOFP-787)', () => {
+    const joinGroup = async (platform: string, lastPickedAt: Date | null) => {
+      const groupId = new Types.ObjectId();
+      const order = { ...makeOrder(), _id: new Types.ObjectId(), platform, consolidated_group_id: groupId };
+      orderGroupModel.findById.mockResolvedValue({ _id: groupId, order_count: 1, last_picked_at: lastPickedAt, save: jest.fn().mockResolvedValue({}) });
+      orderModel.countDocuments.mockResolvedValue(2);
+      await service.getOrCreateGroupForOrder(order as never);
+      return { keys: (outboxUpdate.mock.calls as [{ idempotency_key: string }][]).map(([filter]) => filter.idempotency_key), order };
+    };
+
+    it('kho đã lấy món đầu: báo website cho đúng đơn vừa vào để khóa nút hủy', async () => {
+      const { keys, order } = await joinGroup('chophien', new Date());
+      expect(keys).toEqual([`ord:${String(order._id)}:processing:first_pick`]);
+    });
+
+    it('kho chưa lấy gì, hoặc đơn không phải của website: không báo', async () => {
+      expect((await joinGroup('aurelle', null)).keys).toEqual([]);
+      expect((await joinGroup('lazada', new Date())).keys).toEqual([]);
+    });
   });
 
   describe('getOrCreateGroupForOrder() — set recipient_key khi tạo group mới', () => {
@@ -423,6 +450,15 @@ describe('OrderGroupsService — recipient_key + N1 auto-cancel', () => {
       expect(notificationsService.notify).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'unpack_required' }),
       );
+    });
+
+    it('hàng đã rời kho (đang giao, đã giao, hãng làm mất) → không bắt kho tháo kiện, không đổi nhóm', async () => {
+      orderGroupModel.exists.mockResolvedValue({ _id: 'g' });
+      await service.handleOrderBecameUnfulfillable(new Types.ObjectId().toString());
+      const [filter] = orderGroupModel.exists.mock.calls[0] as [{ $or: Record<string, unknown>[] }];
+      expect(filter.$or).toEqual([{ fulfillment_status: { $in: ['shipped', 'delivered', 'returning', 'returned'] } }, { lost_in_transit: true }]);
+      expect(packingPlanModel.updateOne).not.toHaveBeenCalled();
+      expect(orderGroupModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('nhóm đã packed và mọi đơn đều hủy → nhóm CANCELED, giữ kế hoạch để tháo kiện', async () => {

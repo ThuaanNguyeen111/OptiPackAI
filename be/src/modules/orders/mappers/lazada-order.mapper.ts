@@ -195,6 +195,8 @@ export interface MappedOrderFields {
   promised_delivery_at: Date | null;
   /** Chỉ AURELLE: khách trả lời đề nghị giao thiếu. Vắng = không ghi đè. */
   short_ship_decision?: 'pending' | 'accepted' | null;
+  /** Chỉ website tự xây: khách trả lời về kiện mất. Vắng = không ghi đè. */
+  lost_decisions?: { loss_id: string; decision: 'resend' | 'decline' }[];
   /** Chỉ Tiki (mapper riêng `tiki-order.mapper.ts`). Lazada/AURELLE không gửi field này. */
   marketplace_meta?: {
     fulfillment_type: string | null;
@@ -296,6 +298,12 @@ export function mapLazadaOrder(
     ...deliveryOptionOf(raw),
     ...(raw.short_ship_decision === 'pending' || raw.short_ship_decision === 'accepted'
       ? { short_ship_decision: raw.short_ship_decision }
+      : {}),
+    ...(raw.lost_parcel_decisions?.length
+      ? {
+          lost_decisions: raw.lost_parcel_decisions.flatMap((d) =>
+            d.decision === 'resend' || d.decision === 'decline' ? [{ loss_id: d.id, decision: d.decision }] : []),
+        }
       : {}),
     currency: 'VND',
     synced_at: new Date(),

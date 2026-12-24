@@ -90,6 +90,12 @@ describe('WarehouseReturnsPanel — kiểm hàng hoàn', () => {
     expect(inspect).toHaveBeenCalledTimes(1)
   })
 
+  it('chọn Loại bỏ: báo rõ khách có được hoàn tiền món đó không', async () => {
+    renderPanel()
+    await chooseDiscard()
+    expect(await screen.findByText('Hàng hỏng: khách không được hoàn tiền món này.')).toBeTruthy()
+  })
+
   const reuse = () => screen.getByRole<HTMLInputElement>('radio', { name: 'Dùng lại được, nhập vào tồn' })
   const discard = () => screen.getByRole<HTMLInputElement>('radio', { name: 'Không dùng được, bỏ' })
   const typeCode = async (value: string) =>

@@ -24,7 +24,7 @@ import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import type { ParcelInput, ParcelQuote, ServiceQuote } from './utils/shipping-cost.util';
 import { volumetricWeightG } from './utils/shipping-cost.util';
 import { mmToCm } from '../../common/utils/units';
-import { codAmountOf, codOrderIdsPerParcel } from './utils/cod.util';
+import { chargesPerParcel, type ParcelCharge } from './utils/cod.util';
 
 /** Số kiện hỏi hãng cùng lúc (tránh chạm giới hạn tần suất GHN). */
 export const QUOTE_CONCURRENCY = 4;
@@ -91,8 +91,8 @@ export interface ParcelBookingInput {
   service: LiveServiceRef;
   toLocation?: ToLocationInput | null;
   note?: string | null;
-  /** AOFP-319 — các đơn thu COD ở kiện này (xem codOrderIdsPerParcel); bỏ trống = không thu. */
-  codOrderIds?: string[];
+  /** Tiền thu hộ, giá trị khai và món của kiện này — lấy từ `chargesFor()`. */
+  charge: ParcelCharge;
   /** AOFP-771 — ca lấy hàng; mọi kiện của một vận đơn gửi cùng ca. */
   pickShiftId?: number;
 }
@@ -101,11 +101,17 @@ export interface ParcelBookingResult {
   carrierParcel: CarrierParcel;
   result: CreateShipmentResult;
   assumptions: string[];
-  /** AOFP-319 — tiền hãng thu hộ ở kiện này (đã gửi `cod_amount`). */
-  codAmount: number;
 }
 
 const VN_PHONE = /^0\d{9,10}$/;
+
+/** Các trường tiền của đơn (không trải cả document Mongoose). */
+const pickMoney = (o: OrderDocument): Pick<OrderDocument, 'platform' | 'payment_method' | 'total_amount' | 'short_shipped_amount'> => ({
+  platform: o.platform,
+  payment_method: o.payment_method,
+  total_amount: o.total_amount,
+  short_shipped_amount: o.short_shipped_amount,
+});
 
 /**
  * ===================================================================
@@ -364,10 +370,30 @@ export class LiveCarrierService {
     };
   }
 
-  private itemsOf(order: OrderDocument): { name: string; code: string; quantity: number; price: number }[] {
-    return order.items
-      .filter((i) => !notPackableStatuses().includes(i.status))
-      .map((i) => ({ name: i.name.slice(0, 500), code: i.sku, quantity: i.quantity, price: Math.round(i.unit_price) }));
+  /**
+   * Tiền thu hộ + giá trị khai + món của từng kiện (cùng thứ tự `parcels`). Báo giá và tạo
+   * vận đơn dùng CHUNG hàm này. `bookedCod[i]` = tiền kiện i đang thu ở hãng; null = kiện chưa có mã.
+   */
+  async chargesFor(
+    parcels: Pick<ParcelInput, 'orderId' | 'orderIds' | 'parcelNo' | 'contents'>[],
+    bookedCod: (number | null)[] = [],
+    known = new Map<string, OrderDocument>(),
+  ): Promise<ParcelCharge[]> {
+    const lines = parcels.map((p) => ({
+      parcelNo: p.parcelNo,
+      orderIds: p.orderIds?.length ? p.orderIds : [p.orderId ?? ''],
+      contents: p.contents ?? [],
+    }));
+    const ids = [...new Set(lines.flatMap((l) => l.orderIds))];
+    const orders = new Map(await Promise.all(ids.map(async (id) => [id, known.get(id) ?? (await this.loadOrder(id))] as const)));
+    return chargesPerParcel(
+      lines,
+      new Map([...orders].map(([id, o]) => {
+        const packable = o.items.filter((i) => !notPackableStatuses().includes(i.status));
+        return [id, { ...pickMoney(o), items: packable }];
+      })),
+      bookedCod,
+    );
   }
 
   /**
@@ -389,8 +415,7 @@ export class LiveCarrierService {
     const recipients = new Map<string, ResolvedRecipient>();
     for (const [id, order] of orders) recipients.set(id, await this.prepareRecipient(order, toLocation));
     const assumptions = new Set<string>();
-    const codIds = codOrderIdsPerParcel(parcels.map((p) => ({ parcelNo: p.parcelNo, orderIds: p.orderIds?.length ? p.orderIds : [p.orderId ?? ''] })));
-    const codAmounts = await Promise.all(codIds.map((ids) => this.codAmountFor(ids, orders)));
+    const charges = await this.chargesFor(parcels, [], orders);
     const results = await mapWithConcurrency(parcels, QUOTE_CONCURRENCY, async (p, idx) => {
       const order = orders.get(p.orderId ?? '') ?? (await this.loadOrder(p.orderId ?? ''));
       const resolved = recipients.get(p.orderId ?? '') ?? (await this.prepareRecipient(order, toLocation));
@@ -400,9 +425,10 @@ export class LiveCarrierService {
           client_order_code: `Q-${order.platform_order_id}-${String(p.cartonIndex)}`.slice(0, 50),
           recipient,
           parcel: carrierParcel,
-          items: this.itemsOf(order),
+          items: charges[idx]?.items ?? [],
           content: `Đơn ${order.platform_order_id}`.slice(0, 200),
-          cod_amount: codAmounts[idx] ?? 0,
+          cod_amount: charges[idx]?.codAmount ?? 0,
+          insurance_value: charges[idx]?.goodsValue ?? 0,
           ...(service.serviceTypeId !== null ? { service_type_id: service.serviceTypeId } : {}),
         }),
       );
@@ -452,28 +478,21 @@ export class LiveCarrierService {
     const order = await this.loadOrder(input.parcel.orderId ?? '');
     const resolved = await this.prepareRecipient(order, input.toLocation);
     const carrierParcel = this.toCarrierParcel(input.parcel);
-    const codAmount = await this.codAmountFor(input.codOrderIds ?? [], new Map([[order._id.toString(), order]]));
     const { value: result, assumptions } = await this.withDemoStreetFallback(resolved, (recipient) =>
       this.adapterFor(input.service.carrierCode).createShipment({
         client_order_code: input.clientOrderCode,
         recipient,
         parcel: carrierParcel,
-        items: this.itemsOf(order),
+        items: input.charge.items,
         content: `Đơn ${order.platform_order_id}`.slice(0, 200),
-        cod_amount: codAmount,
+        cod_amount: input.charge.codAmount,
+        insurance_value: input.charge.goodsValue,
         ...(input.note ? { note: input.note.slice(0, 500) } : {}),
         ...(input.service.serviceTypeId !== null ? { service_type_id: input.service.serviceTypeId } : {}),
         ...(input.pickShiftId !== undefined ? { pick_shift_id: input.pickShiftId } : {}),
       }),
     );
     this.logger.log(`Đã tạo vận đơn hãng ${this.adapterCodeFor(input.service.carrierCode)} ${result.carrier_order_code} cho ${input.clientOrderCode}.`);
-    return { carrierParcel, result, assumptions, codAmount };
-  }
-
-  /** AOFP-319 — tổng COD của các đơn (đọc đơn chưa có trong `known`). */
-  private async codAmountFor(orderIds: string[], known: Map<string, OrderDocument>): Promise<number> {
-    let sum = 0;
-    for (const id of orderIds) sum += codAmountOf(known.get(id) ?? (await this.loadOrder(id)));
-    return sum;
+    return { carrierParcel, result, assumptions };
   }
 }

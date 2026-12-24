@@ -32,6 +32,28 @@ describe('OrderGroupPickingService.shortAmountOf (26/11/2026)', () => {
   });
 });
 
+describe('decidePartial với đơn gửi lại vì mất kiện', () => {
+  it('giao phần có sẵn → tiền thu hộ bỏ món không giao, không hỏi khách trên website', async () => {
+    const order = { _id: 'res1', platform: 'aurelle', origin: 'replacement', items: [{ sku: 'AO', quantity: 1, unit_price: 300000 }, { sku: 'QUAN', quantity: 1, unit_price: 200000 }] };
+    const group = { _id: 'g1', __v: 3, fulfillment_status: 'partial_needs_review', pick_round: 0 };
+    const updateOne = jest.fn().mockResolvedValue({});
+    const query = { sort: () => query, select: () => query, lean: () => Promise.resolve([order]) };
+    const service = Object.create(OrderGroupPickingService.prototype) as OrderGroupPickingService;
+    Object.assign(service, {
+      logger: { error: jest.fn() },
+      core: {
+        loadGroupOrThrow: () => Promise.resolve(group),
+        getPickedSkuQuantities: () => Promise.resolve(new Map([['AO', 1]])),
+        transitionFulfillmentStatus: () => Promise.resolve({ ...group, fulfillment_status: 'picked' }),
+      },
+      orderModel: { find: () => query, updateOne },
+      activityLogModel: { create: jest.fn().mockResolvedValue({}) },
+    });
+    expect((await service.decidePartial('g1', true, 3)).fulfillment_status).toBe('picked');
+    expect(updateOne.mock.calls).toEqual([[{ _id: 'res1' }, { $set: { short_shipped_amount: 200000 } }]]);
+  });
+});
+
 describe('parseMasterSkuCode (22/10/2026)', () => {
   it('tách đúng quy tắc', () => {
     expect(parseMasterSkuCode('athun-005-den-m')).toEqual({ category_code: 'ATHUN', model_no: 5, color_code: 'DEN', size: 'M' });

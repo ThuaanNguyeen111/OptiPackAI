@@ -279,17 +279,13 @@ Màn Danh mục / SKU (`features/admin/catalog_screen.dart`, `_replaceSku`) đan
 | Ảnh phiếu NCC chống gian lận, nhập không đối chiếu, quét nhãn khi giao (handoff OCR bản 1.1, R1–R9) | Màn nhập kho có phiếu (mục 9g) | 🔄 07/12/2026: BE **có** ảnh dùng lại (R6), AI đọc phiếu + "không phải phiếu" (R1), số phiếu NCC; **không làm** R4 / R7 / R9 — thay bằng lần thử thất bại `ocrAttemptId` + cờ "Chưa đối chiếu AI" (AOFP-436); quét nhãn khi giao đã bỏ cùng shop tự giao |
 | `GET /app/version` (phiên bản app tối thiểu) | Bắt cập nhật app cũ; không cần khi chỉ demo trên máy nhóm | ✖ Bỏ 10/11/2026 (app không đưa lên store) |
 
-### 9i. 🆕 Ca GHN tới lấy hàng (AOFP-771, BE + web xong 23/12/2026; app chưa làm)
+### 9i. ✅ Ca GHN tới lấy hàng, Lịch bàn giao (AOFP-771, app `mobile-rn` xong 24/12/2026)
 
-- ⚠ Nút **Hẹn hãng lấy** (`PickupSheet`, `PATCH /shipments/:id/pickup`) giờ trả 409 `SHP_PICKUP_ALREADY_BOOKED` với vận đơn đã hẹn ca (mọi vận đơn GHN mới). Cần ẩn nút khi `pickupShift` có giá trị.
-- Hiện `pickupShift.title` ở chi tiết vận đơn.
-- Khi tạo vận đơn: `GET /shipments/pickup-shifts?carrier_code=` rồi gửi `pickup_shift_id`. Không gửi thì máy chủ tự lấy ca sớm nhất, app không bị lỗi.
-
-**Đợt 2 (BE + web xong 23/12/2026), phần app cần làm — chi tiết `API_LIST.md` mục 48:**
-
-- Lịch bàn giao theo ngày: `GET /shipments/pickup-schedule?date=` (Điều phối, Admin; Nhân viên kho chỉ xem).
-- Quét kiện để bàn giao: quét mã hãng trên nhãn, tìm kiện theo `carrierOrderCode` trong lịch, gửi `POST /shipments/handover`; kiện thiếu gửi kèm `missing[]` và lý do.
-- Thông báo mới `pickup_unconfirmed` (đã bàn giao hơn 2 giờ mà hãng chưa lấy): mở lịch bàn giao.
+- Tạo vận đơn: chọn ca (mặc định sớm nhất); không lấy được ca vẫn tạo được. Hãng không có ca (Ahamove) thì không hiện.
+- Chi tiết vận đơn: hiện ca, cảnh báo «Quá ca lấy», nút **Đổi ca lấy hàng**. Nút **Hẹn hãng đến lấy** chỉ còn với vận đơn không theo ca.
+- Màn **Lịch bàn giao** (Menu, tab Giao hàng, thông báo `pickup_shift_missed` / `pickup_unconfirmed`): xem theo ngày, tìm mã, ghi kiện thiếu. Điều phối và Admin thao tác, Nhân viên kho chỉ xem. Không có kéo thả.
+- Quét bàn giao: quét liên tục mã hãng trên nhãn hoặc gõ tay, rồi bàn giao cả lượt. Mỗi lượt một hãng, tối đa 100 kiện. Máy chủ từ chối thì cả lượt không ghi, app tải lại lịch và giữ danh sách.
+- Chưa thử trên điện thoại thật (camera, nhãn in thật) và GHN thật.
 
 ### 9a. Ảnh bằng chứng (BE xong 10/11/2026)
 

@@ -1,4 +1,7 @@
 import { Types } from 'mongoose';
+import { isUnusablePhone, normalizePhoneNumber } from '../../orders/utils/consolidation-key.util';
+import { isMaskedValue } from '../../orders/utils/vn-administrative-area.util';
+import { normalizeRecipientName } from '../../order-groups/utils/recipient-name.util';
 import { isStorefrontPlatform } from '../../marketplace-integration/enums/platform.enum';
 import type { PackingUnit } from '../../packaging/engine/types';
 import type { PlanParcel } from '../schemas/packing-plan.schema';
@@ -7,9 +10,10 @@ import type { PlanParcel } from '../schemas/packing-plan.schema';
  * ===================================================================
  * Kiện gộp nhiều đơn (AOFP-224, 31/10/2026) — hàm thuần
  * ===================================================================
- * PACKAGING_STANDARD §8: đơn AURELLE cùng người nhận (cùng `consolidation_key`)
+ * PACKAGING_STANDARD §8: đơn website cùng khóa gộp VÀ cùng người nhận (cùng tên, cùng SĐT)
  * trong 1 nhóm được giải CHUNG một bài đóng gói — 1 kiện có thể chứa hàng của
- * nhiều đơn. Lazada giữ mỗi đơn 1 kiện (mã vận đơn do sàn quản lý từng đơn).
+ * nhiều đơn. Khác người nhận thì không bao giờ chung kiện: một người bận hoặc từ chối
+ * sẽ không kéo hàng của người kia quay về. Lazada giữ mỗi đơn 1 kiện (mã vận đơn do sàn quản lý từng đơn).
  *
  * Mã món `${sku}#n` chỉ duy nhất TRONG 1 đơn; trong bài gộp mọi mã món được
  * thêm tiền tố mã đơn sàn: `${platform_order_id}/${sku}#n` để 2 đơn cùng SKU
@@ -40,22 +44,32 @@ export function parcelHasOrder(parcel: Pick<PlanParcel, 'order_id' | 'order_ids'
 export interface BucketableAllocation {
   order_id: string;
   consolidation_key?: string | null;
+  recipient_name?: string | null;
+  recipient_phone?: string | null;
+}
+
+/** Tên + SĐT đã chuẩn hóa để so người nhận; thiếu hoặc bị sàn che → null (không chắc cùng người). */
+export function recipientIdentity(name: string | null | undefined, phone: string | null | undefined): string | null {
+  const who = name?.trim() ?? '';
+  if (!who || isMaskedValue(who) || isUnusablePhone(phone)) return null;
+  return `${normalizeRecipientName(who)}|${normalizePhoneNumber(phone ?? '')}`;
 }
 
 /**
- * Chia các đơn của nhóm thành "bài giải": đơn AURELLE cùng khóa gộp (khác null) vào
- * chung 1 bài, còn lại mỗi đơn 1 bài. Giữ thứ tự đơn (sớm trước) — đơn đầu bài là đơn chủ.
+ * Chia các đơn của nhóm thành "bài giải": đơn website cùng khóa gộp (khác null) và cùng người
+ * nhận vào chung 1 bài, còn lại mỗi đơn 1 bài. Giữ thứ tự đơn (sớm trước) — đơn đầu bài là đơn chủ.
  */
 export function bucketAllocations<A extends BucketableAllocation>(allocations: A[], platform: string): A[][] {
   if (!isStorefrontPlatform(platform)) return allocations.map((a) => [a]);
   const buckets: A[][] = [];
   const byKey = new Map<string, A[]>();
   for (const a of allocations) {
-    const key = a.consolidation_key ?? null;
-    if (key === null) {
+    const who = recipientIdentity(a.recipient_name, a.recipient_phone);
+    if (!a.consolidation_key || who === null) {
       buckets.push([a]);
       continue;
     }
+    const key = `${a.consolidation_key}|${who}`;
     const bucket = byKey.get(key);
     if (bucket) {
       bucket.push(a);

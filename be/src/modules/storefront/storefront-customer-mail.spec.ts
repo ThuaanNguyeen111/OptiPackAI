@@ -1,6 +1,6 @@
 import {
   buildDeliveredEmail, buildDeliveryFailedEmail, buildOrderCancelledEmail, buildOrderPlacedEmail,
-  buildReturnCompletedEmail, buildReturnRequestedEmail,
+  buildReturnCompletedEmail, buildReturnRequestedEmail, buildSharedDeliveryEmail,
 } from './storefront-customer-mail';
 import { storefrontIdentity } from './storefront-identity';
 
@@ -58,6 +58,15 @@ describe('16/12/2026 — email khách website', () => {
     const ex = buildReturnRequestedEmail({ ...base, type: 'exchange', requestedAt: new Date(), items: [{ productName: 'Áo', quantity: 1 }], exchangeItems: [{ productName: 'Áo', variant: 'L', quantity: 1 }] });
     expect(ex.subject).toContain('đổi hàng');
     expect(ex.html).toContain('Đổi sang');
+  });
+
+  it('đi chung kiện: nêu đơn kia, số tiền thu một lần; không rõ số tiền thì không ghi', () => {
+    const others = [{ number: 'KA-XYZ789', shop: 'Chợ Phiên' }];
+    const { subject, html } = buildSharedDeliveryEmail({ ...base, others, collectAmount: 430000 });
+    expect(subject).toBe('Đơn KA-ABC123 được giao chung kiện với đơn khác của bạn');
+    expect(html).toContain('KA-XYZ789 (Chợ Phiên)');
+    expect(html).toContain(`${(430000).toLocaleString('en-US')}₫`);
+    expect(buildSharedDeliveryEmail({ ...base, others, collectAmount: null }).html).not.toContain('Shipper thu một lần');
   });
 
   it('#8 hoàn tất: có tiền hoàn thì ghi số tiền; đổi hàng không ghi số tiền', () => {

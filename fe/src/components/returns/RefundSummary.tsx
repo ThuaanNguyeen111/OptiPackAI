@@ -5,9 +5,16 @@ import { formatCurrency } from '../../utils/format'
 
 /**
  * 23/12/2026 — tiền hoàn cho khách của phiếu trả: cùng số khách thấy trên website, không gồm phí vận chuyển.
- * Phiếu không hoàn tiền (đổi hàng, giao thất bại, từ chối, hủy) thì không hiện gì.
+ * Phiếu không hoàn tiền (đổi hàng, giao thất bại, từ chối, hủy) thì không hiện gì; hàng kiểm ra hỏng thì ghi rõ lý do.
  */
 export function RefundSummary({ slip, vi, className }: { slip: ReturnRequest; vi: boolean; className?: string }) {
+  if (slip.type === 'return_refund' && slip.status === 'closed' && slip.refundState === 'none') {
+    return (
+      <p className={cn('rounded-lg border border-line bg-surface-alt px-3 py-2.5 text-sm text-ink', className)}>
+        {vi ? 'Không hoàn tiền cho khách: hàng về bị hỏng.' : 'No refund: the returned items were damaged.'}
+      </p>
+    )
+  }
   if (typeof slip.refundAmount !== 'number' || !slip.refundState || slip.refundState === 'none') return null
   const done = slip.refundState === 'refunded'
   const store = platformName(slip.platform) || 'website'
@@ -33,8 +40,8 @@ export function RefundSummary({ slip, vi, className }: { slip: ReturnRequest; vi
             ? `Không gồm phí vận chuyển. Khách đã thấy số tiền này trên ${store}.`
             : `Shipping fee excluded. The customer sees this amount on ${store}.`
           : vi
-            ? 'Không gồm phí vận chuyển. Ghi nhận khi kho lưu kết quả kiểm.'
-            : 'Shipping fee excluded. Recorded once the warehouse saves the inspection.'}
+            ? `Không gồm phí vận chuyển. ${slip.items.every((item) => item.shopFault) ? 'Lỗi của shop nên hoàn đủ dù hàng hỏng.' : 'Món kho kiểm hỏng sẽ không được hoàn.'}`
+            : `Shipping fee excluded. ${slip.items.every((item) => item.shopFault) ? 'Shop at fault: refunded in full even if damaged.' : 'Items found damaged are not refunded.'}`}
       </p>
     </div>
   )

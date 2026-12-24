@@ -89,6 +89,8 @@ const ALLOWED_TRANSITIONS: Record<
     // CHỈ ShipmentsService dùng: huỷ vận đơn ở hãng (GHN) trước khi hãng
     // lấy hàng → nhóm đơn quay về "đã đóng gói" để tạo lại vận đơn. Hàng chưa rời kho.
     GroupFulfillmentStatus.PACKED,
+    // CHỈ LostParcelsService dùng: hãng làm mất mọi kiện → nhóm kết thúc, hàng gửi lại đi bằng nhóm mới.
+    GroupFulfillmentStatus.CANCELED,
   ],
   [GroupFulfillmentStatus.DELIVERED]: [GroupFulfillmentStatus.RETURNING, GroupFulfillmentStatus.RETURNED],
   [GroupFulfillmentStatus.RETURNING]: [GroupFulfillmentStatus.RETURNED, GroupFulfillmentStatus.DELIVERED],

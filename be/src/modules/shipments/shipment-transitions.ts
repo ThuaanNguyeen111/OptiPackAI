@@ -8,6 +8,7 @@ const ALLOWED: Record<ShipmentStatus, ShipmentStatus[]> = {
   [ShipmentStatus.AWAITING_PICKUP]: [],
   [ShipmentStatus.IN_TRANSIT]: [],
   [ShipmentStatus.CANCELLED]: [],
+  [ShipmentStatus.LOST]: [],
   [ShipmentStatus.OUT_FOR_DELIVERY]: [ShipmentStatus.DELIVERED, ShipmentStatus.DELIVERY_FAILED],
   [ShipmentStatus.DELIVERY_FAILED]: [ShipmentStatus.OUT_FOR_DELIVERY, ShipmentStatus.RETURNING_TO_WAREHOUSE],
   [ShipmentStatus.RETURNING_TO_WAREHOUSE]: [ShipmentStatus.RETURNED_TO_WAREHOUSE],

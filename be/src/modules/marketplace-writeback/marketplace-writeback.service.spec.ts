@@ -103,6 +103,41 @@ describe('MarketplaceWritebackService.processPending', () => {
     expect(outboxUpdate.mock.calls.at(-1)?.[1]).toMatchObject({ $set: { state: 'sent' } });
   });
 
+  it('nhóm gửi lại vì mất kiện: "đã tạo vận đơn" báo về ĐƠN GỐC, không báo mã đơn nội bộ', async () => {
+    const root = new Types.ObjectId();
+    const { service, updateOrderStatus, orderModel, outboxUpdate } = build({
+      rows: [makeRow({ status: 'shipped', shipment_id: new Types.ObjectId() })],
+      single: { platform_order_id: '720000001' },
+      shipment: { tracking_code: 'SHP-2', trip_code: null },
+    });
+    orderModel.find.mockImplementation(((filter: Record<string, unknown>) =>
+      chain('resend_root_order_id' in filter ? [{ _id: new Types.ObjectId(), platform: 'aurelle', shop_id: 'S1', resend_root_order_id: root }] : [])) as never);
+    await service.processPending();
+    expect(updateOrderStatus).toHaveBeenCalledTimes(1);
+    expect(updateOrderStatus.mock.calls[0]?.[1]).toMatchObject({ orderId: '720000001', status: 'shipped', trackingCode: 'SHP-2' });
+    expect(outboxUpdate.mock.calls.at(-1)?.[1]).toMatchObject({ $set: { state: 'sent' } });
+  });
+
+  it('kiện mất và giao một phần: gửi đủ phần mất, số nhận được và số tiền đã trả', async () => {
+    const single = { platform: 'aurelle', platform_order_id: '720000001', shop_id: 'S1' };
+    const lost = { id: 'L1', items: [{ sku: 'QUAN', quantity: 1 }], in_stock: false };
+    const ask = build({ rows: [makeRow({ status: 'parcel_lost', order_id: new Types.ObjectId(), lost_parcel: lost })], single });
+    await ask.service.processPending();
+    expect(ask.updateOrderStatus.mock.calls[0]?.[1]).toMatchObject({ status: 'parcel_lost', lostParcel: lost });
+
+    const done = build({
+      rows: [makeRow({
+        status: 'delivered', order_id: new Types.ObjectId(), shipment_id: new Types.ObjectId(), reason: 'Phần còn lại bị mất.',
+        shipped_items: [{ sku: 'AO', shipped_quantity: 1 }, { sku: 'QUAN', shipped_quantity: 0 }], collected_amount: 318_000,
+      })],
+      single, shipment: { tracking_code: 'SHP-1', trip_code: null },
+    });
+    await done.service.processPending();
+    expect(done.updateOrderStatus.mock.calls[0]?.[1]).toMatchObject({
+      status: 'delivered', collectedAmount: 318_000, reason: 'Phần còn lại bị mất.', items: [{ sku: 'AO', shipped_quantity: 1 }, { sku: 'QUAN', shipped_quantity: 0 }],
+    });
+  });
+
   it('hỏa tốc (shop tự giao): gửi kèm tên + SĐT shipper cho website', async () => {
     const { service, updateOrderStatus } = build({
       rows: [makeRow({ status: 'shipped', shipment_id: new Types.ObjectId() })],
@@ -204,6 +239,16 @@ describe('MarketplaceWritebackService — kết quả phiếu trả hàng của 
       idempotencyKey: 'ret:r1:approved:1',
     });
     expect(outboxUpdate.mock.calls.at(-1)?.[1]).toMatchObject({ $set: { state: 'sent' } });
+  });
+
+  it('đóng phiếu: gửi kèm số lượng được hoàn tiền; mốc khác không gửi', async () => {
+    const rma = { ...marketplaceRma, refund_items: [{ seller_sku: 'AO', quantity: 1 }, { seller_sku: 'QUAN', quantity: 0 }] };
+    const closed = build({ rows: [returnRow({ status: 'closed' })], rma });
+    await closed.service.processPending();
+    expect(closed.updateReturnStatus.mock.calls[0]?.[1]).toMatchObject({ refundItems: [{ sellerSku: 'AO', quantity: 1 }, { sellerSku: 'QUAN', quantity: 0 }] });
+    const received = build({ rows: [returnRow({ status: 'received' })], rma });
+    await received.service.processPending();
+    expect(received.updateReturnStatus.mock.calls[0]?.[1]).not.toHaveProperty('refundItems');
   });
 
   it('phiếu không phải do khách gửi trên sàn (Admin tạo / giao thất bại) thì bỏ qua, không gọi sàn', async () => {
@@ -331,6 +376,47 @@ describe('G2 — trạng thái giao theo từng đơn của nhóm gộp', () => 
     const result = await service.processPending();
     expect(result.skipped).toBe(1);
     expect(updateOrderStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('đơn đi chung kiện với đơn khác của cùng người nhận', () => {
+  const a = new Types.ObjectId();
+  const b = new Types.ObjectId();
+  const run = async (status: string, ...parcels: Record<string, unknown>[]): Promise<Record<string, unknown> | undefined> => {
+    const row = makeRow({ status, shipment_id: new Types.ObjectId() });
+    const { service, updateOrderStatus, orderModel } = build({
+      rows: [row],
+      shipment: { tracking_code: 'SHP-1', trip_code: null, carrier_parcels: parcels } as never,
+    });
+    const orders = [{ _id: a, platform: 'chophien', platform_order_id: '820000001', platform_order_number: 'KA-A', shop_id: 'S1' }];
+    const other = [{ _id: b, platform: 'aurelle', platform_order_id: '720000001', platform_order_number: 'KA-B' }];
+    orderModel.find.mockImplementation(((filter: { _id?: unknown; source_return_id?: unknown; resend_root_order_id?: unknown }) =>
+      chain(filter._id ? other : filter.source_return_id || filter.resend_root_order_id ? [] : orders)) as never);
+    await service.processPending();
+    return updateOrderStatus.mock.calls[0]?.[1];
+  };
+
+  it('lúc tạo vận đơn: báo mã đơn kia, tên shop và số tiền thu một lần cho cả kiện', async () => {
+    const sent = await run('shipped', { order_id: a, order_ids: [a, b], carrier_order_code: 'X1', cod_amount: 430_000 });
+    expect(sent?.sharedDelivery).toEqual({ orders: [{ number: 'KA-B', shop: 'AURELLE' }], collect_amount: 430_000 });
+  });
+
+  it('kiện chưa đặt được ở hãng hoặc không thu tiền: không báo số tiền', async () => {
+    expect((await run('shipped', { order_id: a, order_ids: [a, b], carrier_order_code: null, cod_amount: 1 }))?.sharedDelivery).toMatchObject({ collect_amount: null });
+    expect((await run('shipped', { order_id: a, order_ids: [a, b], carrier_order_code: 'X1', cod_amount: 0 }))?.sharedDelivery).toMatchObject({ collect_amount: null });
+  });
+
+  it('hàng của các đơn nằm ở nhiều kiện (thêm kiện riêng, hoặc hai kiện chung): shipper thu nhiều lần nên không báo số tiền', async () => {
+    const shared = { order_id: a, order_ids: [a, b], carrier_order_code: 'X1', cod_amount: 300_000 };
+    expect((await run('shipped', shared, { order_id: a, order_ids: [a], carrier_order_code: 'X2', cod_amount: 100_000 }))?.sharedDelivery).toMatchObject({ collect_amount: null });
+    expect((await run('shipped', shared, { ...shared, carrier_order_code: 'X2' }))?.sharedDelivery).toMatchObject({ collect_amount: null });
+    // Kiện của người khác trong cùng vận đơn thì không ảnh hưởng.
+    expect((await run('shipped', shared, { order_id: new Types.ObjectId(), order_ids: [], carrier_order_code: 'X2', cod_amount: 1 }))?.sharedDelivery).toMatchObject({ collect_amount: 300_000 });
+  });
+
+  it('kiện riêng, hoặc mốc khác: không gửi', async () => {
+    expect((await run('shipped', { order_id: a, order_ids: [a], carrier_order_code: 'X1', cod_amount: 1 }))?.sharedDelivery).toBeUndefined();
+    expect((await run('packed', { order_id: a, order_ids: [a, b], carrier_order_code: 'X1', cod_amount: 1 }))?.sharedDelivery).toBeUndefined();
   });
 });
 

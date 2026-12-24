@@ -1,13 +1,17 @@
 import { api } from '@/features/auth/auth-store';
 import { readGroup, type PickGroup } from '@/features/picking/picking-model';
 import { uploadProofPhotos } from '@/features/proof-photos/proof-photos';
-import { mapEvent, type QueueTab, type Shipment, type ShipmentEvent } from '@optipack/ops-core/shipments';
+import { parcelRefBody, type HandoverMissingReason, type ParcelRef, type PickupSchedule } from '@optipack/ops-core/pickup-schedule';
+import { mapEvent, mapPickupShift, type PickupShift, type QueueTab, type Shipment, type ShipmentEvent } from '@optipack/ops-core/shipments';
 import { mapGroupQuote, type ShippingGroupQuote } from '@optipack/ops-core/shipping-quote';
 import { readRecipients, type RecipientPreview } from '@optipack/ops-core/shipping-recipients';
 import { readList } from '@/lib/api/response';
+import { readSchedule } from './handover-model';
 import { readShipment, readShipmentList } from './shipping-model';
 
 const path = (id: string, action = '') => `/shipments/${encodeURIComponent(id)}${action}`;
+/** Máy chủ gọi hãng lần lượt từng kiện (khớp CARRIER_REQUEST_TIMEOUT_MS của web). */
+const CARRIER_CALL = { timeoutMs: 60_000 };
 const note = (text: string) => (text.trim() ? { note: text.trim() } : {});
 
 export const shipping = {
@@ -49,8 +53,24 @@ export const shipping = {
   async quote(groupId: string): Promise<ShippingGroupQuote> {
     return mapGroupQuote(await api.get(`/shipping/quote/${encodeURIComponent(groupId)}`));
   },
-  async create(groupId: string, carrierCode: string, serviceCode: string): Promise<Shipment> {
-    return readShipment(await api.post('/shipments', { order_group_id: groupId, carrier_code: carrierCode, service_code: serviceCode }));
+  async create(groupId: string, carrierCode: string, serviceCode: string, pickupShiftId?: number): Promise<Shipment> {
+    return readShipment(await api.post('/shipments', {
+      order_group_id: groupId, carrier_code: carrierCode, service_code: serviceCode, ...(pickupShiftId ? { pickup_shift_id: pickupShiftId } : {}),
+    }, CARRIER_CALL));
+  },
+  /** AOFP-771 — ca hãng còn nhận tới lấy hàng, sớm nhất trước; hãng không có ca thì rỗng. */
+  async pickupShifts(carrierCode: string): Promise<PickupShift[]> {
+    return readList(await api.get('/shipments/pickup-shifts', { query: { carrier_code: carrierCode } }))
+      .map(mapPickupShift).filter((shift): shift is PickupShift => shift !== null);
+  },
+  async changePickupShift(id: string, pickupShiftId: number): Promise<Shipment> {
+    return readShipment(await api.post(path(id, '/carrier/pickup-shift'), { pickup_shift_id: pickupShiftId }, CARRIER_CALL));
+  },
+  async schedule(date: string): Promise<PickupSchedule> {
+    return readSchedule(await api.get('/shipments/pickup-schedule', { query: { date } }));
+  },
+  async handOver(items: ParcelRef[], missing: (ParcelRef & { reason: HandoverMissingReason })[] = []): Promise<void> {
+    await api.post('/shipments/handover', { items: items.map(parcelRefBody), missing: missing.map((ref) => ({ ...parcelRefBody(ref), reason: ref.reason })) });
   },
   async schedulePickup(id: string, pickupAt: string): Promise<Shipment> {
     return readShipment(await api.patch(path(id, '/pickup'), { pickup_at: pickupAt }));

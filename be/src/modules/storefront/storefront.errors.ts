@@ -12,7 +12,8 @@ export const SF_ERROR_CODES = {
   CART_ITEM_NOT_FOUND: 'SF_CART_ITEM_NOT_FOUND', // 404
   CART_EMPTY: 'SF_CART_EMPTY', // 400
   ORDER_NOT_FOUND: 'SF_ORDER_NOT_FOUND', // 404 (cả khi id sai định dạng)
-  ORDER_NOT_CANCELLABLE: 'SF_ORDER_NOT_CANCELLABLE', // 409 đơn đã đóng gói/giao/đã hủy — không tự hủy được nữa
+  ORDER_NOT_CANCELLABLE: 'SF_ORDER_NOT_CANCELLABLE', // 409 kho đã lấy hàng / đã đóng gói / giao / hủy — không tự hủy được nữa
+  LOST_NOT_WAITING: 'SF_LOST_NOT_WAITING', // 409 phần hàng bị mất này không còn chờ khách chọn
   SHORT_SHIP_NOT_PENDING: 'SF_SHORT_SHIP_NOT_PENDING', // 409 (27/11/2026) không có đề nghị giao thiếu đang chờ trả lời
   RETURN_NOT_FOUND: 'SF_RETURN_NOT_FOUND', // 404
   RETURN_ORDER_NOT_DELIVERED: 'SF_RETURN_ORDER_NOT_DELIVERED', // 409 chỉ trả hàng sau khi đã nhận hàng

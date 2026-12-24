@@ -51,6 +51,9 @@ export const STOREFRONT_RETURN_REASON_LABELS: Record<StorefrontReturnReason, str
   other: 'Lý do khác',
 };
 
+/** Lỗi thuộc về shop: khách được chọn đổi sản phẩm mới hoặc hoàn tiền. */
+export const SHOP_FAULT_RETURN_REASONS: readonly string[] = ['defective', 'wrong_item', 'not_as_described'] satisfies StorefrontReturnReason[];
+
 export interface StorefrontReturnLike {
   _id: { toString(): string };
   public_order_id: number | null;
@@ -108,6 +111,8 @@ export interface ReturnUpdateInput {
   eventTime: Date;
   rmaCode?: string | null;
   decisionNote?: string | null;
+  /** Số lượng được hoàn tiền từng món (kèm `closed`); bỏ trống = hoàn theo số trả. */
+  refundItems?: { sku: string; quantity: number }[] | null;
   idempotencyKey: string;
 }
 
@@ -153,14 +158,20 @@ export function computeReturnRefund(
   return total;
 }
 
-async function settleRefund(cols: ReturnUpdateCollections, doc: Record<string, unknown>, set: Record<string, unknown>): Promise<void> {
+async function settleRefund(
+  cols: ReturnUpdateCollections,
+  doc: Record<string, unknown>,
+  set: Record<string, unknown>,
+  refundItems: { sku: string; quantity: number }[] | null,
+): Promise<void> {
   if (!cols.orders || !cols.orderItems || !doc.order_id) return;
   const lines = (await cols.orderItems.find({ order_id: doc.order_id }).toArray()) as RefundLine[];
   const amount = computeReturnRefund(
     doc.type as StorefrontReturnLike['type'],
-    (doc.items as { sku: string; quantity: number }[] | undefined) ?? [],
+    refundItems ?? (doc.items as { sku: string; quantity: number }[] | undefined) ?? [],
     lines,
   );
+  if (refundItems) set.refund_items = refundItems;
   set.refund_amount = amount;
   if (amount <= 0) return;
   set.refunded_at = new Date();
@@ -241,7 +252,7 @@ export async function applyPartnerReturnUpdate(
   };
   if (input.rmaCode) set.rma_code = input.rmaCode;
   if (input.decisionNote) set.decision_note = input.decisionNote;
-  if (input.status === 'closed') await settleRefund(cols, doc, set);
+  if (input.status === 'closed') await settleRefund(cols, doc, set, input.refundItems ?? null);
   await cols.returns.updateOne({ _id: doc._id }, { $set: set });
   return result(true);
 }

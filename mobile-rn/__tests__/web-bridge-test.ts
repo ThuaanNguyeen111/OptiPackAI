@@ -86,6 +86,8 @@ describe('thông báo', () => {
     expect(resolveNotificationPath(n('picking_assigned'), UserRole.WAREHOUSE_STAFF)).toBe('/app/warehouse?groupId=g1');
     expect(resolveNotificationPath(n('pending_approval'), UserRole.PACKAGING_STAFF)).toBe('/app/packing');
     expect(resolveNotificationPath(n('delivery_failed'), UserRole.SHIPPING_COORDINATOR)).toBe('/app/shipping');
+    expect(resolveNotificationPath(n('pickup_unconfirmed'), UserRole.SHIPPING_COORDINATOR)).toBe('/app/shipping/schedule');
+    expect(resolveNotificationPath(n('pickup_shift_missed'), UserRole.SHIPPING_COORDINATOR)).toBe('/app/shipping/schedule');
     expect(resolveNotificationPath(n('return_requested'), UserRole.ADMIN)).toBe('/app/admin/returns');
     expect(resolveNotificationPath(n('không biết', null, null), UserRole.ADMIN)).toBe('/app');
   });

@@ -11,6 +11,7 @@ export const SHIPMENT_STATUSES = [
   'delivered',
   'returned_to_warehouse',
   'cancelled',
+  'lost',
 ] as const
 
 export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number]
@@ -32,6 +33,18 @@ export type PickupShift = {
   title: string
   from: string
   to: string
+}
+
+/** Phần của một đơn trong kiện bị hãng làm mất, và câu trả lời của khách. */
+export type ParcelLoss = {
+  id: string
+  items: { sku: string; quantity: number }[]
+  amountVnd: number
+  inStock: boolean
+  state: 'waiting' | 'resending' | 'declined'
+  byCustomer: boolean
+  resendOrderCode: string | null
+  resendGroupId: string | null
 }
 
 export type Shipment = {
@@ -101,6 +114,11 @@ export type Shipment = {
     orderIds?: string[]
     /** AOFP-771 — giờ kho bàn giao kiện cho hãng. */
     handedOverAt?: string | null
+    /** Hãng đã báo mất / hỏng, Điều phối chưa xác nhận. */
+    canConfirmLost?: boolean
+    lostConfirmedAt?: string | null
+    lostNote?: string | null
+    losses?: ParcelLoss[]
   }[]
   version: number
   createdAt: string | null
@@ -114,7 +132,8 @@ export function isShipmentDeliveryOverdue(shipment: Shipment): boolean {
     shipment.status === 'delivered' ||
     shipment.status === 'returning_to_warehouse' ||
     shipment.status === 'returned_to_warehouse' ||
-    shipment.status === 'cancelled'
+    shipment.status === 'cancelled' ||
+    shipment.status === 'lost'
   ) {
     return false
   }
@@ -158,6 +177,7 @@ export const SHIPMENT_STATUS_LABELS: Record<string, { vi: string; en: string }> 
   delivered: { vi: 'Đã giao', en: 'Delivered' },
   returned_to_warehouse: { vi: 'Đã về kho', en: 'Returned to WH' },
   cancelled: { vi: 'Đã huỷ ở hãng', en: 'Cancelled at carrier' },
+  lost: { vi: 'Mất hàng', en: 'Lost' },
 }
 
 export const SHIPMENT_ERROR_MESSAGES: Record<string, string> = {
@@ -181,6 +201,8 @@ export const SHIPMENT_ERROR_MESSAGES: Record<string, string> = {
   SHP_CARRIER_SIMULATION_DISABLED: 'Nút mô phỏng GHN đang tắt trên máy chủ.',
   SHP_CARRIER_STATUS_INVALID: 'Trạng thái mô phỏng không hợp lệ.',
   SHP_TO_LOCATION_LOCKED: 'Mọi kiện đã có mã hãng — không sửa địa chỉ được nữa.',
+  SHP_LOST_NOT_ALLOWED: 'Hãng chưa báo mất hoặc hỏng kiện này, hoặc kiện đã được xác nhận mất. Tải lại để xem.',
+  SHP_LOST_ALREADY_ANSWERED: 'Phần hàng này đã có câu trả lời. Tải lại để xem.',
   SHP_CARRIER_REQUIRED: 'Chọn hãng và dịch vụ vận chuyển trước khi tạo vận đơn.',
   SHP_EXPRESS_CARRIER_REQUIRED:
     'Đơn hỏa tốc chỉ giao qua Ahamove — bỏ chọn hãng, tạo vận đơn riêng, không gộp chuyến.',
@@ -189,6 +211,22 @@ export const SHIPMENT_ERROR_MESSAGES: Record<string, string> = {
     'Đơn hỏa tốc đã quá 4 giờ kể từ lúc khách đặt mà chưa bàn giao — không giao nữa, hệ thống sẽ tự hủy đơn.',
   SHP_PICKUP_SHIFT_UNAVAILABLE: 'Ca lấy hàng không còn nhận nữa. Chọn ca khác.',
   SHP_PICKUP_ALREADY_BOOKED: 'Đã hẹn ca với hãng cho vận đơn này, không đổi giờ riêng được.',
+}
+
+/** AOFP-771 — ca đã hẹn đã hết giờ: đặt lại ở hãng phải chọn ca mới. */
+export function shiftExpired(shipment: Shipment, nowMs: number): boolean {
+  return Boolean(shipment.pickupShift) && Date.parse(shipment.pickupShift?.to ?? '') <= nowMs
+}
+
+/** AOFP-771 — kho đã bàn giao hết kiện có mã cho hãng: không còn gì để hẹn ca. */
+export function allHandedOver(shipment: Shipment): boolean {
+  const booked = (shipment.carrierParcels ?? []).filter((p) => p.carrierOrderCode)
+  return booked.length > 0 && booked.every((p) => p.handedOverAt)
+}
+
+/** AOFP-771 — đã qua ca mà còn kiện chưa bàn giao cho hãng. */
+export function pickupMissed(shipment: Shipment, nowMs: number): boolean {
+  return shipment.status === 'awaiting_pickup' && shiftExpired(shipment, nowMs) && !allHandedOver(shipment)
 }
 
 export function mapPickupShift(raw: unknown): PickupShift | null {
@@ -291,6 +329,35 @@ function mapCarrierParcels(raw: unknown): Shipment['carrierParcels'] {
         orderId: pickString(row.orderId, row.order_id) || null,
         orderIds: stringList(row.orderIds ?? row.order_ids),
         handedOverAt: pickString(row.handedOverAt, row.handed_over_at) || null,
+        canConfirmLost: row.canConfirmLost === true,
+        lostConfirmedAt: toIso(row.lostConfirmedAt),
+        lostNote: pickString(row.lostNote) || null,
+        losses: mapLosses(row.losses),
+      },
+    ]
+  })
+}
+
+function mapLosses(raw: unknown): ParcelLoss[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((item) => {
+    const row = asRecord(item)
+    const id = row ? pickString(row.id) : ''
+    if (!row || !id) return []
+    const state = pickString(row.state)
+    return [
+      {
+        id,
+        items: (Array.isArray(row.items) ? row.items : []).flatMap((entry) => {
+          const line = asRecord(entry)
+          return line ? [{ sku: pickString(line.sku), quantity: pickNumber(line.quantity) }] : []
+        }),
+        amountVnd: pickNumber(row.amountVnd),
+        inStock: row.inStock !== false,
+        state: state === 'resending' || state === 'declined' ? state : 'waiting',
+        byCustomer: row.byCustomer === true,
+        resendOrderCode: pickString(row.resendOrderCode) || null,
+        resendGroupId: pickString(row.resendGroupId) || null,
       },
     ]
   })
@@ -339,14 +406,16 @@ export const SHIPMENT_TABS: { id: QueueTab; vi: string; en: string }[] = [
   { id: 'returning_to_warehouse', vi: 'Đang hoàn về', en: 'Returning' },
   { id: 'delivered', vi: 'Đã giao', en: 'Delivered' },
   { id: 'returned_to_warehouse', vi: 'Đã về kho', en: 'Back at WH' },
-  { id: 'cancelled', vi: 'Đã huỷ', en: 'Cancelled' },
+  { id: 'cancelled', vi: 'Huỷ, mất hàng', en: 'Cancelled, lost' },
 ]
 
 /**
  * Tab chứa vận đơn có trạng thái này. "Trung chuyển" (hãng đã lấy hàng, đang đi qua các kho) không có tab riêng:
  * hàng đã nằm trong tay hãng và đang tới người nhận nên xếp chung "Đang giao"; dòng vẫn ghi đúng trạng thái.
+ * Vận đơn mất hết hàng cũng là vận đơn kết thúc không giao được nên nằm chung tab với vận đơn huỷ.
  */
 export function tabOfShipmentStatus(status: string): QueueTab {
+  if (status === 'lost') return 'cancelled'
   return (status === 'in_transit' ? 'out_for_delivery' : status) as QueueTab
 }
 
@@ -366,6 +435,8 @@ export const SHIPMENT_EVENT_LABELS: Record<string, { vi: string; en: string }> =
   carrier_incident: { vi: 'Hãng báo sự cố', en: 'Carrier incident' },
   pickup_shift_changed: { vi: 'Đổi ca lấy hàng', en: 'Pickup shift changed' },
   handed_over: { vi: 'Bàn giao kiện cho hãng', en: 'Handed over to carrier' },
+  parcel_lost: { vi: 'Xác nhận mất kiện', en: 'Parcel confirmed lost' },
+  lost_answered: { vi: 'Khách trả lời về kiện mất', en: 'Customer answered about the lost parcel' },
 }
 
 export function eventLabel(eventType: string, vi: boolean): string {

@@ -1306,6 +1306,27 @@ export class OrderGroupPickingService {
     return out;
   }
 
+  // Chức năng: Trừ tiền phần thiếu của đơn gửi lại (kiện mất) khi giao phần có sẵn.
+  /**
+   * Đơn gửi lại không có trên website nên không báo gì, nhưng tiền hãng thu hộ vẫn phải bỏ món không giao.
+   */
+  private async deductResendShortage(group: OrderGroupDocument): Promise<void> {
+    const orders = await this.orderModel
+      .find({ consolidated_group_id: group._id, resend_root_order_id: { $ne: null }, status: { $nin: notPackableStatuses() } })
+      .select('_id items')
+      .lean();
+    if (orders.length === 0) return;
+    const picked = await this.core.getPickedSkuQuantities(group);
+    for (const short of OrderGroupPickingService.allocateShortage(orders, picked)) {
+      const order = orders.find((o) => String(o._id) === short.orderId);
+      if (!order) continue;
+      await this.orderModel.updateOne(
+        { _id: order._id },
+        { $set: { short_shipped_amount: OrderGroupPickingService.shortAmountOf(order.items, short.items) } },
+      );
+    }
+  }
+
   // Chức năng: Ghi nhật ký và xếp hàng báo website giao thiếu cho từng đơn bị thiếu.
   private async enqueueShortShipments(
     group: OrderGroupDocument,
@@ -1478,6 +1499,7 @@ export class OrderGroupPickingService {
         fromStatus: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW,
         toStatus: GroupFulfillmentStatus.PICKED,
       });
+      await this.deductResendShortage(picked);
       // Đi tiếp với phần có sẵn = giao thiếu → báo từng đơn AURELLE bị thiếu.
       await this.enqueueShortShipments(picked).catch((error: unknown) => {
         this.logger.error(

@@ -6,6 +6,8 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AppModule } from '../src/app.module';
 import { PackingPlanService } from '../src/modules/packing/packing-plan.service';
+import { Order, OrderDocument } from '../src/modules/orders/schemas/order.schema';
+import { recipientIdentity } from '../src/modules/packing/utils/shared-parcel.util';
 import { PackingPlan, PackingPlanDocument } from '../src/modules/packing/schemas/packing-plan.schema';
 
 /**
@@ -20,6 +22,7 @@ import { PackingPlan, PackingPlanDocument } from '../src/modules/packing/schemas
  *   npx ts-node -r dotenv/config scripts/recompute-ready-plans.ts           (chạy thử)
  *   npx ts-node -r dotenv/config scripts/recompute-ready-plans.ts --apply   (ghi thật)
  *   ... --apply --group <orderGroupId>                                      (chỉ 1 nhóm)
+ *   ... --mixed-recipients   chỉ kế hoạch có kiện chứa hàng của nhiều người nhận (luật cũ, issue #657)
  * 21/12/2026: be/.env trỏ DB prod — boot AppModule sẽ chạy cron trùng server, nên tắt bước bật cron
  * (SchedulerOrchestrator.onApplicationBootstrap) và dừng nếu còn cron/interval/timeout nào đăng ký.
  * ===================================================================
@@ -27,6 +30,17 @@ import { PackingPlan, PackingPlanDocument } from '../src/modules/packing/schemas
 type Parcels = { parcels: { box: { code: string }; fill_ratio: number }[] } | null;
 const describe = (p: Parcels): string =>
   (p?.parcels ?? []).map((q) => `${q.box.code} ${String(Math.round(q.fill_ratio * 100))}%`).join(' + ') || '—';
+
+/** Kiện chứa đơn của nhiều người nhận, hoặc không chắc cùng một người. */
+async function mixesRecipients(orderModel: Model<OrderDocument>, parcels: { order_ids?: Types.ObjectId[] | null }[]): Promise<boolean> {
+  for (const { order_ids: ids } of parcels) {
+    if (!ids || ids.length < 2) continue;
+    const orders = await orderModel.find({ _id: { $in: ids } }).select('recipient.full_name recipient.phone').lean();
+    const who = new Set(orders.map((o) => recipientIdentity(o.recipient.full_name, o.recipient.phone)));
+    if (who.size > 1 || who.has(null)) return true;
+  }
+  return false;
+}
 
 async function run(): Promise<void> {
   const apply = process.argv.includes('--apply');
@@ -44,7 +58,13 @@ async function run(): Promise<void> {
   // --group <id>: chỉ tính lại kế hoạch của 1 nhóm đơn.
   const groupArg = process.argv[process.argv.indexOf('--group') + 1];
   const groupFilter = process.argv.includes('--group') && groupArg ? { order_group_id: new Types.ObjectId(groupArg) } : {};
-  const plans = await planModel.find({ is_active: true, status: 'ready', ...groupFilter }).select('order_group_id version parcels.box.code parcels.fill_ratio').lean();
+  let plans = await planModel.find({ is_active: true, status: 'ready', ...groupFilter }).select('order_group_id version parcels.box.code parcels.fill_ratio parcels.order_ids').lean();
+  if (process.argv.includes('--mixed-recipients')) {
+    const orderModel = app.get<Model<OrderDocument>>(getModelToken(Order.name));
+    const mixed: typeof plans = [];
+    for (const p of plans) if (await mixesRecipients(orderModel, p.parcels)) mixed.push(p);
+    plans = mixed;
+  }
   console.log(`${String(plans.length)} kế hoạch ready${apply ? '' : ' (chạy thử — thêm --apply để ghi)'}.`);
 
   let failed = 0;

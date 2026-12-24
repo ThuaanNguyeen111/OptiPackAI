@@ -246,7 +246,7 @@ Thông điệp: website không bao giờ bán quá số kho OptiPack có; mọi 
 
 - **Vì sao không bật túi niêm phong mặc định?** Văn bản GHN hướng dẫn quần áo "bọc nylon rồi cho vào thùng", chưa nói rõ nhận túi niêm phong là lớp ngoài duy nhất → gửi thử 1 đơn thật rồi mới bật.
 - **Kích thước gấp lấy ở đâu?** Khuôn gấp chuẩn theo size (PACKAGING_STANDARD §5.2) là **giả định**; kho đo món thật và ghi đè vào hồ sơ SKU.
-- **Đơn gộp nhờ quy tắc bổ sung (AOFP-223), khác tên người nhận, có đóng chung không?** Không — chỉ đơn cùng khoá gộp cơ bản mới chung kiện, để mỗi tem có đúng 1 người nhận.
+- **Đơn gộp nhờ quy tắc bổ sung (AOFP-223), khác tên người nhận, có đóng chung không?** Không — mỗi người nhận một kiện, một mã vận đơn. Chỉ các đơn cùng tên và cùng SĐT mới chung kiện.
 - **Hủy 1 đơn trong kiện gộp sau khi đã niêm phong?** Kiện chuyển `to_unpack` → tháo, lấy hàng đơn hủy ra, tính lại, niêm phong lại.
 - **Kiện gộp có chứng minh tối ưu bằng CP-SAT không?** Chưa — chỉ BRKGA; giải thích ghi rõ điều này.
 

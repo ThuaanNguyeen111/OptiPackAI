@@ -30,7 +30,7 @@ import { deliveryDueBusinessHours, minRetryGapMinutes } from './shipment-config'
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { ShippingService } from '../shipping/shipping.service';
 import type { ServiceQuote } from '../shipping/utils/shipping-cost.util';
-import { codAmountOf, codOrderIdsPerParcel } from '../shipping/utils/cod.util';
+import { codAmountOf } from '../shipping/utils/cod.util';
 import { LiveCarrierService, type ToLocationInput } from '../shipping/live-carrier.service';
 import { CarrierWebhookEvent, CarrierWebhookEventDocument } from './schemas/carrier-webhook-event.schema';
 import { RawPayload, RawPayloadDocument } from './schemas/raw-payload.schema';
@@ -45,14 +45,14 @@ import {
   GHN_INCIDENT_STATUSES,
   GHN_STATUS_LABELS,
   SIMULATABLE_GHN_STATUSES,
-  aggregateCarrierStatus,
   mapGhnStatus,
   cancelledParcelsIncident,
   canCarrierMove,
   carrierParcelOrderIds,
-  carrierStatusOfOrder,
   mapGhnFailureReason,
 } from './carrier-status.util';
+import { customerStatusOfOrder, shipmentStatusWithoutLost } from './lost-parcel.util';
+import { LostParcelsService } from './lost-parcels.service';
 import type { AhamoveOrder } from '../carriers/utils/ahamove-status.util';
 import { ahamoveEventPayload } from './ahamove-event.util';
 import { AHAMOVE_CARRIER_CODE } from '../carriers/carrier-registry';
@@ -78,12 +78,13 @@ export function orderWritebackChange(
     order_id: p.order_id,
     order_ids: p.order_ids,
     carrier_status: p.carrier_order_code === orderCode ? newStatus : p.carrier_status,
+    lost_confirmed_at: p.lost_confirmed_at,
   }));
   // AOFP-224 — kiện gộp nhiều đơn cùng người nhận: mọi đơn trong kiện cùng đổi trạng thái.
   return carrierParcelOrderIds(hit).flatMap((id) => {
     const orderId = String(id);
-    const before = carrierStatusOfOrder(parcels, orderId) ?? ShipmentStatus.AWAITING_PICKUP;
-    const after = carrierStatusOfOrder(next, orderId);
+    const before = customerStatusOfOrder(parcels, orderId) ?? ShipmentStatus.AWAITING_PICKUP;
+    const after = customerStatusOfOrder(next, orderId);
     if (!after || after === before || !canCarrierMove(before, after)) return [];
     const status = writebackStatusForShipment(after);
     if (!status || status === writebackStatusForShipment(before)) return [];
@@ -272,6 +273,8 @@ export class ShipmentsService {
     // AOFP-324 — payload gốc webhook hãng (tách khỏi sổ chống trùng). Optional: test cũ dựng service bằng tay.
     @Optional() @InjectModel(RawPayload.name) private readonly rawPayloadModel?: Model<RawPayloadDocument>,
     // AOFP-336 — người nhận + tiền thu hộ cho app giao hàng. Optional: test cũ dựng service bằng tay.
+    // Kiện mất, đơn gửi lại, đơn chỉ nhận được một phần. Optional: test cũ dựng service bằng tay.
+    @Optional() private readonly lostParcels?: LostParcelsService,
     @Optional() @InjectModel(Order.name) private readonly orderModel?: Model<OrderDocument>,
   ) {}
 
@@ -1266,9 +1269,16 @@ export class ShipmentsService {
     const errors: string[] = [];
     const humanErrors: string[] = []; // AOFP-325 — câu cho người đọc (không kèm mã máy)
     const next: CarrierParcel[] = [];
-    // AOFP-319 — chia COD trên MỌI kiện của lượt đặt (cả kiện đã có mã) để mỗi đơn chỉ thu 1 lần.
-    const codIds = codOrderIdsPerParcel(
-      (shipment.carrier_parcels ?? []).map((cp) => ({ parcelNo: cp.parcel_no, orderIds: carrierParcelOrderIds(cp).map((id) => id.toString()) })),
+    // Chia tiền trên MỌI kiện, trừ phần kiện đang có mã đã nhận thu, để tổng luôn bằng tiền đơn.
+    const all = shipment.carrier_parcels ?? [];
+    const charges = await live.chargesFor(
+      all.map((cp) => ({
+        orderId: cp.order_id.toString(),
+        orderIds: carrierParcelOrderIds(cp).map((id) => id.toString()),
+        parcelNo: cp.parcel_no,
+        contents: parcelsByNo.get(cp.parcel_no)?.contents,
+      })),
+      all.map((cp) => (needsBooking(cp) ? null : (cp.cod_amount ?? 0))),
     );
     for (const [idx, cp] of (shipment.carrier_parcels ?? []).entries()) {
       const plain: CarrierParcel = {
@@ -1292,6 +1302,10 @@ export class ShipmentsService {
         handed_over_at: cp.handed_over_at ?? null,
         handed_over_by: cp.handed_over_by ?? null,
         handover_missing_reason: cp.handover_missing_reason ?? null,
+        lost_confirmed_at: cp.lost_confirmed_at ?? null,
+        lost_confirmed_by: cp.lost_confirmed_by ?? null,
+        lost_note: cp.lost_note ?? null,
+        losses: cp.losses ?? [],
       };
       if (!needsBooking(plain)) {
         next.push(plain);
@@ -1301,7 +1315,8 @@ export class ShipmentsService {
         Object.assign(plain, { carrier_order_code: null, client_order_code: rebookClientCode(plain.client_order_code), carrier_status: null, carrier_status_at: null, sort_code: null, fee: null, handed_over_at: null, handed_over_by: null, handover_missing_reason: null });
       }
       const parcel = parcelsByNo.get(cp.parcel_no);
-      if (!parcel) {
+      const charge = charges[idx];
+      if (!parcel || !charge) {
         plain.booking_error = `Kiện ${String(cp.parcel_no)} không còn trong kế hoạch đóng gói.`;
         errors.push(plain.booking_error);
         next.push(plain);
@@ -1314,7 +1329,7 @@ export class ShipmentsService {
           service,
           toLocation,
           note: shipment.note,
-          codOrderIds: codIds[idx] ?? [],
+          charge,
           ...(shift ? { pickShiftId: shift.shift_id } : {}),
         });
         Object.assign(plain, {
@@ -1329,7 +1344,7 @@ export class ShipmentsService {
           carrier_status: 'ready_to_pick',
           carrier_status_at: now,
           booking_error: null,
-          cod_amount: booked.codAmount,
+          cod_amount: charge.codAmount,
         });
       } catch (error: unknown) {
         const code = error instanceof AppException ? error.errorCode : 'CARRIER_UNAVAILABLE';
@@ -1620,6 +1635,7 @@ export class ShipmentsService {
       (p) =>
         p.carrier_order_code &&
         p.carrier_status !== 'cancel' &&
+        !p.lost_confirmed_at &&
         (!orderCode || p.carrier_order_code.toUpperCase() === orderCode.trim().toUpperCase()),
     );
     if (booked.length === 0) {
@@ -2070,6 +2086,13 @@ export class ShipmentsService {
       const lastAt = (shipment.carrier_parcels ?? []).find((p) => p.carrier_order_code === orderCode)?.carrier_status_at;
       if (lastAt && at.getTime() < new Date(lastAt).getTime()) return { result: 'ignored:stale', shipmentId: shipment._id };
 
+      // Kiện đã xác nhận mất mà hãng còn báo gì thêm (VD tìm lại được): chỉ ghi sổ và báo Điều phối.
+      const confirmedLost = (shipment.carrier_parcels ?? []).find((p) => p.carrier_order_code === orderCode)?.lost_confirmed_at;
+      if (confirmedLost) {
+        await this.noteAfterLost(shipment, orderCode, label, { actor, source, status, reasonCode });
+        return { result: 'recorded:lost_confirmed', shipmentId: shipment._id };
+      }
+
       const parcelSet = {
         'carrier_parcels.$[p].carrier_status': status,
         'carrier_parcels.$[p].carrier_status_at': at,
@@ -2094,19 +2117,19 @@ export class ShipmentsService {
         await this.notifySafe({
           type: NotificationType.CARRIER_INCIDENT, severity: 'critical',
           title: `Sự cố vận đơn ${shipment.shipment_code}: ${label}`,
-          message: `Hãng báo "${status}" cho kiện ${orderCode}. Cần liên hệ hãng xử lý.`,
+          message: `Hãng báo "${label}" cho kiện ${orderCode}. Liên hệ hãng để xác minh; đúng là mất hoặc hỏng thì bấm "Xác nhận mất kiện" trong chi tiết vận đơn để báo Chủ cửa hàng và hỏi khách.`,
           email: {
             intro: `Đơn vị vận chuyển báo sự cố cho một kiện của vận đơn ${shipment.shipment_code}.`,
             facts: shipmentFacts(shipment, [['Mã kiện tại hãng', orderCode], ['Sự cố', `${label}${reasonText ? ` — ${reasonText}` : ''}`]]),
-            action: 'Liên hệ đơn vị vận chuyển để xử lý sự cố.',
+            action: 'Liên hệ hãng để xác minh. Đúng là mất hoặc hỏng thì bấm "Xác nhận mất kiện" trong chi tiết vận đơn.',
             actionTone: 'danger',
           },
-        }, shipment);
+        }, shipment, [UserRole.SHIPPING_COORDINATOR]);
         return { result: `incident:${status}`, shipmentId: shipment._id };
       }
 
       const statuses = (shipment.carrier_parcels ?? []).map((p) => (p.carrier_order_code === orderCode ? status : (p.carrier_status ?? null)));
-      const target = aggregateCarrierStatus(statuses);
+      const target = shipmentStatusWithoutLost((shipment.carrier_parcels ?? []).map((p, i) => ({ carrier_status: statuses[i] ?? null, lost_confirmed_at: p.lost_confirmed_at })));
       const from = shipment.status;
       const extraSet: Record<string, unknown> = { carrier_status: status };
       // AOFP-326 — kiện huỷ lẻ: gắn sự cố để Coordinator đặt lại kiện đó (vận đơn không thành "đã giao").
@@ -2183,6 +2206,27 @@ export class ShipmentsService {
     throw new AppException(SHIPMENT_ERROR_CODES.STATE_CONFLICT, `Vận đơn có mã hãng ${orderCode} đổi liên tục — thử lại sau.`, HttpStatus.CONFLICT);
   }
 
+  private async noteAfterLost(
+    shipment: ShipmentDocument,
+    orderCode: string,
+    label: string,
+    evt: { actor: ShipmentActor; source: CarrierEventSource; status: string; reasonCode: string | null },
+  ): Promise<void> {
+    await this.runInTransaction((session) =>
+      this.writeEvent(shipment, shipment.status, {
+        to: shipment.status,
+        eventType: ShipmentEventType.CARRIER_INCIDENT,
+        actor: evt.actor,
+        reasonCode: evt.reasonCode,
+        note: `Hãng báo thêm "${label}" cho kiện ${orderCode} sau khi đã xác nhận mất.`,
+      }, session, { source: evt.source, carrierStatus: evt.status, skipWriteback: true }));
+    await this.notifySafe({
+      type: NotificationType.CARRIER_INCIDENT, severity: 'warning',
+      title: `Hãng báo thêm về kiện đã xác nhận mất — ${shipment.shipment_code}`,
+      message: `Hãng báo "${label}" cho kiện ${orderCode}. Hệ thống không tự đổi lại; liên hệ hãng để thống nhất cách xử lý.`,
+    }, shipment, [UserRole.SHIPPING_COORDINATOR]);
+  }
+
   /**
    * 28/10/2026 (G2) — Xếp hàng báo sàn trạng thái giao của RIÊNG 1 đơn (cùng transaction với
    * việc lưu trạng thái kiện). Khóa gồm thời điểm sự kiện: mỗi lần đơn đổi trạng thái thật là 1
@@ -2196,6 +2240,7 @@ export class ShipmentsService {
     reason: string | null,
     session: ClientSession,
   ): Promise<void> {
+    if (await this.lostParcels?.pushOrderStatus(shipment, push, at, reason, session)) return;
     await enqueueStatusPush(
       this.statusOutboxModel,
       {

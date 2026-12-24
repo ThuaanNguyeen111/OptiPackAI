@@ -81,6 +81,17 @@ describe('applyPartnerStatusUpdate', () => {
     expect(events.docs).toHaveLength(1);
   });
 
+  it('đi chung kiện: ghi đơn đi cùng lúc tạo vận đơn; tạo lại vận đơn mà không còn chung thì bỏ', async () => {
+    const { cols, orders } = setup();
+    const shared = { orders: [{ number: 'KA-B', shop: 'Chợ Phiên' }], collect_amount: 430_000 };
+    await applyPartnerStatusUpdate(cols, { ...base, status: 'shipped', sharedDelivery: shared });
+    expect(orders.docs[0]?.shared_delivery).toEqual(shared);
+    await applyPartnerStatusUpdate(cols, { ...base, status: 'in_transit', idempotencyKey: 'k2' });
+    expect(orders.docs[0]?.shared_delivery).toEqual(shared);
+    await applyPartnerStatusUpdate(cols, { ...base, status: 'shipped', idempotencyKey: 'k3' });
+    expect(orders.docs[0]?.shared_delivery).toBeNull();
+  });
+
   it('shipped kèm mã vận đơn + chuyến → tạo vận đơn website', async () => {
     const { cols, shipments } = setup();
     await applyPartnerStatusUpdate(cols, {

@@ -65,6 +65,10 @@ export interface ProgressInput {
   /** 23/12/2026 — khách đã trả hàng xong (yêu cầu đã đóng): `full` = trả hết đơn. */
   customerReturn?: { full: boolean; refundAmount: number } | null;
   events?: { status: string; reason?: string | null; occurredAt: Date }[];
+  /** Hãng làm mất kiện, đang chờ khách chọn gửi lại hay không. */
+  lostWaiting?: boolean;
+  /** Khách chỉ nhận được một phần đơn: lý do phần còn lại không tới. */
+  partialReason?: string | null;
 }
 
 const STEP_INDEX: Record<string, number> = {
@@ -190,6 +194,14 @@ export function buildOrderProgress(input: ProgressInput): OrderProgress {
     const { full, refundAmount } = input.customerReturn;
     displayStatus = { label: full ? 'Đã trả hàng' : 'Đã trả hàng một phần', tone: 'info', isFinal: true };
     hint = `Người bán đã nhận và kiểm xong hàng bạn trả.${refundAmount > 0 ? ` Số tiền hoàn: ${refundAmount.toLocaleString('en-US')}₫.` : ''}`;
+  }
+  if (!branch && input.partialReason && input.fulfillmentStatus === 'delivered' && !input.customerReturn) {
+    displayStatus = { label: 'Đã nhận một phần', tone: 'success', isFinal: true };
+    hint = `Bạn đã nhận một phần đơn hàng. ${input.partialReason} Phần này không tính tiền.`;
+  }
+  if (input.lostWaiting && branch?.key !== 'canceled') {
+    displayStatus = { label: 'Kiện hàng bị thất lạc', tone: 'warning', isFinal: false };
+    hint = 'Đơn vị vận chuyển đã làm mất hàng của bạn. Vui lòng chọn nhận gửi lại hoặc không nhận nữa.';
   }
   return { steps, branch, hint, displayStatus };
 }

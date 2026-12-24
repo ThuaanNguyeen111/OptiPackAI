@@ -27,5 +27,16 @@ const defaults: Record<string, string> = {
   // Hãng GHN (kind=live trong DB) nhưng adapter mô phỏng — không gọi mạng.
   CARRIER_MODE: 'mock',
   AI_API_KEY: '',
+  // Website đặt đơn xong bắn webhook tới backend ở cổng 3000 — chặn để test không chạm backend dev đang chạy.
+  AURELLE_WEBHOOK_URL: 'http://127.0.0.1:9/e2e',
+  CHOPHIEN_WEBHOOK_URL: 'http://127.0.0.1:9/e2e',
+  // Chợ Phiên: khoá mặc định của website giả lập (lost-parcel.e2e-spec.ts bật nó ở cổng này).
+  AURELLE_MOCK_PORT: '4199',
+  CHOPHIEN_APP_KEY: '500123',
+  CHOPHIEN_APP_SECRET: 'mock-secret',
+  CHOPHIEN_SELLER_ID: '200000000201',
+  CHOPHIEN_REDIRECT_URI: 'http://localhost/e2e',
+  CHOPHIEN_AUTH_API_BASE_URL: 'http://127.0.0.1:4199/rest',
+  CHOPHIEN_API_BASE_URL: 'http://127.0.0.1:4199/rest',
 };
 for (const [key, value] of Object.entries(defaults)) process.env[key] ??= value;

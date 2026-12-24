@@ -52,11 +52,14 @@ export const RETURN_REASON_OPTIONS = [
   { value: 'other', label: 'Lý do khác' },
 ] as const
 
+/** Lỗi thuộc về cửa hàng: khách được chọn đổi sản phẩm mới hoặc hoàn tiền. */
+export const SHOP_FAULT_RETURN_REASONS: readonly string[] = ['defective', 'wrong_item', 'not_as_described']
+
 /** Nhãn mọi hình thức, kể cả loại cũ để các yêu cầu đã gửi vẫn hiển thị đúng. */
 export const RETURN_TYPE_LABELS: Record<string, string> = {
   return_refund: 'Trả hàng và hoàn tiền',
   refund_only: 'Hoàn tiền, không cần trả hàng',
-  exchange: 'Đổi sang size / màu khác',
+  exchange: 'Đổi sản phẩm',
 }
 
 /** Yêu cầu còn đang xử lý — đơn chưa gửi thêm yêu cầu mới được. */

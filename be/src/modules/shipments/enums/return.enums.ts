@@ -27,6 +27,13 @@ export enum ReturnReason {
   OTHER = 'other',
 }
 
+/** Lỗi thuộc về shop: khách được chọn đổi hàng hoặc hoàn đủ tiền, dù kho kiểm hàng hỏng. */
+const SHOP_FAULT_REASONS: readonly ReturnReason[] = [ReturnReason.DEFECTIVE, ReturnReason.WRONG_ITEM, ReturnReason.NOT_AS_DESCRIBED];
+
+export function isShopFaultReason(reason: ReturnReason): boolean {
+  return SHOP_FAULT_REASONS.includes(reason);
+}
+
 export const RETURN_REASON_LABELS: Record<ReturnReason, string> = {
   [ReturnReason.DEFECTIVE]: 'Hàng lỗi / hư hỏng',
   [ReturnReason.WRONG_ITEM]: 'Giao sai sản phẩm',

@@ -507,6 +507,7 @@ export function WarehouseReturnsPanel({
                   key={`${selected.id}:${String(selected.version)}`}
                   vi={vi}
                   items={selected.items}
+                  refundable={selected.type === 'return_refund'}
                   bins={binOptions}
                   assignments={assignments}
                   packagingHint={packagingHint}
@@ -585,6 +586,7 @@ export function WarehouseReturnsPanel({
 function InspectForm({
   vi,
   items,
+  refundable,
   bins,
   assignments,
   packagingHint,
@@ -598,6 +600,8 @@ function InspectForm({
 }: {
   vi: boolean
   items: ReturnRequest['items']
+  /** Phiếu có hoàn tiền cho khách: báo rõ món loại bỏ có được hoàn không. */
+  refundable: boolean
   bins: BinGridOption[]
   assignments: SkuBinAssignmentRecord[]
   packagingHint: ReturnedPackagingHint | null
@@ -716,6 +720,16 @@ function InspectForm({
                         : 'No home bin — pick an empty or matching bin.'}
                   </p>
                 </div>
+              ) : refundable ? (
+                <p className="text-sm text-ink lg:pt-7">
+                  {item?.shopFault
+                    ? vi
+                      ? 'Lỗi của shop: khách vẫn được hoàn tiền.'
+                      : 'Shop at fault: the customer is still refunded.'
+                    : vi
+                      ? 'Hàng hỏng: khách không được hoàn tiền món này.'
+                      : 'Damaged: the customer is not refunded for this item.'}
+                </p>
               ) : null}
             </li>
           )

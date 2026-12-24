@@ -20,7 +20,7 @@ Khách (storefront :3001) ──► backend OptiPack :3000 (module storefront, D
 | Method | Đường dẫn | Mô tả |
 |---|---|---|
 | GET | `/storefront/orders/:id` | 🔄 thêm `trackingCode`, `tripCode`, `events[]` (`status`, `label`, `reason`, `occurredAt`, `source`) — hành trình đơn, mới nhất ở cuối mảng |
-| POST | `/storefront/orders/:id/cancel` | 🆕 Khách hủy đơn. Body tùy chọn `{ reason }` (≤ 300 ký tự). Chỉ khi `status = pending` **và** `fulfillmentStatus = awaiting_packaging` |
+| POST | `/storefront/orders/:id/cancel` | 🆕 Khách hủy đơn. 🔄 23/12/2026: khóa khi kho đã lấy hàng, xem API_LIST mục 52. Body tùy chọn `{ reason }` (≤ 300 ký tự). Chỉ khi `status = pending` **và** `fulfillmentStatus = awaiting_packaging` |
 | POST | `/storefront/orders/:id/returns` | 🆕 Gửi yêu cầu trả hàng. Body `{ type: 'return_refund' (🔄 19/12/2026: đã bỏ `refund_only` và `exchange`, gửi lại → 400), items: [{ sku, quantity, reason_code }], customer_note? }` |
 | GET | `/storefront/returns` | 🆕 Yêu cầu trả hàng của khách (50 gần nhất) |
 | GET | `/storefront/returns/:id` | 🆕 Chi tiết + `events[]` (tiến trình xử lý) |
@@ -298,3 +298,18 @@ Hàm dùng chung: `be/src/modules/storefront/aurelle-return-api.ts` (`applyExcha
 3. **Đơn 1 món** (không còn gì để giao): hủy ngay, gửi email xin lỗi.
 4. **Email:** dùng chung SMTP `MAIL_*` của backend OptiPack (mock server Open API gửi), không cần đăng ký hộp thư riêng; tên người gửi là tên shop.
 5. Hạn xét mỗi phút (cron `CustomerConfirmationScheduler`).
+
+## 16. Bổ sung 23/12/2026 — Kiện hàng bị thất lạc (AOFP-788)
+
+- Trang chi tiết đơn (AURELLE, Chợ Phiên) hiện khung «Kiện hàng của bạn bị thất lạc», liệt kê món bị mất và hai nút «Nhận gửi lại» / «Không nhận nữa». Khách cũng nhận email.
+- Chọn gửi lại: đơn quay về bước chuẩn bị hàng, các mốc sau đi theo đơn gửi lại nhưng vẫn hiện trên đơn gốc.
+- Chọn không nhận: phần mất không tính tiền. Đã nhận kiện khác thì đơn ghi «Đã nhận một phần».
+- Đơn nhiều kiện mà chỉ một kiện quay về thì không còn báo cả đơn đã hoàn.
+- API: `API_LIST.md` mục 53.
+
+## 17. Bổ sung 24/12/2026 — Đơn đi chung kiện (AOFP-789)
+
+- Hai đơn cùng tên và SĐT người nhận (kể cả một đơn AURELLE, một đơn Chợ Phiên) có thể nằm chung một kiện. Khi tạo vận đơn, website hiện «Đơn này giao chung kiện với đơn …», số tiền shipper thu một lần và cách trả một đơn. Khách cũng nhận email.
+- Khung chỉ hiện khi hàng còn trên đường. Tạo lại vận đơn mà không còn chung kiện thì khung mất.
+- Khác tên hoặc khác SĐT thì mỗi người một kiện, không có khung này.
+- API: `API_LIST.md` mục 54.

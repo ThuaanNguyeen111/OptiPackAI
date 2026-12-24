@@ -62,6 +62,8 @@ export interface ParcelInput {
   parcelNo?: number;
   actualG: number;
   outer: OuterDimensionsMm;
+  /** Món trong kiện theo từng đơn — dùng chia COD và khai giá trị hàng. */
+  contents?: { orderId: string; sku: string; quantity: number }[];
 }
 
 export interface ParcelQuote {

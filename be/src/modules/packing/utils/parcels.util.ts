@@ -27,6 +27,14 @@ export interface ParcelView {
   estimatedWeightG: number;
   actualWeightKg: number | null;
   shippingCostVnd: number | null;
+  /** Món thật trong kiện, theo từng đơn (kiện chung có nhiều đơn). Rỗng = kế hoạch cũ không ghi món. */
+  contents: ParcelContent[];
+}
+
+export interface ParcelContent {
+  orderId: string;
+  sku: string;
+  quantity: number;
 }
 
 /** Trường phiên đóng gói của 1 kiện MỚI (chưa quét, chưa niêm phong). */
@@ -77,6 +85,18 @@ export function isLiveParcel(parcel: Pick<PlanParcel, 'status'>): boolean {
   return !INACTIVE_PARCEL_STATUSES.includes(parcel.status);
 }
 
+function contentsOf(parcel: Pick<PlanParcel, 'order_id' | 'placements'>): ParcelContent[] {
+  const out = new Map<string, ParcelContent>();
+  for (const item of (parcel.placements as PlanParcel['placements'] | undefined) ?? []) {
+    const orderId = (item.order_id ?? parcel.order_id).toString();
+    const key = `${orderId}|${item.sku}`;
+    const line = out.get(key) ?? { orderId, sku: item.sku, quantity: 0 };
+    line.quantity += 1;
+    out.set(key, line);
+  }
+  return [...out.values()];
+}
+
 export function parcelsOfPlan(plan: { parcels: PlanParcel[] }): ParcelView[] {
   const seenPerOrder = new Map<string, number>();
   // Kiện đang/đã tháo (đơn bị hủy sau khi đóng) không còn là kiện để giao/in nhãn.
@@ -103,6 +123,7 @@ export function parcelsOfPlan(plan: { parcels: PlanParcel[] }): ParcelView[] {
         estimatedWeightG: p.estimated_weight_g,
         actualWeightKg: p.actual_weight_kg,
         shippingCostVnd: p.shipping_cost_vnd,
+        contents: contentsOf(p),
       };
     });
 }

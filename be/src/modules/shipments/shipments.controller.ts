@@ -1,5 +1,5 @@
 import { ListShipmentsQueryDto } from './dto/list-query.dto';
-import { Body, Controller, Get, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { PickupScheduleService, type PickupSchedule } from './pickup-schedule.service';
 import { ShipmentsService, ShipmentActor, type CarrierChoice, type ShipmentBatchResult, type ShipmentRecipient } from './shipments.service';
@@ -11,6 +11,8 @@ import { ShipmentEventDocument } from './schemas/shipment-event.schema';
 import { ShipmentStatus } from './enums/shipment-status.enum';
 import { DELIVERY_FAILURE_REASON_LABELS, DeliveryFailureReason } from './enums/delivery-failure-reason.enum';
 import {
+  AnswerLostDto,
+  ConfirmLostDto,
   BookCarrierDto,
   ChangePickupShiftDto,
   HandoverDto,
@@ -29,6 +31,8 @@ import {
 import type { ToLocationDto } from '../shipping/dto/shipping.dto';
 import type { ToLocationInput } from '../shipping/live-carrier.service';
 import { GHN_STATUS_LABELS, carrierParcelOrderIds } from './carrier-status.util';
+import { canConfirmLost } from './lost-parcel.util';
+import { CUSTOMER_ACTOR, LostParcelsService } from './lost-parcels.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -104,6 +108,23 @@ export interface ShipmentResponse {
     codAmountVnd: number;
     /** AOFP-771 — giờ kho bàn giao kiện cho người của hãng. */
     handedOverAt: Date | null;
+    /** Hãng đã báo mất / hỏng và Điều phối chưa xác nhận. */
+    canConfirmLost: boolean;
+    lostConfirmedAt: Date | null;
+    lostNote: string | null;
+    /** Phần của từng đơn trong kiện mất và câu trả lời của khách. */
+    losses: {
+      id: string;
+      orderId: string;
+      items: { sku: string; quantity: number }[];
+      amountVnd: number;
+      inStock: boolean;
+      state: 'waiting' | 'resending' | 'declined';
+      decidedAt: Date | null;
+      byCustomer: boolean;
+      resendOrderCode: string | null;
+      resendGroupId: string | null;
+    }[];
   }[];
   /** AOFP-319 — tổng tiền hãng thu hộ của các kiện (vận đơn hãng). */
   codAmountVnd: number;
@@ -192,6 +213,21 @@ export function toShipmentResponse(doc: ShipmentDocument, recipient?: ShipmentRe
       bookingError: p.booking_error ?? null,
       codAmountVnd: p.cod_amount ?? 0,
       handedOverAt: p.handed_over_at ?? null,
+      canConfirmLost: canConfirmLost(p),
+      lostConfirmedAt: p.lost_confirmed_at ?? null,
+      lostNote: p.lost_note ?? null,
+      losses: (p.losses ?? []).map((l) => ({
+        id: l.loss_id,
+        orderId: l.order_id.toString(),
+        items: l.items.map((i) => ({ sku: i.sku, quantity: i.quantity })),
+        amountVnd: l.amount,
+        inStock: l.in_stock,
+        state: l.state,
+        decidedAt: l.decided_at,
+        byCustomer: l.decided_by === CUSTOMER_ACTOR.userId,
+        resendOrderCode: l.resend_order_code,
+        resendGroupId: l.resend_group_id?.toString() ?? null,
+      })),
     })),
     codAmountVnd: (doc.carrier_parcels ?? []).reduce((sum, p) => sum + (p.cod_amount ?? 0), 0),
     pickedUpAt: doc.picked_up_at ?? null,
@@ -284,6 +320,7 @@ export class ShipmentsController {
     private readonly shipmentsService: ShipmentsService,
     private readonly pickupScheduleService: PickupScheduleService,
     private readonly groups: OrderGroupsService,
+    private readonly lostParcels: LostParcelsService,
   ) {}
 
   private async response(doc: ShipmentDocument, recipient?: ShipmentRecipient | null): Promise<ShipmentResponse> {
@@ -481,6 +518,22 @@ export class ShipmentsController {
   @ApiOperation({ summary: 'AOFP-771 — đổi ca hãng tới lấy cho mọi kiện đã đặt (giữ mã vận đơn). Chỉ khi vận đơn còn chờ hãng lấy.' })
   async changePickupShift(@Param('id') id: string, @Body() dto: ChangePickupShiftDto, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse> {
     return toShipmentResponse(await this.shipmentsService.changePickupShift(id, dto.pickup_shift_id, actorOf(user)));
+  }
+
+  @Post(':id/parcels/:parcelNo/confirm-lost')
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Xác nhận hãng đã làm mất / hỏng một kiện (chỉ khi hãng đã báo). Báo Chủ cửa hàng và hỏi khách có muốn gửi lại không.' })
+  async confirmLost(
+    @Param('id') id: string, @Param('parcelNo', ParseIntPipe) parcelNo: number, @Body() dto: ConfirmLostDto, @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ShipmentResponse> {
+    return toShipmentResponse(await this.lostParcels.confirm(id, parcelNo, dto.note.trim(), actorOf(user)));
+  }
+
+  @Post('lost/:lossId/answer')
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Ghi câu trả lời của khách về phần hàng bị mất (khi khách trả lời qua điện thoại thay vì trên website).' })
+  async answerLost(@Param('lossId') lossId: string, @Body() dto: AnswerLostDto, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse> {
+    return toShipmentResponse(await this.lostParcels.decide(lossId, dto.decision, actorOf(user)));
   }
 
   @Patch(':id/to-location')

@@ -18,17 +18,21 @@ import { errorMessage } from '@/lib/errors';
 import { cn } from '@/lib/cn';
 import { useTheme } from '@/theme/theme';
 import { compactAddress } from '@optipack/ops-core/shipping-display';
+import { shiftLabel } from '@optipack/ops-core/pickup-schedule';
 import {
   SHIPMENT_STATUS_LABELS,
   deliveryCountdown,
   eventLabel,
+  pickupMissed,
+  type PickupShift,
   type Shipment,
   type ShipmentEvent,
 } from '@optipack/ops-core/shipments';
-import { bookingProblems, pickupSlots, retryNeedsReason, shipmentActions, type ShipmentAction } from './shipping-model';
+import { PickupShiftField } from './PickupShiftField';
+import { bookingProblems, pickupSlots, retryNeedsReason, shiftClosed, shipmentActions, type ShipmentAction } from './shipping-model';
 import { shipping } from './shipping-repository';
 
-type Dialog = 'deliver' | 'fail' | 'retry' | 'pickup' | null;
+type Dialog = 'deliver' | 'fail' | 'retry' | 'pickup' | 'shift' | null;
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : '');
 
@@ -41,6 +45,8 @@ export function ShipmentScreen({ id }: { id: string }): React.JSX.Element {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState<ShipmentAction | 'print' | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
+  /** Tăng khi ca vừa chọn đã đóng, để tấm Đổi ca tải lại danh sách. */
+  const [shiftLoad, setShiftLoad] = useState(0);
   // «Còn 25 phút để giao» phải tự chạy khi màn để yên.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -73,6 +79,9 @@ export function ShipmentScreen({ id }: { id: string }): React.JSX.Element {
       setEvents(await shipping.events(id).catch(() => events));
     } catch (err) {
       setError(errorMessage(err));
+      if (shiftClosed(err)) setShiftLoad((count) => count + 1);
+      // Hãng gọi từng kiện nên lỗi giữa chừng có thể đã đổi được: đọc lại cho đúng.
+      if (action === 'shift') setShipment(await shipping.get(id).catch(() => shipment));
     } finally {
       setBusy(null);
     }
@@ -90,13 +99,20 @@ export function ShipmentScreen({ id }: { id: string }): React.JSX.Element {
   const actions = role === undefined ? [] : shipmentActions(shipment, role);
   const clock = shipment.status === 'out_for_delivery' || shipment.status === 'awaiting_pickup' ? deliveryCountdown(shipment.dueAt, now, true) : null;
   const problems = bookingProblems(shipment);
+  const open = (next: Dialog) => { setError(''); setDialog(next); };
+  const close = () => { setError(''); setDialog(null); };
   const address = shipment.toLocation
     ? compactAddress(shipment.toLocation.street, shipment.toLocation.wardName, shipment.toLocation.provinceName)
     : shipment.recipientAddress;
 
   return (
     <ScrollView contentContainerClassName="gap-4 p-4 pb-10" keyboardShouldPersistTaps="handled">
-      {error ? <Alert tone="danger">{error}</Alert> : null}
+      {error && !dialog ? <Alert tone="danger">{error}</Alert> : null}
+      {pickupMissed(shipment, now) ? (
+        <Alert tone="danger" title="Quá ca lấy">
+          {actions.includes('shift') ? 'Hãng chưa tới lấy. Bấm «Cập nhật từ hãng» để kiểm tra, rồi đổi ca.' : 'Hãng chưa tới lấy.'}
+        </Alert>
+      ) : null}
       {notice ? <Alert tone="success">{notice}</Alert> : null}
       {problems.map((line) => <Alert key={line} tone="warning">{line}</Alert>)}
 
@@ -111,7 +127,7 @@ export function ShipmentScreen({ id }: { id: string }): React.JSX.Element {
         <Field label="Giao tới" value={address ?? ''} />
         <Field label="Người nhận" value={shipment.toLocation?.phone ?? ''} />
         <Field label="Tài xế" value={[shipment.shipperName, shipment.shipperPhone].filter(Boolean).join(' · ')} />
-        <Field label="Hẹn hãng lấy" value={when(shipment.pickupAt ?? null)} />
+        <Field label={shipment.pickupShift ? 'Ca hãng lấy' : 'Hẹn hãng lấy'} value={shipment.pickupShift ? shiftLabel(shipment.pickupShift) : when(shipment.pickupAt ?? null)} />
         <Field label="Lần giao" value={shipment.attemptCount ? `${shipment.attemptCount}/${shipment.maxAttempts}` : ''} />
         {shipment.carrierIncidentLabel ? <Alert tone="danger">{shipment.carrierIncidentLabel}</Alert> : null}
       </Card>
@@ -120,19 +136,22 @@ export function ShipmentScreen({ id }: { id: string }): React.JSX.Element {
         <Card className="gap-2 p-4">
           <Text className="text-base font-semibold">Kiện</Text>
           {shipment.carrierParcels?.map((parcel) => (
-            <View key={parcel.parcelNo} className="flex-row items-center justify-between gap-3 border-t border-line pt-2">
-              <Text className="text-ink-muted">Kiện {parcel.parcelNo}</Text>
-              <Text className="min-w-0 flex-1 text-right font-mono">{parcel.carrierOrderCode ?? 'Chưa có mã hãng'}</Text>
-              {parcel.carrierStatusLabel ? <Badge>{parcel.carrierStatusLabel}</Badge> : null}
+            <View key={parcel.parcelNo} className="gap-0.5 border-t border-line pt-2">
+              <View className="flex-row items-center justify-between gap-3">
+                <Text className="text-ink-muted">Kiện {parcel.parcelNo}</Text>
+                <Text className="min-w-0 flex-1 text-right font-mono">{parcel.carrierOrderCode ?? 'Chưa có mã hãng'}</Text>
+                {parcel.carrierStatusLabel ? <Badge>{parcel.carrierStatusLabel}</Badge> : null}
+              </View>
+              {parcel.handedOverAt ? <Text className="text-sm text-ink-muted">Đã bàn giao {when(parcel.handedOverAt)}</Text> : null}
             </View>
           ))}
         </Card>
       ) : null}
 
       <View className="gap-3">
-        {actions.includes('deliver') ? <Button onPress={() => setDialog('deliver')}>Giao thành công</Button> : null}
-        {actions.includes('fail') ? <Button variant="secondary" onPress={() => setDialog('fail')}>Giao thất bại</Button> : null}
-        {actions.includes('retry') ? <Button onPress={() => setDialog('retry')}>Giao lại</Button> : null}
+        {actions.includes('deliver') ? <Button onPress={() => open('deliver')}>Giao thành công</Button> : null}
+        {actions.includes('fail') ? <Button variant="secondary" onPress={() => open('fail')}>Giao thất bại</Button> : null}
+        {actions.includes('retry') ? <Button onPress={() => open('retry')}>Giao lại</Button> : null}
         {actions.includes('receiveReturn') ? (
           <Button
             loading={busy === 'receiveReturn'}
@@ -141,7 +160,8 @@ export function ShipmentScreen({ id }: { id: string }): React.JSX.Element {
             Nhận hàng hoàn
           </Button>
         ) : null}
-        {actions.includes('pickup') ? <Button variant="secondary" onPress={() => setDialog('pickup')}>Hẹn hãng đến lấy</Button> : null}
+        {actions.includes('pickup') ? <Button variant="secondary" onPress={() => open('pickup')}>Hẹn hãng đến lấy</Button> : null}
+        {actions.includes('shift') ? <Button variant="secondary" onPress={() => open('shift')}>Đổi ca lấy hàng</Button> : null}
         {actions.includes('sync') ? (
           <Button variant="secondary" loading={busy === 'sync'} onPress={() => void run('sync', () => shipping.sync(shipment.id), 'Đã cập nhật trạng thái từ hãng.')}>
             Cập nhật từ hãng
@@ -176,32 +196,43 @@ export function ShipmentScreen({ id }: { id: string }): React.JSX.Element {
       ) : null}
 
       {dialog === 'deliver' ? (
-        <DeliverSheet busy={busy === 'deliver'} onClose={() => setDialog(null)} onSubmit={(note, photos) => void run('deliver', () => shipping.deliver(shipment, note, photos), 'Đã ghi giao thành công.')} />
+        <DeliverSheet error={error} busy={busy === 'deliver'} onClose={close} onSubmit={(note, photos) => void run('deliver', () => shipping.deliver(shipment, note, photos), 'Đã ghi giao thành công.')} />
       ) : null}
       {dialog === 'fail' ? (
-        <FailSheet busy={busy === 'fail'} onClose={() => setDialog(null)} onSubmit={(reason, note, photos) => void run('fail', () => shipping.fail(shipment, reason, note, photos), 'Đã ghi giao thất bại.')} />
+        <FailSheet error={error} busy={busy === 'fail'} onClose={close} onSubmit={(reason, note, photos) => void run('fail', () => shipping.fail(shipment, reason, note, photos), 'Đã ghi giao thất bại.')} />
       ) : null}
       {dialog === 'retry' ? (
         <RetrySheet
+          error={error}
           busy={busy === 'retry'}
           needsReason={retryNeedsReason(shipment, now)}
           notBefore={when(shipment.nextAttemptNotBefore ?? null)}
-          onClose={() => setDialog(null)}
+          onClose={close}
           onSubmit={(reason) => void run('retry', () => shipping.retry(shipment, reason), 'Đã chuyển sang giao lại.')}
         />
       ) : null}
       {dialog === 'pickup' ? (
-        <PickupSheet busy={busy === 'pickup'} onClose={() => setDialog(null)} onSubmit={(at) => void run('pickup', () => shipping.schedulePickup(shipment.id, at), 'Đã hẹn hãng đến lấy.')} />
+        <PickupSheet error={error} busy={busy === 'pickup'} onClose={close} onSubmit={(at) => void run('pickup', () => shipping.schedulePickup(shipment.id, at), 'Đã hẹn hãng đến lấy.')} />
+      ) : null}
+      {dialog === 'shift' ? (
+        <ShiftSheet
+          key={shiftLoad}
+          error={error}
+          busy={busy === 'shift'}
+          shipment={shipment}
+          onClose={close}
+          onSubmit={(shift) => void run('shift', () => shipping.changePickupShift(shipment.id, shift.id), `Đã đổi sang ca ${shiftLabel(shift)}.`)}
+        />
       ) : null}
     </ScrollView>
   );
 }
 
-function DeliverSheet({ busy, onClose, onSubmit }: { busy: boolean; onClose: () => void; onSubmit: (note: string, photos: string[]) => void }) {
+function DeliverSheet({ error, busy, onClose, onSubmit }: { error: string; busy: boolean; onClose: () => void; onSubmit: (note: string, photos: string[]) => void }) {
   const [note, setNote] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
   return (
-    <Sheet title="Giao thành công" onClose={onClose}>
+    <Sheet title="Giao thành công" error={error} onClose={onClose}>
       <PhotoCapture label="Ảnh giao hàng (không bắt buộc)" photos={photos} onChange={setPhotos} disabled={busy} />
       <Input label="Ghi chú" value={note} onChangeText={setNote} maxLength={300} editable={!busy} />
       <Button loading={busy} onPress={() => onSubmit(note, photos)}>Xác nhận đã giao</Button>
@@ -209,7 +240,7 @@ function DeliverSheet({ busy, onClose, onSubmit }: { busy: boolean; onClose: () 
   );
 }
 
-function FailSheet({ busy, onClose, onSubmit }: { busy: boolean; onClose: () => void; onSubmit: (reason: string, note: string, photos: string[]) => void }) {
+function FailSheet({ error, busy, onClose, onSubmit }: { error: string; busy: boolean; onClose: () => void; onSubmit: (reason: string, note: string, photos: string[]) => void }) {
   const { hex } = useTheme();
   const [reasons, setReasons] = useState<{ code: string; label: string }[]>([]);
   const [reason, setReason] = useState('');
@@ -222,7 +253,7 @@ function FailSheet({ busy, onClose, onSubmit }: { busy: boolean; onClose: () => 
   // BE bắt ghi chú khi chọn «Lý do khác» (SHP_NOTE_REQUIRED).
   const noteMissing = reason === 'other' && !note.trim();
   return (
-    <Sheet title="Giao thất bại" onClose={onClose}>
+    <Sheet title="Giao thất bại" error={error} onClose={onClose}>
       {loadError ? <Alert tone="danger">{loadError}</Alert> : null}
       <View accessibilityRole="radiogroup" className="gap-1">
         {reasons.map((item) => {
@@ -248,13 +279,13 @@ function FailSheet({ busy, onClose, onSubmit }: { busy: boolean; onClose: () => 
   );
 }
 
-function RetrySheet({ busy, needsReason, notBefore, onClose, onSubmit }: {
-  busy: boolean; needsReason: boolean; notBefore: string; onClose: () => void; onSubmit: (reason: string) => void;
+function RetrySheet({ error, busy, needsReason, notBefore, onClose, onSubmit }: {
+  error: string; busy: boolean; needsReason: boolean; notBefore: string; onClose: () => void; onSubmit: (reason: string) => void;
 }) {
   const [reason, setReason] = useState('');
   const short = needsReason && reason.trim().length < 3;
   return (
-    <Sheet title="Giao lại" onClose={onClose}>
+    <Sheet title="Giao lại" error={error} onClose={onClose}>
       {needsReason ? <Alert tone="warning">Chưa tới giờ giao lại ({notBefore}). Muốn giao sớm thì ghi lý do.</Alert> : null}
       {needsReason ? <Input label="Lý do giao sớm" value={reason} onChangeText={setReason} maxLength={300} editable={!busy} /> : null}
       <Button loading={busy} disabled={short} onPress={() => onSubmit(reason)}>Giao lại</Button>
@@ -262,13 +293,32 @@ function RetrySheet({ busy, needsReason, notBefore, onClose, onSubmit }: {
   );
 }
 
+/** AOFP-771 — đổi sang ca khác của hãng: hãng được báo ngay, mã vận đơn giữ nguyên. */
+function ShiftSheet({ error, busy, shipment, onClose, onSubmit }: {
+  error: string; busy: boolean; shipment: Shipment; onClose: () => void; onSubmit: (shift: PickupShift) => void;
+}) {
+  const [shift, setShift] = useState<PickupShift | null>(null);
+  const current = shipment.pickupShift;
+  // Mã ca của hãng đổi theo ngày nên so bằng giờ bắt đầu.
+  const same = shift !== null && Date.parse(shift.from) === Date.parse(current?.from ?? '');
+  return (
+    <Sheet title="Đổi ca lấy hàng" error={error} onClose={onClose}>
+      <Text className="text-ink-muted">
+        {current ? `Đang hẹn ca ${shiftLabel(current)}. ` : ''}Hãng được báo ngay, mã vận đơn giữ nguyên.
+      </Text>
+      <PickupShiftField carrierCode={shipment.carrierCode ?? ''} value={shift} onChange={setShift} />
+      <Button loading={busy} disabled={!shift || same} onPress={() => shift && onSubmit(shift)}>{same ? 'Đang hẹn ca này' : 'Đổi ca'}</Button>
+    </Sheet>
+  );
+}
+
 /** Hẹn hãng đến kho lấy kiện: chọn nhanh mốc giờ, không cần bộ chọn ngày giờ. */
-function PickupSheet({ busy, onClose, onSubmit }: { busy: boolean; onClose: () => void; onSubmit: (iso: string) => void }) {
+function PickupSheet({ error, busy, onClose, onSubmit }: { error: string; busy: boolean; onClose: () => void; onSubmit: (iso: string) => void }) {
   const [choice, setChoice] = useState<number | null>(null);
   // Chốt mốc lúc mở tấm, để danh sách không đổi giữa chừng.
   const [slots] = useState(() => pickupSlots(new Date()));
   return (
-    <Sheet title="Hẹn hãng đến lấy" onClose={onClose}>
+    <Sheet title="Hẹn hãng đến lấy" error={error} onClose={onClose}>
       <View className="flex-row flex-wrap gap-2">
         {slots.map((slot, index) => (
           <Pressable

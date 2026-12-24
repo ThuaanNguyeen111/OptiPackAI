@@ -6,12 +6,13 @@ const allCodes = ['ready_to_pick', 'picking', 'money_collect_picking', 'picked',
 )
 
 describe('simulationOptions', () => {
-  it('chỉ còn 4 trạng thái ứng với tab, theo đúng thứ tự', () => {
+  it('các trạng thái ứng với tab, thêm thất lạc, theo đúng thứ tự', () => {
     expect(simulationOptions(allCodes, '', true).map((row) => row.label)).toEqual([
       'Đang giao',
       'Đã giao',
       'Giao thất bại',
       'Đang hoàn về',
+      'Thất lạc',
     ])
   })
 

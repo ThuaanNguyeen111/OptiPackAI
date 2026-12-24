@@ -3,7 +3,7 @@ import { Body, Controller, Get, HttpStatus, Param, Post, Query, UseGuards } from
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ReturnsService } from './returns.service';
 import { ReturnRequestDocument } from './schemas/return-request.schema';
-import { InspectionResult, RETURN_REASON_LABELS, ReturnReason, ReturnStatus } from './enums/return.enums';
+import { InspectionResult, isShopFaultReason, RETURN_REASON_LABELS, ReturnReason, ReturnStatus } from './enums/return.enums';
 import { InspectReturnDto, ReturnActionDto } from './dto/return.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -32,6 +32,7 @@ function toReturnResponse(d: ReturnRequestDocument, codes?: ReadonlyMap<string, 
     status: d.status,
     items: d.items.map((i, index) => ({
       sellerSku: i.seller_sku, quantity: i.quantity, reasonCode: i.reason_code, reasonLabel: RETURN_REASON_LABELS[i.reason_code],
+      shopFault: isShopFaultReason(i.reason_code), // lỗi của shop: hoàn đủ dù kho kiểm hàng hỏng
       // 23/12/2026 — tên, phân loại, đơn giá, tiền hoàn của món (theo đơn gốc của khách).
       name: refund?.lines[index]?.name ?? null, variation: refund?.lines[index]?.variation ?? null,
       unitPrice: refund?.lines[index]?.unitPrice ?? null, refundAmount: refund?.lines[index]?.amount ?? null,

@@ -213,6 +213,12 @@ export class AurelleAdapter implements MarketplaceAdapter {
       confirmDeadline?: Date;
       /** 27/11/2026 — chỉ `backordered`: SKU tạm hết (gửi dạng chuỗi JSON). */
       missingItems?: { sku: string; missing_quantity: number }[];
+      /** `delivered` mà khách chỉ nhận một phần (kèm `items`): số tiền khách đã trả. */
+      collectedAmount?: number;
+      /** `parcel_lost` / `parcel_lost_resolved`: phần hàng hãng làm mất. */
+      lostParcel?: { id: string; items?: { sku: string; quantity: number }[]; in_stock?: boolean; decision?: 'resend' | 'decline' };
+      /** Chỉ `shipped`: đi chung kiện với các đơn khác của cùng người nhận. */
+      sharedDelivery?: { orders: { number: string; shop: string }[]; collect_amount: number | null };
     },
   ): Promise<void> {
     const params: Record<string, string | number> = {
@@ -231,6 +237,9 @@ export class AurelleAdapter implements MarketplaceAdapter {
     if (input.items?.length) params.items = JSON.stringify(input.items);
     if (input.confirmDeadline) params.confirm_deadline = input.confirmDeadline.toISOString();
     if (input.missingItems?.length) params.missing_items = JSON.stringify(input.missingItems);
+    if (input.collectedAmount !== undefined) params.collected_amount = input.collectedAmount;
+    if (input.lostParcel) params.lost_parcel = JSON.stringify(input.lostParcel);
+    if (input.sharedDelivery) params.shared_delivery = JSON.stringify(input.sharedDelivery);
 
     const data = await this.client.callSignedApiPost<AurelleEnvelope<{ order_id: number; status: string }>>(
       '/order/status/update',
@@ -290,6 +299,7 @@ export class AurelleAdapter implements MarketplaceAdapter {
       eventTime: Date;
       rmaCode?: string | null;
       decisionNote?: string | null;
+      refundItems?: { sellerSku: string; quantity: number }[] | null;
       idempotencyKey: string;
     },
   ): Promise<void> {
@@ -302,6 +312,9 @@ export class AurelleAdapter implements MarketplaceAdapter {
     };
     if (input.rmaCode) params.rma_code = input.rmaCode;
     if (input.decisionNote) params.decision_note = input.decisionNote;
+    if (input.refundItems?.length) {
+      params.refund_items = JSON.stringify(input.refundItems.map((i) => ({ seller_sku: i.sellerSku, quantity: i.quantity })));
+    }
     const data = await this.client.callSignedApiPost<AurelleEnvelope<{ return_id: string }>>(
       '/reverse/order/update',
       params,

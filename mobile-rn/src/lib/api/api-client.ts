@@ -10,6 +10,8 @@ type RequestOptions = {
   body?: unknown;
   /** Route công khai (đăng nhập…): không gắn token, không refresh khi 401. */
   isPublic?: boolean;
+  /** Việc máy chủ phải gọi hãng từng kiện thì chờ lâu hơn. */
+  timeoutMs?: number;
 };
 
 const TIMEOUT_MS = 20_000;
@@ -94,7 +96,7 @@ export class ApiClient {
       method,
       headers,
       body: opts.body === undefined ? undefined : form ? (opts.body as FormData) : JSON.stringify(opts.body),
-    }, form ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS);
+    }, form ? UPLOAD_TIMEOUT_MS : opts.timeoutMs);
   }
 
   private async fetchWithTimeout(url: string, init: RequestInit, timeoutMs = TIMEOUT_MS): Promise<Response> {
