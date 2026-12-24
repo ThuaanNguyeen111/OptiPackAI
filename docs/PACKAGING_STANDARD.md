@@ -366,11 +366,12 @@ số gối = làm tròn lên( max(0 ; 0,9 − lấp đầy hàng) × thể tích
 
 ## 8. Đơn gộp nhiều đơn
 
-### 8.1. AURELLE — đóng chung kiện
+### 8.1. AURELLE, Chợ Phiên — đóng chung kiện khi cùng người nhận
 
-- Các đơn AURELLE trong cùng nhóm gộp (cùng `consolidation_key`, tức cùng người nhận) được **giải chung một bài đóng gói**: engine gom toàn bộ hàng rồi áp mục 4–6.
+- Các đơn website trong cùng nhóm gộp chỉ được chung kiện khi **cùng tên và cùng SĐT người nhận** (so sau khi bỏ dấu, hoa thường). Cùng SĐT, địa chỉ nhưng khác tên thì mỗi người một kiện, một vận đơn hãng. Thiếu tên hoặc SĐT, hay bị sàn che, thì coi là không chắc cùng người và tách riêng (AOFP-789).
+- Các đơn cùng người nhận được **giải chung một bài đóng gói**: engine gom toàn bộ hàng rồi áp mục 4–6.
 - Một kiện có thể chứa hàng của nhiều đơn → kiện mang `order_ids[]` (đơn chủ `order_id` = đơn sớm nhất có hàng trong kiện), mỗi món ghi `order_id` của đơn sở hữu, và mã món có tiền tố mã đơn sàn: `AUR-A/TEE#1` (2 đơn cùng SKU không trùng mã khi quét/chuyển món/tháo kiện). Các kiện cùng bài gộp có chung `share_group`; chuyển món được giữa các kiện cùng `share_group`.
-- **Một vận đơn GHN cho một kiện** (hệ thống vốn đã tạo mỗi kiện một đơn GHN qua `shipment.carrier_parcels`, nên không cần `service_type_id = 5`). Kiện vận đơn mang `order_ids[]`; mã vận đơn và trạng thái giao của kiện ghi ngược về **mọi đơn** trong kiện (outbox writeback). Thu hộ (COD) hiện luôn = 0 (thanh toán trước), nên chưa phải cộng COD.
+- **Một vận đơn GHN cho một kiện** (hệ thống vốn đã tạo mỗi kiện một đơn GHN qua `shipment.carrier_parcels`, nên không cần `service_type_id = 5`). Kiện vận đơn mang `order_ids[]`; mã vận đơn và trạng thái giao của kiện ghi ngược về **mọi đơn** trong kiện (outbox writeback). Tiền thu hộ (COD) của kiện gồm phần của mọi đơn trong kiện (AOFP-785).
 - Trong kiện: mỗi món vẫn có túi zip riêng (định danh SKU); **mỗi đơn một phiếu đơn hàng** (tên sàn + mã đơn + mã vạch + danh sách món) đặt **trên cùng** trong kiện chứa hàng của đơn đó. AOFP-474: áp dụng **mọi kiện** (kể cả kiện 1 đơn) — in phiếu là bước cuối trước khi gập nắp, chưa in thì hệ thống không cho niêm phong.
 - Đơn Hỏa tốc 3h, đơn đổi hàng `EXC-`, đơn bị che thông tin — vốn không sinh khóa gộp → không bao giờ đóng chung.
 

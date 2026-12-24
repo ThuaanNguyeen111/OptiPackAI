@@ -281,6 +281,14 @@ export const GROUP_STATUSES_NEEDING_ACTIVE_ORDERS: GroupFulfillmentStatus[] = [
   GroupFulfillmentStatus.PACKED,
 ];
 
+/** Hàng của nhóm đã rời kho. */
+const LEFT_WAREHOUSE_GROUP_STATUSES: GroupFulfillmentStatus[] = [
+  GroupFulfillmentStatus.SHIPPED,
+  GroupFulfillmentStatus.DELIVERED,
+  GroupFulfillmentStatus.RETURNING,
+  GroupFulfillmentStatus.RETURNED,
+];
+
 @Injectable()
 export class OrderGroupsService {
   private readonly logger = new Logger(OrderGroupsService.name);
@@ -400,6 +408,16 @@ export class OrderGroupsService {
         });
         if (actualCount !== existing.order_count) {
           const grew = actualCount > existing.order_count;
+          // 23/12/2026 (AOFP-787) — kho đang lấy hàng cho nhóm này: đơn vào sau cũng phải báo website
+          // "đang chuẩn bị hàng" để khóa nút hủy của khách. Xếp TRƯỚC khi lưu số đơn: lỗi thì lượt đồng bộ sau làm lại.
+          if (grew && existing.last_picked_at && isStorefrontPlatform(order.platform)) {
+            await enqueueStatusPush(this.statusOutboxModel, {
+              orderGroupId: existing._id,
+              orderId: order._id,
+              status: 'processing',
+              discriminator: 'first_pick',
+            });
+          }
           existing.order_count = actualCount;
           await existing.save();
           // K5 — có đơn gộp đến muộn -> nhu cầu hàng tăng -> giữ chỗ lại.
@@ -611,7 +629,8 @@ export class OrderGroupsService {
       order_id: string;
       platform_order_id: string;
       recipient_name: string | null;
-      /** Khóa gộp của đơn: đơn AURELLE cùng khóa được đóng chung kiện. */
+      recipient_phone: string | null;
+      /** Khóa gộp của đơn: đơn website cùng khóa và cùng người nhận được đóng chung kiện. */
       consolidation_key: string | null;
       items: PackableItem[];
     }[]
@@ -632,7 +651,7 @@ export class OrderGroupsService {
         consolidated_group_id: group._id,
         status: { $nin: notPackableStatuses() },
       })
-      .select('_id platform_order_id items created_at recipient.full_name consolidation_key')
+      .select('_id platform_order_id items created_at recipient.full_name recipient.phone consolidation_key')
       .sort({ created_at: 1, _id: 1 })
       .lean();
 
@@ -640,7 +659,7 @@ export class OrderGroupsService {
       order_id: string;
       platform_order_id: string;
       recipient_name: string | null;
-      /** Khóa gộp của đơn: đơn AURELLE cùng khóa được đóng chung kiện. */
+      recipient_phone: string | null;
       consolidation_key: string | null;
       items: PackableItem[];
     }[] = [];
@@ -667,6 +686,7 @@ export class OrderGroupsService {
         order_id: order._id.toString(),
         platform_order_id: order.platform_order_id,
         recipient_name: (order.recipient as { full_name?: string } | undefined)?.full_name ?? null,
+        recipient_phone: (order.recipient as { phone?: string } | undefined)?.phone ?? null,
         consolidation_key: order.consolidation_key,
         items: await this.mapSkuQuantitiesToPackableItems(
           group.platform,
@@ -2345,6 +2365,12 @@ export class OrderGroupsService {
    * hàng của đơn đã hủy.
    */
   async handleOrderBecameUnfulfillable(groupId: string): Promise<void> {
+    // Hàng đã rời kho (đã giao hãng, đã giao khách, đang hoàn, mất trên đường): không còn kiện để tháo.
+    const left = await this.orderGroupModel.exists({
+      _id: groupId,
+      $or: [{ fulfillment_status: { $in: LEFT_WAREHOUSE_GROUP_STATUSES } }, { lost_in_transit: true }],
+    });
+    if (left) return;
     // Đã bắt đầu đóng (kế hoạch packing/packed): KHÔNG thay cả kế
     // hoạch — mỗi đơn có kiện riêng nên chỉ kiện của đơn bị hủy phải tháo.
     const sessionStarted = await this.markCanceledOrdersForUnpack(groupId);

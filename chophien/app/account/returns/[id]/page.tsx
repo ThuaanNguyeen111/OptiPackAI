@@ -64,6 +64,7 @@ export default function ReturnDetailPage({ params }: { params: Promise<{ id: str
 
           {data.status === 'rejected' && data.decisionNote && <p className="error" role="status">Lý do từ chối: {data.decisionNote}</p>}
           {data.expectedRefundAmount ? <RefundSummary amount={data.expectedRefundAmount} done={false} note={`Không gồm phí vận chuyển. ${data.status === 'received' ? 'Cửa hàng đã nhận hàng và đang kiểm tra, sau đó sẽ hoàn tiền cho bạn.' : 'Cửa hàng hoàn tiền sau khi nhận và kiểm tra hàng trả.'}`} /> : null}
+          {data.type === 'exchange' && ['requested', 'approved', 'received'].includes(data.status) && <p className="return-hint">Bạn chọn đổi sản phẩm mới. Cửa hàng giao lại sau khi nhận được hàng cũ, không thu thêm tiền.</p>}
           {data.status === 'requested' && <div className="return-form-actions">
             <button className="button light" disabled={canceling} onClick={() => void cancel()} type="button">{canceling ? 'Đang hủy...' : 'Hủy yêu cầu'}</button>
           </div>}
@@ -71,7 +72,7 @@ export default function ReturnDetailPage({ params }: { params: Promise<{ id: str
           {/* 22/10/2026 — số tiền hoàn khi yêu cầu hoàn tất (đổi hàng không hoàn tiền) */}
           {data.status === 'closed' && data.type !== 'exchange' && (data.refundAmount
             ? <RefundSummary amount={data.refundAmount} done note={`Tiền được hoàn theo phương thức thanh toán ban đầu${data.refundedAt ? `, ngày ${new Date(data.refundedAt).toLocaleDateString('vi-VN')}` : ''}. Không gồm phí vận chuyển.`} />
-            : <div className="order-seller-notice" role="status"><strong>Yêu cầu đã hoàn tất</strong></div>)}
+            : <div className="order-seller-notice" role="status"><strong>Yêu cầu đã hoàn tất, không hoàn tiền</strong>{data.items.some((item) => item.refundedQuantity === 0) && <p>Sản phẩm cửa hàng nhận về bị hỏng nên không được hoàn tiền.</p>}</div>)}
           {data.type === 'exchange' && data.status === 'closed' && !data.exchangeShipment && <p className="return-hint">Cửa hàng đã nhận và kiểm hàng của bạn. Hàng đổi đang được chuẩn bị để gửi đi.</p>}
 
           {data.exchangeShipment && <section className="order-timeline-panel" aria-labelledby="exchange-shipment-title">
@@ -89,6 +90,7 @@ export default function ReturnDetailPage({ params }: { params: Promise<{ id: str
                 <div className="order-detail-item-copy">
                   <h3>{item.name ?? item.sku}</h3>
                   <p>{[item.variant ? `${item.variant} × ${String(item.quantity)}` : '', item.name ? item.sku : '', `Lý do: ${item.reasonLabel}`].filter(Boolean).join(' · ')}</p>
+                  {item.refundedQuantity === 0 && <p>Không hoàn tiền: hàng nhận về bị hỏng.</p>}
                 </div>
                 <strong className="order-detail-item-price">{typeof item.amount === 'number' ? `${item.amount.toLocaleString('en-US')}₫` : `× ${String(item.quantity)}`}</strong>
               </div>)}

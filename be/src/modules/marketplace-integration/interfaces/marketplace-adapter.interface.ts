@@ -151,6 +151,12 @@ export interface MarketplaceAdapter {
       confirmDeadline?: Date;
       /** 27/11/2026 — chỉ `backordered`: SKU đang tạm hết và số thiếu. */
       missingItems?: { sku: string; missing_quantity: number }[];
+      /** `delivered` mà khách chỉ nhận một phần (kèm `items`): số tiền khách đã trả. */
+      collectedAmount?: number;
+      /** `parcel_lost` / `parcel_lost_resolved`: phần hàng hãng làm mất. */
+      lostParcel?: { id: string; items?: { sku: string; quantity: number }[]; in_stock?: boolean; decision?: 'resend' | 'decline' };
+      /** Chỉ `shipped`: đơn đi chung kiện với các đơn khác của cùng người nhận; tiền thu một lần cho cả kiện (null = không thu / chưa rõ / hàng nằm ở nhiều kiện). */
+      sharedDelivery?: { orders: { number: string; shop: string }[]; collect_amount: number | null };
     },
   ): Promise<void>;
   updateSellableQuantity?(
@@ -173,6 +179,8 @@ export interface MarketplaceAdapter {
       eventTime: Date;
       rmaCode?: string | null;
       decisionNote?: string | null;
+      /** Chỉ gửi kèm `closed`: số lượng được hoàn tiền từng món; bỏ trống = hoàn theo số trả. */
+      refundItems?: { sellerSku: string; quantity: number }[] | null;
       idempotencyKey: string;
     },
   ): Promise<void>;

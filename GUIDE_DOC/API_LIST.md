@@ -799,7 +799,7 @@ Không dùng JWT nhân viên. "Khách" = token khách hàng (`type: customer`) l
 | POST | `/storefront/orders/checkout` | Khách | Đặt đơn (giữ tồn, cấp `public_order_id`, báo webhook cho OptiPack) |
 | GET | `/storefront/orders` | Khách | 50 đơn gần nhất của khách |
 | GET | `/storefront/orders/:id` | Khách | Chi tiết đơn; không phải của mình / id sai định dạng → 404 `SF_ORDER_NOT_FOUND`. 🔄 20/10: thêm `trackingCode`, `tripCode`, `events[]` (hành trình đơn). 🔄 21/10: thêm `carrier` (tên hãng, VD "Giao Hàng Nhanh"; `null` khi tự giao/chưa biết); `trackingCode` là mã GHN của đúng kiện chứa đơn |
-| POST | `/storefront/orders/:id/cancel` | Khách | 🆕 20/10 — hủy đơn khi `pending` + chưa đóng gói; trả lại tồn đã giữ, báo OptiPack qua webhook. Đã xử lý → 409 `SF_ORDER_NOT_CANCELLABLE` |
+| POST | `/storefront/orders/:id/cancel` | Khách | 🆕 20/10 — hủy đơn khi `pending` + 🔄 23/12 kho chưa lấy hàng (mục 52); trả lại tồn đã giữ, báo OptiPack qua webhook. Đã xử lý → 409 `SF_ORDER_NOT_CANCELLABLE` |
 | POST | `/storefront/orders/:id/returns` | Khách | 🆕 20/10 — gửi yêu cầu trả hàng (`return_refund`/`refund_only`); chỉ khi đã giao, ≤ 15 ngày, không vượt số lượng; mã `SF_RETURN_*`. 🆕 21/10: thêm `type: "exchange"` + `exchange_items: [{ sku, quantity }]` (cùng sản phẩm, tổng = số trả, còn hàng) → sai 400 `SF_EXCHANGE_INVALID` / `SF_OUT_OF_STOCK`; response thêm `exchangeItems` |
 | ~~GET~~ | ~~`/storefront/orders/:id/exchange-options`~~ | Khách | 🔄 19/12/2026: **đã gỡ** cùng việc bỏ đổi hàng trên website |
 | 🆕 POST | `/storefront/returns/:id/cancel` | Khách | 21/10 — khách tự hủy yêu cầu khi còn `requested`; đã xử lý → 409 `SF_RETURN_NOT_CANCELLABLE`; báo OptiPack webhook `return_canceled` |
@@ -1429,3 +1429,57 @@ Admin thêm tối đa **10 quy tắc** gộp đơn bên cạnh khoá gom cơ b�
 | 🔄 POST | `/rest/order/status/update` (mock AURELLE :4000) | Ứng dụng đối tác (HMAC) | `status` nhận thêm `processing`, `in_transit`, `out_for_delivery`. `processing` không đổi `fulfillment_status`; 2 chặng sau → `shipped`. Ghi `storefront_orders.tracking_stage` |
 
 - **OptiPack gửi:** `processing` ở lần quét lấy hàng đầu tiên của nhóm đơn (1 lần/nhóm); vận đơn `awaiting_pickup → shipped`, `in_transit → in_transit`, `out_for_delivery → out_for_delivery` (trước 23/10 cả 3 đều là `shipped`). Hàng đổi vẫn chỉ nhận `shipped`.
+
+## 50. 🔄 23/12/2026 — COD chia theo kiện, khai giá trị hàng (đổi hành vi, không đổi route)
+
+- `carrierParcels[].codAmountVnd`: đơn nhiều kiện chia theo giá trị hàng từng kiện (trước đây thu cả đơn ở kiện đầu). `codAmountVnd` của vận đơn vẫn là tổng.
+- Báo giá và cước hãng nay gồm phí khai giá trị hàng: GHN 0,5% khi kiện từ 1 triệu trở lên.
+- Vận đơn đã tạo trước đó giữ nguyên số tiền đang thu.
+
+## 51. 🔄 23/12/2026 — Hàng trả: khách chọn đổi hoặc hoàn tiền, hoàn theo kết quả kiểm
+
+| Lý do khách chọn | Khách được chọn | Hàng về bị hỏng |
+| --- | --- | --- |
+| Hàng lỗi, giao sai, không đúng mô tả (lỗi của shop) | Đổi sản phẩm mới hoặc hoàn tiền | Vẫn hoàn đủ |
+| Không vừa size, đổi ý, khác | Hoàn tiền | Món hỏng không hoàn |
+
+- `POST /storefront/orders/:id/returns` nhận lại `type: exchange` (đổi lấy đúng sản phẩm đã mua, không gửi `exchange_items`). Lỗi: 400 `SF_EXCHANGE_INVALID` (lý do không do shop), 400 `SF_OUT_OF_STOCK` (không đủ hàng để đổi).
+- `GET /returns`: `items[].shopFault`; `refundAmount` tính theo kết quả kiểm; `refundState = none` khi mọi món đều hỏng.
+- Website: `items[].refundedQuantity` (null = chưa kiểm hoặc hoàn đủ, 0 = không hoàn).
+- Open API `/reverse/order/update`: khi `closed` có thêm `refund_items` (JSON `[{ seller_sku, quantity }]`), bỏ trống thì hoàn đủ như cũ. Phải chạy lại mock server bản mới.
+- Phiếu đã đóng trước đó giữ nguyên số tiền.
+
+## 52. 🔄 23/12/2026 — Khách không tự hủy được khi kho đã lấy hàng
+
+Áp dụng AURELLE và Chợ Phiên. Mốc khóa là món đầu tiên được lấy khỏi kệ (`tracking_stage = processing`), đơn gộp thì khóa mọi đơn trong nhóm, kể cả đơn vào nhóm sau.
+
+- `POST /storefront/orders/:id/cancel`: đã lấy hàng → 409 `SF_ORDER_NOT_CANCELLABLE` kèm câu "Kho đã lấy hàng…".
+- Vẫn hủy được sau khi lấy hàng nếu shop đang hỏi khách về giao thiếu (`shortShipConfirmation.status = pending`) hoặc hàng tạm hết (`backorder`).
+- `GET /storefront/orders` và `/:id` thêm `canCancel`, `cancelLockedByPicking`.
+- Người bán vẫn hủy được tới khi giao cho hãng (`seller-cancel` không đổi). Đơn Lazada, Tiki không chặn được.
+- OptiPack báo website mỗi 15 giây, nên khách hủy trong khoảng đó vẫn thành công và kho trả hàng về kệ như trước.
+
+## 53. 🆕 23/12/2026 — Hãng làm mất kiện: Điều phối xác nhận, hỏi khách, gửi lại (AOFP-788)
+
+Luồng: hãng báo `lost` / `damage` / `scrap` → báo Điều phối → Điều phối xác nhận mất → báo Chủ cửa hàng, website hỏi khách → khách chọn gửi lại hoặc không nhận nữa.
+
+| Method | Path | Vai trò | Ghi chú |
+| --- | --- | --- | --- |
+| POST | `/shipments/:id/parcels/:parcelNo/confirm-lost` | Điều phối, Admin | Body `{ note }` (5–500 ký tự). 409 `SHP_LOST_NOT_ALLOWED` khi hãng chưa báo mất hoặc đã xác nhận |
+| POST | `/shipments/lost/:lossId/answer` | Điều phối, Admin | Ghi thay khách: `{ decision }`, giá trị `resend` hoặc `decline`. 409 `SHP_LOST_ALREADY_ANSWERED` khi đã có câu trả lời |
+| POST | `/storefront/orders/:id/lost-parcels/:lossId` | Khách | `{ decision }` như trên. 409 `SF_LOST_NOT_WAITING` khi đã trả lời |
+
+- `carrierParcels[]` thêm `canConfirmLost`, `lostConfirmedAt`, `lostNote`, `losses[{ id, orderId, items, amountVnd, inStock, state, byCustomer, resendOrderCode, resendGroupId }]`; `state` = `waiting | resending | declined`.
+- Trạng thái vận đơn mới `lost` (mọi kiện đều mất). Vận đơn còn kiện khác thì theo trạng thái các kiện còn lại.
+- Gửi lại: tạo đơn `RES-<mã vận đơn>-<số kiện>` (kiện chung nhiều đơn thì đơn sau thêm `-2`, `-3`) chỉ gồm món bị mất, vào nhóm mới, lấy hàng và đóng gói như đơn thường; COD bằng phần tiền của kiện mất, khách không trả thêm phí. Kho lấy thiếu mà chọn «Giao phần có sẵn» thì trừ tiền món thiếu.
+- Không nhận nữa: phần đó không tính tiền; mất hết hàng thì đơn đóng lại.
+- Đơn website thêm `lostParcels[]`, `partialDeliveryReason`. Open API: trạng thái `parcel_lost`, `parcel_lost_resolved`, `lost_canceled`. Phải chạy lại mock server bản mới.
+- Khách không trả lời thì không có gì tự chạy, Điều phối gọi hỏi rồi ghi thay. Đơn Lazada, Tiki chỉ có cách ghi thay này.
+
+## 54. 🆕 24/12/2026 — Chỉ chung kiện khi cùng người nhận, báo khách đơn đi chung (AOFP-789)
+
+- Kế hoạch đóng gói: đơn website trong một nhóm chỉ chung kiện khi cùng tên và cùng SĐT. Response kế hoạch không đổi hình dạng; nhóm nhiều người nhận sẽ có nhiều kiện hơn trước.
+- `GET /storefront/orders/:id` thêm `sharedDelivery: { orders: [{ number, shop }], collectAmount } | null`: các đơn khác đi cùng kiện và số tiền shipper thu một lần (null khi không thu, kiện chưa đặt được ở hãng, hoặc hàng của các đơn nằm ở nhiều kiện).
+- `POST /rest/order/status/update` (Open API website) nhận thêm `shared_delivery` (JSON), chỉ đi kèm trạng thái `shipped`.
+- Trang Giao hàng: nhóm có người nhận khác SĐT hoặc địa chỉ thì web không gửi phần khác nhau trong `to_location`, máy chủ lấy theo từng đơn. Giao chung chuyến chỉ gửi `to_location` khi người dùng tự sửa địa chỉ.
+- Kế hoạch `ready` tính theo luật cũ không tự tính lại. Xem trước bằng `be/scripts/recompute-ready-plans.ts --mixed-recipients`, thêm `--apply` mới ghi. Kế hoạch đã duyệt hoặc đang đóng không được script tính lại.

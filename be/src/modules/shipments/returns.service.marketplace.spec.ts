@@ -128,6 +128,20 @@ describe('ReturnsService — trả hàng của khách trên sàn', () => {
       expect(returnModel.exists.mock.calls[0]).toEqual([{ platform: created.platform, external_ref: created.external_ref }]);
     });
 
+    it('nhóm đã huỷ vì mất hết hàng nhưng khách đã nhận đơn gửi lại → vẫn trả được, hạn tính từ lúc nhận', async () => {
+      orderGroupsService.findOrderGroupById.mockResolvedValue({ _id: groupId, fulfillment_status: GroupFulfillmentStatus.CANCELED, platform: 'aurelle', shop_id: 'S1', __v: 3, updated_at: new Date() });
+      const receivedAt = jest.fn().mockResolvedValue(null);
+      Object.assign(service, { lostParcels: { receivedAt } });
+      expect(await service.createFromMarketplace(MarketplacePlatform.AURELLE, 'S1', raw())).toMatchObject({ outcome: 'rejected' });
+
+      const day = (n: number): Date => new Date(Date.now() - n * 86_400_000);
+      receivedAt.mockResolvedValue(day(16));
+      expect(await service.createFromMarketplace(MarketplacePlatform.AURELLE, 'S1', raw())).toMatchObject({ outcome: 'rejected' });
+      receivedAt.mockResolvedValue(day(2));
+      expect(await service.createFromMarketplace(MarketplacePlatform.AURELLE, 'S1', raw())).toMatchObject({ outcome: 'created' });
+      expect(orderGroupsService.transitionFulfillmentStatus).not.toHaveBeenCalled();
+    });
+
     it('số lượng được trả tính theo ĐƠN gốc: món đã hủy không tính, vượt số đã mua → từ chối', async () => {
       const over = await service.createFromMarketplace(
         MarketplacePlatform.AURELLE,

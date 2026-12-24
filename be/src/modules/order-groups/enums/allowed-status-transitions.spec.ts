@@ -135,8 +135,8 @@ describe('allowed-status-transitions', () => {
 
     // packed -> canceled giờ HỢP LỆ, nhưng chỉ đi qua luồng
     // "đơn hủy sau khi đóng" (kiện chuyển phải tháo) — xem test riêng bên dưới.
+    // shipped -> canceled chỉ dành cho hãng làm mất mọi kiện (LostParcelsService) — test riêng bên dưới.
     const postPackedCannotCancel: GroupFulfillmentStatus[] = [
-      GroupFulfillmentStatus.SHIPPED,
       GroupFulfillmentStatus.DELIVERED,
     ];
 
@@ -167,7 +167,12 @@ describe('allowed-status-transitions', () => {
     expect(getAllowedNextStatuses(GroupFulfillmentStatus.SHIPPED)).toEqual(
       expect.arrayContaining([GroupFulfillmentStatus.DELIVERED, GroupFulfillmentStatus.RETURNED, GroupFulfillmentStatus.PACKED]),
     );
-    expect(getAllowedNextStatuses(GroupFulfillmentStatus.SHIPPED)).toHaveLength(3);
+    expect(getAllowedNextStatuses(GroupFulfillmentStatus.SHIPPED)).toHaveLength(4);
+  });
+
+  it('SHIPPED -> CANCELED hợp lệ: hãng làm mất mọi kiện, hàng gửi lại đi bằng nhóm mới', () => {
+    expect(isValidStatusTransition(GroupFulfillmentStatus.SHIPPED, GroupFulfillmentStatus.CANCELED)).toBe(true);
+    expect(isValidStatusTransition(GroupFulfillmentStatus.DELIVERED, GroupFulfillmentStatus.CANCELED)).toBe(false);
   });
 
   it('C4 (14/10/2026) — SHIPPED -> PACKED hợp lệ: huỷ vận đơn ở hãng trước khi lấy hàng để tạo lại', () => {

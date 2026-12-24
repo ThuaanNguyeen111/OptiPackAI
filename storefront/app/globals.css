@@ -286,6 +286,7 @@ body { font-family:'Be Vietnam Pro', Arial, sans-serif; font-weight:400; letter-
 /* 22/10/2026 — người bán hủy / giao thiếu, danh mục Admin */
 .order-seller-notice { margin:18px 0; padding:14px 16px; border:1px solid #e0b79c; background:#fbefe6; color:#6b3a20; font-size:13px; line-height:1.6; }
 .order-seller-notice p { margin:4px 0 0; }
+.order-shared-notice { border-color:#d9d4cc; background:#f6f4f0; color:#222; }
 .order-item-short { color:#a2482a !important; font-size:12px; }
 .admin-warning { margin:6px 0 0; color:#a2482a; font-size:12px; line-height:1.5; }
 .admin-dim-grid { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; }
@@ -540,3 +541,10 @@ body { font-family:'Be Vietnam Pro', Arial, sans-serif; font-weight:400; letter-
 .refund-summary-line strong { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .refund-summary.done strong { color:#2e6845; }
 .refund-summary p { margin:6px 0 0; color:#5f5a55; font-size:13px; line-height:1.55; }
+
+.return-choice { display:grid; gap:10px; padding:0; margin:0 0 18px; border:0; }
+.return-choice legend { margin-bottom:8px; font-size:13px; }
+.return-choice .delivery-option:has(input:checked) { border-color:var(--ink); }
+
+/* Khung hỏi khách (giao thiếu, kiện thất lạc): hai nút không dính nhau, hẹp thì xuống dòng. */
+.order-short-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }

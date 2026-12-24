@@ -229,6 +229,28 @@ export async function syncCarrierShipment(id: string): Promise<Shipment> {
   )
 }
 
+/** Điều phối xác nhận hãng đã làm mất / hỏng một kiện. */
+export async function confirmParcelLost(id: string, parcelNo: number, note: string): Promise<Shipment> {
+  return requireShipment(
+    await apiRequest<unknown>(`/shipments/${encodeURIComponent(id)}/parcels/${String(parcelNo)}/confirm-lost`, {
+      method: 'POST',
+      auth: true,
+      body: { note },
+    }),
+  )
+}
+
+/** Ghi câu trả lời của khách về phần hàng bị mất (khi khách không chọn trên website). */
+export async function answerParcelLoss(lossId: string, decision: 'resend' | 'decline'): Promise<Shipment> {
+  return requireShipment(
+    await apiRequest<unknown>(`/shipments/lost/${encodeURIComponent(lossId)}/answer`, {
+      method: 'POST',
+      auth: true,
+      body: { decision },
+    }),
+  )
+}
+
 /** `orderCode` = chỉ kiện mang mã hãng đó (shipper giả lập quét nhãn 1 kiện). */
 export async function simulateCarrierStatus(
   id: string,

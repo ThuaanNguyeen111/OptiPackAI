@@ -181,6 +181,8 @@ describe('ReturnsService — G3', () => {
       // 10/11/2026 — hàng hoàn vào kệ → xếp lượt tính lại các nhóm đang thiếu hàng.
       expect(orderGroupsService.scheduleShortageRecheck).toHaveBeenCalledWith('kiểm hàng hoàn');
       expect((returnModel.findOneAndUpdate.mock.calls[0] as [unknown, { $set: { status: string } }])[1].$set.status).toBe(ReturnStatus.CLOSED);
+      const saved = (returnModel.findOneAndUpdate.mock.calls[0] as [unknown, { $set: { refund_items?: { quantity: number }[] } }])[1].$set.refund_items;
+      expect(saved?.map((i) => i.quantity)).toEqual([2]); // hàng lỗi do shop: hoàn đủ dù 1 cái bị loại bỏ
     });
 
     it('10/11/2026 — ảnh hàng hoàn lúc kiểm được lưu vào phiếu (không gửi → [])', async () => {

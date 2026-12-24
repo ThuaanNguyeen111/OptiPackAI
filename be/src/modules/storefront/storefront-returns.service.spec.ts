@@ -23,6 +23,7 @@ function build(options: {
   items?: { sku_snapshot: string; quantity: number }[];
   earlier?: { items: { sku: string; quantity: number }[] }[];
   createError?: unknown;
+  stock?: number;
 }) {
   const created = {
     _id: new Types.ObjectId(),
@@ -54,6 +55,9 @@ function build(options: {
     returnModel as never,
     { create: eventCreate } as never,
     { notifyReturnRequested: notify } as never,
+    undefined,
+    { find: () => ({ lean: () => Promise.resolve(['A-M', 'B-L'].map((sku) => ({ _id: sku, sku, variant_name: sku, is_active: true, stock_source: 'optipack' }))) }) } as never,
+    { find: () => ({ lean: () => Promise.resolve(['A-M', 'B-L'].map((id) => ({ variant_id: id, quantity_on_hand: options.stock ?? 9, reserved_quantity: 0 }))) }) } as never,
   );
   return { service, returnCreate, eventCreate, notify, returnModel };
 }
@@ -114,6 +118,29 @@ describe('StorefrontReturnsService.create', () => {
       response: { error_code: 'SF_RETURN_PARTIAL_NOT_ALLOWED' },
     });
     expect(returnCreate).not.toHaveBeenCalled();
+  });
+
+  describe('đổi sản phẩm (khách chọn đổi thay vì hoàn tiền)', () => {
+    const all = [{ sku: 'A-M', quantity: 2 }, { sku: 'B-L', quantity: 1 }];
+    const exchange = (reason_code: string): CreateStorefrontReturnDto => ({ type: 'exchange', items: all.map((item) => ({ ...item, reason_code })) });
+
+    it.each(['defective', 'wrong_item', 'not_as_described'])('%s: ghi đổi lấy đúng sản phẩm đã mua', async (reason) => {
+      const { service, returnCreate } = build({});
+      await service.create(customerId, orderId.toString(), exchange(reason));
+      expect(returnCreate).toHaveBeenCalledWith(expect.objectContaining({ type: 'exchange', exchange_items: all }));
+    });
+
+    it('lý do không do cửa hàng → 400', async () => {
+      const { service, returnCreate } = build({});
+      await expect(service.create(customerId, orderId.toString(), exchange('changed_mind'))).rejects.toMatchObject({ response: { error_code: 'SF_EXCHANGE_INVALID' } });
+      expect(returnCreate).not.toHaveBeenCalled();
+    });
+
+    it('không còn đủ hàng để đổi → 400, mời chọn hoàn tiền', async () => {
+      const { service, returnCreate } = build({ stock: 1 });
+      await expect(service.create(customerId, orderId.toString(), exchange('defective'))).rejects.toMatchObject({ response: { error_code: 'SF_OUT_OF_STOCK' } });
+      expect(returnCreate).not.toHaveBeenCalled();
+    });
   });
 
   it('phần người bán báo giao thiếu không bắt khách trả', async () => {

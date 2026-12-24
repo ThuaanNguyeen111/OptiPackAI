@@ -205,6 +205,9 @@ interface OrderRow {
   status: OrderStatus;
   total_amount: number;
   short_shipped_amount?: number | null;
+  /** Tiền của phần hãng làm mất (không thu được ở đơn này; đơn gửi lại mang số tiền riêng). */
+  lost_amount?: number | null;
+  resend_root_order_id?: Types.ObjectId | null;
   created_at?: Date;
   consolidated_group_id?: Types.ObjectId | null;
 }
@@ -396,14 +399,16 @@ export class DashboardService {
       row.revenuePlacedVnd += b.amount;
       if (day) day.revenuePlacedVnd += b.amount;
     }
+    const counted = new Set<string>();
     for (const { order, deliveredAt } of delivered) {
+      const first = countOnce(counted, order);
       const row = platformRow(order.platform);
-      row.ordersDelivered += 1;
-      row.revenueDeliveredVnd += amountAfterShortage(order);
+      row.ordersDelivered += first;
+      row.revenueDeliveredVnd += deliveredAmount(order);
       const day = days.get(vnDayKey(deliveredAt));
       if (day) {
-        day.ordersDelivered += 1;
-        day.revenueDeliveredVnd += amountAfterShortage(order);
+        day.ordersDelivered += first;
+        day.revenueDeliveredVnd += deliveredAmount(order);
       }
     }
     return {
@@ -459,11 +464,12 @@ export class DashboardService {
       .find({
         consolidated_group_id: { $in: shipments.map((s) => s.order_group_id) },
         status: { $ne: OrderStatus.CANCELED },
-        origin: { $ne: 'replacement' },
+        // Đơn đổi hàng không có doanh thu; đơn gửi lại vì mất kiện thì có (phần tiền chưa thu của đơn gốc).
+        $or: [{ origin: { $ne: 'replacement' } }, { resend_root_order_id: { $ne: null } }],
         ...NOT_DEMO,
         ...(platform ? { platform } : {}),
       })
-      .select('_id platform status total_amount short_shipped_amount consolidated_group_id')
+      .select('_id platform status total_amount short_shipped_amount lost_amount resend_root_order_id consolidated_group_id')
       .lean<OrderRow[]>();
     return orders.flatMap((order) => {
       const deliveredAt = deliveredAtByGroup.get(String(order.consolidated_group_id));
@@ -629,6 +635,18 @@ export class DashboardService {
   }
 }
 
+/** Một đơn khách đặt chỉ đếm một lần dù giao thành nhiều đợt (đơn gốc + đơn gửi lại). */
+function countOnce(counted: Set<string>, order: OrderRow): 0 | 1 {
+  const key = String(order.resend_root_order_id ?? order._id);
+  if (counted.has(key)) return 0;
+  counted.add(key);
+  return 1;
+}
+
+function deliveredAmount(order: OrderRow): number {
+  return Math.max(0, amountAfterShortage(order) - (order.lost_amount ?? 0));
+}
+
 function totals(received: readonly ReceivedBucket[], delivered: readonly OrderRow[]): SalesTotals {
   const sum = (rows: readonly ReceivedBucket[], key: 'orders' | 'amount'): number => rows.reduce((acc, r) => acc + r[key], 0);
   const placed = received.filter((b) => countsAsPlacedRevenue(b.status));
@@ -640,8 +658,8 @@ function totals(received: readonly ReceivedBucket[], delivered: readonly OrderRo
     ordersReceived,
     ordersCanceled: canceled,
     revenuePlacedVnd,
-    ordersDelivered: delivered.length,
-    revenueDeliveredVnd: delivered.reduce((sum, o) => sum + amountAfterShortage(o), 0),
+    ordersDelivered: new Set(delivered.map((o) => String(o.resend_root_order_id ?? o._id))).size,
+    revenueDeliveredVnd: delivered.reduce((sum, o) => sum + deliveredAmount(o), 0),
     avgOrderValueVnd: kept === 0 ? null : Math.round(revenuePlacedVnd / kept),
     cancelRate: ratio(canceled, ordersReceived),
   };

@@ -185,6 +185,17 @@ export type StorefrontCartItemDocument = HydratedDocument<StorefrontCartItem>;
 export const StorefrontCartItemSchema = SchemaFactory.createForClass(StorefrontCartItem);
 StorefrontCartItemSchema.index({ cart_id: 1, variant_id: 1 }, { unique: true });
 
+/** Phần hàng hãng làm mất trên đường tới khách. */
+export interface StorefrontLostParcel {
+  id: string;
+  items: { sku: string; quantity: number }[];
+  in_stock: boolean;
+  state: 'waiting' | 'resend' | 'decline';
+  reported_at: Date;
+  decided_at: Date | null;
+  decided_by: 'customer' | 'shop' | null;
+}
+
 @Schema({ collection: 'storefront_orders', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class StorefrontOrder {
   @Prop({ type: SchemaTypes.ObjectId, ref: 'Customer', default: null }) customer_id!: Types.ObjectId | null;
@@ -227,6 +238,33 @@ export class StorefrontOrder {
     default: null,
   })
   backorder!: { items: { sku: string; missing_quantity: number }[]; since: Date } | null;
+  /**
+   * Phần hàng hãng làm mất trên đường. waiting = chờ khách chọn; resend = gửi lại; decline = không nhận nữa.
+   * Đơn thường không có trường này.
+   */
+  @Prop({
+    type: [{
+      _id: false,
+      id: { type: String, required: true },
+      items: [{ _id: false, sku: { type: String, required: true }, quantity: { type: Number, required: true } }],
+      in_stock: { type: Boolean, default: true },
+      state: { type: String, enum: ['waiting', 'resend', 'decline'], required: true },
+      reported_at: { type: Date, required: true },
+      decided_at: { type: Date, default: null },
+      /** customer = khách tự chọn; shop = cửa hàng ghi thay sau khi liên hệ khách. */
+      decided_by: { type: String, enum: ['customer', 'shop', null], default: null },
+    }],
+    default: undefined,
+  })
+  lost_parcels?: StorefrontLostParcel[];
+  /** Đơn đi chung kiện với các đơn khác của cùng người nhận (có thể ở website khác). */
+  @Prop({
+    type: { _id: false, orders: [{ _id: false, number: { type: String, required: true }, shop: { type: String, required: true } }], collect_amount: { type: Number, default: null } },
+    default: null,
+  })
+  shared_delivery?: { orders: { number: string; shop: string }[]; collect_amount: number | null } | null;
+  /** Khách chỉ nhận được một phần đơn (kiện kia mất hoặc quay về): lý do phần còn lại không tới. */
+  @Prop({ type: String, default: null }) partial_delivery_reason?: string | null;
   @Prop({ type: String, enum: ['awaiting_packaging', 'packed', 'shipped', 'delivered', 'failed_delivery', 'shipped_back', 'returned'], default: 'awaiting_packaging' }) fulfillment_status!: string;
   // 20/10/2026 — thời điểm sự kiện giao hàng mới nhất đối tác báo (chống sự kiện cũ kéo trạng thái lùi).
   @Prop({ type: Date, default: null }) fulfillment_updated_at!: Date | null;
@@ -402,6 +440,14 @@ export class StorefrontExchangeItem {
 }
 export const StorefrontExchangeItemSchema = SchemaFactory.createForClass(StorefrontExchangeItem);
 
+/** Số lượng được hoàn tiền của một món sau khi kho kiểm (0 = không hoàn). */
+@Schema({ _id: false })
+export class StorefrontRefundItem {
+  @Prop({ required: true }) sku!: string;
+  @Prop({ required: true, min: 0 }) quantity!: number;
+}
+export const StorefrontRefundItemSchema = SchemaFactory.createForClass(StorefrontRefundItem);
+
 /**
  * 20/10/2026 — Yêu cầu trả hàng do KHÁCH gửi trên website. OptiPack kéo qua Open API
  * (`/reverse/orders/get`) rồi tạo phiếu RMA phía kho; kết quả báo ngược qua
@@ -442,6 +488,8 @@ export class StorefrontReturnRequest {
   /** 22/10/2026 — số tiền hoàn khi phiếu đóng (đơn giá × số lượng trả; đổi hàng = 0) và thời điểm. */
   @Prop({ type: Number, min: 0, default: null }) refund_amount!: number | null;
   @Prop({ type: Date, default: null }) refunded_at!: Date | null;
+  /** Số lượng được hoàn tiền từng món theo kết quả kiểm; null = hoàn theo số trả. */
+  @Prop({ type: [StorefrontRefundItemSchema], default: null }) refund_items?: StorefrontRefundItem[] | null;
   created_at?: Date;
   updated_at?: Date;
 }

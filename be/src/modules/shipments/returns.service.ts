@@ -1,7 +1,7 @@
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
-import { quoteReturnRefund, type ReturnRefundQuote } from './return-refund.util';
+import { quoteReturnRefund, refundableItems, type ReturnRefundQuote } from './return-refund.util';
 import { PackagingMaterialsService } from '../packaging-materials/packaging-materials.service';
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
@@ -22,6 +22,7 @@ import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-gr
 import { ProductMaster, ProductMasterDocument } from '../product-master/schemas/product-master.schema';
 import { RETURN_ERROR_CODES } from './returns.errors';
 import { carrierParcelHasOrder, carrierStatusOfOrder } from './carrier-status.util';
+import { LostParcelsService } from './lost-parcels.service';
 import { ShipmentStatus } from './enums/shipment-status.enum';
 import { isStorefrontPlatform, MarketplacePlatform, PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
 import type { MarketplaceReturnRaw } from '../marketplace-integration/interfaces/marketplace-adapter.interface';
@@ -107,6 +108,8 @@ export class ReturnsService {
     @Optional() @InjectModel(MarketplaceStatusOutbox.name) private readonly statusOutboxModel?: Model<MarketplaceStatusOutboxDocument>,
     // 23/10/2026 — sổ hoạt động (lịch sử từng bước của phiếu trả hàng).
     @Optional() @InjectModel(ActivityLog.name) private readonly activityLogModel?: Model<ActivityLogDocument>,
+    // Đơn từng bị mất kiện: hàng khách nhận có thể nằm ở vận đơn gửi lại của nhóm khác.
+    @Optional() private readonly lostParcels?: LostParcelsService,
   ) {}
 
   async get(id: string): Promise<ReturnRequestDocument> {
@@ -230,9 +233,9 @@ export class ReturnsService {
     }
     const shipment = await this.shipmentModel.findOne({ order_group_id: group._id, direction: 'forward' });
     // Nhóm gộp: đơn của khách này đã giao xong trong khi kiện của đơn khác còn đi → vẫn trả được.
-    const orderDeliveredAt = extra.orderId && group.fulfillment_status === GroupFulfillmentStatus.SHIPPED
+    const orderDeliveredAt = (extra.orderId && group.fulfillment_status === GroupFulfillmentStatus.SHIPPED
       ? this.orderDeliveredAt(shipment, extra.orderId)
-      : null;
+      : null) ?? (extra.orderId ? ((await this.lostParcels?.receivedAt(extra.orderId)) ?? null) : null);
     if (group.fulfillment_status !== GroupFulfillmentStatus.DELIVERED && !orderDeliveredAt) {
       this.fail(RETURN_ERROR_CODES.ORDER_NOT_DELIVERED, `Nhóm đơn đang "${group.fulfillment_status}" — chỉ trả hàng được khi đã giao thành công.`, HttpStatus.CONFLICT);
     }
@@ -544,6 +547,7 @@ export class ReturnsService {
           note: l.note ?? null,
           disposition: null,
         })),
+        ...(rma.type === ReturnType.RETURN_REFUND ? { refund_items: refundableItems(rma.items, dto.lines) } : {}),
         inspected_by: actorId,
         inspection_photo_urls: dto.photo_urls ?? [],
         closed_at: new Date(),
@@ -679,7 +683,8 @@ export class ReturnsService {
 
     const group = await this.orderGroupsService.findOrderGroupById(groupId, session);
     // Nhóm còn kiện đang giao: trạng thái nhóm đi theo vận đơn, phiếu trả của 1 đơn không đổi nó.
-    if (group.fulfillment_status === GroupFulfillmentStatus.SHIPPED) return;
+    // Nhóm kết thúc vì mất hết kiện (CANCELED): hàng khách trả là hàng của nhóm gửi lại.
+    if (group.fulfillment_status === GroupFulfillmentStatus.SHIPPED || group.fulfillment_status === GroupFulfillmentStatus.CANCELED) return;
     if (target === GroupFulfillmentStatus.RETURNING && group.fulfillment_status !== GroupFulfillmentStatus.DELIVERED) {
       this.fail(RETURN_ERROR_CODES.OPEN_EXISTS, 'Nhóm đơn đang có phiếu trả hàng chưa xử lý xong.', HttpStatus.CONFLICT);
     }

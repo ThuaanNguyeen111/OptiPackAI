@@ -1,13 +1,14 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { PICKING_LOCK_MESSAGE } from './customer-cancel.util';
 import { StorefrontOrdersService } from './storefront-orders.service';
 
 const customerId = new Types.ObjectId().toString();
 const orderId = new Types.ObjectId();
 
-function build(options: { cancelled?: Record<string, unknown> | null; exists?: boolean; items?: Record<string, unknown>[] }) {
+function build(options: { cancelled?: Record<string, unknown> | null; current?: Record<string, unknown>; items?: Record<string, unknown>[] }) {
   const findOneAndUpdate = jest.fn().mockResolvedValue(options.cancelled ?? null);
-  const exists = jest.fn().mockResolvedValue(options.exists ? { _id: orderId } : null);
+  const findOne = jest.fn(() => ({ lean: () => Promise.resolve(options.current ?? null) }));
   const stockUpdate = jest.fn().mockResolvedValue({});
   const paymentUpdate = jest.fn().mockResolvedValue({});
   const eventCreate = jest.fn<Promise<object>, [Record<string, unknown>]>().mockResolvedValue({});
@@ -15,7 +16,7 @@ function build(options: { cancelled?: Record<string, unknown> | null; exists?: b
   const variantA = new Types.ObjectId();
   const variantB = new Types.ObjectId();
   const service = new StorefrontOrdersService(
-    { findOneAndUpdate, exists } as never,
+    { findOneAndUpdate, findOne } as never,
     { find: () => ({ lean: () => Promise.resolve(options.items ?? [{ variant_id: variantA, quantity: 2 }, { variant_id: variantB, quantity: 1 }]) }) } as never,
     { updateOne: paymentUpdate } as never,
     {} as never,
@@ -26,7 +27,7 @@ function build(options: { cancelled?: Record<string, unknown> | null; exists?: b
     {} as never,
     { notifyOrderChanged: notify } as never,
   );
-  return { service, findOneAndUpdate, exists, stockUpdate, paymentUpdate, eventCreate, notify, variantA, variantB };
+  return { service, findOneAndUpdate, stockUpdate, paymentUpdate, eventCreate, notify, variantA, variantB };
 }
 
 const cancelledDoc = {
@@ -79,15 +80,23 @@ describe('StorefrontOrdersService.cancel', () => {
   });
 
   it('đơn đã đóng gói/đã hủy: 409 và KHÔNG trả tồn lần nữa', async () => {
-    const { service, stockUpdate, eventCreate, notify } = build({ cancelled: null, exists: true });
+    const { service, stockUpdate, eventCreate, notify } = build({ cancelled: null, current: { status: 'pending', fulfillment_status: 'packed' } });
     await expect(service.cancel(customerId, orderId.toString())).rejects.toBeInstanceOf(ConflictException);
     expect(stockUpdate).not.toHaveBeenCalled();
     expect(eventCreate).not.toHaveBeenCalled();
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it('kho đã lấy hàng: 409, báo rõ lý do và cách liên hệ', async () => {
+    const { service, stockUpdate } = build({ cancelled: null, current: { status: 'pending', fulfillment_status: 'awaiting_packaging', tracking_stage: 'processing' } });
+    await expect(service.cancel(customerId, orderId.toString())).rejects.toMatchObject({
+      response: { error_code: 'SF_ORDER_NOT_CANCELLABLE', message: PICKING_LOCK_MESSAGE },
+    });
+    expect(stockUpdate).not.toHaveBeenCalled();
+  });
+
   it('đơn của người khác hoặc không tồn tại: 404 (không lộ là có đơn)', async () => {
-    const { service } = build({ cancelled: null, exists: false });
+    const { service } = build({ cancelled: null });
     await expect(service.cancel(customerId, orderId.toString())).rejects.toBeInstanceOf(NotFoundException);
   });
 });

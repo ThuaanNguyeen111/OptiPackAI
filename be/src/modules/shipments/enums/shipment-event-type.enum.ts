@@ -14,4 +14,6 @@ export enum ShipmentEventType {
   CARRIER_INCIDENT = 'carrier_incident', // hãng báo sự cố: mất / hư hỏng / ngoại lệ / tiêu huỷ
   PICKUP_SHIFT_CHANGED = 'pickup_shift_changed', // AOFP-771 — đổi ca hãng tới lấy
   HANDED_OVER = 'handed_over', // AOFP-771 — kho bàn giao kiện cho tài xế (ghi ở nhà mình)
+  PARCEL_LOST = 'parcel_lost', // Điều phối xác nhận hãng đã làm mất / hỏng kiện
+  LOST_ANSWERED = 'lost_answered', // khách chọn gửi lại hay không nhận nữa
 }

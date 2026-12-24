@@ -91,6 +91,20 @@ export class ChangePickupShiftDto {
   pickup_shift_id!: number;
 }
 
+/** POST /shipments/:id/parcels/:parcelNo/confirm-lost. */
+export class ConfirmLostDto {
+  @ApiProperty({ example: 'Đã gọi GHN, kho Tân Bình xác nhận không tìm thấy kiện.' })
+  @IsString() @MinLength(5) @MaxLength(500)
+  note!: string;
+}
+
+/** POST /shipments/lost/:lossId/answer. */
+export class AnswerLostDto {
+  @ApiProperty({ enum: ['resend', 'decline'], description: 'resend = khách muốn gửi lại; decline = khách không nhận nữa' })
+  @IsIn(['resend', 'decline'])
+  decision!: 'resend' | 'decline';
+}
+
 export class HandoverParcelDto {
   @ApiProperty() @IsMongoId()
   shipment_id!: string;

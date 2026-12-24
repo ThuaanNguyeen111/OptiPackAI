@@ -60,7 +60,7 @@ describe('DashboardService.summary', () => {
           { _id: new Types.ObjectId(), platform: 'aurelle', status: OrderStatus.CANCELED, total_amount: 999_000, created_at: new Date('2026-10-22T04:00:00Z') },
           { _id: new Types.ObjectId(), platform: 'lazada', status: OrderStatus.PENDING, total_amount: 100_000, created_at: new Date('2026-10-27T18:00:00Z') },
         ] },
-        { when: (f) => 'consolidated_group_id' in f && 'origin' in f, rows: [
+        { when: (f) => 'consolidated_group_id' in f && '$or' in f, rows: [
           { _id: new Types.ObjectId(), platform: 'aurelle', status: OrderStatus.DELIVERED, total_amount: 300_000, consolidated_group_id: g1 },
         ] },
       ], [{ when: (f) => 'consolidated_group_id' in f, n: 2 }, { when: (f) => f.need_cancel_confirm === true, n: 1 }])) as never,
@@ -107,6 +107,17 @@ describe('DashboardService.summary', () => {
     expect(summary.sales.daily).toHaveLength(7);
     expect(summary.sales.daily.find((d) => d.date === '2026-10-28')).toMatchObject({ ordersReceived: 1, revenuePlacedVnd: 100_000 }); // 18h UTC 27 = 28 ở VN
     expect(summary.sales.daily.find((d) => d.date === '2026-10-24')).toMatchObject({ ordersDelivered: 1, revenueDeliveredVnd: 300_000 });
+  });
+
+  it('đơn bị mất kiện rồi gửi lại: đếm một đơn, doanh thu không cộng trùng phần bị mất', async () => {
+    const root = new Types.ObjectId();
+    const order = model([{ when: (f) => 'consolidated_group_id' in f && '$or' in f, rows: [
+      { _id: root, platform: 'aurelle', status: OrderStatus.DELIVERED, total_amount: 530_000, lost_amount: 212_000, consolidated_group_id: g1 },
+      { _id: new Types.ObjectId(), platform: 'aurelle', status: OrderStatus.DELIVERED, total_amount: 212_000, resend_root_order_id: root, consolidated_group_id: g1 },
+    ] }]);
+    const s = await build({ order }).service.summary(from, to, undefined, now);
+    expect(s.sales.current).toMatchObject({ ordersDelivered: 1, revenueDeliveredVnd: 530_000 });
+    expect(s.sales.byPlatform.find((p) => p.platform === 'aurelle')).toMatchObject({ ordersDelivered: 1, revenueDeliveredVnd: 530_000 });
   });
 
   it('AOFP-338 F-49: đơn chưa thanh toán / thất bại / đã hoàn không tính vào doanh thu đặt hàng', async () => {

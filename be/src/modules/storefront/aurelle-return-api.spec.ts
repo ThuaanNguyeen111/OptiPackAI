@@ -132,6 +132,39 @@ describe('applyPartnerReturnUpdate', () => {
     expect(returns.docs[0]?.status).toBe('rejected');
   });
 
+  describe('closed — tiền hoàn theo kết quả kiểm', () => {
+    const close = async (refundItems?: { sku: string; quantity: number }[]) => {
+      const { cols, returns, id } = setup('received', { type: 'return_refund', items: [{ sku: 'AO', quantity: 2 }, { sku: 'QUAN', quantity: 1 }] });
+      const orders = fakeCollection([{ _id: returns.docs[0]?.order_id, total_amount: 320_000, payment_status: 'paid' }]);
+      const orderItems = {
+        find: () => ({ toArray: () => Promise.resolve([
+          { sku_snapshot: 'AO', quantity: 2, line_total: 170_000 },
+          { sku_snapshot: 'QUAN', quantity: 1, line_total: 120_000 },
+        ]) }),
+      };
+      await applyPartnerReturnUpdate({ ...cols, orders, orderItems }, { returnId: id, status: 'closed', eventTime: time, idempotencyKey: 'c', refundItems });
+      return { request: returns.docs[0], order: orders.docs[0] };
+    };
+
+    it('không kèm kết quả → hoàn đủ số trả như trước', async () => {
+      const { request, order } = await close();
+      expect(request).toMatchObject({ status: 'closed', refund_amount: 290_000 });
+      expect(order).toMatchObject({ refunded_amount: 290_000, payment_status: 'partially_refunded' });
+    });
+
+    it('1 áo đạt, quần hỏng → chỉ hoàn 1 áo', async () => {
+      const { request } = await close([{ sku: 'AO', quantity: 1 }, { sku: 'QUAN', quantity: 0 }]);
+      expect(request).toMatchObject({ refund_amount: 85_000, refund_items: [{ sku: 'AO', quantity: 1 }, { sku: 'QUAN', quantity: 0 }] });
+    });
+
+    it('hỏng hết → 0đ, không đụng thanh toán của đơn', async () => {
+      const { request, order } = await close([{ sku: 'AO', quantity: 0 }, { sku: 'QUAN', quantity: 0 }]);
+      expect(request?.refund_amount).toBe(0);
+      expect(request?.refunded_at).toBeUndefined();
+      expect(order?.payment_status).toBe('paid');
+    });
+  });
+
   it('chuỗi hợp lệ approved → received → closed', async () => {
     const { cols, returns, id } = setup('approved');
     await applyPartnerReturnUpdate(cols, { returnId: id, status: 'received', eventTime: time, idempotencyKey: 'r1' });

@@ -353,6 +353,7 @@ export class ShippingService {
       // Cân thật lúc pack nếu có (kg → g); chưa pack thì cân ước tính (hàng + bì + vật tư).
       actualG: p.actualWeightKg !== null ? kgToGCeil(p.actualWeightKg) : p.estimatedWeightG,
       outer: p.outerMm,
+      contents: p.contents,
     }));
   }
 

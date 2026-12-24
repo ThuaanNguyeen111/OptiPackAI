@@ -71,7 +71,7 @@ describe('AOFP-324 — webhook GHN', () => {
       const filter = (find.mock.calls[0] as [Record<string, unknown>])[0];
       expect(filter).toMatchObject({
         carrier_kind: 'live',
-        status: { $nin: [ShipmentStatus.DELIVERED, ShipmentStatus.RETURNED_TO_WAREHOUSE, ShipmentStatus.CANCELLED] },
+        status: { $nin: [ShipmentStatus.DELIVERED, ShipmentStatus.RETURNED_TO_WAREHOUSE, ShipmentStatus.CANCELLED, ShipmentStatus.LOST] },
         updated_at: { $lt: new Date('2026-11-19T06:00:00Z') },
       });
       expect(chain.sort).toHaveBeenCalledWith({ updated_at: 1 });

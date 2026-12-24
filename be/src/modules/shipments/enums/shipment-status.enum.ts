@@ -15,10 +15,12 @@ export enum ShipmentStatus {
   DELIVERED = 'delivered', // KẾT THÚC — giao thành công
   RETURNED_TO_WAREHOUSE = 'returned_to_warehouse', // KẾT THÚC — kho đã nhận lại kiện
   CANCELLED = 'cancelled', // C4 — KẾT THÚC: đã huỷ vận đơn ở hãng trước khi lấy hàng (tạo lại được)
+  LOST = 'lost', // KẾT THÚC — Điều phối đã xác nhận hãng làm mất / hỏng mọi kiện (không tạo lại trên vận đơn này)
 }
 
 export const TERMINAL_SHIPMENT_STATUSES: readonly ShipmentStatus[] = [
   ShipmentStatus.DELIVERED,
   ShipmentStatus.RETURNED_TO_WAREHOUSE,
   ShipmentStatus.CANCELLED,
+  ShipmentStatus.LOST,
 ];

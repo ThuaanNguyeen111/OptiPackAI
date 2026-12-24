@@ -145,11 +145,13 @@ describe('LiveCarrierService', () => {
     await svc.quoteParcels(svcRef, [p1, p2, p3]);
     expect(preview.mock.calls.map((c) => c[0].cod_amount)).toEqual([200000, 150000, 0]);
 
-    const a = await svc.bookParcel({ clientOrderCode: 'SHP-1', parcel: p1, service: svcRef, codOrderIds: [orderId.toString()] });
-    const b = await svc.bookParcel({ clientOrderCode: 'SHP-2', parcel: p2, service: svcRef, codOrderIds: [otherId.toString()] });
-    const c = await svc.bookParcel({ clientOrderCode: 'SHP-3', parcel: p3, service: svcRef });
+    const charges = await svc.chargesFor([p1, p2, p3]);
+    for (const [i, parcel] of [p1, p2, p3].entries()) {
+      const charge = charges[i];
+      if (!charge) throw new Error('thiếu phần tiền của kiện');
+      await svc.bookParcel({ clientOrderCode: `SHP-${String(i + 1)}`, parcel, service: svcRef, charge });
+    }
     expect(create.mock.calls.map((x) => x[0].cod_amount)).toEqual([200000, 150000, 0]);
-    expect(a.codAmount + b.codAmount + c.codAmount).toBe(350000);
   });
 
   it('AOFP-319 — đơn đã thanh toán trước → cod_amount = 0 (AC2)', async () => {
@@ -157,14 +159,20 @@ describe('LiveCarrierService', () => {
     const adapter = new MockCarrierAdapter();
     const create = jest.spyOn(adapter, 'createShipment');
     const svc = new LiveCarrierService(adapter, orderModel as never, configService as never);
-    const r = await svc.bookParcel({
+    const parcel = {
+      orderId: orderId.toString(), cartonIndex: 0, parcelNo: 1, actualG: 300, outer: { length_mm: 300, width_mm: 250, height_mm: 40 },
+      contents: [{ orderId: orderId.toString(), sku: 'AO-1', quantity: 2 }],
+    };
+    const [charge] = await svc.chargesFor([parcel]);
+    if (!charge) throw new Error('thiếu phần tiền của kiện');
+    await svc.bookParcel({
       clientOrderCode: 'SHP-P-1',
-      parcel: { orderId: orderId.toString(), cartonIndex: 0, parcelNo: 1, actualG: 300, outer: { length_mm: 300, width_mm: 250, height_mm: 40 } },
+      parcel,
       service: { carrierCode: 'GHN', carrierName: 'GHN', volumetricDivisor: 5000, serviceCode: 'LIGHT', serviceName: 'Hàng nhẹ', serviceTypeId: 2 },
-      codOrderIds: [orderId.toString()],
+      charge,
     });
     expect(create.mock.calls[0]?.[0].cod_amount).toBe(0);
-    expect(r.codAmount).toBe(0);
+    expect(create.mock.calls[0]?.[0].insurance_value).toBe(300000); // trả trước vẫn khai giá trị hàng
   });
 
   it('tạo vận đơn: cùng client_order_code tạo lại → cùng mã hãng (chống trùng)', async () => {
@@ -173,6 +181,7 @@ describe('LiveCarrierService', () => {
       clientOrderCode: 'SHP-261014-AAAAAA-1',
       parcel: { orderId: orderId.toString(), cartonIndex: 0, parcelNo: 1, actualG: 300, outer: { length_mm: 300, width_mm: 250, height_mm: 40 } },
       service: { carrierCode: 'GHN', carrierName: 'GHN', volumetricDivisor: 5000, serviceCode: 'LIGHT', serviceName: 'Hàng nhẹ', serviceTypeId: 2 },
+      charge: { codAmount: 0, codByOrder: {}, goodsValue: 0, items: [] },
     };
     const a = await service.bookParcel(input);
     const b = await service.bookParcel(input);

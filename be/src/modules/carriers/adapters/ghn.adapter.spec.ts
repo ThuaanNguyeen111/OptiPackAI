@@ -371,4 +371,12 @@ describe('GhnAdapter', () => {
     const detail = await adapter.getShipmentDetail('L88K7R');
     expect(detail.pickup_shift?.from.toISOString()).toBe('2026-12-24T00:00:00.000Z');
   });
+
+  it('khai giá trị hàng: gửi đúng số, vượt mức GHN nhận thì khai tối đa 5 triệu', async () => {
+    mockPost.mockResolvedValue({ data: { code: 200, data: { order_code: '', total_fee: 20900 } } });
+    await makeAdapter().previewShipment({ ...createInput, insurance_value: 318_000 });
+    await makeAdapter().previewShipment({ ...createInput, insurance_value: 9_200_000 });
+    const sent = (mockPost.mock.calls as [string, { insurance_value: number }][]).map(([, body]) => body.insurance_value);
+    expect(sent).toEqual([318_000, 5_000_000]);
+  });
 });

@@ -32,6 +32,8 @@ export const SHIPMENT_ERROR_CODES = {
   PICKUP_CHANGE_FAILED: 'SHP_PICKUP_CHANGE_FAILED', // AOFP-771 — 502 hãng từ chối đổi ca ở ít nhất 1 kiện
   PICKUP_ALREADY_HANDED_OVER: 'SHP_PICKUP_ALREADY_HANDED_OVER', // AOFP-771 — 409 kiện đã được bàn giao
   HANDOVER_NOT_ALLOWED: 'SHP_HANDOVER_NOT_ALLOWED', // AOFP-771 — kiện / vận đơn không ở bước chờ bàn giao
+  LOST_NOT_ALLOWED: 'SHP_LOST_NOT_ALLOWED', // 409 hãng chưa báo mất / hỏng kiện này, hoặc đã xác nhận rồi
+  LOST_ALREADY_ANSWERED: 'SHP_LOST_ALREADY_ANSWERED', // 409 phần mất này đã có câu trả lời
   EXPRESS_CARRIER_REQUIRED: 'SHP_EXPRESS_CARRIER_REQUIRED', // 409 nhóm hỏa tốc chỉ đi Ahamove, tạo vận đơn riêng (không gộp chuyến)
   AHAMOVE_EXPRESS_ONLY: 'SHP_AHAMOVE_EXPRESS_ONLY', // 409 Ahamove chỉ dành cho nhóm hỏa tốc
   // 31/10/2026 — đơn Tiki dropship: shipper Tiki tới lấy. 19/12/2026: đã bỏ (Tiki chọn hãng như mọi đơn), giữ mã cho dữ liệu cũ

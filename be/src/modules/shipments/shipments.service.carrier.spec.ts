@@ -7,6 +7,7 @@ import { SHIPMENT_ERROR_CODES } from './shipments.errors';
 import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
 import { AppException } from '../../common/exceptions/app-exception';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
+import { chargesPerParcel } from '../shipping/utils/cod.util';
 
 //!=============================================
 // C4/C5 (14/10/2026) — vận đơn giao qua HÃNG API (GHN/mock).
@@ -26,7 +27,7 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
   let orderGroupsService: { findOrderGroupById: jest.Mock; transitionFulfillmentStatus: jest.Mock };
   let shippingService: Record<'countParcelsToUnpack' | 'quoteChosenService' | 'persistCosts' | 'resolveLiveService' | 'parcelsOfGroup' | 'itemsOfParcels', jest.Mock>;
   let adapter: Record<'cancelShipment' | 'createLabel' | 'getShipmentDetail', jest.Mock>;
-  let liveCarrier: { adapterCodeFor: jest.Mock; adapterFor: jest.Mock; bookParcel: jest.Mock };
+  let liveCarrier: { adapterCodeFor: jest.Mock; adapterFor: jest.Mock; bookParcel: jest.Mock; chargesFor: jest.Mock };
   let webhookEventModel: Record<'create' | 'updateOne' | 'deleteOne' | 'findOneAndUpdate', jest.Mock>;
   let config: Record<string, unknown>;
   let service: ShipmentsService;
@@ -89,7 +90,8 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
       createLabel: jest.fn().mockResolvedValue({ url: 'https://label', expires_at: new Date() }),
       getShipmentDetail: jest.fn(),
     };
-    liveCarrier = { adapterCodeFor: jest.fn(() => 'mock'), adapterFor: jest.fn(() => adapter), bookParcel: jest.fn() };
+    liveCarrier = { adapterCodeFor: jest.fn(() => 'mock'), adapterFor: jest.fn(() => adapter), bookParcel: jest.fn(),
+      chargesFor: jest.fn((parcels: unknown[]) => Promise.resolve(parcels.map(() => ({ codAmount: 0, goodsValue: 0, items: [] })))) };
     webhookEventModel = {
       create: jest.fn().mockResolvedValue([{ _id: new Types.ObjectId() }]),
       updateOne: jest.fn().mockResolvedValue({}),
@@ -176,14 +178,19 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
         carrierParcel: { weight_g: 300, length_cm: 30, width_cm: 25, height_cm: 4 },
         result: { carrier_order_code: 'GHN2', sort_code: null, fee: { total: 20000 }, expected_delivery_at: null },
         assumptions: [],
-        codAmount: 150000,
       });
       shipmentModel.findOneAndUpdate.mockImplementation((_f: unknown, u: { $set: Record<string, unknown> }) => Promise.resolve(liveShipment(u.$set)));
 
+      // Chia tiền bằng luật thật: A 200k đã thu ở kiện 1, B 150k.
+      const orders = new Map([[orderId.toString(), 200_000], [otherId.toString(), 150_000]].map(([id, total]) => [String(id), { platform: 'aurelle', payment_method: 'COD', total_amount: Number(total), items: [] }]));
+      liveCarrier.chargesFor.mockImplementation((parcels: { parcelNo: number; orderIds: string[] }[], booked: (number | null)[]) =>
+        Promise.resolve(chargesPerParcel(parcels.map((p) => ({ ...p, contents: [] })), orders, booked)));
+
       await service.bookCarrierParcels(shipmentId.toString());
 
+      expect((liveCarrier.chargesFor.mock.calls[0] as unknown[])[1]).toEqual([200_000, null]); // kiện 1 đang có mã
       expect(liveCarrier.bookParcel).toHaveBeenCalledTimes(1);
-      expect((liveCarrier.bookParcel.mock.calls[0] as [{ codOrderIds: string[] }])[0].codOrderIds).toEqual([otherId.toString()]);
+      expect((liveCarrier.bookParcel.mock.calls[0] as [{ charge: { codAmount: number } }])[0].charge.codAmount).toBe(150_000);
       const set = (shipmentModel.findOneAndUpdate.mock.calls[0] as [unknown, { $set: { carrier_parcels: { cod_amount: number }[] } }])[1].$set;
       expect(set.carrier_parcels.map((p) => p.cod_amount)).toEqual([200000, 150000]);
     });
@@ -339,6 +346,38 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
       expect(shipmentModel.findOneAndUpdate).not.toHaveBeenCalled();
       // AOFP-338 F-52 — loại thông báo riêng, không phải "đang hoàn về kho".
       expect(notifications.notify).toHaveBeenCalledWith(expect.objectContaining({ type: NotificationType.CARRIER_INCIDENT }));
+      // Điều phối xác minh trước; Chủ cửa hàng chỉ nhận tin khi Điều phối đã xác nhận mất.
+      expect(notifications.notify.mock.calls.map((c) => (c as [{ recipientRole: number }])[0].recipientRole)).toEqual([UserRole.SHIPPING_COORDINATOR]);
+    });
+
+    it('hãng báo thêm về kiện ĐÃ xác nhận mất → chỉ ghi sổ và báo Điều phối, không đổi vận đơn', async () => {
+      shipmentModel.findOne.mockResolvedValue(liveShipment({
+        status: ShipmentStatus.OUT_FOR_DELIVERY,
+        carrier_parcels: [
+          { parcel_no: 1, order_id: orderId, carrier_order_code: 'GHN1', carrier_status: 'lost', lost_confirmed_at: new Date() },
+          { parcel_no: 2, order_id: orderId, carrier_order_code: 'GHN2', carrier_status: 'delivering' },
+        ],
+      }));
+      expect(await service.processCarrierEvent(evt('delivered'), 'carrier_webhook', actor)).toBe('recorded:lost_confirmed');
+      expect(shipmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(shipmentModel.updateOne).not.toHaveBeenCalled();
+      expect(outboxModel.updateOne).not.toHaveBeenCalled();
+      expect(eventTypes()).toEqual([ShipmentEventType.CARRIER_INCIDENT]);
+      expect(notifications.notify).toHaveBeenCalledTimes(1);
+    });
+
+    it('một kiện đã xác nhận mất, kiện còn lại giao xong → vận đơn giao xong', async () => {
+      const current = liveShipment({
+        status: ShipmentStatus.OUT_FOR_DELIVERY,
+        carrier_parcels: [
+          { parcel_no: 1, order_id: orderId, carrier_order_code: 'GHN1', carrier_status: 'delivering' },
+          { parcel_no: 2, order_id: orderId, carrier_order_code: 'GHN2', carrier_status: 'lost', lost_confirmed_at: new Date() },
+        ],
+      });
+      shipmentModel.findOne.mockResolvedValue(current);
+      shipmentModel.findOneAndUpdate.mockImplementation((_f: unknown, u: { $set: Record<string, unknown> }) => Promise.resolve({ ...current, ...u.$set }));
+      await service.processCarrierEvent(evt('delivered'), 'carrier_webhook', actor);
+      expect((shipmentModel.findOneAndUpdate.mock.calls[0] as [unknown, { $set: Record<string, unknown> }])[1].$set.status).toBe(ShipmentStatus.DELIVERED);
     });
 
     it('delivery_fail → delivery_failed, lý do GHN-DFC1A4 → customer_unreachable', async () => {

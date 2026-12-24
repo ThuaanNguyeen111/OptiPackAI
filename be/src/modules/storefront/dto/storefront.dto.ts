@@ -72,6 +72,8 @@ export class UpdateExpressWardsDto {
   @ArrayMinSize(1) @ArrayMaxSize(500) @IsString({ each: true }) @IsNotEmpty({ each: true }) @MaxLength(120, { each: true }) wards!: string[];
 }
 
+/** Trả lời về phần hàng bị mất: resend = gửi lại; decline = không nhận nữa. */
+export class AnswerLostParcelDto { @IsIn(['resend', 'decline']) decision!: 'resend' | 'decline'; }
 export class CancelOrderDto { @IsOptional() @IsString() @MaxLength(300) reason?: string; }
 
 export class StorefrontReturnItemDto {
@@ -79,15 +81,9 @@ export class StorefrontReturnItemDto {
   @IsInt() @Min(1) quantity!: number;
   @IsIn(['defective', 'wrong_item', 'not_as_described', 'size_not_fit', 'changed_mind', 'other']) reason_code!: string;
 }
-/** 21/10/2026 — biến thể khách muốn đổi sang (chỉ khi type = exchange). */
-export class StorefrontExchangeItemDto {
-  @IsString() @IsNotEmpty() sku!: string;
-  @IsInt() @Min(1) quantity!: number;
-}
 export class CreateStorefrontReturnDto {
-  /** Khách chỉ gửi "trả hàng hoàn tiền". Đã bỏ "refund_only" và "exchange" (19/12/2026). */
-  @IsIn(['return_refund']) type!: 'return_refund';
+  /** `exchange` = đổi lấy đúng sản phẩm đã mua, chỉ khi lỗi thuộc về cửa hàng. */
+  @IsIn(['return_refund', 'exchange']) type!: 'return_refund' | 'exchange';
   @ArrayMinSize(1) @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => StorefrontReturnItemDto) items!: StorefrontReturnItemDto[];
-  @IsOptional() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => StorefrontExchangeItemDto) exchange_items?: StorefrontExchangeItemDto[];
   @IsOptional() @IsString() @MaxLength(500) customer_note?: string;
 }

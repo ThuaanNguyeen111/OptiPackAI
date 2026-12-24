@@ -16,6 +16,29 @@ export class CarrierParcelFee {
 export const CarrierParcelFeeSchema = SchemaFactory.createForClass(CarrierParcelFee);
 
 /**
+ * Phần của MỘT đơn trong kiện hãng làm mất: hàng, tiền chưa thu và việc khách muốn nhận lại hay không.
+ * waiting = chờ khách trả lời; resending = đã tạo đơn gửi lại; declined = khách không nhận nữa.
+ */
+@Schema({ _id: false })
+export class ParcelLoss {
+  @Prop({ type: String, required: true }) loss_id!: string; // mã dùng chung với website
+  @Prop({ type: SchemaTypes.ObjectId, required: true }) order_id!: Types.ObjectId;
+  @Prop({ type: [{ _id: false, sku: { type: String, required: true }, quantity: { type: Number, required: true } }], default: [] })
+  items!: { sku: string; quantity: number }[];
+  /** Phần tiền của đơn nằm ở kiện này (đơn COD: số hãng chưa thu được). */
+  @Prop({ type: Number, default: 0 }) amount!: number;
+  /** Lúc xác nhận mất, kho còn đủ hàng để gửi lại ngay không. */
+  @Prop({ type: Boolean, default: true }) in_stock!: boolean;
+  @Prop({ type: String, enum: ['waiting', 'resending', 'declined'], default: 'waiting' }) state!: 'waiting' | 'resending' | 'declined';
+  @Prop({ type: Date, default: null }) decided_at!: Date | null;
+  /** 'customer' = khách tự chọn trên website; còn lại = id người ghi thay khách. */
+  @Prop({ type: String, default: null }) decided_by!: string | null;
+  @Prop({ type: String, default: null }) resend_order_code!: string | null;
+  @Prop({ type: SchemaTypes.ObjectId, default: null }) resend_group_id!: Types.ObjectId | null;
+}
+export const ParcelLossSchema = SchemaFactory.createForClass(ParcelLoss);
+
+/**
  * C4 (14/10/2026) — 1 kiện = 1 vận đơn ở hãng (GHN chỉ nhận 1 bộ cân/kích thước mỗi đơn).
  * `client_order_code` = mã gửi hãng để chống tạo trùng (gửi lại cùng mã → hãng trả đơn cũ).
  */
@@ -44,6 +67,11 @@ export class CarrierParcel {
   @Prop({ type: Date, default: null }) carrier_status_at!: Date | null;
   @Prop({ type: String, default: null }) booking_error!: string | null;
   @Prop({ type: Number, default: 0 }) cod_amount?: number; // AOFP-319 — tiền hãng thu hộ ở kiện này
+  /** Điều phối xác nhận hãng đã làm mất / hỏng kiện: từ lúc này hãng báo gì thêm cũng chỉ ghi sổ. */
+  @Prop({ type: Date, default: null }) lost_confirmed_at?: Date | null;
+  @Prop({ type: String, default: null }) lost_confirmed_by?: string | null;
+  @Prop({ type: String, default: null }) lost_note?: string | null;
+  @Prop({ type: [ParcelLossSchema], default: [] }) losses?: ParcelLoss[];
 }
 export const CarrierParcelSchema = SchemaFactory.createForClass(CarrierParcel);
 
@@ -244,6 +272,11 @@ ShipmentSchema.index({ status: 1, updated_at: -1 });
 // Bảng kê chuyến (documents/manifest/:tripCode) + lọc theo hãng.
 ShipmentSchema.index({ trip_code: 1 }, { partialFilterExpression: { trip_code: { $type: 'string' } } });
 ShipmentSchema.index({ carrier_code: 1, created_at: -1 });
+// Kiện mất còn chờ khách trả lời / chờ tạo đơn gửi lại (rất ít) — cron quét.
+ShipmentSchema.index(
+  { 'carrier_parcels.losses.loss_id': 1 },
+  { partialFilterExpression: { 'carrier_parcels.losses.loss_id': { $type: 'string' } } },
+);
 // C5 — webhook GHN tìm vận đơn theo mã hãng của từng kiện.
 ShipmentSchema.index(
   { 'carrier_parcels.carrier_order_code': 1 },

@@ -58,6 +58,7 @@ export function mapGhnStatus(status: string): ShipmentStatus | null {
 /** Thứ tự tiến độ — dùng để lấy kiện "chậm nhất" khi các kiện khác nhau. */
 const PROGRESS: Record<ShipmentStatus, number> = {
   [ShipmentStatus.CANCELLED]: -1,
+  [ShipmentStatus.LOST]: -1,
   [ShipmentStatus.AWAITING_PICKUP]: 0,
   [ShipmentStatus.IN_TRANSIT]: 1,
   [ShipmentStatus.OUT_FOR_DELIVERY]: 2,
@@ -134,7 +135,7 @@ export function carrierStatusOfOrder(
  * Luật chuyển trạng thái cho vận đơn do HÃNG quản lý (khác bảng chặt của G1):
  * webhook có thể mất hoặc đến lệch thứ tự nên được phép "nhảy" (VD chờ lấy →
  * giao thành công), nhưng:
- * - không rời trạng thái kết thúc (delivered / returned_to_warehouse / cancelled);
+ * - không rời trạng thái kết thúc (delivered / returned_to_warehouse / cancelled / lost);
  * - đang hoàn về kho thì chỉ kho quét nhận mới đi tiếp (không quay lại giao);
  * - không quay về "chờ lấy hàng"; chỉ huỷ được khi còn "chờ lấy hàng";
  * - `returned_to_warehouse` chỉ do kho quét nhận, không do hãng.
@@ -145,6 +146,7 @@ export function canCarrierMove(from: ShipmentStatus, to: ShipmentStatus): boolea
     from === ShipmentStatus.DELIVERED ||
     from === ShipmentStatus.RETURNED_TO_WAREHOUSE ||
     from === ShipmentStatus.CANCELLED ||
+    from === ShipmentStatus.LOST ||
     from === ShipmentStatus.RETURNING_TO_WAREHOUSE
   ) {
     return false;

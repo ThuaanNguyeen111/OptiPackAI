@@ -10,7 +10,7 @@ import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-gr
 import { Shipment, ShipmentDocument } from '../shipments/schemas/shipment.schema';
 import { ReturnRequest, ReturnRequestDocument } from '../shipments/schemas/return-request.schema';
 import { MarketplaceIntegrationService } from '../marketplace-integration/marketplace-integration.service';
-import { MarketplacePlatform, STOREFRONT_PLATFORMS } from '../marketplace-integration/enums/platform.enum';
+import { MarketplacePlatform, PLATFORM_LABELS, STOREFRONT_PLATFORMS } from '../marketplace-integration/enums/platform.enum';
 import {
   MARKETPLACE_ADAPTERS,
   MarketplaceAdapter,
@@ -18,7 +18,7 @@ import {
 import { OrderStatus } from '../orders/enums/order-status.enum';
 import { ReturnType } from '../shipments/enums/return.enums';
 import { isExchangeShipmentStatus } from '../storefront/aurelle-return-api';
-import { carrierParcelHasOrder, carrierStatusOfOrder } from '../shipments/carrier-status.util';
+import { carrierParcelHasOrder, carrierParcelOrderIds, carrierStatusOfOrder } from '../shipments/carrier-status.util';
 import { ShipmentStatus } from '../shipments/enums/shipment-status.enum';
 import {
   MarketplaceStatusOutbox,
@@ -42,6 +42,7 @@ interface ShipmentForWriteback {
     order_ids?: unknown[] | null;
     carrier_order_code?: string | null;
     carrier_status?: string | null;
+    cod_amount?: number | null;
   }[] | null;
 }
 
@@ -284,7 +285,20 @@ export class MarketplaceWritebackService {
         .select('_id platform shop_id source_return_id')
         .lean()
       : [];
-    if (orders.length === 0 && replacements.length === 0) {
+    // Đơn gửi lại vì mất kiện: báo "đã tạo vận đơn" về đơn gốc của khách. Các mốc sau đó đi theo
+    // từng đơn (LostParcelsService.pushOrderStatus) nên ở đây chỉ cần mốc này.
+    const resends = row.status === 'shipped'
+      ? await this.orderModel
+        .find({
+          consolidated_group_id: row.order_group_id,
+          platform: { $in: STOREFRONT_PLATFORMS },
+          status: { $ne: OrderStatus.CANCELED },
+          resend_root_order_id: { $ne: null },
+        })
+        .select('_id platform shop_id resend_root_order_id')
+        .lean()
+      : [];
+    if (orders.length === 0 && replacements.length === 0 && resends.length === 0) {
       await this.markDone(row, 'skipped', null);
       return 'skipped';
     }
@@ -333,6 +347,7 @@ export class MarketplaceWritebackService {
         shipperPhone: shipment?.shipper_phone ?? undefined,
         reason: row.status === 'failed_delivery' ? (row.reason ?? 'Giao không thành công') : undefined,
         idempotencyKey: `${row.idempotency_key}:${order.platform_order_id}`,
+        sharedDelivery: row.status === 'shipped' ? await this.sharedDeliveryOf(shipment, String(order._id)) : undefined,
       });
     }
     let exchangeSent = 0;
@@ -340,12 +355,58 @@ export class MarketplaceWritebackService {
       if (deliveredAlready(order._id)) continue;
       if (await this.sendExchange(row, tokens, shipment, order)) exchangeSent += 1;
     }
+    for (const order of resends) {
+      const root = await this.orderModel
+        .findOne({ _id: order.resend_root_order_id, status: { $ne: OrderStatus.CANCELED } })
+        .select('platform_order_id')
+        .lean();
+      const adapter = this.adapters[order.platform];
+      if (!root || !adapter?.updateOrderStatus) continue;
+      await adapter.updateOrderStatus(await this.tokenFor(order.platform, order.shop_id, tokens), {
+        orderId: root.platform_order_id,
+        status: row.status,
+        eventTime: row.event_time,
+        trackingCode: shipment ? trackingCodeForOrder(shipment, order._id) : undefined,
+        carrier: shipment?.carrier_name ?? undefined,
+        idempotencyKey: `${row.idempotency_key}:${root.platform_order_id}`,
+      });
+      ordersSent += 1;
+    }
     if (ordersSent === 0 && exchangeSent === 0) {
       await this.markDone(row, 'skipped', 'Đơn thay thế không gắn yêu cầu đổi hàng của khách trên sàn.');
       return 'skipped';
     }
     await this.markDone(row, 'sent', null);
     return 'sent';
+  }
+
+  /**
+   * Các đơn khác nằm chung kiện với đơn này và số tiền shipper thu. Chỉ báo số tiền khi mọi hàng của
+   * các đơn đó nằm gọn trong MỘT kiện: nhiều kiện thì shipper thu nhiều lần, một con số sẽ gây hiểu nhầm.
+   */
+  private async sharedDeliveryOf(
+    shipment: ShipmentForWriteback | null,
+    orderId: string,
+  ): Promise<{ orders: { number: string; shop: string }[]; collect_amount: number | null } | undefined> {
+    const shared = (shipment?.carrier_parcels ?? []).filter(
+      (p) => carrierParcelHasOrder(p, orderId) && carrierParcelOrderIds(p).length > 1,
+    );
+    if (shared.length === 0) return undefined;
+    const others = [...new Set(shared.flatMap((p) => carrierParcelOrderIds(p).map(String)))].filter((id) => id !== orderId);
+    const orders = await this.orderModel
+      .find({ _id: { $in: others.map((id) => new Types.ObjectId(id)) }, status: { $ne: OrderStatus.CANCELED } })
+      .select('platform platform_order_id platform_order_number')
+      .lean();
+    if (orders.length === 0) return undefined;
+    const together = [orderId, ...others];
+    const parcels = (shipment?.carrier_parcels ?? []).filter((p) => together.some((id) => carrierParcelHasOrder(p, id)));
+    // Kiện chưa đặt được ở hãng thì chưa chắc số thu: không báo số tiền còn hơn báo thiếu.
+    const only = parcels.length === 1 ? parcels[0] : undefined;
+    const collect = only?.carrier_order_code ? (only.cod_amount ?? 0) : 0;
+    return {
+      orders: orders.map((o) => ({ number: o.platform_order_number ?? o.platform_order_id, shop: PLATFORM_LABELS[o.platform] })),
+      collect_amount: collect > 0 ? collect : null,
+    };
   }
 
   /**
@@ -419,8 +480,16 @@ export class MarketplaceWritebackService {
       carrier: shipment?.carrier_name ?? undefined,
       shipperName: shipment?.shipper_name ?? undefined,
       shipperPhone: shipment?.shipper_phone ?? undefined,
-      reason: row.status === 'failed_delivery' ? (row.reason ?? 'Giao không thành công') : undefined,
+      reason: row.status === 'failed_delivery' ? (row.reason ?? 'Giao không thành công') : row.shipped_items?.length ? (row.reason ?? undefined) : undefined,
       idempotencyKey: `${row.idempotency_key}:${order.platform_order_id}`,
+      sharedDelivery: row.status === 'shipped' ? await this.sharedDeliveryOf(shipment, String(order._id)) : undefined,
+      // Khách chỉ nhận được một phần đơn: số nhận được và số tiền đã trả.
+      ...(row.shipped_items?.length
+        ? {
+            items: row.shipped_items.map((i) => ({ sku: i.sku, shipped_quantity: i.shipped_quantity })),
+            collectedAmount: row.collected_amount ?? undefined,
+          }
+        : {}),
     });
     await this.markDone(row, 'sent', null);
     return 'sent';
@@ -453,6 +522,14 @@ export class MarketplaceWritebackService {
       items: row.shipped_items?.length ? row.shipped_items.map((i) => ({ sku: i.sku, shipped_quantity: i.shipped_quantity })) : undefined,
       confirmDeadline: row.confirm_deadline_at ?? undefined,
       missingItems: row.missing_items?.length ? row.missing_items.map((i) => ({ sku: i.sku, missing_quantity: i.missing_quantity })) : undefined,
+      lostParcel: row.lost_parcel
+        ? {
+            id: row.lost_parcel.id,
+            ...(row.lost_parcel.items?.length ? { items: row.lost_parcel.items.map((i) => ({ sku: i.sku, quantity: i.quantity })) } : {}),
+            ...(typeof row.lost_parcel.in_stock === 'boolean' ? { in_stock: row.lost_parcel.in_stock } : {}),
+            ...(row.lost_parcel.decision ? { decision: row.lost_parcel.decision } : {}),
+          }
+        : undefined,
     });
     await this.markDone(row, 'sent', null);
     return 'sent';
@@ -478,6 +555,9 @@ export class MarketplaceWritebackService {
       eventTime: row.event_time,
       rmaCode: target.rma_code,
       decisionNote: row.note,
+      ...(row.status === 'closed' && target.refund_items?.length
+        ? { refundItems: target.refund_items.map((i) => ({ sellerSku: i.seller_sku, quantity: i.quantity })) }
+        : {}),
       idempotencyKey: row.idempotency_key,
     });
     await this.markDone(row, 'sent', null);

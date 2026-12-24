@@ -176,6 +176,11 @@ export async function acceptShortShipment(id: string) {
   return request<StorefrontOrder>(`/storefront/orders/${encodeURIComponent(id)}/short-ship/accept`, { method: 'POST' })
 }
 
+/** Trả lời về phần hàng bị hãng làm mất: resend = gửi lại, decline = không nhận nữa. */
+export async function answerLostParcel(id: string, lossId: string, decision: 'resend' | 'decline') {
+  return request<StorefrontOrder>(`/storefront/orders/${encodeURIComponent(id)}/lost-parcels/${encodeURIComponent(lossId)}`, { method: 'POST', body: JSON.stringify({ decision }) })
+}
+
 export async function cancelOrder(id: string, reason?: string) {
   return request<StorefrontOrder>(`/storefront/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: JSON.stringify({ reason: reason?.trim() || undefined }) })
 }

@@ -12,11 +12,11 @@ async function errorsOf(type: string): Promise<string[]> {
 }
 
 describe('CreateStorefrontReturnDto — hình thức yêu cầu của khách', () => {
-  it('chỉ nhận return_refund (trả hàng và hoàn tiền)', async () => {
-    expect(await errorsOf('return_refund')).toEqual([]);
+  it.each(['return_refund', 'exchange'])('nhận %s', async (type) => {
+    expect(await errorsOf(type)).toEqual([]);
   });
 
-  it.each(['refund_only', 'exchange'])('không còn nhận %s (đã bỏ 19/12/2026)', async (type) => {
-    expect(await errorsOf(type)).toEqual(['type']);
+  it('không nhận refund_only', async () => {
+    expect(await errorsOf('refund_only')).toEqual(['type']);
   });
 });

@@ -164,6 +164,7 @@ describe('PackingPlanService', () => {
     order_id: string;
     platform_order_id: string;
     recipient_name?: string | null;
+    recipient_phone?: string | null;
     consolidation_key?: string | null;
     items: PackableItem[];
   }[];
@@ -495,8 +496,8 @@ describe('PackingPlanService', () => {
       const [a, b] = [new Types.ObjectId(), new Types.ObjectId()];
       orderGroupsService.findOrderGroupById.mockImplementation(() => Promise.resolve({ ...group, platform: 'aurelle' }));
       allocations = [
-        { order_id: a.toString(), platform_order_id: 'AUR-A', consolidation_key: 'k1', items: [tee(1)] },
-        { order_id: b.toString(), platform_order_id: 'AUR-B', consolidation_key: 'k1', items: [tee(1)] },
+        { order_id: a.toString(), platform_order_id: 'AUR-A', consolidation_key: 'k1', recipient_name: 'Lan', recipient_phone: '0901234567', items: [tee(1)] },
+        { order_id: b.toString(), platform_order_id: 'AUR-B', consolidation_key: 'k1', recipient_name: 'Lan', recipient_phone: '0901234567', items: [tee(1)] },
       ];
       const plan = await computed();
       expect(plan.parcels).toHaveLength(1);
@@ -511,12 +512,25 @@ describe('PackingPlanService', () => {
       expect(plan.orders[0]?.explanation.some((l) => l.includes('§8'))).toBe(true);
     });
 
+    it('nhóm 2 người nhận, mỗi người 1 áo → 2 kiện, mỗi kiện chỉ chứa đơn của một người', async () => {
+      const [a, b] = [new Types.ObjectId(), new Types.ObjectId()];
+      orderGroupsService.findOrderGroupById.mockImplementation(() => Promise.resolve({ ...group, platform: 'aurelle' }));
+      const one = { consolidation_key: 'k1', recipient_phone: '0901234567', items: [tee(1)] };
+      allocations = [
+        { ...one, order_id: a.toString(), platform_order_id: 'AUR-A', recipient_name: 'Nguyễn Lan' },
+        { ...one, order_id: b.toString(), platform_order_id: 'AUR-B', recipient_name: 'Nguyễn Mai' },
+      ];
+      const plan = await computed();
+      expect(plan.parcels.map((p) => p.order_ids?.map(String))).toEqual([[a.toString()], [b.toString()]]);
+      expect(plan.parcels.every((p) => p.share_group === null)).toBe(true);
+    });
+
     it('kiện gộp: CP-SAT đổi kiện → cả 2 đơn nhận nhãn mới, kiện mới giữ đơn chủ + chủ từng món', async () => {
       const [a, b] = [new Types.ObjectId(), new Types.ObjectId()];
       orderGroupsService.findOrderGroupById.mockImplementation(() => Promise.resolve({ ...group, platform: 'aurelle' }));
       allocations = [
-        { order_id: a.toString(), platform_order_id: 'AUR-A', consolidation_key: 'k1', items: [tee(1)] },
-        { order_id: b.toString(), platform_order_id: 'AUR-B', consolidation_key: 'k1', items: [tee(1)] },
+        { order_id: a.toString(), platform_order_id: 'AUR-A', consolidation_key: 'k1', recipient_name: 'Lan', recipient_phone: '0901234567', items: [tee(1)] },
+        { order_id: b.toString(), platform_order_id: 'AUR-B', consolidation_key: 'k1', recipient_name: 'Lan', recipient_phone: '0901234567', items: [tee(1)] },
       ];
       const plan = await computed();
       for (const o of planModel.docs[0]?.orders as Record<string, unknown>[]) o.cp_sat = 'pending';
@@ -549,8 +563,8 @@ describe('PackingPlanService', () => {
     it('AOFP-224: Lazada cùng khóa gộp vẫn mỗi đơn kiện riêng', async () => {
       orderGroupsService.findOrderGroupById.mockImplementation(() => Promise.resolve({ ...group, platform: 'lazada' }));
       allocations = [
-        { order_id: new Types.ObjectId().toString(), platform_order_id: 'LZ-A', consolidation_key: 'k1', items: [tee(1)] },
-        { order_id: new Types.ObjectId().toString(), platform_order_id: 'LZ-B', consolidation_key: 'k1', items: [tee(1)] },
+        { order_id: new Types.ObjectId().toString(), platform_order_id: 'LZ-A', consolidation_key: 'k1', recipient_name: 'Lan', recipient_phone: '0901234567', items: [tee(1)] },
+        { order_id: new Types.ObjectId().toString(), platform_order_id: 'LZ-B', consolidation_key: 'k1', recipient_name: 'Lan', recipient_phone: '0901234567', items: [tee(1)] },
       ];
       const plan = await computed();
       expect(plan.parcels).toHaveLength(2);
@@ -1074,8 +1088,8 @@ describe('PackingPlanService', () => {
         const [a, b] = [new Types.ObjectId(), new Types.ObjectId()];
         orderGroupsService.findOrderGroupById.mockImplementation(() => Promise.resolve({ ...group, platform: 'aurelle' }));
         allocations = [
-          { order_id: a.toString(), platform_order_id: 'AUR-A', consolidation_key: 'k1', items: [tee(1)] },
-          { order_id: b.toString(), platform_order_id: 'AUR-B', consolidation_key: 'k1', items: [tee(1)] },
+          { order_id: a.toString(), platform_order_id: 'AUR-A', consolidation_key: 'k1', recipient_name: 'Lan', recipient_phone: '0901234567', items: [tee(1)] },
+          { order_id: b.toString(), platform_order_id: 'AUR-B', consolidation_key: 'k1', recipient_name: 'Lan', recipient_phone: '0901234567', items: [tee(1)] },
         ];
         const rejected = await rejectedPlan();
         expect(rejected.parcels).toHaveLength(1);
