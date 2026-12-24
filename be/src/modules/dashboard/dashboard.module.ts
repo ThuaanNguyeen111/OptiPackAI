@@ -14,6 +14,8 @@ import { PackagingMaterial, PackagingMaterialSchema } from '../packaging-materia
 import { PackingModule } from '../packing/packing.module';
 import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
+import { MoneyService } from './money/money.service';
+import { ShipmentsModule } from '../shipments/shipments.module';
 
 /**
  * 28/10/2026 — Bảng điều khiển. Chỉ ĐỌC: đăng ký lại schema các module khác (pattern cross-module
@@ -32,8 +34,9 @@ import { DashboardService } from './dashboard.service';
       { name: PackagingMaterial.name, schema: PackagingMaterialSchema },
     ]),
     PackingModule,
+    ShipmentsModule, // 25/12/2026 — ReturnCostService: tiền lỗ từng phiếu trả
   ],
   controllers: [DashboardController],
-  providers: [DashboardService],
+  providers: [DashboardService, MoneyService],
 })
 export class DashboardModule {}

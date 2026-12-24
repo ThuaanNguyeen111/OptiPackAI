@@ -1,0 +1,68 @@
+/**
+ * 25/12/2026 — XEM THỬ tiền của các đơn AURELLE, Chợ Phiên trên dữ liệu thật. CHỈ ĐỌC: không ghi, không tạo index,
+ * không bật cron, không gọi hãng. Dùng đúng MoneyService của Tổng quan nên số ra giống hệt màn hình.
+ *
+ *   npx ts-node scripts/preview-order-money.ts          # 30 ngày
+ *   npx ts-node scripts/preview-order-money.ts 90       # 90 ngày
+ */
+import 'dotenv/config';
+import { createConnection } from 'mongoose';
+import { MoneyService } from '../src/modules/dashboard/money/money.service';
+import { MONEY_LINES } from '../src/modules/dashboard/money/order-money.util';
+import { OrderGroup, OrderGroupSchema } from '../src/modules/order-groups/schemas/order-group.schema';
+import { Order, OrderSchema } from '../src/modules/orders/schemas/order.schema';
+import { PackingPlan, PackingPlanSchema } from '../src/modules/packing/schemas/packing-plan.schema';
+import { ReturnCostService } from '../src/modules/shipments/return-cost.service';
+import { ReturnRequest, ReturnRequestSchema } from '../src/modules/shipments/schemas/return-request.schema';
+import { Shipment, ShipmentSchema } from '../src/modules/shipments/schemas/shipment.schema';
+
+const NAMES: Record<(typeof MONEY_LINES)[number], string> = {
+  revenue: 'Doanh thu sau hoàn trả',
+  shipping_difference: 'Chênh lệch ship',
+  return_shipping: 'Ship hàng trả về và hàng đổi',
+  packaging: 'Thùng và vật tư đã dùng',
+  box_recovered: 'Thùng, bịch thu hồi được',
+  compensation: 'Hãng bồi thường',
+};
+const vnd = (n: number): string => `${n < 0 ? '−' : ''}${Math.abs(n).toLocaleString('vi-VN')} đ`;
+
+async function main(): Promise<void> {
+  const days = Number(process.argv[2] ?? 30);
+  const uri = process.env.MONGODB_URI;
+  if (!uri) throw new Error('Thiếu MONGODB_URI trong be/.env');
+  const db = await createConnection(uri, { autoIndex: false, autoCreate: false }).asPromise();
+  try {
+    const orders = db.model(Order.name, OrderSchema);
+    const shipments = db.model(Shipment.name, ShipmentSchema);
+    const returns = db.model(ReturnRequest.name, ReturnRequestSchema);
+    const plans = db.model(PackingPlan.name, PackingPlanSchema);
+    const costs = new ReturnCostService(returns as never, shipments as never, plans as never, orders as never, {} as never);
+    const money = new MoneyService(orders as never, db.model(OrderGroup.name, OrderGroupSchema) as never, shipments as never, returns as never, plans as never, costs);
+
+    const now = new Date();
+    const from = new Date(now.getTime() - days * 86_400_000).toISOString();
+    const { current, notCounted } = await money.summary(from, now.toISOString(), undefined, now);
+    console.log(`\n=== ${String(days)} ngày gần nhất, AURELLE và Chợ Phiên, ${String(current.deliveredOrders)} đơn đã giao ===`);
+    for (const line of MONEY_LINES) console.log(NAMES[line].padEnd(32), vnd(current.totals[line]).padStart(16));
+    console.log('Còn lại'.padEnd(32), vnd(current.totals.remaining).padStart(16));
+    console.log(`Lỗ do trả hàng (xem riêng): ${vnd(current.returnLoss.totalVnd)}, ${String(current.returnLoss.count)} phiếu`);
+    console.log('Chưa tính:', notCounted);
+
+    for (const line of MONEY_LINES) {
+      const { items, total } = await money.entries(line, { from, to: now.toISOString(), limit: 6 }, now);
+      if (total === 0) continue;
+      console.log(`\n--- ${NAMES[line]}: ${String(total)} dòng, xem ${String(items.length)} dòng mới nhất`);
+      for (const e of items) {
+        const who = e.orders.map((o) => o.code).join(' + ');
+        console.log(e.date.toISOString().slice(0, 10), vnd(e.amountVnd).padStart(14), e.reason.padEnd(16), e.rmaCode ?? '', who, JSON.stringify(e.parts));
+      }
+    }
+  } finally {
+    await db.close();
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+});
