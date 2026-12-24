@@ -17,6 +17,7 @@ import {
   type MaterialShortfall,
 } from '../packaging/packaging-material.service';
 import { PackagingMaterialsService } from '../packaging-materials/packaging-materials.service';
+import { usableStock } from '../packaging-materials/schemas/packaging-material.schema';
 import { PackagingBagService } from '../packaging/packaging-bag.service';
 import {
   MarketplaceSkuMapping,
@@ -36,6 +37,7 @@ import {
   type BoxSourcePlan,
   type BoxStock,
 } from './utils/box-source.util';
+import { packagingUsage, type PackagingUsageLine, type UsageStock } from './utils/packaging-usage.util';
 import type { BoxSourceReason } from './dto/packing-plan.dto';
 import { PACKING_ERROR_CODES } from './packing.errors';
 import { PackingPlanService } from './packing-plan.service';
@@ -427,6 +429,24 @@ export class PackingSessionService {
       // Luật "dễ vỡ chỉ thùng mới" đã bỏ (01/12/2026); giữ trường cho app cũ.
       allowReusedForFragile: true,
     };
+  }
+
+  /** AOFP-780 — CHỈ ĐỌC: tồn trước → sau của thùng/túi/vật tư từng kiện dùng (kho của nhóm đơn). */
+  async packagingUsagePreview(groupId: string): Promise<{ version: number; lines: PackagingUsageLine[] }> {
+    const plan = await this.planService.requireActivePlan(groupId);
+    const data = this.data(plan);
+    const group = await this.orderGroupsService.findOrderGroupById(groupId);
+    const [materials, bags, movements] = await Promise.all([
+      this.materialsService.listForGroup(data.order_group_id, true),
+      this.bagService.list(false, group.warehouse_id?.toString()),
+      this.materialsService.consumedByPlan(plan._id),
+    ]);
+    const stock = new Map<string, UsageStock>([
+      ...bags.map((b) => [b.code, { name: b.name, kind: 'bag', usable: b.quantity_on_hand }] as const),
+      ...materials.map((m) => [m.code, { name: m.name, kind: m.kind, usable: usableStock(m) }] as const),
+    ]);
+    const bagOfSku = new Map(data.item_profiles.flatMap((i) => (i.zip_bag_code ? [[i.sku, i.zip_bag_code] as const] : [])));
+    return { version: plan.version, lines: packagingUsage(data.parcels, bagOfSku, stock, movements) };
   }
 
   private async boxSourcePlans(

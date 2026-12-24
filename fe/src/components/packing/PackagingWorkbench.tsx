@@ -26,6 +26,7 @@ import {
   assignPacker,
   changeParcelBox,
   movePlanItem,
+  getPackagingUsage,
   getPackingPlan,
   getPackingSettings,
   listPackingPlanSummaries,
@@ -96,6 +97,7 @@ import {
   PACKING_REASON_LABELS,
   REJECT_REASONS,
   type AdjustmentReason,
+  type PackagingUsageLine,
   type PackingPlan,
   type PackingPlanParcel,
   type PackingPlanSummary,
@@ -469,6 +471,8 @@ export function PackagingWorkbench() {
   const waitingExpress = isWaitingExpressCustomer(group?.customerConfirmation)
   const waitTick = useDeadlineTick(waitingExpress)
   const [plan, setPlan] = useState<PackingPlan | null>(null)
+  /** AOFP-780 — tồn trước/sau của vật tư kế hoạch dùng; `key` để không dính số của nhóm hay phiên bản khác. */
+  const [usage, setUsage] = useState<{ key: string; lines: PackagingUsageLine[] } | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -708,6 +712,23 @@ export function PackagingWorkbench() {
     return staff.filter((person) => foldSearch(`${person.fullName} ${person.email}`).includes(needle))
   }, [staff, packerQuery])
   const queueLoading = tab === 'packed' ? packedLoading : listLoading
+
+  const usageGroupId = plan?.orderGroupId ?? null
+  const usageKey = plan ? `${plan.id}:${String(plan.version)}` : null
+  useEffect(() => {
+    if (!usageGroupId || !usageKey) return
+    let cancelled = false
+    getPackagingUsage(usageGroupId)
+      .then((lines) => {
+        if (!cancelled) setUsage({ key: usageKey, lines })
+      })
+      .catch(() => {
+        if (!cancelled) setUsage(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [usageGroupId, usageKey])
 
   const loadBoxStock = useCallback(async () => {
     try {
@@ -2342,6 +2363,7 @@ export function PackagingWorkbench() {
                                 parcel={parcel}
                                 total={plan.parcels.length}
                                 caption={caption}
+                                usage={usage?.key === usageKey ? usage.lines.filter((line) => line.parcelNo === parcel.parcelNo) : []}
                                 accentClass={parcelBorderClass(parcel.recipientName, layout.multi)}
                                 vi={vi}
                                 trackingAction={

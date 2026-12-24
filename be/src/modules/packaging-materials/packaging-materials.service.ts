@@ -330,6 +330,15 @@ export class PackagingMaterialsService {
     return this.movementModel.find(filter).sort({ created_at: -1 }).limit(Math.min(500, Math.max(1, limit)));
   }
 
+  /** AOFP-780 — các dòng TRỪ KHO của 1 kế hoạch đóng gói (cũ → mới), để hiện tồn trước/sau từng kiện. */
+  async consumedByPlan(planId: Types.ObjectId): Promise<Pick<PackagingMovement, 'material_code' | 'parcel_no' | 'delta' | 'balance_after'>[]> {
+    return this.movementModel
+      .find({ packing_plan_id: planId, type: 'consume' })
+      .select('material_code parcel_no delta balance_after')
+      .sort({ created_at: 1, _id: 1 })
+      .lean();
+  }
+
   /** Số liệu cho Dashboard: tiết kiệm, tỷ lệ dùng lại, tỷ lệ làm theo gợi ý đóng gói. */
   async savingsSummary(): Promise<{
     totalSavingVnd: number; unitsConsumedNew: number; unitsConsumedReused: number; unitsRecovered: number; reuseRate: number;
