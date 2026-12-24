@@ -43,6 +43,7 @@ import {
   type ScheduleRow,
   type ShiftSlot,
 } from '../lib/pickup-schedule'
+import { platformName } from '../lib/platforms'
 import { UserRole } from '../types/auth'
 import { formatGAsKg } from '../utils/units'
 
@@ -572,17 +573,24 @@ export function PickupSchedulePage() {
                     {unbooked.map((group) => {
                       const body = (
                         <>
-                          <span className="min-w-0">
-                            <span className="block truncate font-mono font-bold text-ink">{group.groupCode}</span>
-                            <span className="block text-ink-subtle">
-                              {vi ? `${String(group.parcelCount)} kiện` : `${String(group.parcelCount)} parcels`} · {formatGAsKg(group.weightG)}
-                              {group.express ? (vi ? ' · hỏa tốc' : ' · express') : ''}
+                          <span className="min-w-0 space-y-1">
+                            <span className="block text-sm font-semibold text-ink">
+                              {group.recipientNames?.length ? group.recipientNames.join(', ') : vi ? 'Chưa có tên người nhận' : 'No recipient name'}
                             </span>
+                            <span className="block text-ink-muted">
+                              {[
+                                (group.platforms ?? []).map(platformName).join(' + '),
+                                `${String(group.parcelCount)} ${vi ? 'kiện' : 'parcels'}`,
+                                formatGAsKg(group.weightG),
+                                group.express ? (vi ? 'hỏa tốc' : 'express') : '',
+                              ].filter(Boolean).join(' · ')}
+                            </span>
+                            <span className="block truncate font-mono text-ink-subtle">{group.groupCode}</span>
                           </span>
-                          {canEdit ? <span className="shrink-0 font-semibold text-primary">{vi ? 'Tạo vận đơn' : 'Create'}</span> : null}
+                          {canEdit ? <span className="shrink-0 self-center font-semibold text-primary">{vi ? 'Tạo vận đơn' : 'Create'}</span> : null}
                         </>
                       )
-                      const box = 'flex items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-xs'
+                      const box = 'flex items-center justify-between gap-2 rounded-lg border border-line bg-surface p-3 text-xs'
                       return (
                         <li key={group.orderGroupId}>
                           {canEdit ? (

@@ -16,7 +16,6 @@ import { platformName } from '../../lib/platforms'
 import { UserRole } from '../../types/auth'
 import { displayRef } from '../../utils/displayRef'
 import { canRegroup, type OrderGroup } from '../../types/order-groups'
-import { GroupPickupShift } from './GroupPickupShift'
 
 type GroupOpsPanelProps = {
   detail: OrderGroup
@@ -77,7 +76,6 @@ export function GroupOpsPanel({
 
   return (
     <div className="space-y-3">
-      <GroupPickupShift groupId={detail.id} status={detail.fulfillmentStatus} vi={vi} />
       <section className="rounded-lg border border-line p-3">
         <p className="text-sm font-semibold">{vi ? 'Đơn trong nhóm' : 'Orders in this group'}</p>
         {splitCreated ? (

@@ -58,6 +58,7 @@ import { groupPlatformsLabel } from './order-groups/group-platforms'
 import { GroupSummaryCards } from './order-groups/GroupSummaryCards'
 import type { GroupFilter } from './order-groups/group-summary'
 import { AssignPickerDialog } from './order-groups/AssignPickerDialog'
+import { GroupPickupShift } from './order-groups/GroupPickupShift'
 import { GroupNextStep } from './order-groups/GroupNextStep'
 import { GroupStageTabs } from './order-groups/GroupStageTabs'
 import { isGroupStageId, isKnownGroupStatus, stageById } from './order-groups/group-stages'
@@ -1010,6 +1011,7 @@ export function OrderGroupsPage() {
                           {toIso(detail.packagingDeadline) ? formatDateTime(toIso(detail.packagingDeadline)!) : '—'}
                         </dd>
                       </div>
+                      <GroupPickupShift groupId={detail.id} status={detail.fulfillmentStatus} vi={vi} />
                       <div className="flex items-start justify-between gap-2">
                         <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Số đơn' : 'Orders'}</dt>
                         <dd className="min-w-0 text-right">

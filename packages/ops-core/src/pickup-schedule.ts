@@ -27,6 +27,9 @@ export type ScheduleRow = {
   express: boolean
   deliveryDeadline: string | null
   previousDay: boolean
+  /** Người nhận (tên khác nhau) và các sàn của nhóm đơn; BE cũ không trả. */
+  recipientNames?: string[]
+  platforms?: string[]
   parcels: ScheduleParcel[]
 }
 
@@ -37,6 +40,8 @@ export type UnbookedRow = {
   weightG: number
   express: boolean
   handoverDeadline: string | null
+  recipientNames?: string[]
+  platforms?: string[]
 }
 
 export type PickupSchedule = {
