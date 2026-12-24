@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { ChevronRight, ExternalLink, ScanLine, Search, Truck } from 'lucide-react-native';
+import { CalendarClock, ChevronRight, ExternalLink, ScanLine, Search, Truck } from 'lucide-react-native';
 import { ScanCamera } from '@/components/ScanCamera';
 import { Alert } from '@/components/ui/Alert';
 import { Badge, ExpressBadge } from '@/components/ui/Badge';
@@ -21,6 +21,7 @@ import {
   SHIPMENT_TABS,
   deliverySlaBadge,
   isShipmentDeliveryOverdue,
+  pickupMissed,
   type QueueTab,
   type Shipment,
 } from '@optipack/ops-core/shipments';
@@ -37,7 +38,8 @@ const EMPTY: Record<QueueTab, string> = {
   returning_to_warehouse: 'Không có kiện nào đang hoàn về.',
   delivered: 'Chưa có kiện nào giao xong.',
   returned_to_warehouse: 'Chưa có kiện nào hoàn về kho.',
-  cancelled: 'Không có vận đơn nào đã huỷ.',
+  cancelled: 'Không có vận đơn nào đã huỷ hoặc mất hàng.',
+  lost: '',
   in_transit: '',
 };
 
@@ -58,6 +60,8 @@ export function ShippingScreen(): React.JSX.Element {
   const [notice, setNotice] = useState('');
   /** Mở từ ô «Lỗi đặt vận đơn» ở Tổng quan: chỉ hiện vận đơn đặt hãng lỗi. */
   const [bookingOnly, setBookingOnly] = useState(false);
+  /** Giờ lúc tải danh sách, để biết vận đơn nào đã quá ca. */
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const loadId = useRef(0);
   const params = useLocalSearchParams<{ tab?: string; issue?: string }>();
 
@@ -87,7 +91,10 @@ export function ShippingScreen(): React.JSX.Element {
       const next: Rows = tab === 'packed'
         ? { tab, groups: await shipping.packedGroups() }
         : { tab, shipments: await shipping.list(tab) };
-      if (request === loadId.current) setRows(next);
+      if (request === loadId.current) {
+        setRows(next);
+        setLoadedAt(Date.now());
+      }
     } catch (err) {
       if (request === loadId.current) setError(errorMessage(err));
     } finally {
@@ -155,6 +162,11 @@ export function ShippingScreen(): React.JSX.Element {
 
   const header = (
     <View className="gap-3">
+      {tab === 'packed' || tab === 'awaiting_pickup' ? (
+        <Button variant="secondary" size="md" icon={<CalendarClock size={18} color={hex['ui-ink']} />} onPress={() => router.push('/pickup-schedule')}>
+          Lịch bàn giao, quét kiện cho hãng
+        </Button>
+      ) : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {notice ? <Alert tone="info">{notice}</Alert> : null}
       {bookingOnly ? (
@@ -236,7 +248,7 @@ export function ShippingScreen(): React.JSX.Element {
           ListHeaderComponent={header}
           ListEmptyComponent={empty}
           ListFooterComponent={<FullVersionLink />}
-          renderItem={({ item }) => <ShipmentRow shipment={item} />}
+          renderItem={({ item }) => <ShipmentRow shipment={item} missed={pickupMissed(item, loadedAt)} />}
         />
       )}
     </View>
@@ -272,7 +284,7 @@ function GroupRow({ group }: { group: PickGroup }): React.JSX.Element {
   );
 }
 
-function ShipmentRow({ shipment }: { shipment: Shipment }): React.JSX.Element {
+function ShipmentRow({ shipment, missed }: { shipment: Shipment; missed: boolean }): React.JSX.Element {
   const { hex } = useTheme();
   const sla = deliverySlaBadge(shipment.dueAt, shipment.isOverdue === true || isShipmentDeliveryOverdue(shipment), true);
   const status = SHIPMENT_STATUS_LABELS[shipment.status]?.vi ?? 'Khác';
@@ -289,6 +301,7 @@ function ShipmentRow({ shipment }: { shipment: Shipment }): React.JSX.Element {
           <View className="flex-row flex-wrap gap-2">
             <Badge tone="ship">{status}</Badge>
             {sla && sla.tone !== 'ok' ? <Badge tone={sla.tone === 'overdue' ? 'danger' : 'warning'}>{sla.label}</Badge> : null}
+            {missed ? <Badge tone="danger">Quá ca lấy</Badge> : null}
             {shipment.carrierIncidentLabel ? <Badge tone="danger">{shipment.carrierIncidentLabel}</Badge> : null}
             {problems.length > 0 ? <Badge tone="danger">Lỗi đặt vận đơn</Badge> : null}
           </View>

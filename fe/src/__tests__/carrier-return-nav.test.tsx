@@ -17,5 +17,6 @@ describe('thông báo hãng báo hoàn hàng', () => {
 
   it('điều phối vẫn về trang Giao hàng', () => {
     expect(resolveNotificationPath(notif, UserRole.SHIPPING_COORDINATOR)).toBe('/app/shipping')
+    expect(resolveNotificationPath({ ...notif, type: 'pickup_unconfirmed' }, UserRole.SHIPPING_COORDINATOR)).toBe('/app/shipping/schedule')
   })
 })

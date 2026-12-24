@@ -1,23 +1,9 @@
 import { Link } from 'react-router-dom'
-import type { ScheduleParcel, ScheduleRow } from '../../api/pickup-schedule.api'
-import { MISSING_REASON_LABELS, parcelKey, type ShiftSlot } from '../../lib/pickup-schedule'
+import { parcelKey, parcelNote, shiftLabel, type ScheduleRow, type ShiftSlot } from '../../lib/pickup-schedule'
 import { formatGAsKg } from '../../utils/units'
 import { Checkbox } from '../ui/Choice'
 import { Select } from '../ui/Select'
 import { StatusBadge } from '../ui/StatusBadge'
-import { shiftLabel } from './shift-label'
-
-function parcelNote(parcel: ScheduleParcel, vi: boolean): string {
-  if (parcel.handedOverAt) {
-    const at = new Date(parcel.handedOverAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
-    const by = parcel.handedOverByName ? ` · ${parcel.handedOverByName}` : ''
-    return `${vi ? 'Đã bàn giao' : 'Handed over'} ${at}${by}`
-  }
-  if (!parcel.carrierOrderCode) return vi ? 'Chưa có mã hãng' : 'No carrier code'
-  if (!parcel.atShop) return vi ? 'Hãng đã lấy' : 'Picked up'
-  if (parcel.missingReason) return `${vi ? 'Thiếu' : 'Missing'}: ${MISSING_REASON_LABELS[parcel.missingReason][vi ? 'vi' : 'en']}`
-  return vi ? 'Chờ bàn giao' : 'Waiting'
-}
 
 type Props = {
   row: ScheduleRow

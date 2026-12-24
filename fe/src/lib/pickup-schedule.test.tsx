@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import type { PickupSchedule, ScheduleRow } from '../api/pickup-schedule.api'
 import { canAccessPath } from './rbac'
 import { UserRole } from '../types/auth'
-import { countdownLabel, expressEntries, expressTone, isLate, scheduleColumns } from './pickup-schedule'
+import {
+  countdownLabel,
+  expressEntries,
+  expressTone,
+  isLate,
+  parcelNote,
+  scheduleColumns,
+  type PickupSchedule,
+  type ScheduleRow,
+} from './pickup-schedule'
 
 const now = Date.parse('2026-12-23T05:00:00Z')
 const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString()
@@ -32,6 +40,12 @@ describe('lịch bàn giao (AOFP-771)', () => {
     expect(isLate(row({ pickupShift: past }, false), now)).toBe(false)
     expect(isLate(row(), now)).toBe(false)
     expect(isLate(row({ previousDay: true }), now)).toBe(true)
+  })
+
+  it('kiện đã bàn giao mà hãng chưa báo lấy thì nói rõ còn chờ hãng', () => {
+    const parcel = { ...row().parcels[0], waiting: false, handedOverAt: at(-1) }
+    expect(parcelNote({ ...parcel, atShop: true }, true)).toContain('chờ hãng xác nhận')
+    expect(parcelNote({ ...parcel, atShop: false }, true)).toContain('hãng đã lấy')
   })
 
   it('cột theo hãng và giờ bắt đầu ca; ca trống còn nhận vẫn có cột', () => {

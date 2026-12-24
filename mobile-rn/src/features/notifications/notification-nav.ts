@@ -89,6 +89,8 @@ export function resolveNotificationPath(
   ) {
     return '/app/shipping'
   }
+  // AOFP-771 — quá ca / đã bàn giao mà hãng chưa xác nhận lấy: xem ở lịch bàn giao.
+  if (type === 'pickup_shift_missed' || type === 'pickup_unconfirmed') return '/app/shipping/schedule'
   // AOFP-518 — nhóm đóng gói xong: mở thẳng nhóm ở tab Chờ tạo vận đơn.
   if (type === 'group_ready_to_ship') {
     return entityId ? `/app/shipping?groupId=${encodeURIComponent(entityId)}` : '/app/shipping'
@@ -175,6 +177,7 @@ export function nativeRouteFor(path: string): string | null {
     }
     return keep.size > 0 ? `/shipping?${keep.toString()}` : '/shipping';
   }
+  if (pathname === '/app/shipping/schedule') return '/pickup-schedule';
   if (pathname === '/app/returns' || pathname === '/app/admin/returns') return '/returns';
   if (pathname === '/app/warehouse' && new URLSearchParams(search).get('tab') === 'returns') return '/warehouse-returns';
   const order = /^\/app\/(?:admin\/)?orders\/([^/]+)$/.exec(pathname);
