@@ -1,3 +1,4 @@
+import type { RecipientProducts } from '../orders/utils/products-by-recipient.util';
 import { ListShipmentsQueryDto } from './dto/list-query.dto';
 import { Body, Controller, Get, HttpStatus, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
@@ -139,6 +140,8 @@ export interface ShipmentResponse {
   platforms: string[];
   /** 23/12/2026 — sản phẩm của các đơn còn hiệu lực trong nhóm (tên, phân loại, số lượng). */
   products: { name: string; variation: string | null; quantity: number }[];
+  /** 24/12/2026 — sản phẩm chia theo tên người nhận, kèm sàn từng người đặt. */
+  recipientProducts: RecipientProducts[];
   /** AOFP-336 — tổng tiền thu hộ (đơn COD) của nhóm; người giao (hãng) thu số này. */
   recipientCodVnd: number;
 }
@@ -238,6 +241,7 @@ export function toShipmentResponse(doc: ShipmentDocument, recipient?: ShipmentRe
     recipientAddress: recipient?.address ?? null,
     platforms: recipient?.platforms ?? [],
     products: recipient?.products ?? [],
+    recipientProducts: recipient?.recipientProducts ?? [],
     recipientCodVnd: recipient?.codAmountVnd ?? 0,
   };
 }

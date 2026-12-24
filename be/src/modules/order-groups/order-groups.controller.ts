@@ -1,4 +1,5 @@
 import type { OrderProductLine } from '../orders/utils/aggregate-order-items.util';
+import type { RecipientProducts } from '../orders/utils/products-by-recipient.util';
 import { NotifyGroupChangedInterceptor } from './notify-group-changed.interceptor';
 import {
   Body,
@@ -114,6 +115,8 @@ export interface OrderGroupResponse {
   hasMaskedRecipientName: boolean;
   /** 23/12/2026 — sản phẩm của các đơn còn hiệu lực (tên, phân loại, số lượng). */
   products: OrderProductLine[];
+  /** 24/12/2026 — sản phẩm chia theo tên người nhận, kèm sàn từng người đặt. */
+  recipientProducts: RecipientProducts[];
   /**
    * Vì sao các đơn chung nhóm: sàn của các đơn và trường trùng nhau (SĐT, địa chỉ,
    * tỉnh/thành, tên). null khi nhóm còn < 2 đơn hiệu lực. FE dùng để ghi "Gộp vì cùng SĐT…".
@@ -240,6 +243,7 @@ export function toResponse(
     recipientNamesDiffer: counts.recipientNamesDiffer === true,
     hasMaskedRecipientName: counts.hasMaskedRecipientName === true,
     products: counts.products ?? [],
+    recipientProducts: counts.recipientProducts ?? [],
     consolidation: counts.consolidation ?? null,
     packScanRequired: counts.activeOrderCount >= 2 || counts.recipientNamesDiffer === true,
     splitFromGroupId: group.split_from_group_id?.toString() ?? null,

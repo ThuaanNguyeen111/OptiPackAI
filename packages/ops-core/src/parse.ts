@@ -43,3 +43,18 @@ export function pickProductLines(raw: unknown): ProductLine[] {
       : []
   })
 }
+
+/** 24/12/2026 — sản phẩm của một người nhận trong nhóm đơn, kèm các sàn người đó đặt. */
+export type RecipientProducts = { name: string | null; platforms: string[]; products: ProductLine[] }
+
+export function pickRecipientProducts(raw: unknown): RecipientProducts[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((item) => {
+    const row = asRecord(item)
+    if (!row) return []
+    const platforms = Array.isArray(row.platforms)
+      ? row.platforms.filter((code): code is string => typeof code === 'string' && code !== '')
+      : []
+    return [{ name: pickString(row.name) || null, platforms, products: pickProductLines(row.products) }]
+  })
+}

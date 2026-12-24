@@ -58,7 +58,7 @@ import {
   type ShippingServiceQuote,
 } from '../api/shipping.api'
 import { formatApiError, getApiErrorCode } from '../lib/api'
-import type { ProductLine } from '@optipack/ops-core/parse'
+import type { ProductLine, RecipientProducts } from '@optipack/ops-core/parse'
 import { agreedValue, dedupeRecipients } from '@optipack/ops-core/shipping-recipients'
 import {
   compactAddress,
@@ -88,6 +88,7 @@ import { useDraft } from '../lib/draft-store'
 import { ProofPhotoPicker } from '../components/proof/ProofPhotoPicker'
 import { Alert } from '../components/ui/Alert'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
+import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Tooltip } from '../components/ui/Tooltip'
 import { Checkbox } from '../components/ui/Choice'
@@ -244,18 +245,18 @@ function RowProducts({ lines, vi }: { lines: ProductLine[]; vi: boolean }) {
 /** Khung chi tiết: mỗi sản phẩm một dòng; nhiều hơn mức này thì bấm "Xem thêm" (không dùng thanh cuộn lồng nhau). */
 const PRODUCTS_SHOWN = 4
 
-function ProductList({ lines, vi }: { lines: ProductLine[]; vi: boolean }) {
+function rowRecipientProducts(row: QueueRow): RecipientProducts[] {
+  return ((row.kind === 'packed' ? row.group.recipientProducts : row.shipment.recipientProducts) ?? []).filter(
+    (person) => person.products.length > 0,
+  )
+}
+
+/** Các dòng sản phẩm; danh sách dài thì thu gọn. */
+function ProductLines({ lines, vi }: { lines: ProductLine[]; vi: boolean }) {
   const [open, setOpen] = useState(false)
   const shown = open ? lines : lines.slice(0, PRODUCTS_SHOWN)
-  const units = lines.reduce((sum, line) => sum + line.quantity, 0)
   return (
-    <div className="border-t border-line pt-4">
-      <p className="flex items-baseline justify-between gap-3 text-sm font-semibold text-ink">
-        {vi ? 'Sản phẩm' : 'Products'}
-        <span className="text-xs font-normal tabular-nums text-ink-muted">
-          {vi ? `${String(units)} cái` : `${String(units)} units`}
-        </span>
-      </p>
+    <>
       <ul className="mt-2 space-y-1.5 text-sm">
         {shown.map((line) => (
           <li key={`${line.name}|${line.variation ?? ''}`} className="flex items-baseline justify-between gap-3">
@@ -274,6 +275,44 @@ function ProductList({ lines, vi }: { lines: ProductLine[]; vi: boolean }) {
             : vi ? `Xem thêm ${String(lines.length - PRODUCTS_SHOWN)} sản phẩm` : `Show ${String(lines.length - PRODUCTS_SHOWN)} more`}
         </Button>
       ) : null}
+    </>
+  )
+}
+
+/** Cùng người nhận: một danh sách. Khác tên người nhận: mỗi người một phần, ghi tên và sàn đã đặt. */
+function ProductList({ lines, people, vi }: { lines: ProductLine[]; people: RecipientProducts[]; vi: boolean }) {
+  const units = lines.reduce((sum, line) => sum + line.quantity, 0)
+  const split = people.length > 1
+  return (
+    <div className="border-t border-line pt-4">
+      <p className="flex items-baseline justify-between gap-3 text-sm font-semibold text-ink">
+        {vi ? 'Sản phẩm' : 'Products'}
+        <span className="text-xs font-normal tabular-nums text-ink-muted">
+          {vi ? `${String(units)} cái` : `${String(units)} units`}
+          {split ? (vi ? ` · ${String(people.length)} người nhận` : ` · ${String(people.length)} recipients`) : ''}
+        </span>
+      </p>
+      {split ? (
+        <ul className="mt-2 space-y-2.5">
+          {people.map((person, index) => (
+            <li key={`${person.name ?? ''}|${String(index)}`} className="rounded-lg border border-line px-3 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <span className="min-w-0 text-sm font-semibold text-ink">
+                  {person.name ?? (vi ? 'Chưa có tên người nhận' : 'No recipient name')}
+                </span>
+                <span className="flex flex-wrap gap-1">
+                  {person.platforms.map((code) => (
+                    <Badge key={code} tone="neutral">{platformName(code)}</Badge>
+                  ))}
+                </span>
+              </div>
+              <ProductLines lines={person.products} vi={vi} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ProductLines lines={lines} vi={vi} />
+      )}
     </div>
   )
 }
@@ -2213,7 +2252,7 @@ export function ShippingPage() {
                 ) : null}
 
                 {selected && rowProducts(selected).length > 0 ? (
-                  <ProductList key={selected.key} lines={rowProducts(selected)} vi={vi} />
+                  <ProductList key={selected.key} lines={rowProducts(selected)} people={rowRecipientProducts(selected)} vi={vi} />
                 ) : null}
 
                 <div className="border-t border-line pt-4">

@@ -41,6 +41,7 @@ import type { CarrierPickShift } from '../carriers/carrier.types';
 import { pickShiftTitle } from '../carriers/utils/pick-shift.util';
 import { parcelAtShop, parcelAwaitingHandover } from './pickup-handover.util';
 import { summarizeOrderProducts, type OrderProductLine } from '../orders/utils/aggregate-order-items.util';
+import { productsByRecipient, type RecipientProducts } from '../orders/utils/products-by-recipient.util';
 import {
   GHN_INCIDENT_STATUSES,
   GHN_STATUS_LABELS,
@@ -249,6 +250,8 @@ export interface ShipmentRecipient {
   platforms: string[];
   /** 23/12/2026 — sản phẩm của các đơn còn hiệu lực trong nhóm. */
   products?: OrderProductLine[];
+  /** 24/12/2026 — sản phẩm chia theo tên người nhận, kèm sàn từng người đặt. */
+  recipientProducts?: RecipientProducts[];
 }
 
 @Injectable()
@@ -292,9 +295,11 @@ export class ShipmentsService {
       .sort({ created_at: 1 })
       .lean<(Pick<Order, 'platform' | 'total_amount' | 'short_shipped_amount' | 'recipient' | 'items'> & { consolidated_group_id?: Types.ObjectId | null; payment_method?: string | null })[]>();
     const itemsOf = new Map<string, Order['items']>();
+    const ordersOf = new Map<string, typeof orders>();
     for (const order of orders) {
       const key = order.consolidated_group_id?.toString();
       if (!key) continue;
+      ordersOf.set(key, [...(ordersOf.get(key) ?? []), order]);
       itemsOf.set(key, [...(itemsOf.get(key) ?? []), ...((order.items as Order['items'] | undefined) ?? [])]);
       const cod = codAmountOf(order);
       const known = out.get(key);
@@ -310,7 +315,16 @@ export class ShipmentsService {
         .join(', ');
       out.set(key, { name: r.full_name, phone: r.phone || null, address: address || null, codAmountVnd: cod, platforms: [order.platform] });
     }
-    for (const [key, recipient] of out) recipient.products = summarizeOrderProducts(itemsOf.get(key) ?? []);
+    for (const [key, recipient] of out) {
+      recipient.products = summarizeOrderProducts(itemsOf.get(key) ?? []);
+      recipient.recipientProducts = productsByRecipient(
+        (ordersOf.get(key) ?? []).map((order) => ({
+          name: order.recipient.full_name,
+          platform: order.platform,
+          items: (order.items as Order['items'] | undefined) ?? [],
+        })),
+      );
+    }
     return out;
   }
 
