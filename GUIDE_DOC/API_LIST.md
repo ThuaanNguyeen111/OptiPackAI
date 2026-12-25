@@ -1499,7 +1499,7 @@ Chỉ tính cho AURELLE và Chợ Phiên. Số tính lúc gọi nên đơn cũ c
 | 🆕 GET | `/dashboard/money/entries?line&from&to&platform&page&limit` | Store Owner, Admin | Mở 1 dòng tiền. `line` = 1 trong 6 khóa ở trên. Mỗi dòng: `date`, `amountVnd`, `reason`, `estimated`, `groupId`, `groupCode`, `orders[]`, `returnId`, `rmaCode`, `parts` (chênh lệch ship: `customerPaidVnd`, `carrierChargedVnd`). `totalVnd` bằng đúng số của dòng |
 | 🆕 GET | `/dashboard/money/order-groups/:groupId` | Store Owner, Admin | Tiền của 1 nhóm đơn cho màn chi tiết đơn. `applicable: false` với Lazada, Tiki |
 | 🆕 GET | `/dashboard/orders-by-day?from&to&platform` | Store Owner, Admin | `days[]` và `total`: `ordersReceived`, `ordersCounted`, `receivedVnd`, `ordersDelivered`, `deliveredVnd`, `refundedVnd`, `revenueNetVnd`, `whereNow`, `receivedAgo`, `byPlatform[] { platform, ordersReceived, ordersCanceled, ordersDelivered, revenueNetVnd }` (cộng `ordersCanceled` các sàn = `whereNow.canceled`); `returns { closed, rate }` chia cho đơn giao trong đúng kỳ. Web bán hàng: chỉ tiền hàng, không gồm ship |
-| 🔄 GET | `/returns` | như cũ | Thêm lọc `reason_code`, `from`, `to`. Riêng Store Owner, Admin: thêm `sort=loss_desc\|loss_asc`, mỗi phiếu có `cost`, và `totals { lossVnd, countedCount, notCountedCount, notApplicableCount, refundedVnd }`. Vai trò khác gửi `sort` → 403 |
+| 🔄 GET | `/returns` | như cũ | Thêm lọc `reason_code`, `from`, `to`. Riêng Store Owner, Admin: thêm `sort=loss_desc\|loss_asc` (thêm tab, ô tìm, cách xếp khác: mục 57), mỗi phiếu có `cost`, và `totals { lossVnd, countedCount, notCountedCount, notApplicableCount, refundedVnd }`. Vai trò khác gửi `sort` → 403 |
 | 🔄 GET | `/returns/:id` | như cũ | Thêm `boxState`; `cost` chỉ có trong câu trả lời cho Store Owner, Admin. `cost.status`: `ready`, `pending`, `missing_fee`, `not_applicable`, `no_cost`; `cost.returnShipping.source`: `carrier`, `manual`, `outbound` (bằng phí chuyến đi), `default` (30.000) |
 | 🆕 PUT | `/returns/:id/return-shipping-fee` | Store Owner, Admin | `{ amount_vnd, note? }`; `null` = quay về ước tính. Giữ lịch sử. 409 `RMA_COST_NOT_APPLICABLE` khi phiếu không có chuyến về |
 | 🔄 POST | `/returns/:id/inspect` | Warehouse, Admin | Thêm `box_state?`: `own_reusable`, `own_damaged`, `other_packaging`. Không khớp `packaging` → 400 `RMA_BOX_STATE_MISMATCH`. Bỏ trống vẫn chạy như cũ |
@@ -1524,3 +1524,17 @@ Chỉ thêm trường, không bỏ trường cũ. Store Owner và Admin. Web và
 🔄 **Đổi cách tính `returns` của `/dashboard/summary`:** `customerRequests`, `byType` chỉ đếm phiếu khách trả đã đóng của các đơn **giao trong kỳ**; `returnRate` = số ĐƠN có phiếu / số đơn giao trong kỳ, nên không vượt 100% (1 đơn trả làm 2 phiếu vẫn là 1 đơn). Trước đây đếm mọi phiếu từ trước tới nay. Khác câu chữ của issue ("lọc theo closed_at trong kỳ"): lọc theo ngày đóng phiếu thì tháng ít đơn giao mà nhiều phiếu cũ vẫn ra trên 100%.
 
 `costs.fulfillmentCostRate` giữ cách tính cũ (chia cho tổng tiền đơn gồm cả ship). Màn hình dùng `operatingCosts()` ở ops-core: chia cho `receivedVnd` đang hiện, để người xem tự chia lại được.
+
+## 57. 🆕 25/12/2026 — Trả hàng và Lịch sử: tab, ô tìm, giờ và tên người làm (AOFP-814, AOFP-815)
+
+Chỉ thêm, không đổi trường hay tham số cũ. Không cần chạy lại dữ liệu.
+
+| Method | Route | Role | Mô tả |
+|---|---|---|---|
+| 🔄 GET | `/returns` | như cũ | Thêm `tab=need_action\|warehouse\|done`, `q` (mã phiếu, mã đơn, mã nhóm, SKU, tên hàng; không cần gõ dấu), `sort=newest\|work_first` (mọi vai trò). Response thêm `counts { all, byTab, byStatus }`: đếm theo các bộ lọc còn lại, không đổi theo `tab` và `status` đang chọn. Mỗi phiếu thêm `orderCodes[]`, `tab` |
+| 🔄 GET | `/returns/:id` và các thao tác trên phiếu | như cũ | Thêm `createdByName`, `decidedByName`, `receivedByName`, `inspectedByName`, `inspection[].binCode`, `cost.returnShipping.edits[].byName`, `timeline[] { step, at, by, byName }`. Danh sách không kèm các trường này, trừ `edits` có `byName: null` |
+| 🔄 GET | `/history`, `/history/export` | như cũ | Thêm `q`: đúng mã đơn, mã nhóm hoặc mã phiếu → mọi thao tác của nhóm đơn đó; không khớp mã nào → tìm đúng SKU. Mỗi dòng thêm `orderGroupCode`; dòng của phiếu trả thêm `returnInfo { rmaCode, type, typeLabel, platform, orderCodes, items[], inspection, boxState }`, không có số tiền |
+
+- `need_action`: phiếu chờ duyệt, hoặc phiếu đổi hàng chưa tạo được đơn thay thế. `warehouse`: chờ hàng về, kho đã nhận. `done`: còn lại. Mỗi phiếu nằm đúng một tab.
+- `timeline[].step`: `created`, `approved`, `rejected`, `canceled`, `received`, `inspected`, `replacement_shipped` (hãng lấy kiện hàng đổi). `at: null` = phiếu có trước sổ hoạt động (23/10/2026), biết ai làm nhưng không có giờ. Phiếu giao thất bại: giờ nhận = giờ tạo phiếu.
+- Vận đơn hãng đang hoàn chưa phải phiếu nên không nằm trong `counts`.
