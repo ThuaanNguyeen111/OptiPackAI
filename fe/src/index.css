@@ -5,6 +5,8 @@
 @import './styles/teal-shell.css';
 @import './styles/stages.css';
 @import './styles/overview.css';
+@import './styles/returns.css';
+@import './styles/history.css';
 
 /* Be Vietnam Pro không có bộ chữ số đều bề ngang, cột số sẽ lệch. Riêng chữ số trong bảng lấy từ Inter. */
 @font-face {

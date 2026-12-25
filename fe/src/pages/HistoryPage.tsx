@@ -1,11 +1,10 @@
 import { useAbortPrevious } from '../hooks/useAbortPrevious'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ChevronRight, Download, RefreshCw } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { ArrowLeft, Download, RefreshCw, Search } from 'lucide-react'
 import {
   exportHistoryCsv,
   getOrderGroupTimeline,
-  historyShippingLine,
   listHistory,
   listHistoryCategories,
   type HistoryCategoryOption,
@@ -21,86 +20,40 @@ import { Input } from '../components/ui/Input'
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
-import type { Locale } from '../context/portal-context-value'
 import { formatApiError, isRequestCanceled } from '../lib/api'
 import type { AdminUser } from '../types/admin'
 import { UserRole } from '../types/auth'
-import { formatDateTime } from '../utils/format'
-import { activityStatusLabel, formatActivityDetails, hideActivityIds } from '../utils/activity-details'
-import { PhotoThumbs } from '../components/ui/PhotoThumbs'
+import { HistoryDetail } from '../components/history/HistoryDetail'
+import { CategoryTag, HistoryRow, Sentence } from '../components/history/HistoryRow'
+import { cn } from '../lib/cn'
+import { dayHeading, groupByDay, groupLabel, historyDayRange, historySentence } from '../lib/history-view'
+import { Alert } from '../components/ui/Alert'
+import { Drawer } from '../components/ui/Modal'
+import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { Select } from '../components/ui/Select'
 import { Checkbox } from '../components/ui/Choice'
 import { Spinner } from '../components/ui/Spinner'
 
-function historyDayKey(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return 'unknown'
-  return date.toLocaleDateString('en-CA')
-}
-
-function historyDayHeading(iso: string, vi: boolean): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return vi ? 'Không rõ ngày' : 'Unknown date'
-  const label = new Intl.DateTimeFormat(vi ? 'vi-VN' : 'en-GB', {
-    weekday: 'long',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(date)
-  return label.charAt(0).toLocaleUpperCase(vi ? 'vi-VN' : 'en-GB') + label.slice(1)
-}
-
-function groupHistoryByDay(
-  rows: HistoryItem[],
-): { key: string; headingIso: string; items: HistoryItem[] }[] {
-  const groups: { key: string; headingIso: string; items: HistoryItem[] }[] = []
-  for (const item of rows) {
-    const key = historyDayKey(item.occurredAt)
-    const last = groups[groups.length - 1]
-    if (last && last.key === key) {
-      last.items.push(item)
-    } else {
-      groups.push({ key, headingIso: item.occurredAt, items: [item] })
-    }
-  }
-  return groups
-}
-
-function ActivityDetails({ item, locale }: { item: HistoryItem; locale: Locale }) {
-  const { fields } = formatActivityDetails(
-    { fromStatus: item.fromStatus, toStatus: item.toStatus, quantity: item.quantity, ...item.details },
-    locale,
-    false,
-  )
-  if (fields.length === 0) return null
-  return (
-    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-line pt-2 text-xs">
-      {fields.map(({ key, label, value }) => (
-        <div key={key} className="contents">
-          <dt className="font-medium text-ink-muted">{label}</dt>
-          <dd className="min-w-0 wrap-break-word text-ink">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  )
-}
-
 const PAGE_SIZES = [20, 50, 100] as const
 
-function dateToIsoStart(value: string): string | undefined {
-  if (!value) return undefined
-  return `${value}T00:00:00.000Z`
+const WIDE = '(min-width: 1200px)'
+function subscribeWide(onChange: () => void): () => void {
+  const media = window.matchMedia(WIDE)
+  media.addEventListener('change', onChange)
+  return () => media.removeEventListener('change', onChange)
 }
 
-function dateToIsoEnd(value: string): string | undefined {
-  if (!value) return undefined
-  return `${value}T23:59:59.999Z`
-}
+const SEARCH_DELAY_MS = 350
 
-/** Mã nhóm rút gọn, cùng kiểu với câu "Nhóm đơn …e49405bfe9" trong lịch sử. */
-function shortGroupRef(groupId: string): string {
-  const id = groupId.trim()
-  return id.length > 10 ? `…${id.slice(-10)}` : id
+/** Lên, xuống để đi giữa các dòng, kể cả qua ngày khác. */
+function moveFocus(event: KeyboardEvent<HTMLElement>): void {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-his]'))
+  const at = rows.indexOf(event.target as HTMLElement)
+  const next = rows[at + (event.key === 'ArrowDown' ? 1 : -1)]
+  if (at < 0 || !next) return
+  event.preventDefault()
+  next.focus()
 }
 
 export function HistoryPage({
@@ -124,8 +77,9 @@ export function HistoryPage({
   const [category, setCategory] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
-  const [sku, setSku] = useState('')
-  const [orderCode, setOrderCode] = useState('')
+  // Một ô tìm thay cho ô SKU và ô Mã đơn sàn; chờ ngừng gõ rồi mới gọi API.
+  const [draft, setDraft] = useState('')
+  const [q, setQ] = useState('')
   const [mine, setMine] = useState(false)
   const [items, setItems] = useState<HistoryItem[]>([])
   const [total, setTotal] = useState(0)
@@ -142,18 +96,25 @@ export function HistoryPage({
   const [actors, setActors] = useState<AdminUser[]>([])
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
 
+  const badRange = from !== '' && to !== '' && from > to
+  const wide = useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches, () => false)
+
+  useEffect(() => {
+    if (draft.trim() === q) return
+    const timer = window.setTimeout(() => setQ(draft.trim()), SEARCH_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [draft, q])
+
   const query = useMemo((): HistoryQuery => {
     return {
       ...(category ? { category } : {}),
-      ...(dateToIsoStart(from) ? { from: dateToIsoStart(from) } : {}),
-      ...(dateToIsoEnd(to) ? { to: dateToIsoEnd(to) } : {}),
-      ...(sku.trim() ? { sku: sku.trim() } : {}),
-      ...(orderCode.trim() ? { order_code: orderCode.trim() } : {}),
+      ...(badRange ? {} : historyDayRange(from, to)),
+      ...(q ? { q } : {}),
       ...(mine ? { mine: true } : {}),
       ...(canFilterActor && actorId ? { actor_id: actorId } : {}),
       limit: pageSize,
     }
-  }, [category, from, to, sku, orderCode, mine, actorId, canFilterActor, pageSize])
+  }, [category, from, to, badRange, q, mine, actorId, canFilterActor, pageSize])
 
   // Đổi bộ lọc hoặc số dòng/trang → về trang 1 (trang gắn với đúng bộ lọc đã chọn nó).
   const filterKey = JSON.stringify(query)
@@ -251,6 +212,83 @@ export function HistoryPage({
     }
   }
 
+  const rows = tab === 'list' ? items : timelineItems
+  const selected = rows.find((item) => item.id === selectedItemId) ?? null
+  const filtered = Boolean(category || from || to || q || mine || actorId)
+  const historyPath = shell === 'admin' ? '/app/admin/history' : '/app/history'
+  // Mã NG-… lấy từ chính các mốc của nhóm; đang tải thì hiện mã đã nhập.
+  const timelineLabel = groupLabel(timelineItems.find((item) => item.orderGroupCode)?.orderGroupCode, timelineGroupId)
+
+  function showTab(next: 'list' | 'timeline'): void {
+    setSelectedItemId(null)
+    setTab(next)
+  }
+
+  function clearFilters(): void {
+    setCategory('')
+    setFrom('')
+    setTo('')
+    setDraft('')
+    setQ('')
+    setMine(false)
+    setActorId('')
+  }
+
+  function closeDetail(): void {
+    const id = selectedItemId
+    setSelectedItemId(null)
+    window.setTimeout(() => {
+      document.querySelector<HTMLElement>(`[data-his="${CSS.escape(id ?? '')}"]`)?.focus()
+    }, 0)
+  }
+
+  const days = (list: HistoryItem[]) =>
+    groupByDay(list).map((group) => (
+      <section key={group.day} className="his-day">
+        <h2>{dayHeading(group.day, vi, new Date())}</h2>
+        <ul>
+          {group.items.map((item) => (
+            <HistoryRow
+              key={item.id}
+              item={item}
+              locale={locale}
+              active={item.id === selectedItemId}
+              showStatus={tab === 'timeline'}
+              onOpen={() => setSelectedItemId(item.id)}
+            />
+          ))}
+        </ul>
+      </section>
+    ))
+
+  const detail = selected ? (
+    <HistoryDetail
+      key={selected.id}
+      item={selected}
+      locale={locale}
+      groupHref={tab === 'list' && selected.orderGroupId ? `${historyPath}?group=${selected.orderGroupId}` : null}
+      onOpenGroup={() => {
+        setTimelineGroupId(selected.orderGroupId ?? '')
+        setTimelineCode('')
+        showTab('timeline')
+      }}
+    />
+  ) : null
+
+  const aside = wide && rows.length > 0 ? (
+    <aside className="his-aside" aria-live="polite">
+      {selected ? (
+        <>
+          <CategoryTag item={selected} />
+          <h2><Sentence text={historySentence(selected, vi)} /></h2>
+          {detail}
+        </>
+      ) : (
+        <p className="py-8 text-center text-sm text-ink-subtle">{vi ? 'Bấm một thao tác để xem chi tiết' : 'Select an activity to see its details'}</p>
+      )}
+    </aside>
+  ) : null
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
       <PortalTopBar
@@ -269,7 +307,7 @@ export function HistoryPage({
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto portal-gutter py-6">
-        <div className="mx-auto flex h-full w-full max-w-7xl flex-col">
+        <div className="mx-auto w-full max-w-7xl">
           <PageHeader
             className="mb-4 items-center"
             title={vi ? 'Lịch sử thao tác' : 'Activity history'}
@@ -298,131 +336,89 @@ export function HistoryPage({
             }
           />
 
-          <div className="mb-4 flex gap-2">
-            <Button variant={tab === 'list' ? 'primary' : 'secondary'} onClick={() => setTab('list')}>
-              {vi ? 'Danh sách' : 'List'}
-            </Button>
-            <Button variant={tab === 'timeline' ? 'primary' : 'secondary'} onClick={() => setTab('timeline')}>
-              {vi ? 'Dòng thời gian' : 'Timeline'}
-            </Button>
-          </div>
+          <Tabs value={tab} onValueChange={(next) => showTab(next === 'timeline' ? 'timeline' : 'list')} className="mb-3">
+            <TabsList aria-label={vi ? 'Cách xem' : 'View'}>
+              <TabsTrigger value="list">{vi ? 'Danh sách' : 'List'}</TabsTrigger>
+              <TabsTrigger value="timeline">{vi ? 'Dòng thời gian' : 'Timeline'}</TabsTrigger>
+            </TabsList>
+          </Tabs>
 
           {tab === 'list' ? (
             <>
-              <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="his-filters">
+                <Input
+                  type="search"
+                  prefix={<Search aria-hidden />}
+                  value={draft}
+                  maxLength={100}
+                  onChange={(event) => setDraft(event.target.value)}
+                  placeholder={vi ? 'Mã đơn, mã nhóm, mã phiếu hoặc SKU' : 'Order, group, slip code or SKU'}
+                  aria-label={vi ? 'Mã đơn, mã nhóm, mã phiếu hoặc SKU' : 'Order, group, slip code or SKU'}
+                />
                 <Select
                   value={String(category)}
                   onChange={(next) => setCategory(next)}
-                  wrapperClassName="w-auto"
-                  className="w-auto min-w-40"
+                  aria-label={vi ? 'Loại thao tác' : 'Category'}
+                  className="his-pick"
                   options={[
                     { value: '', label: vi ? 'Mọi loại' : 'All categories' },
                     ...categories.map((row) => ({ value: String(row.code), label: row.label })),
                   ]}
                 />
-                <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
-                <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} />
-                <Input value={sku} onChange={(event) => setSku(event.target.value)} placeholder="SKU" />
-                <Input
-                  value={orderCode}
-                  onChange={(event) => setOrderCode(event.target.value)}
-                  placeholder={vi ? 'Mã đơn sàn' : 'Platform order code'}
-                />
                 {canFilterActor ? (
                   <Select
                     value={String(actorId)}
                     onChange={(next) => setActorId(next)}
-                    wrapperClassName="w-auto"
-                    className="w-auto min-w-40"
+                    aria-label={vi ? 'Người thao tác' : 'Actor'}
+                    className="his-pick"
                     options={[
-                      { value: '', label: vi ? 'Mọi người thao tác' : 'All actors' },
+                      { value: '', label: vi ? 'Mọi người' : 'Everyone' },
                       ...actors.map((user) => ({ value: String(user.id), label: `${user.name} (${user.email})` })),
                     ]}
                   />
                 ) : null}
-                <label className="inline-flex items-center gap-2 text-sm text-ink">
+                <div className="his-dates">
+                  <Input type="date" value={from} max={to || undefined} aria-label={vi ? 'Từ ngày' : 'From'} onChange={(event) => setFrom(event.target.value)} />
+                  <span>{vi ? 'đến' : 'to'}</span>
+                  <Input type="date" value={to} min={from || undefined} aria-label={vi ? 'Đến ngày' : 'To'} onChange={(event) => setTo(event.target.value)} />
+                </div>
+                <label className="inline-flex min-h-9 items-center gap-2 text-sm text-ink">
                   <Checkbox checked={mine} onChange={(event) => setMine(event.target.checked)} />
                   {vi ? 'Chỉ việc của tôi' : 'Only my actions'}
                 </label>
               </div>
-              {error ? (
-                <p className="mb-3 rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger">
-                  {error}
+              {badRange ? (
+                <p role="alert" className="mt-1 text-sm text-danger">
+                  {vi ? 'Từ ngày phải trước đến ngày. Danh sách bên dưới chưa lọc theo ngày.' : 'From must be before to. The list below is not filtered by date.'}
                 </p>
               ) : null}
-              {loading ? (
+              <div className="his-split">
+              <div aria-busy={loading} onKeyDown={moveFocus}>
+              {error ? (
+                <Alert tone="danger" className="mt-4">
+                  <span className="flex flex-wrap items-center justify-between gap-3">
+                    <span>{error}</span>
+                    <Button size="sm" variant="secondary" onClick={() => void load()}>{vi ? 'Thử lại' : 'Try again'}</Button>
+                  </span>
+                </Alert>
+              ) : null}
+              {loading && items.length === 0 ? (
                 <div className="flex justify-center py-16">
                   <Spinner size="md" className="text-ink-muted" />
                 </div>
               ) : items.length === 0 ? (
-                <EmptyState title={vi ? 'Không có thao tác trong khoảng lọc' : 'No activity in this filter'} />
+                error ? null : (
+                  <EmptyState
+                    className="mt-4"
+                    title={filtered ? (vi ? 'Không có thao tác trong khoảng lọc' : 'No activity in this filter') : vi ? 'Chưa có thao tác nào được ghi' : 'No activity recorded yet'}
+                    description={q ? (vi ? 'Ô tìm chỉ khớp khi gõ đủ mã.' : 'Type the full code to match.') : undefined}
+                    action={filtered ? <Button variant="secondary" size="sm" onClick={clearFilters}>{vi ? 'Xóa bộ lọc' : 'Clear filters'}</Button> : undefined}
+                  />
+                )
               ) : (
-                <div className="space-y-6">
-                  {groupHistoryByDay(items).map((day) => (
-                    <section key={day.key}>
-                      <h2 className="mb-2 text-base font-bold text-ink">
-                        {historyDayHeading(day.headingIso, vi)}
-                      </h2>
-                      <ul className="divide-y divide-line overflow-hidden rounded-lg border-[1.5px] border-frame bg-surface">
-                  {day.items.map((item) => {
-                    const expanded = selectedItemId === item.id
-                    return (
-                    <li
-                      key={item.id}
-                      className="px-4 py-2.5 text-sm"
-                    >
-                      <Button
-                        variant="ghost"
-                        onClick={() =>
-                          setSelectedItemId((current) =>
-                            current === item.id ? null : item.id,
-                          )
-                        }
-                        aria-expanded={expanded}
-                        className="-mx-2 block h-auto w-[calc(100%+1rem)] justify-start px-2 py-1 text-left font-normal whitespace-normal"
-                      >
-                        <p className="font-medium text-ink">{hideActivityIds(item.summary) || (vi ? 'Thao tác đã ghi nhận' : 'Activity recorded')}</p>
-                        <p className="text-xs text-ink-muted">
-                          {formatDateTime(item.occurredAt)}
-                          {item.categoryLabel ? ` · ${item.categoryLabel}` : ''}
-                          {item.actor?.name ? ` · ${hideActivityIds(item.actor.name)}` : ''}
-                          {item.skus.length > 0 ? ` · ${hideActivityIds(item.skus.join(', '))}` : ''}
-                        </p>
-                      </Button>
-                      {item.photoUrls?.length ? (
-                        <div className="mt-1.5">
-                          <PhotoThumbs urls={item.photoUrls} alt={vi ? 'Ảnh kiện' : 'Parcel photo'} size="h-14 w-14" />
-                        </div>
-                      ) : null}
-                      {item.orderGroupId ? (
-                        <Link
-                          to={`${shell === 'admin' ? '/app/admin/history' : '/app/history'}?group=${item.orderGroupId}`}
-                          onClick={() => {
-                            setTimelineGroupId(item.orderGroupId ?? '')
-                            setTimelineCode('')
-                            setTab('timeline')
-                          }}
-                          aria-label={
-                            vi
-                              ? `Xem dòng thời gian của nhóm ${shortGroupRef(item.orderGroupId)}`
-                              : `View timeline of group ${shortGroupRef(item.orderGroupId)}`
-                          }
-                          className="mt-0.5 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-xs font-semibold text-primary hover:bg-primary-soft hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-                        >
-                          {vi ? 'Xem nhóm' : 'View group'}{' '}
-                          <span className="font-mono">{shortGroupRef(item.orderGroupId)}</span>
-                          <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-                        </Link>
-                      ) : null}
-                      {expanded ? <ActivityDetails item={item} locale={locale} /> : null}
-                    </li>
-                    )
-                  })}
-                      </ul>
-                    </section>
-                  ))}
-                </div>
+                <div className={cn(loading && 'opacity-60')}>{days(items)}</div>
               )}
+              {items.length > 0 ? (
               <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
                 <QueuePaginationBar
                   vi={vi}
@@ -450,6 +446,10 @@ export function HistoryPage({
                   />
                 </label>
               </div>
+              ) : null}
+              </div>
+              {aside}
+              </div>
             </>
           ) : (
             <>
@@ -476,63 +476,63 @@ export function HistoryPage({
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border-[1.5px] border-frame bg-surface px-4 py-3">
                   <p className="text-sm text-ink">
                     {vi ? 'Đang xem nhóm' : 'Viewing group'}{' '}
-                    <span className="font-mono font-semibold">{shortGroupRef(timelineGroupId)}</span>
+                    <span className="font-mono font-semibold">{timelineLabel}</span>
                     {!timelineLoading && timelineItems.length > 0 ? (
                       <span className="text-ink-muted">
-                        {' · '}
+                        {', '}
                         {vi ? `${timelineItems.length} thao tác` : `${timelineItems.length} actions`}
                       </span>
                     ) : null}
                   </p>
-                  <Button variant="secondary" size="sm" onClick={() => setTab('list')}>
+                  <Button variant="secondary" size="sm" onClick={() => showTab('list')}>
                     <ArrowLeft className="h-4 w-4" />
                     {vi ? `Về danh sách (trang ${page})` : `Back to list (page ${page})`}
                   </Button>
                 </div>
               ) : null}
               {timelineError ? (
-                <p className="mb-3 rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger">
-                  {timelineError}
-                </p>
+                <Alert tone="danger" className="mt-4">
+                  <span className="flex flex-wrap items-center justify-between gap-3">
+                    <span>{timelineError}</span>
+                    <Button size="sm" variant="secondary" onClick={() => void loadTimeline(timelineGroupId)}>{vi ? 'Thử lại' : 'Try again'}</Button>
+                  </span>
+                </Alert>
               ) : null}
               {timelineLoading ? (
                 <div className="flex justify-center py-16">
                   <Spinner size="md" className="text-ink-muted" />
                 </div>
-              ) : timelineItems.length === 0 ? (
+              ) : timelineError ? null : timelineItems.length === 0 ? (
                 <p className="text-sm text-ink-subtle">
                   {timelineGroupId
                     ? vi ? 'Chưa có thao tác cho nhóm đơn này.' : 'No activity for this order group.'
                     : vi
-                      ? 'Nhập mã nhóm hoặc bấm "Xem nhóm …" ở một dòng trong Danh sách.'
-                      : 'Enter a group code or choose "View group …" on a row in the List.'}
+                      ? 'Nhập mã nhóm, hoặc mở một thao tác trong Danh sách rồi bấm "Xem nhóm".'
+                      : 'Enter a group code, or open an activity in the List and choose "View group".'}
                 </p>
               ) : (
-                <ol className="shrink-0 divide-y divide-line overflow-hidden rounded-lg border-[1.5px] border-frame bg-surface">
-                  {timelineItems.map((item) => (
-                    <li
-                      key={item.id}
-                      className="px-4 py-2.5 text-sm"
-                    >
-                      <p className="font-medium text-ink">{hideActivityIds(item.summary) || (vi ? 'Thao tác đã ghi nhận' : 'Activity recorded')}</p>
-                      <p className="text-xs text-ink-muted">
-                        {formatDateTime(item.occurredAt)}
-                        {item.categoryLabel ? ` · ${item.categoryLabel}` : ''}
-                        {item.fromStatus && item.toStatus
-                          ? ` · ${activityStatusLabel(item.fromStatus, locale)} → ${activityStatusLabel(item.toStatus, locale)}`
-                          : ''}
-                      </p>
-                      {historyShippingLine(item) ? (
-                        <p className="text-xs text-ink-subtle">{hideActivityIds(historyShippingLine(item) ?? '')}</p>
-                      ) : null}
-                    </li>
-                  ))}
-                </ol>
+                <div className="his-split">
+                  <div className="his-line" onKeyDown={moveFocus}>{days(timelineItems)}</div>
+                  {aside}
+                </div>
               )}
             </>
           )}
         </div>
       </div>
+
+      {!wide && selected ? (
+        <Drawer
+          open
+          onClose={closeDetail}
+          className="max-w-md"
+          closeLabel={vi ? 'Đóng' : 'Close'}
+          title={<Sentence text={historySentence(selected, vi)} />}
+          description={<CategoryTag item={selected} />}
+        >
+          {detail}
+        </Drawer>
+      ) : null}
     </div>
   )
 }

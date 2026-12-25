@@ -1,13 +1,15 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { DashboardMoney, DashboardPlatform, DashboardSummary, OrdersByDay } from '../../api/dashboard.api'
+import { operatingCosts, orderSteps, type CostRow, type OrderStep } from '../../lib/dashboard-money'
 import type { DateRange } from '../../lib/dashboard-range'
 import { platformName } from '../../lib/platforms'
 import type { PackingReport } from '../../types/packing-plan'
 import type { Loaded } from '../../hooks/useLoad'
 import { Button } from '../ui/Button'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { LoadBlock } from './LoadBlock'
-import { OrderPlot } from './OrderPlot'
+import { OrderPlot, type PlotUnit } from './OrderPlot'
 import { change, dayMonth, dayRange, money, num, percent, vnd, weekday } from './overview-format'
 
 const RETURN_TYPES: Record<string, { vi: string; en: string }> = {
@@ -16,17 +18,17 @@ const RETURN_TYPES: Record<string, { vi: string; en: string }> = {
   exchange: { vi: 'Đổi hàng', en: 'Exchange' },
 }
 
-function Count({ label, value, note, series }: { label: string; value: number; note: ReactNode; series?: 'received' | 'delivered' }) {
-  return (
-    <div className="ov-count" data-series={series}>
-      <p>{series ? <i aria-hidden /> : null}{label}</p>
-      <strong>{num(value)}</strong>
-      <p>{note}</p>
-    </div>
-  )
+/** Báo cáo đóng gói: đang lọc theo sàn thì không tách được, tải lỗi thì phải nói là lỗi. */
+export type PackingState = { report: PackingReport | null; reason: 'filtered' | 'loading' | 'error' | null }
+
+const STEPS: Record<OrderStep['key'], { vi: string; en: string }> = {
+  received: { vi: 'Nhận', en: 'Received' },
+  packed: { vi: 'Đã đóng gói', en: 'Packed' },
+  shipped: { vi: 'Đã gửi đi', en: 'Shipped' },
+  delivered: { vi: 'Đã giao', en: 'Delivered' },
 }
 
-/** Hàng hóa trong kỳ: đơn đi qua bốn mốc, cạnh biểu đồ đơn theo ngày. */
+/** Hàng hóa trong kỳ: biểu đồ theo ngày, các đơn nhận đã đi tới đâu, và khối lượng việc đã làm. */
 export function GoodsSection({
   vi, summary, orders, chart, packing, range, today, onOpenDay, onOpenOrders,
 }: {
@@ -34,7 +36,7 @@ export function GoodsSection({
   summary: DashboardSummary
   orders: Loaded<OrdersByDay>
   chart: Loaded<OrdersByDay>
-  packing: PackingReport | null
+  packing: PackingState
   range: DateRange
   today: string
   onOpenDay: (day: string) => void
@@ -42,49 +44,62 @@ export function GoodsSection({
 }) {
   const [selected, setSelected] = useState<number | null>(null)
   const [hovered, setHovered] = useState<number | null>(null)
+  const [unit, setUnit] = useState<PlotUnit>('orders')
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
   const { sales, costs, delivery } = summary
   // Ưu tiên cùng nguồn với biểu đồ bên cạnh để hai chỗ luôn khớp.
   const received = orders.data?.total.ordersReceived ?? sales.current.ordersReceived
   const delivered = orders.data?.total.ordersDelivered ?? sales.current.ordersDelivered
+  const before = orders.data?.previous ?? sales.previous
   const canceled = orders.data?.total.whereNow.canceled ?? sales.current.ordersCanceled
-  const versus = (now: number, before: number): string => {
-    const c = change(now, before, vi)
+  const versus = (now: number, then: number): string => {
+    const c = change(now, then, vi)
     return c.versusPrevious ? `${c.text} ${t('so với kỳ trước', 'vs previous')}` : c.text
   }
   const days = chart.data?.days ?? []
   const active = hovered ?? selected
-  const day = active === null ? null : days[active]
+  const day = active === null ? null : (days[active] ?? null)
+  const shown = day ?? chart.data?.total ?? null
+  const parcels = packing.report
+    ? t(`${packing.report.parcels} kiện, ${packing.report.groups} nhóm đơn`, `${packing.report.parcels} parcels, ${packing.report.groups} groups`)
+    : packing.reason === 'filtered'
+      ? t('Số kiện chỉ có khi xem tất cả sàn', 'Parcel count needs all platforms')
+      : packing.reason === 'error'
+        ? t('Chưa tải được số kiện', 'Could not load the parcel count')
+        : t('Đang tải số kiện', 'Loading the parcel count')
+  const work: [string, number, string][] = [
+    [t('Đơn tiếp nhận', 'Orders received'), received, `${versus(received, before.ordersReceived)}, ${t('hủy', 'canceled')}\u00a0${canceled}\u00a0(${percent(canceled, received)})`],
+    [t('Đơn đã đóng gói', 'Orders packed'), costs.ordersPacked, parcels],
+    [t('Đơn đã gửi đi', 'Orders shipped'), costs.ordersShipped, `${num(delivery.shipmentsCreated)} ${t('vận đơn', 'shipments')}`],
+    [t('Đơn đã giao', 'Orders delivered'), delivered, `${versus(delivered, before.ordersDelivered)}, ${num(delivery.shipmentsDelivered)} ${t('vận đơn giao xong', 'shipments delivered')}`],
+  ]
 
   return (
     <section className="ov-card" aria-busy={orders.loading || chart.loading}>
       <div className="ov-head">
         <h2>{t('Hàng hóa trong kỳ', 'Goods in the period')}</h2>
-        <span className="ov-muted">{t('Đếm theo đơn', 'Counted in orders')}, {dayRange(range.firstDay, range.lastDay)}</span>
+        <span className="ov-muted">{dayRange(range.firstDay, range.lastDay)}</span>
       </div>
       <div className="ov-goods">
-        <div className="ov-counts">
-          <Count series="received" label={t('Đơn tiếp nhận', 'Orders received')} value={received}
-            note={`${versus(received, sales.previous.ordersReceived)}, ${t('hủy', 'canceled')} ${canceled} (${percent(canceled, received)})`} />
-          <Count label={t('Đơn đã đóng gói', 'Orders packed')} value={costs.ordersPacked}
-            note={packing
-              ? t(`${packing.parcels} kiện, ${packing.groups} nhóm đơn`, `${packing.parcels} parcels, ${packing.groups} groups`)
-              : t('Số kiện chỉ có khi xem tất cả sàn', 'Parcel count needs all platforms')} />
-          <Count label={t('Đơn đã gửi đi', 'Orders shipped')} value={costs.ordersShipped}
-            note={`${delivery.shipmentsCreated} ${t('vận đơn', 'shipments')}`} />
-          <Count series="delivered" label={t('Đơn đã giao', 'Orders delivered')} value={delivered}
-            note={`${versus(delivered, sales.previous.ordersDelivered)}, ${delivery.shipmentsDelivered} ${t('vận đơn giao xong', 'shipments delivered')}`} />
-        </div>
         <div className="min-w-0">
           <div className="ov-plot-head">
-            <h3>{t('Đơn theo ngày', 'Orders by day')}</h3>
+            <h3>{t('Đơn và doanh thu theo ngày', 'Orders and revenue by day')}</h3>
+            <div className="ov-segment" role="group" aria-label={t('Đơn vị', 'Unit')}>
+              {([['orders', t('Số đơn', 'Orders')], ['money', t('Số tiền', 'Money')]] as const).map(([id, text]) => (
+                <Button key={id} variant="ghost" size="sm" aria-pressed={unit === id} onClick={() => setUnit(id)}>{text}</Button>
+              ))}
+            </div>
             <Button variant="ghost" className="ov-link" onClick={onOpenOrders}>{t('Xem đủ ở tab Đơn hàng', 'Full view in Orders')}</Button>
           </div>
+          <p className="ov-legend">
+            <span data-series="received"><i aria-hidden />{unit === 'orders' ? t('Đơn tiếp nhận', 'Orders received') : t('Doanh thu đặt hàng', 'Revenue placed')}</span>
+            <span data-series="delivered"><i aria-hidden />{unit === 'orders' ? t('Đơn đã giao', 'Orders delivered') : t('Doanh thu đã giao', 'Revenue delivered')}</span>
+          </p>
           {chart.data ? (
             <>
               <OrderPlot
-                {...{ days, today, selected, hovered, vi }}
-                label={t('Đơn theo ngày, chọn ngày rồi nhấn Enter để xem chi tiết', 'Orders by day, pick a day and press Enter for details')}
+                {...{ days, unit, today, selected, hovered, vi }}
+                label={t('Đơn và doanh thu theo ngày, chọn ngày rồi nhấn Enter để xem chi tiết', 'Orders and revenue by day, pick a day and press Enter for details')}
                 onHover={setHovered}
                 onSelect={setSelected}
                 onOpen={(index) => {
@@ -92,26 +107,166 @@ export function GoodsSection({
                   if (target) onOpenDay(target.date)
                 }}
               />
-              <p className="ov-plot-caption">
-                {day ? (
-                  <>
-                    <strong>{day.date === today ? t('Hôm nay', 'Today') : weekday(day.date, vi)}, {dayMonth(day.date)}</strong>
-                    <span>{t(`tiếp nhận ${day.ordersReceived} đơn, giao ${day.ordersDelivered} đơn`, `${day.ordersReceived} received, ${day.ordersDelivered} delivered`)}</span>
-                  </>
-                ) : days.length > 0 ? (
-                  <>
-                    <strong>{dayRange(days[0]?.date ?? '', days[days.length - 1]?.date ?? '')}</strong>
-                    <span>{t('Chọn một ngày để xem chi tiết ngày đó', 'Pick a day to see its details')}</span>
-                  </>
-                ) : null}
-              </p>
+              {shown && days.length > 0 ? (
+                <div className="ov-dayline">
+                  <p>
+                    <strong>
+                      {day
+                        ? `${day.date === today ? t('Hôm nay', 'Today') : weekday(day.date, vi)}, ${dayMonth(day.date)}`
+                        : dayRange(days[0]?.date ?? '', days[days.length - 1]?.date ?? '')}
+                    </strong>
+                    <span>{day ? t('Bấm để xem đủ ngày này', 'Click for the full day') : t('Chọn một ngày để xem chi tiết ngày đó', 'Pick a day to see its details')}</span>
+                  </p>
+                  <dl>
+                    {([
+                      ['received', t('Đơn nhận', 'Received'), num(shown.ordersReceived)],
+                      ['delivered', t('Đơn đã giao', 'Delivered'), num(shown.ordersDelivered)],
+                      ['received', t('Doanh thu đặt hàng', 'Revenue placed'), vnd(shown.receivedVnd)],
+                      ['delivered', t('Doanh thu đã giao', 'Revenue delivered'), vnd(shown.revenueNetVnd)],
+                      [undefined, t('Đơn hủy', 'Canceled'), num(shown.whereNow.canceled)],
+                    ] as const).map(([series, name, value]) => (
+                      <div key={name} data-series={series}><dt>{name}</dt><dd>{value}</dd></div>
+                    ))}
+                  </dl>
+                </div>
+              ) : null}
             </>
           ) : (
             <LoadBlock vi={vi} loading={chart.loading} retry={chart.retry} detail={chart.error}
               title={t('Chưa tải được đơn theo ngày', 'Could not load orders by day')} />
           )}
         </div>
+
+        <div className="ov-journey">
+          <h3>{t('Đơn nhận trong kỳ đã đi tới đâu', 'How far the orders received have got')}</h3>
+          <p className="ov-note">{t('Chỉ theo dõi các đơn nhận trong kỳ, tính tới lúc xem', 'Follows only the orders received in the period, as of now')}</p>
+          {orders.data ? (
+            <ol>
+              {orderSteps(orders.data.total).map((step) => (
+                <li key={step.key}>
+                  <p>
+                    <span>{STEPS[step.key][vi ? 'vi' : 'en']}</span>
+                    <b>{num(step.count)} <small>{t('đơn', 'orders')}</small></b>
+                  </p>
+                  <span className="ov-meter" aria-hidden><i style={{ width: `${received ? (step.count / received) * 100 : 0}%` }} /></span>
+                  <p className="ov-muted">
+                    {step.key === 'received' ? null : step.ofPrevious === null ? t('Chưa có đơn ở bước trước', 'No orders at the previous step') : `${percent(step.ofPrevious, 1)} ${t('của bước trước', 'of the previous step')}`}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <LoadBlock vi={vi} loading={orders.loading} retry={orders.retry} rows={6} detail={orders.error}
+              title={t('Chưa tải được phần này', 'Could not load this part')} />
+          )}
+        </div>
       </div>
+
+      <div className="ov-done">
+        <div>
+          <h3>{t('Việc làm trong kỳ', 'Work done in the period')}</h3>
+          <p className="ov-note">{t('Gồm cả đơn nhận từ trước, nên khác số ở trên', 'Includes orders received earlier, so it differs from above')}</p>
+        </div>
+        <dl>
+          {work.map(([name, value, note]) => (
+            <div key={name}><dt>{name}</dt><dd>{num(value)}</dd><dd>{note}</dd></div>
+          ))}
+        </dl>
+      </div>
+    </section>
+  )
+}
+
+/** Chi phí vận hành mỗi đơn, mọi sàn đang xem. */
+export function CostsSection({ vi, summary, orders }: { vi: boolean; summary: DashboardSummary; orders: Loaded<OrdersByDay> }) {
+  const t = (viText: string, enText: string): string => (vi ? viText : enText)
+  const costs = orders.data ? operatingCosts(summary.costs, orders.data) : null
+  const missing = t('Chưa có', 'None yet')
+  const show = (row: CostRow, format: (value: number) => string): { now: string; before: string } => ({
+    now: row.value === null ? missing : format(row.value),
+    before: row.before === null ? t('kỳ trước chưa có', 'no previous figure') : `${t('kỳ trước', 'previous')} ${format(row.before)}`,
+  })
+  const share = (value: number): string => `${num(value * 100, 1)}%`
+  return (
+    <section className="ov-card ov-costs" aria-busy={orders.loading}>
+      <h2>{t('Chi phí vận hành mỗi đơn', 'Operating cost per order')}</h2>
+      <p className="ov-note">{t('Mọi sàn đang xem, tính theo ngày gửi và ngày đóng xong', 'All platforms in view, by shipping date and packing date')}</p>
+      {costs ? (
+        <dl>
+          {([
+            [t('Phí vận chuyển hãng thu mỗi đơn', 'Carrier fee per order'), show(costs.shippingPerOrder, vnd), t(`${num(summary.costs.ordersShipped)} đơn đã gửi`, `${num(summary.costs.ordersShipped)} orders shipped`)],
+            [t('Bao bì mỗi đơn', 'Packaging per order'), show(costs.packagingPerOrder, vnd), t(`${num(summary.costs.ordersPacked)} đơn đã đóng`, `${num(summary.costs.ordersPacked)} orders packed`)],
+            [t('Tỷ lệ chi phí trên doanh thu đặt hàng', 'Costs as a share of revenue placed'), show(costs.rate, share), null],
+          ] as const).map(([name, value, count]) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>{value.now}</dd>
+              <dd>{count ? `${count}, ${value.before}` : value.before.charAt(0).toLocaleUpperCase('vi') + value.before.slice(1)}</dd>
+              {count ? null : <dd>{t('Gồm phí vận chuyển của mọi đơn đã gửi, nên khác Chi phí ở khung trên', 'Includes shipping of every order sent, so it differs from Costs above')}</dd>}
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <LoadBlock vi={vi} loading={orders.loading} retry={orders.retry} rows={5} detail={orders.error}
+          title={t('Chưa tải được chi phí', 'Could not load the costs')} />
+      )}
+    </section>
+  )
+}
+
+/** 10 SKU bán nhiều món nhất, không trừ món khách trả. */
+export function TopProductsSection({ vi, orders }: { vi: boolean; orders: Loaded<OrdersByDay> }) {
+  const t = (viText: string, enText: string): string => (vi ? viText : enText)
+  const rows = orders.data?.topProducts ?? []
+  const most = Math.max(1, ...rows.map((row) => row.quantity))
+  return (
+    <section className="ov-card ov-top" data-few={(orders.data && rows.length <= 7) || undefined} aria-busy={orders.loading}>
+      <div className="ov-head">
+        <h2>{t('10 sản phẩm bán chạy', '10 best sellers')}</h2>
+        <span className="ov-muted">{t('Đơn đặt trong kỳ, không tính đơn hủy và chờ thanh toán', 'Orders placed in the period, without canceled and unpaid')}</span>
+      </div>
+      {!orders.data ? (
+        <LoadBlock vi={vi} loading={orders.loading} retry={orders.retry} rows={10} detail={orders.error}
+          title={t('Chưa tải được sản phẩm bán chạy', 'Could not load the best sellers')} />
+      ) : rows.length === 0 ? (
+        <div className="ov-state">
+          <strong>{t('Chưa bán được món nào trong kỳ', 'Nothing sold in the period')}</strong>
+          <p>{t('Thử chọn khoảng ngày dài hơn hoặc xem tất cả sàn.', 'Try a longer period or all platforms.')}</p>
+        </div>
+      ) : (
+        <Table containerClassName="contents">
+          {/* Điện thoại: dòng tự xếp bằng CSS .ov-top, không dùng kiểu thẻ chung của Table. */}
+          <TableHeader className="max-sm:hidden">
+            <TableRow>
+              <TableHead scope="col"><span className="sr-only">{t('Hạng', 'Rank')}</span></TableHead>
+              <TableHead scope="col">{t('Sản phẩm', 'Product')}</TableHead>
+              <TableHead scope="col">{t('Số món', 'Units')}</TableHead>
+              <TableHead scope="col">{t('Tiền hàng (₫)', 'Goods value (₫)')}</TableHead>
+              <TableHead scope="col">{t('Số đơn', 'Orders')}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row, i) => (
+              <TableRow key={row.sku}>
+                <TableCell>{i + 1}</TableCell>
+                <TableCell>
+                  <span className="ov-top-name">{row.name || row.sku}{row.variation ? <small>, {row.variation}</small> : null}</span>
+                  <small className="ov-sku">{row.sku}</small>
+                </TableCell>
+                <TableCell>
+                  <b>{num(row.quantity)}</b>
+                  <span className="ov-meter" aria-hidden><i style={{ width: `${(row.quantity / most) * 100}%` }} /></span>
+                </TableCell>
+                <TableCell>{money(row.revenueVnd)}</TableCell>
+                <TableCell>{num(row.orders)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      {rows.length > 0 && rows.length < 10 ? (
+        <p className="ov-top-count">{t(`Trong kỳ chỉ có ${rows.length} mã sản phẩm bán được`, `Only ${rows.length} product codes sold in the period`)}</p>
+      ) : null}
     </section>
   )
 }
@@ -242,6 +397,9 @@ export function StockSection({ vi, warehouse }: { vi: boolean; warehouse: Dashbo
           </div>
         ))}
       </dl>
+      {shortageSkuCount > Math.min(5, shortageSkus.length) ? (
+        <p className="ov-muted">{t(`và ${shortageSkuCount - Math.min(5, shortageSkus.length)} SKU thiếu khác`, `and ${shortageSkuCount - Math.min(5, shortageSkus.length)} more SKUs short`)}</p>
+      ) : null}
       {materialsBelowReorder.length > 0 ? (
         <>
           <p className="ov-strong">{t('Vật tư dưới mức đặt lại', 'Materials below reorder level')}</p>

@@ -1,9 +1,8 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { DashboardPlatform, DashboardSummary, OrdersBucket, OrdersByDay } from '../../api/dashboard.api'
 import type { DateRange } from '../../lib/dashboard-range'
 import { ORDER_PLACES, RECEIVED_AGO, type OrderPlace, type ReceivedAgo } from '../../lib/dashboard-money'
 import { isStorefrontPlatform, platformName, PLATFORM_OPTIONS } from '../../lib/platforms'
-import type { PackingReport } from '../../types/packing-plan'
 import type { Loaded } from '../../hooks/useLoad'
 import { Button } from '../ui/Button'
 import { HelpLabel } from '../ui/HelpTip'
@@ -12,6 +11,7 @@ import { LoadBlock } from './LoadBlock'
 import { OrderPlot, type PlotUnit } from './OrderPlot'
 import { dayMonth, dayRange, money, num, percent, signedPercent, versusAverage, vnd, weekday } from './overview-format'
 import { orderHelp, type OrderHelpKey } from './overview-help'
+import type { PackingState } from './OverviewSections'
 
 const PLACES: Record<OrderPlace, { vi: string; en: string }> = {
   delivered: { vi: 'Đã giao', en: 'Delivered' },
@@ -77,8 +77,7 @@ export function OrdersTab({
   /** Đơn theo ngày trên biểu đồ; chỉ xem một ngày thì đây là 7 ngày kết thúc ở ngày đó. */
   orders: Loaded<OrdersByDay>
   summary: Loaded<DashboardSummary>
-  /** null: đang lọc theo sàn, báo cáo đóng gói không tách được theo sàn. */
-  packing: PackingReport | null
+  packing: PackingState
   range: DateRange
   today: string
   platform: DashboardPlatform | ''
@@ -88,7 +87,9 @@ export function OrdersTab({
 }) {
   const [unit, setUnit] = useState<PlotUnit>('orders')
   const [hovered, setHovered] = useState<number | null>(null)
-  const legend = vi ? ['Đơn tiếp nhận', 'Đơn đã giao'] : ['Orders received', 'Orders delivered']
+  const legend = unit === 'orders'
+    ? (vi ? ['Đơn tiếp nhận', 'Đơn đã giao'] : ['Orders received', 'Orders delivered'])
+    : (vi ? ['Doanh thu đặt hàng', 'Doanh thu đã giao'] : ['Revenue placed', 'Revenue delivered'])
 
   return (
     <>
@@ -136,6 +137,13 @@ function OrdersDetail({
   hovered: number | null
   onHover: (index: number | null) => void
 }) {
+  const head = useRef<HTMLDivElement>(null)
+  // Mở từ tab Tổng quan với một ngày đã chọn: điện thoại phải thấy ngay chi tiết ngày đó, không phải tự cuộn tìm.
+  const openedOnDay = useRef(day !== null)
+  useEffect(() => {
+    const top = head.current?.getBoundingClientRect().top
+    if (openedOnDay.current && top !== undefined && (top < 0 || top > window.innerHeight - 160)) head.current?.scrollIntoView({ block: 'center' })
+  }, [])
   const { days, total } = data
   const count = days.length
   const singleDay = range.firstDay === range.lastDay
@@ -173,8 +181,11 @@ function OrdersDetail({
   const rows = platformRows(bucket, platform)
   const longest = Math.max(1, ...rows.flatMap((r) => [r.ordersReceived, r.ordersDelivered]))
   const own = rows.filter((r) => isStorefrontPlatform(r.platform))
-  const sumOwn = (key: 'ordersReceived' | 'ordersCanceled' | 'ordersDelivered' | 'revenueNetVnd'): number =>
+  const sumOwn = (key: 'ordersReceived' | 'ordersCanceled' | 'ordersDelivered' | 'unitsSold' | 'revenueNetVnd'): number =>
     own.reduce((sum, r) => sum + r[key], 0)
+  const canceledCell = (count: number, of: number): ReactNode => (
+    <TableCell numeric>{num(count)}<small>{of ? percent(count, of) : null}</small></TableCell>
+  )
   const title = picked
     ? `${picked.date === today ? t('Hôm nay', 'Today') : weekday(picked.date, vi)}, ${dayMonth(picked.date)}`
     : t(`Cả ${count} ngày`, `All ${count} days`)
@@ -192,7 +203,7 @@ function OrdersDetail({
         data-picked={active !== null || undefined}
         style={{ '--at': active === null ? 0 : (active + 0.5) / count } as CSSProperties}
       >
-        <div className="ov-detail-head">
+        <div className="ov-detail-head" ref={head}>
           <strong>{title}</strong>
           <span>
             {picked
@@ -216,8 +227,9 @@ function OrdersDetail({
                 <TableRow>
                   <TableHead><span className="sr-only">{t('Sàn', 'Platform')}</span></TableHead>
                   <TableHead numeric>{t('Đơn nhận', 'Received')}</TableHead>
-                  <TableHead numeric>{t('Đơn hủy', 'Canceled')}</TableHead>
+                  <TableHead numeric>{t('Đơn hủy, tỷ lệ', 'Canceled, rate')}</TableHead>
                   <TableHead numeric>{t('Đơn giao', 'Delivered')}</TableHead>
+                  <TableHead numeric>{t('Số món', 'Units')}</TableHead>
                   <TableHead numeric>{t('Doanh thu (₫)', 'Revenue (₫)')}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -239,8 +251,9 @@ function OrdersDetail({
                       </span>
                     </TableCell>
                     <TableCell numeric>{num(r.ordersReceived)}</TableCell>
-                    <TableCell numeric>{num(r.ordersCanceled)}</TableCell>
+                    {canceledCell(r.ordersCanceled, r.ordersReceived)}
                     <TableCell numeric>{num(r.ordersDelivered)}</TableCell>
+                    <TableCell numeric>{num(r.unitsSold)}</TableCell>
                     <TableCell numeric>{money(r.revenueNetVnd)}</TableCell>
                   </TableRow>
                 ))}
@@ -249,16 +262,18 @@ function OrdersDetail({
                 <TableRow>
                   <TableCell>{t('Tổng', 'Total')}</TableCell>
                   <TableCell numeric>{num(bucket.ordersReceived)}</TableCell>
-                  <TableCell numeric>{num(canceled)}</TableCell>
+                  {canceledCell(canceled, bucket.ordersReceived)}
                   <TableCell numeric>{num(bucket.ordersDelivered)}</TableCell>
+                  <TableCell numeric>{num(bucket.unitsSold)}</TableCell>
                   <TableCell numeric>{money(bucket.revenueNetVnd)}</TableCell>
                 </TableRow>
                 {platform ? null : (
                   <TableRow className="ov-subtotal">
                     <TableCell>{t('Trong đó AURELLE và Chợ Phiên', 'Of which AURELLE and Chợ Phiên')}</TableCell>
                     <TableCell numeric>{num(sumOwn('ordersReceived'))}</TableCell>
-                    <TableCell numeric>{num(sumOwn('ordersCanceled'))}</TableCell>
+                    {canceledCell(sumOwn('ordersCanceled'), sumOwn('ordersReceived'))}
                     <TableCell numeric>{num(sumOwn('ordersDelivered'))}</TableCell>
+                    <TableCell numeric>{num(sumOwn('unitsSold'))}</TableCell>
                     <TableCell numeric>{money(sumOwn('revenueNetVnd'))}</TableCell>
                   </TableRow>
                 )}
@@ -318,7 +333,7 @@ function Quality({
 }: {
   vi: boolean
   summary: Loaded<DashboardSummary>
-  packing: PackingReport | null
+  packing: PackingState
   range: DateRange
 }) {
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
@@ -326,7 +341,7 @@ function Quality({
   const data = summary.data
   const express = data?.express
   const delivery = data?.delivery
-  const issues = packing?.issues ?? null
+  const issues = packing.report?.issues ?? null
   const issueTotal = issues ? issues.damaged + issues.missing + issues.wrongItem : null
   const missing = t('Chưa có', 'None yet')
   const rate = (value: number | null | undefined): string => (value === null || value === undefined ? missing : percent(value, 1))
@@ -380,7 +395,11 @@ function Quality({
             <dd>{issueTotal === null ? missing : num(issueTotal)}</dd>
             <dd>
               {!issues
-                ? t('Chỉ có khi xem tất cả sàn', 'Needs all platforms')
+                ? packing.reason === 'filtered'
+                  ? t('Chỉ có khi xem tất cả sàn', 'Needs all platforms')
+                  : packing.reason === 'error'
+                    ? t('Chưa tải được', 'Could not load')
+                    : t('Đang tải', 'Loading')
                 : issueTotal
                   ? t(`${issues.damaged} hỏng, ${issues.missing} thiếu, ${issues.wrongItem} sai hàng`, `${issues.damaged} damaged, ${issues.missing} missing, ${issues.wrongItem} wrong`)
                   : none}

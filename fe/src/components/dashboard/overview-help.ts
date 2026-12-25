@@ -1,6 +1,6 @@
 import type { HelpContent } from '../ui/HelpTip'
 import { num, signedPercent, versusAverage, vnd, money } from './overview-format'
-import type { MoneyLine, OrdersBucket } from '../../lib/dashboard-money'
+import type { MoneyLine, OrdersBucket, SalesTileKey } from '../../lib/dashboard-money'
 
 /* Câu giải thích Thuận chốt 25/12/2026. Số trong ví dụ là số đang hiện trên trang; thiếu số thì bỏ ví dụ. */
 
@@ -72,6 +72,25 @@ export function orderHelp(input: OrderHelpInput, vi: boolean): Record<OrderHelpK
     deliveredPerDay: { title: 'Số đơn trung bình mỗi ngày', text: 'Số đơn đã giao chia cho số ngày trong kỳ.', example: example(x.ordersDelivered, vi, `${num(x.ordersDelivered)} ÷ ${days} = ${num(x.ordersDelivered / days, 1)} đơn.`) },
     deliveredVersus: { title: 'Số đơn so với trung bình ngày', text: `So số đơn giao của ngày này với số đơn giao trung bình mỗi ngày ${period}. Đây là số đơn, không phải số tiền.` },
     leadTime: { title: 'Thời gian từ khi nhận đơn đến khi giao', text: 'Đếm số ngày từ ngày khách đặt đến ngày giao thành công. "Trong ngày" là đặt và giao cùng ngày.' },
+  }
+}
+
+/** 4 ô đầu trang (Thuận chốt 25/12/2026). */
+export function salesHelp(x: OrdersBucket, vi: boolean): Record<SalesTileKey, HelpContent> {
+  const average = example(x.ordersCounted, vi, `${money(x.receivedVnd)} ÷ ${num(x.ordersCounted)} = ${vnd(x.receivedVnd / x.ordersCounted)}.`)
+  if (!vi) {
+    return {
+      placed: { title: 'Revenue placed', text: 'Money of the orders placed in the period, without canceled orders and orders awaiting payment. Same as Value of valid orders in the Orders tab. Orders may still be undelivered.' },
+      delivered: { title: 'Revenue delivered', text: 'Money of the orders delivered in the period, minus refunds. It covers all 4 platforms, so it is larger than the money card below, which covers AURELLE and Chợ Phiên only.' },
+      average: { title: 'Average value per order', text: 'Revenue placed divided by the number of valid orders.', example: average },
+      units: { title: 'Units sold', text: 'Units in the valid orders. Units returned later still count as sold, see Returns.' },
+    }
+  }
+  return {
+    placed: { title: 'Doanh thu đặt hàng', text: 'Tiền của các đơn khách đặt trong kỳ, không gồm đơn hủy và đơn chờ thanh toán. Bằng Giá trị đơn hợp lệ ở tab Đơn hàng. Đơn có thể chưa giao xong.' },
+    delivered: { title: 'Doanh thu đã giao', text: 'Tiền của các đơn giao xong trong kỳ, đã trừ tiền hoàn cho khách. Tính cả 4 sàn, nên lớn hơn khung tiền bên dưới, vốn chỉ gồm AURELLE và Chợ Phiên.' },
+    average: { title: 'Giá trị trung bình mỗi đơn', text: 'Doanh thu đặt hàng chia cho số đơn hợp lệ.', example: average },
+    units: { title: 'Số món đã bán', text: 'Tổng số món trong các đơn hợp lệ. Khách trả hàng sau đó vẫn tính là đã bán, xem phần Trả hàng.' },
   }
 }
 

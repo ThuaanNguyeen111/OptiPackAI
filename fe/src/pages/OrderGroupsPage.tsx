@@ -13,11 +13,13 @@ import {
   Package,
   RefreshCw,
   Search,
+  Store,
   Zap,
 } from 'lucide-react'
 import {
   getOrderGroupById,
   listOrderGroups,
+  type GroupListParams,
 } from '../api/order-groups.api'
 import {
   getOrderGroupTimeline,
@@ -45,7 +47,6 @@ import { useDeadlineTick } from '../hooks/useDeadlineTick'
 import {
   isFullyInactiveGroup,
   isPartiallyCanceledGroup,
-  type ListOrderGroupsParams,
   type OrderGroup,
 } from '../types/order-groups'
 import { formatDateTime } from '../utils/format'
@@ -56,12 +57,13 @@ import { GroupOpsPanel } from './order-groups/GroupOpsPanel'
 import { ConsolidationReasonBox, OrderCountCell } from './order-groups/GroupConsolidation'
 import { groupPlatformsLabel } from './order-groups/group-platforms'
 import { GroupSummaryCards } from './order-groups/GroupSummaryCards'
-import type { GroupFilter } from './order-groups/group-summary'
+import { NO_FILTER, isExpressPackOverdue, type GroupFilter } from './order-groups/group-summary'
 import { AssignPickerDialog } from './order-groups/AssignPickerDialog'
 import { GroupPickupShift } from './order-groups/GroupPickupShift'
 import { GroupNextStep } from './order-groups/GroupNextStep'
 import { GroupStageTabs } from './order-groups/GroupStageTabs'
 import { isGroupStageId, isKnownGroupStatus, stageById } from './order-groups/group-stages'
+import { MARKETPLACE_PLATFORMS, platformName } from '../lib/platforms'
 import { canAccessPath, isOwnGroupsRole } from '../lib/rbac'
 import { UserRole } from '../types/auth'
 import { PhotoThumbs } from '../components/ui/PhotoThumbs'
@@ -208,7 +210,7 @@ function AssigneeLines({ group, vi }: { group: OrderGroup; vi: boolean }) {
 const AWAITING_REVIEW = 'partial_needs_review'
 
 
-/** Bộ lọc của trang lưu trên địa chỉ: `?status=picking&express=1&shortage=1&overdue=1` (kiểu `GroupFilter`). */
+/** Bộ lọc của trang lưu trên địa chỉ: `?status=picking&express=1&shortage=1&overdue=1&due_soon=1&platform=tiki` (kiểu `GroupFilter`). */
 function readFilter(params: URLSearchParams): GroupFilter {
   const status = params.get('status')
   const stage = params.get('stage')
@@ -219,6 +221,8 @@ function readFilter(params: URLSearchParams): GroupFilter {
     express: params.get('express') === '1',
     shortage: params.get('shortage') === '1',
     overdue: params.get('overdue') === '1',
+    dueSoon: params.get('due_soon') === '1',
+    platform: MARKETPLACE_PLATFORMS.find((id) => id === params.get('platform')) ?? null,
   }
 }
 
@@ -231,7 +235,7 @@ function isShortage(group: OrderGroup): boolean {
 async function fetchGroups(
   filter: GroupFilter,
   signal: AbortSignal,
-  extra: ListOrderGroupsParams = {},
+  extra: GroupListParams = {},
 ): Promise<OrderGroup[]> {
   // Chặng gồm nhiều trạng thái: hỏi từng trạng thái rồi gộp, mới nhất lên đầu.
   const stage = filter.status ? null : stageById(filter.stage)
@@ -241,11 +245,14 @@ async function fetchGroups(
     )
     return parts.flat().sort((a, b) => (toIso(b.createdAt) ?? '').localeCompare(toIso(a.createdAt) ?? ''))
   }
-  const params: ListOrderGroupsParams = {
+  const params: GroupListParams = {
     ...extra,
     ...(filter.status ? { fulfillment_status: filter.status } : {}),
     ...(filter.express ? { order_priority: 'express' } : {}),
-    ...(filter.overdue ? { is_overdue: true } : {}),
+    ...(filter.platform ? { platform: filter.platform } : {}),
+    // Bỏ nhóm mẫu để số nhóm bằng đúng số Hỏa tốc quá hạn, sắp hạn ở Tổng quan.
+    ...(filter.overdue ? { is_overdue: true, hide_demo: true } : {}),
+    ...(filter.dueSoon ? { is_due_soon: true, hide_demo: true } : {}),
   }
   // Tab "Thiếu, chờ quyết định" vốn đã thuộc nhóm thiếu hàng, không cần lọc thêm.
   if (!filter.shortage || filter.status === AWAITING_REVIEW) return listOrderGroups(params, { signal })
@@ -275,7 +282,7 @@ export function OrderGroupsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const filterKey = searchParams.toString()
   const filter = useMemo(() => readFilter(new URLSearchParams(filterKey)), [filterKey])
-  const filtered = Boolean(filter.status || filter.stage || filter.express || filter.shortage || filter.overdue)
+  const filtered = Object.values(filter).some(Boolean)
   /** Nhân viên kho / đóng gói: chỉ nhóm giao cho mình, chỉ xem. */
   const ownOnly = isOwnGroupsRole(role)
   const shortageCount = useShortageCount(!ownOnly)
@@ -323,6 +330,8 @@ export function OrderGroupsPage() {
     if (next.express) params.set('express', '1')
     if (next.shortage) params.set('shortage', '1')
     if (next.overdue) params.set('overdue', '1')
+    if (next.dueSoon) params.set('due_soon', '1')
+    if (next.platform) params.set('platform', next.platform)
     setRemoteGroups(null)
     setSearchParams(params, { replace: true })
   }
@@ -410,7 +419,7 @@ export function OrderGroupsPage() {
 
   const stats = useMemo(() => {
     const express = groups.filter((g) => g.orderPriority === 'express').length
-    const overdue = groups.filter((g) => g.isOverdue).length
+    const overdue = groups.filter((g) => isExpressPackOverdue(g)).length
     const shortage = groups.filter((g) => g.stockShortage).length
     const review = groups.filter((g) => g.fulfillmentStatus === AWAITING_REVIEW).length
     const waitingCustomer = groups.filter((g) => isWaitingCustomer(g.customerConfirmation)).length
@@ -423,7 +432,8 @@ export function OrderGroupsPage() {
       ? groups
       : groups.filter((group) => !group.mergedIntoGroupId)
     return [...base].sort((a, b) => {
-      if (a.isOverdue !== b.isOverdue) return a.isOverdue ? -1 : 1
+      const aLate = isExpressPackOverdue(a)
+      if (aLate !== isExpressPackOverdue(b)) return aLate ? -1 : 1
       if (a.stockShortage !== b.stockShortage) return a.stockShortage ? -1 : 1
       const aExpress = a.orderPriority === 'express' ? 1 : 0
       const bExpress = b.orderPriority === 'express' ? 1 : 0
@@ -520,7 +530,7 @@ export function OrderGroupsPage() {
                   variant={filter.express ? 'primary' : 'secondary'}
                   aria-pressed={filter.express}
                   icon={<Zap />}
-                  onClick={() => applyFilter({ ...filter, express: !filter.express, overdue: false })}
+                  onClick={() => applyFilter({ ...filter, express: !filter.express, overdue: false, dueSoon: false })}
                 >
                   {vi ? 'Hỏa tốc' : 'Express'}
                 </Button>
@@ -534,6 +544,26 @@ export function OrderGroupsPage() {
                     {vi ? 'Đã quá hạn' : 'Overdue'}
                   </Button>
                 ) : null}
+                {filter.dueSoon ? (
+                  <Button
+                    variant="primary"
+                    aria-pressed
+                    icon={<Clock3 />}
+                    onClick={() => applyFilter({ ...filter, dueSoon: false })}
+                  >
+                    {vi ? 'Hỏa tốc sắp hạn' : 'Express due soon'}
+                  </Button>
+                ) : null}
+                {filter.platform ? (
+                  <Button
+                    variant="primary"
+                    aria-pressed
+                    icon={<Store />}
+                    onClick={() => applyFilter({ ...filter, platform: null })}
+                  >
+                    {vi ? 'Sàn' : 'Platform'} {platformName(filter.platform)}
+                  </Button>
+                ) : null}
                 <Button
                   variant={filter.shortage ? 'primary' : 'secondary'}
                   aria-pressed={filter.shortage}
@@ -541,10 +571,10 @@ export function OrderGroupsPage() {
                   onClick={() => applyFilter({ ...filter, shortage: !filter.shortage })}
                 >
                   {vi ? 'Thiếu hàng' : 'Shortage'}
-                  {shortageCount ? ` (${String(shortageCount)})` : ''}
+                  {shortageCount && !filter.platform ? ` (${String(shortageCount)})` : ''}
                 </Button>
                 {filtered ? (
-                  <Button variant="link" onClick={() => applyFilter({ stage: null, status: null, express: false, shortage: false, overdue: false })}>
+                  <Button variant="link" onClick={() => applyFilter(NO_FILTER)}>
                     {vi ? 'Bỏ lọc' : 'Clear filters'}
                   </Button>
                 ) : null}
@@ -656,6 +686,7 @@ export function OrderGroupsPage() {
                     <TableBody>
                       {queuePaging.pagedItems.map((g) => {
                         const updated = toIso(g.updatedAt)
+                        const late = isExpressPackOverdue(g)
                         return (
                           <TableRow
                             key={g.id}
@@ -669,7 +700,7 @@ export function OrderGroupsPage() {
                             }}
                             className={cn(
                               'cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus',
-                              g.isOverdue && selectedId !== g.id && 'bg-danger-soft/40',
+                              late && selectedId !== g.id && 'bg-danger-soft/40',
                             )}
                           >
                             <TableCell className="whitespace-nowrap">
@@ -722,11 +753,11 @@ export function OrderGroupsPage() {
                                   ))}
                                 </div>
                               ) : filter.express ? (
-                                <span className={cn('text-xs whitespace-nowrap tabular-nums', g.isOverdue && 'font-semibold text-danger')}>
+                                <span className={cn('text-xs whitespace-nowrap tabular-nums', late && 'font-semibold text-danger')}>
                                   {toIso(g.packagingDeadline) ? formatCompactDateTime(toIso(g.packagingDeadline)!) : '—'}
-                                  {g.isOverdue ? (vi ? ' · Quá hạn' : ' · Overdue') : ''}
+                                  {late ? (vi ? ' · Quá hạn' : ' · Overdue') : ''}
                                 </span>
-                              ) : g.isOverdue ? (
+                              ) : late ? (
                                 <Badge tone="danger" className="gap-1">
                                   <Zap aria-hidden className="size-3.5" />
                                   {vi ? 'Quá hạn' : 'Overdue'}

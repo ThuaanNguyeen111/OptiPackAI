@@ -127,6 +127,11 @@ type QueueRow =
   | { key: string; kind: 'packed'; group: OrderGroup }
   | { key: string; kind: 'shipment'; shipment: Shipment }
 
+/** Vận đơn đặt hãng lỗi: đúng cách Tổng quan đếm, cộng lỗi theo từng kiện. */
+function hasBookingError(shipment: Shipment): boolean {
+  return Boolean(shipment.carrierBookingError) || carrierBookingProblems(shipment, true).length > 0
+}
+
 function BarcodeLineIcon({ className = 'text-ink' }: { className?: string }) {
   return (
     <span className={`inline-flex items-center gap-[2.5px] shrink-0 ${className}`} aria-hidden="true">
@@ -429,7 +434,23 @@ export function ShippingPage() {
   const canHandleLost = isAdmin || session?.role === UserRole.SHIPPING_COORDINATOR
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const [tab, setTab] = useState<QueueTab>('packed')
+  // Mở từ Tổng quan: ?tab= chọn tab, ?issue=booking chỉ hiện vận đơn đặt hãng lỗi (cùng mã với app).
+  const [bookingOnly, setBookingOnly] = useState(searchParams.get('issue') === 'booking')
+  const [tab, setTab] = useState<QueueTab>(() =>
+    searchParams.get('issue') === 'booking'
+      ? 'awaiting_pickup'
+      : (TABS.find((item) => item.id === searchParams.get('tab'))?.id ?? 'packed'),
+  )
+  const clearUrlFilter = () => {
+    setBookingOnly(false)
+    if (!searchParams.has('tab') && !searchParams.has('issue')) return
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      next.delete('tab')
+      next.delete('issue')
+      return next
+    }, { replace: true })
+  }
   const [scanInput, setScanInput] = useState('')
   const scanInputRef = useRef<HTMLInputElement>(null)
   const [filterQuery, setFilterQuery] = useState('')
@@ -602,12 +623,14 @@ export function ShippingPage() {
     }
     return shipments
       .filter((shipment) => tabOfShipmentStatus(shipment.status) === tab)
+      // Dòng đang chọn giữ lại sau khi sửa xong lỗi, để người dùng còn thấy kết quả.
+      .filter((shipment) => !bookingOnly || tab !== 'awaiting_pickup' || hasBookingError(shipment) || selectedKey === `shp:${shipment.id}`)
       .map((shipment) => ({
         key: `shp:${shipment.id}`,
         kind: 'shipment' as const,
         shipment,
       }))
-  }, [tab, packedGroups, shipments])
+  }, [tab, packedGroups, shipments, bookingOnly, selectedKey])
 
   const visibleRows = useMemo(() => {
     const q = filterQuery.trim().toLowerCase()
@@ -1518,6 +1541,7 @@ export function ShippingPage() {
             value={tab}
             className="gap-0"
             onValueChange={(next) => {
+              clearUrlFilter()
               setTab(next as QueueTab)
               setSelectedKey(null)
             }}
@@ -1599,6 +1623,18 @@ export function ShippingPage() {
               {loadError}
             </div>
           )}
+
+          {bookingOnly && tab === 'awaiting_pickup' ? (
+            <Alert
+              tone="info"
+              title={vi ? 'Đang lọc: Lỗi đặt vận đơn' : 'Filtered: booking errors'}
+              actions={
+                <Button size="sm" variant="secondary" onClick={clearUrlFilter}>
+                  {vi ? 'Bỏ lọc' : 'Clear filter'}
+                </Button>
+              }
+            />
+          ) : null}
 
           <div className="ship-bench grid grid-cols-1 gap-6 lg:grid-cols-12">
             <div className="ship-bench-main space-y-3 lg:col-span-7">

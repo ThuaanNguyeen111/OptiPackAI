@@ -1,117 +1,88 @@
-import { StatusBadge } from '../components/ui/StatusBadge'
-import { useAbortPrevious } from '../hooks/useAbortPrevious'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useToast } from '../components/ui/toast-context'
-import type { NoticeTone } from '../components/ui/tone-styles'
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Printer,
-  RefreshCw,
-  Search,
-  XCircle,
-} from 'lucide-react'
-import { CarrierReturningPanel } from '../components/returns/CarrierReturningPanel'
-import { listFailureReasonCodes, listShipments } from '../api/shipments.api'
-import type { Shipment } from '../types/shipments'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { RefreshCw, Search } from 'lucide-react'
+import { RETURN_STATUS_LABELS, type ReturnRequest, type ReturnTab } from '@optipack/ops-core/returns'
 import {
   approveReturn,
   cancelReturn,
   createReplacementReturn,
+  getReturn,
+  listReturnReasons,
   listReturns,
   rejectReturn,
+  setReturnShippingFee,
 } from '../api/returns.api'
-import { useAuth } from '../context/use-auth'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { canAccessPath } from '../lib/rbac'
-import { UserRole } from '../types/auth'
+import { listFailureReasonCodes, listShipments } from '../api/shipments.api'
+import { LoadBlock } from '../components/dashboard/LoadBlock'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
-import { PageHeader } from '../components/ui/PageHeader'
+import { CarrierReturningPanel } from '../components/returns/CarrierReturningPanel'
+import { LostParcelsTab } from '../components/returns/LostParcelsTab'
+import { ReturnDrawer, type ReturnDecision } from '../components/returns/ReturnDrawer'
+import { ReturnsTable, ReturnsTotals } from '../components/returns/ReturnsTable'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
+import { Input } from '../components/ui/Input'
+import { PageHeader } from '../components/ui/PageHeader'
+import { Pagination } from '../components/ui/Pagination'
+import { Select } from '../components/ui/Select'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
+import { useToast } from '../components/ui/toast-context'
+import type { NoticeTone } from '../components/ui/tone-styles'
+import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
-import { formatApiError, isRequestCanceled } from '../lib/api'
+import { useLoad } from '../hooks/useLoad'
+import { formatApiError } from '../lib/api'
 import { cn } from '../lib/cn'
-import { QUEUE_PAGE_SIZE, useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
-import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
-import { RETURN_REFUND_LABELS } from '@optipack/ops-core/returns'
+import { printReturnSlip } from '../lib/print-return-slip'
+import { canAccessPath } from '../lib/rbac'
+import { returnsEmptyCopy } from '../lib/returns-empty-copy'
 import {
-  RETURN_STATUS_LABELS,
-  RETURN_TYPE_LABELS,
-  slipMatchesQuery,
-  type ReturnRequest,
-} from '../types/returns'
-import { formatCurrency, formatDateTime } from '../utils/format'
-import { displayRef } from '../utils/displayRef'
-import { Input, Textarea } from '../components/ui/Input'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
-import { Spinner, LoadingSkeleton } from '../components/ui/Spinner'
-import { platformName } from '../lib/platforms'
-import { RefundSummary } from '../components/returns/RefundSummary'
-import {
-  returnsEmptyCopy,
-  type ReturnsStatusFilter,
-} from '../lib/returns-empty-copy'
+  createdRangeInvalid,
+  readReturnsView,
+  RETURNS_TABS,
+  returnsQuery,
+  SLIP_STATUSES,
+  tabForStatus,
+  type CreatedPreset,
+  type ReturnsTab,
+  type ReturnsView,
+  type StatusChoice,
+} from '../lib/returns-view'
+import { UserRole } from '../types/auth'
 
-const STATUS_FILTERS = [
-  'all',
-  'requested',
-  'carrier_returning',
-  'awaiting_receipt',
-  'received',
-  'closed',
-  'rejected',
-  'canceled',
-] as const
+const PAGE_SIZES = [10, 20, 50]
+const SEARCH_DELAY_MS = 350
+const NO_FILTER = {}
 
-type StatusFilter = ReturnsStatusFilter
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
+const TAB_LABELS: Record<ReturnsTab, { vi: string; en: string }> = {
+  all: { vi: 'Tất cả', en: 'All' },
+  need_action: { vi: 'Cần xử lý', en: 'Needs action' },
+  warehouse: { vi: 'Kho đang xử lý', en: 'At the warehouse' },
+  done: { vi: 'Đã xong', en: 'Done' },
+  lost: { vi: 'Kiện mất, hỏng', en: 'Lost parcels' },
 }
 
-function openPrintDocument(title: string, body: string): boolean {
-  const frame = document.createElement('iframe')
-  frame.setAttribute('aria-hidden', 'true')
-  frame.style.position = 'fixed'
-  frame.style.right = '0'
-  frame.style.bottom = '0'
-  frame.style.width = '0'
-  frame.style.height = '0'
-  frame.style.border = '0'
-  document.body.appendChild(frame)
-  const doc = frame.contentDocument
-  if (!doc) {
-    frame.remove()
-    return false
-  }
-  doc.open()
-  /* eslint-disable no-restricted-syntax -- bản in chạy trong khung riêng, không có token */
-  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>
-<style>
-  body{font-family:system-ui,sans-serif;color:#152d35;padding:24px}
-  h1{font-size:20px;margin:0 0 4px}
-  p{margin:0 0 8px;font-size:13px}
-  table{width:100%;border-collapse:collapse;margin-top:12px}
-  th,td{border:1px solid #d5dde0;padding:6px 8px;font-size:12px;text-align:left}
-</style></head><body>${body}</body></html>`)
-  /* eslint-enable no-restricted-syntax */
-  doc.close()
-  const win = frame.contentWindow
-  if (!win) {
-    frame.remove()
-    return false
-  }
-  win.focus()
-  win.print()
-  window.setTimeout(() => frame.remove(), 1000)
-  return true
+const EMPTY_TABS: Record<ReturnTab, { vi: string; en: string }> = {
+  need_action: { vi: 'Không có phiếu nào cần xử lý', en: 'Nothing needs action' },
+  warehouse: { vi: 'Kho không có phiếu nào đang xử lý', en: 'Nothing at the warehouse' },
+  done: { vi: 'Chưa có phiếu nào xong', en: 'No finished slips yet' },
 }
+
+const loadSlip = ({ id }: { id: string }): Promise<ReturnRequest> => getReturn(id)
+
+async function loadCarrierReturns() {
+  const [shipments, reasons] = await Promise.all([
+    listShipments({ status: 'returning_to_warehouse', limit: 100 }),
+    listFailureReasonCodes().catch(() => []),
+  ])
+  return {
+    shipments: shipments.items,
+    reasonLabels: Object.fromEntries(reasons.map((reason) => [reason.code, reason.label])),
+  }
+}
+
+/** Ghi vào địa chỉ; chuỗi rỗng, null là bỏ khỏi địa chỉ. */
+type Patch = Partial<Record<keyof ReturnsView | 'groupId', string | null>>
 
 export function ReturnsPage({
   shell = 'portal',
@@ -122,302 +93,262 @@ export function ReturnsPage({
   const { session, features } = useAuth()
   const navigate = useNavigate()
   const vi = locale === 'vi'
+  const lang = vi ? 'vi' : 'en'
   // AOFP-336 — duyệt / từ chối / hủy phiếu: chỉ Admin + chủ shop (BE trả 403 cho vai trò khác).
   const canDecide =
     session?.role === UserRole.ADMIN || session?.role === UserRole.STORE_OWNER
-  const canCancelSlip = canDecide
+  // Tiền lỗ và kiện mất, hỏng: BE cũng chỉ gửi cho hai vai trò này.
+  const seesMoney = canDecide
   // Nhận và kiểm hàng làm ở màn kho, không phải ở trang này.
   const canOpenWarehouse = Boolean(session && canAccessPath(session.role, '/app/warehouse', features))
 
-  const [items, setItems] = useState<ReturnRequest[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [searchParams] = useSearchParams()
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() => {
-    const wanted = searchParams.get('status')
-    return STATUS_FILTERS.find((id) => id === wanted) ?? 'requested'
-  })
-  const carrierMode = statusFilter === 'carrier_returning'
-  const [carrierReturns, setCarrierReturns] = useState<Shipment[]>([])
-  const [carrierLoading, setCarrierLoading] = useState(true)
-  const [carrierError, setCarrierError] = useState<string | null>(null)
-  const [reasonLabels, setReasonLabels] = useState<Record<string, string>>({})
-  const [query, setQuery] = useState('')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const view = useMemo(() => readReturnsView(searchParams, seesMoney), [searchParams, seesMoney])
+  const patch = useCallback(
+    (changes: Patch) => {
+      setSearchParams(
+        (before) => {
+          const next = new URLSearchParams(before)
+          for (const [key, value] of Object.entries(changes)) {
+            if (value) next.set(key, value)
+            else next.delete(key)
+          }
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setSearchParams],
+  )
+
+  // Ô tìm: chờ ngừng gõ rồi mới ghi vào địa chỉ và gọi API.
+  const [draft, setDraft] = useState(view.q)
+  const [seenQ, setSeenQ] = useState(view.q)
+  if (seenQ !== view.q) {
+    setSeenQ(view.q)
+    if (draft.trim() !== view.q.trim()) setDraft(view.q)
+  }
+  useEffect(() => {
+    if (draft.trim() === view.q) return
+    const timer = window.setTimeout(() => patch({ q: draft.trim(), page: null }), SEARCH_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [draft, view.q, patch])
+
+  const [pageSize, setPageSize] = useState(20)
+  const { tab, status, q, reason, created, from, to, sort, page } = view
+  const badRange = createdRangeInvalid(view)
+  const query = useMemo(
+    () =>
+      badRange
+        ? null
+        : returnsQuery({ tab, status, q, reason, created, from, to, sort, page, slip: null }, pageSize, new Date()),
+    [badRange, tab, status, q, reason, created, from, to, sort, page, pageSize],
+  )
+  const list = useLoad(listReturns, query)
+  const carrier = useLoad(loadCarrierReturns, NO_FILTER)
+  const reasons = useLoad(listReturnReasons, NO_FILTER)
+  const [lostReload, setLostReload] = useState(0)
+
+  const slipId = view.slip
+  const slipQuery = useMemo(() => (slipId ? { id: slipId } : null), [slipId])
+  const detail = useLoad(loadSlip, slipQuery)
+  /** Phiếu máy chủ vừa trả về sau thao tác, dùng tới khi bản đầy đủ tải lại xong. */
+  const [saved, setSaved] = useState<ReturnRequest | null>(null)
+  const [decidedId, setDecidedId] = useState<string | null>(null)
+  const [notes, setNotes] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
-  const [actionNote, setActionNote] = useState('')
+
   const { toast: pushToast } = useToast()
   const showToast = useCallback(
     (message: string, tone: NoticeTone = 'success') => pushToast({ message, tone }),
     [pushToast],
   )
 
-  const nextSignal = useAbortPrevious()
+  const data = list.data
+  const counts = data?.counts ?? null
+  const items = data?.items ?? []
+  const carrierMode = status === 'carrier_returning'
+  const carrierParcels = (carrier.data?.shipments ?? []).reduce((sum, shipment) => sum + Math.max(1, shipment.carrierParcels?.length ?? 0), 0)
+  const totalPages = data ? Math.max(1, Math.ceil(data.total / pageSize)) : 1
 
-  const loadCarrierReturns = useCallback(async () => {
-    setCarrierLoading(true)
-    setCarrierError(null)
-    try {
-      const [shipments, reasons] = await Promise.all([
-        listShipments({ status: 'returning_to_warehouse', limit: 100 }),
-        listFailureReasonCodes().catch(() => []),
-      ])
-      setCarrierReturns(shipments.items)
-      setReasonLabels(Object.fromEntries(reasons.map((reason) => [reason.code, reason.label])))
-    } catch (err: unknown) {
-      setCarrierError(formatApiError(err))
-      setCarrierReturns([])
-    } finally {
-      setCarrierLoading(false)
-    }
-  }, [])
+  const full = detail.data?.id === slipId ? detail.data : null
+  const slip: ReturnRequest | null = !slipId
+    ? null
+    : saved?.id === slipId && detail.loading
+      ? { ...saved, timeline: full?.timeline ?? [], orderCodes: saved.orderCodes?.length ? saved.orderCodes : full?.orderCodes }
+      : (full ?? items.find((row) => row.id === slipId) ?? null)
+  const index = items.findIndex((row) => row.id === slipId)
 
-  const load = useCallback(async () => {
-    if (carrierMode) {
-      setItems([])
-      setSelectedId(null)
-      setLoading(false)
-      await loadCarrierReturns()
-      return
-    }
-    const signal = nextSignal()
-    setLoading(true)
-    setError(null)
-    try {
-      const res = await listReturns({
-        status: statusFilter === 'all' ? undefined : statusFilter,
-        limit: 100,
-      }, { signal })
-      setItems(res.items)
-      setSelectedId((prev) => {
-        if (prev && res.items.some((r) => r.id === prev)) return prev
-        return res.items[0]?.id ?? null
-      })
-    } catch (err: unknown) {
-      if (isRequestCanceled(err)) return
-      setError(formatApiError(err))
-      setItems([])
-    } finally {
-      if (!signal.aborted) setLoading(false)
-    }
-  }, [statusFilter, carrierMode, nextSignal, loadCarrierReturns])
+  const refresh = useCallback(() => {
+    list.retry()
+    carrier.retry()
+    detail.retry()
+    setLostReload((n) => n + 1)
+  }, [list, carrier, detail])
 
+  // Phiếu cuối của trang cuối vừa rời danh sách: lùi về trang còn dữ liệu.
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void load()
-    }, 0)
+    if (list.loading || !data || data.total === 0 || page <= totalPages) return
+    const timer = window.setTimeout(() => patch({ page: String(totalPages) }), 0)
     return () => window.clearTimeout(timer)
-  }, [load])
+  }, [list.loading, data, page, totalPages, patch])
 
-  // Số vận đơn hãng đang hoàn hiện trên tab cả khi đang xem tab khác.
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadCarrierReturns()
-    }, 0)
-    return () => window.clearTimeout(timer)
-  }, [loadCarrierReturns])
-
-  const visibleItems = useMemo(
-    () => items.filter((row) => slipMatchesQuery(row, query)),
-    [items, query],
-  )
-
-  const selected = useMemo(
-    () =>
-      visibleItems.find((row) => row.id === selectedId) ??
-      visibleItems[0] ??
-      null,
-    [visibleItems, selectedId],
-  )
-
-  const queuePaging = useLocalQueuePagination(visibleItems)
-
-  // Mở từ trang Nhóm đơn (?groupId=): chọn phiếu mới nhất của nhóm, ở đúng tab trạng thái phiếu.
+  // Mở từ trang Nhóm đơn (?groupId=): mở phiếu mới nhất của nhóm, ở đúng tab của phiếu.
   // Nhóm không có phiếu (hàng do hãng hoàn về) → sang trang Vận chuyển, đúng vận đơn của nhóm.
   const urlGroupId = searchParams.get('groupId')
-  const [urlGroupHandled, setUrlGroupHandled] = useState<string | null>(null)
-  const [pendingSlipId, setPendingSlipId] = useState<string | null>(null)
   useEffect(() => {
-    if (!urlGroupId || urlGroupHandled === urlGroupId) return
+    if (!urlGroupId) return
     let cancelled = false
     void listReturns({ order_group_id: urlGroupId, limit: 20 })
       .then((res) => {
         if (cancelled) return
-        setUrlGroupHandled(urlGroupId)
-        const slip = res.items[0]
-        if (!slip) {
-          if (session && canAccessPath(session.role, '/app/shipping', features)) {
-            navigate(`/app/shipping?groupId=${encodeURIComponent(urlGroupId)}`, { replace: true })
-          } else {
-            setStatusFilter('carrier_returning')
-          }
-          return
+        const found = res.items[0]
+        if (found) {
+          patch({ groupId: null, status: null, q: null, page: null, tab: found.tab ?? null, slip: found.id })
+        } else if (session && canAccessPath(session.role, '/app/shipping', features)) {
+          navigate(`/app/shipping?groupId=${encodeURIComponent(urlGroupId)}`, { replace: true })
+        } else {
+          patch({ groupId: null, tab: 'warehouse', status: 'carrier_returning' })
         }
-        setStatusFilter(STATUS_FILTERS.find((id) => id === slip.status) ?? 'all')
-        setQuery('')
-        setPendingSlipId(slip.id)
       })
-      .catch(() => {
-        if (!cancelled) setUrlGroupHandled(urlGroupId)
+      .catch((err: unknown) => {
+        if (cancelled) return
+        showToast(formatApiError(err), 'danger')
+        patch({ groupId: null })
       })
     return () => {
       cancelled = true
     }
-  }, [urlGroupId, urlGroupHandled, session, features, navigate])
+  }, [urlGroupId, session, features, navigate, patch, showToast])
 
-  const setReturnsPage = queuePaging.setPage
-  useEffect(() => {
-    if (!pendingSlipId) return
-    const index = visibleItems.findIndex((row) => row.id === pendingSlipId)
-    if (index < 0) return
-    const id = window.setTimeout(() => {
-      setSelectedId(pendingSlipId)
-      setReturnsPage(Math.floor(index / QUEUE_PAGE_SIZE) + 1)
-      setPendingSlipId(null)
+  const opener = useRef<string | null>(null)
+  function openSlip(id: string): void {
+    opener.current = id
+    setDecidedId(null)
+    patch({ slip: id })
+  }
+  function closeSlip(): void {
+    const id = slipId ?? opener.current
+    setDecidedId(null)
+    patch({ slip: null })
+    // Trả bàn phím về đúng dòng của phiếu vừa xem, kể cả khi đã bấm sang phiếu khác.
+    window.setTimeout(() => {
+      document.querySelector<HTMLElement>(`[data-slip="${CSS.escape(id ?? '')}"]`)?.focus()
     }, 0)
-    return () => window.clearTimeout(id)
-  }, [pendingSlipId, visibleItems, setReturnsPage])
-  const emptyCopy = returnsEmptyCopy({ statusFilter, query, vi })
-
-  function printCurrentSlip(kind: 'slip' | 'label'): void {
-    if (!selected) return
-    const typeLabel = RETURN_TYPE_LABELS[selected.type]
-    const statusLabel = RETURN_STATUS_LABELS[selected.status]
-    const typeText = typeLabel ? (vi ? typeLabel.vi : typeLabel.en) : selected.type
-    const statusText = statusLabel
-      ? vi
-        ? statusLabel.vi
-        : statusLabel.en
-      : selected.status
-    const rows = selected.items
-      .map(
-        (item) =>
-          `<tr><td>${escapeHtml(item.sellerSku)}</td><td>${String(item.quantity)}</td><td>${escapeHtml(item.reasonLabel || item.reasonCode)}</td></tr>`,
-      )
-      .join('')
-    const printed =
-      kind === 'slip'
-        ? openPrintDocument(
-            selected.rmaCode,
-            `<h1>${escapeHtml(selected.rmaCode)}</h1>
-             <p>${escapeHtml(vi ? 'Phiếu trả hàng' : 'Return slip')}</p>
-             <p>${escapeHtml(vi ? 'Trạng thái' : 'Status')}: ${escapeHtml(statusText)}</p>
-             <p>${escapeHtml(vi ? 'Loại' : 'Type')}: ${escapeHtml(typeText)}</p>
-             <p>${escapeHtml(vi ? 'Nhóm đơn' : 'Group')}: ${escapeHtml(displayRef(selected.orderGroupCode))}</p>
-             ${typeof selected.refundAmount === 'number' ? `<p>${escapeHtml(RETURN_REFUND_LABELS[selected.refundState ?? 'none'][vi ? 'vi' : 'en'])}: <strong>${escapeHtml(formatCurrency(selected.refundAmount))}</strong></p>` : ''}
-             <table><thead><tr><th>SKU</th><th>${escapeHtml(vi ? 'Số lượng' : 'Qty')}</th><th>${escapeHtml(vi ? 'Lý do' : 'Reason')}</th></tr></thead><tbody>${rows}</tbody></table>`,
-          )
-        : openPrintDocument(
-            selected.rmaCode,
-            `<h1>${escapeHtml(selected.rmaCode)}</h1>
-             <p>${escapeHtml(vi ? 'Nhãn trả hàng' : 'Return label')}</p>
-             <p>${escapeHtml(statusText)} · ${escapeHtml(typeText)}</p>
-             <table><thead><tr><th>SKU</th><th>${escapeHtml(vi ? 'Số lượng' : 'Qty')}</th></tr></thead><tbody>${selected.items
-               .map(
-                 (item) =>
-                   `<tr><td>${escapeHtml(item.sellerSku)}</td><td>${String(item.quantity)}</td></tr>`,
-               )
-               .join('')}</tbody></table>`,
-          )
-    if (!printed) {
-      showToast(vi ? 'Không mở được hộp thoại in.' : 'Could not open the print dialog.', 'danger')
-    }
   }
 
-  /** Phiếu vừa đổi trạng thái: nhảy sang tab trạng thái mới và giữ đúng phiếu đó đang chọn. */
-  async function followToStatus(updated: ReturnRequest): Promise<void> {
-    setSelectedId(updated.id)
-    if (statusFilter !== 'all' && statusFilter !== updated.status) {
-      setStatusFilter(updated.status as StatusFilter)
-      return
-    }
-    await load()
-  }
-
-  async function onApprove(): Promise<void> {
-    if (!selected || selected.status !== 'requested') return
+  async function decide(decision: ReturnDecision): Promise<void> {
+    if (!slip) return
+    const note = (notes[slip.id] ?? '').trim()
+    const call = { approve: approveReturn, reject: rejectReturn, cancel: cancelReturn }[decision]
     setBusy(true)
     try {
-      const updated = await approveReturn(selected.id, {
-        expected_version: selected.version,
-        note: actionNote.trim() || undefined,
-      })
-      showToast(vi ? 'Đã duyệt phiếu trả hàng.' : 'Return request approved.')
-      setActionNote('')
-      await followToStatus(updated)
-    } catch (err: unknown) {
-      showToast(formatApiError(err), 'danger')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function onReject(): Promise<void> {
-    if (!selected || selected.status !== 'requested') return
-    const note = actionNote.trim()
-    if (note.length < 3) {
+      const updated = await call(slip.id, { expected_version: slip.version, note: note || undefined })
       showToast(
-        vi
-          ? 'Từ chối cần ghi lý do (tối thiểu 3 ký tự).'
-          : 'Reject requires a note (min 3 characters).', 'warning')
-      return
-    }
-    setBusy(true)
-    try {
-      const updated = await rejectReturn(selected.id, {
-        expected_version: selected.version,
-        note,
-      })
-      showToast(vi ? 'Đã từ chối phiếu trả hàng.' : 'Return request rejected.')
-      setActionNote('')
-      await followToStatus(updated)
+        {
+          approve: vi ? 'Đã duyệt phiếu trả hàng.' : 'Return request approved.',
+          reject: vi ? 'Đã từ chối phiếu trả hàng.' : 'Return request rejected.',
+          cancel: vi ? 'Đã hủy phiếu.' : 'Slip canceled.',
+        }[decision],
+      )
+      setNotes((before) => ({ ...before, [updated.id]: '' }))
+      setSaved(updated)
+      setDecidedId(updated.id)
+      // Phiếu vừa đổi trạng thái: sang tab mới của phiếu và giữ đúng phiếu đó đang mở.
+      if (tab !== 'all' || status) patch({ tab: updated.tab ?? null, status: null, page: null })
     } catch (err: unknown) {
       showToast(formatApiError(err), 'danger')
     } finally {
       setBusy(false)
+      refresh()
     }
   }
 
-  async function onCancelSlip(): Promise<void> {
-    if (!selected || selected.status !== 'awaiting_receipt') return
-    const note = actionNote.trim()
-    if (!note) {
-      showToast(vi ? 'Hủy phiếu phải ghi lý do.' : 'Cancel requires a reason.', 'warning')
-      return
-    }
+  async function recreate(): Promise<void> {
+    if (!slip) return
     setBusy(true)
     try {
-      const updated = await cancelReturn(selected.id, {
-        expected_version: selected.version,
-        note,
-      })
-      showToast(vi ? 'Đã hủy phiếu.' : 'Slip canceled.')
-      setActionNote('')
-      await followToStatus(updated)
-    } catch (err: unknown) {
-      showToast(formatApiError(err), 'danger')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function onRecreateReplacement(): Promise<void> {
-    if (!selected) return
-    setBusy(true)
-    try {
-      await createReplacementReturn(selected.id)
+      setSaved(await createReplacementReturn(slip.id))
       showToast(
         vi
           ? 'Đã tạo lại đơn thay thế. Nhóm đơn mới đi luồng lấy hàng.'
           : 'Replacement order created. The new group enters picking.',
       )
-      await load()
     } catch (err: unknown) {
       showToast(formatApiError(err), 'danger')
     } finally {
       setBusy(false)
+      refresh()
     }
   }
+
+  async function saveFee(amount: number | null, note: string): Promise<void> {
+    if (!slip) return
+    setSaved(await setReturnShippingFee(slip.id, { amount_vnd: amount, note: note || undefined }))
+    showToast(
+      amount === null
+        ? vi ? 'Phí vận chuyển chuyến về đã quay về số ước tính.' : 'Return shipping fee is back to the estimate.'
+        : vi ? 'Đã lưu Phí vận chuyển chuyến về.' : 'Return shipping fee saved.',
+    )
+    refresh()
+  }
+
+  async function openNextToDo(): Promise<void> {
+    try {
+      const next = (await listReturns({ tab: 'need_action', sort: 'newest', limit: 1 })).items[0]
+      if (!next) return
+      setDecidedId(null)
+      patch({ tab: 'need_action', status: null, q: null, reason: null, created: null, from: null, to: null, page: null, slip: next.id })
+      setDraft('')
+    } catch (err: unknown) {
+      showToast(formatApiError(err), 'danger')
+    }
+  }
+
+  const filtered = Boolean(q || reason || created || (status && !carrierMode))
+  const clearFilters = (): void => {
+    setDraft('')
+    patch({ tab: null, status: null, q: null, reason: null, created: null, from: null, to: null, page: null })
+  }
+
+  const tabCount = (id: ReturnsTab): number | string | undefined => {
+    if (id === 'lost' || !counts) return undefined
+    if (id === 'all') return counts.all
+    const slips = counts.byTab[id]
+    // Vận đơn hãng đang hoàn chưa phải là phiếu nên ghi riêng, không cộng vào.
+    if (id === 'warehouse' && carrierParcels > 0) {
+      return vi ? `${slips} phiếu, ${carrierParcels} kiện đang về` : `${slips} slips, ${carrierParcels} on the way`
+    }
+    return slips
+  }
+
+  const emptyCopy = q
+    ? returnsEmptyCopy({ statusFilter: 'all', query: q, vi })
+    : reason || created
+      ? {
+          title: vi ? 'Không có phiếu khớp bộ lọc' : 'No slip matches the filters',
+          description: vi ? 'Đổi lý do hoặc ngày tạo, hoặc xem lại tất cả phiếu.' : 'Change the reason or date, or view all slips.',
+          action: 'show-all' as const,
+        }
+      : status || tab === 'all' || tab === 'lost'
+        ? returnsEmptyCopy({ statusFilter: status || 'all', query: '', vi })
+        : {
+            title: EMPTY_TABS[tab][lang],
+            description: vi ? 'Phiếu ở bước khác nằm ở tab khác.' : 'Slips at other steps are in the other tabs.',
+            action: 'show-all' as const,
+          }
+
+  const carrierPanel = (
+    <CarrierReturningPanel
+      shipments={carrier.data?.shipments ?? []}
+      loading={carrier.loading && !carrier.data}
+      error={carrier.error}
+      vi={vi}
+      canOpenWarehouse={canOpenWarehouse}
+      onOpenWarehouse={() => navigate('/app/warehouse?tab=returns')}
+      reasonLabels={carrier.data?.reasonLabels ?? {}}
+    />
+  )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
@@ -437,7 +368,7 @@ export function ReturnsPage({
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto portal-gutter py-6">
-        <div className="mx-auto flex h-full w-full max-w-7xl flex-col">
+        <div className="mx-auto w-full max-w-7xl">
           <PageHeader
             className="mb-4"
             title={vi ? 'Phiếu trả hàng' : 'Return requests'}
@@ -446,474 +377,189 @@ export function ReturnsPage({
                 ? 'Duyệt phiếu khách gửi và theo dõi hàng hãng đang hoàn về. Kho nhận và kiểm hàng ở màn Kho.'
                 : 'Review customer slips and follow parcels the carrier is returning. Warehouse staff receive and inspect on Warehouse.'
             }
+            actions={
+              <Button variant="secondary" loading={list.loading && data !== null} icon={<RefreshCw />} onClick={refresh}>
+                {vi ? 'Tải lại' : 'Refresh'}
+              </Button>
+            }
           />
 
-          <div
-            className={cn(
-              'flex min-h-0 flex-1 flex-col gap-4',
-              selected ? 'lg:flex-row lg:items-stretch' : '',
-            )}
-          >
-          <section
-            className={cn(
-              'owner-panel flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg',
-              selected ? 'min-h-[28rem]' : '',
-            )}
-          >
-            <div className="flex flex-col gap-3 border-b border-line px-4 py-3">
-              <Tabs
-                value={statusFilter}
-                onValueChange={(next) => setStatusFilter(next as StatusFilter)}
-                className="min-w-0 gap-0"
-              >
-                <TabsList
-                  variant="segmented"
-                  aria-label={vi ? 'Lọc trạng thái phiếu' : 'Filter slip status'}
-                >
-                  {STATUS_FILTERS.map((id) => {
-                    const label =
-                      id === 'all'
-                        ? { vi: 'Tất cả', en: 'All' }
-                        : id === 'carrier_returning'
-                          ? { vi: 'Hãng đang hoàn về', en: 'Carrier returns' }
-                          : RETURN_STATUS_LABELS[id]
-                    return (
-                      <TabsTrigger
-                        key={id}
-                        value={id}
-                        className="text-xs"
-                        count={id === 'carrier_returning' && carrierReturns.length > 0 ? carrierReturns.length : undefined}
-                        countTone="warning"
-                      >
-                        {label ? (vi ? label.vi : label.en) : id}
-                      </TabsTrigger>
-                    )
-                  })}
-                </TabsList>
-              </Tabs>
-              <div className="flex items-center gap-2">
-                <div className={cn('relative w-full sm:max-w-xs', carrierMode && 'hidden')}>
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
-                  <Input
-                    type="search"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder={vi ? 'Tìm mã RMA / SKU...' : 'Search RMA / SKU...'}
-                    aria-label={vi ? 'Tìm mã RMA hoặc SKU' : 'Search RMA or SKU'}
-                    className="w-full pr-3 pl-8"
-                  />
-                </div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="ml-auto h-9 shrink-0 gap-1.5 px-2.5 text-xs"
-                  onClick={() => void load()}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  {vi ? 'Tải lại' : 'Refresh'}
-                </Button>
-              </div>
-            </div>
+          <Tabs value={tab} onValueChange={(next) => patch({ tab: next === 'all' ? null : next, status: null, page: null, slip: null })}>
+            <TabsList aria-label={vi ? 'Nhóm phiếu trả hàng' : 'Return slip groups'}>
+              {RETURNS_TABS.filter((id) => id !== 'lost' || seesMoney).map((id) => (
+                <TabsTrigger key={id} value={id} count={tabCount(id)} countTone={id === 'need_action' && counts?.byTab.need_action ? 'danger' : 'default'}>
+                  {TAB_LABELS[id][lang]}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
 
-            <div className="min-h-0 flex-1 overflow-auto">
-              {carrierMode ? (
-                <CarrierReturningPanel
-                  shipments={carrierReturns}
-                  loading={carrierLoading}
-                  error={carrierError}
-                  vi={vi}
-                  canOpenWarehouse={canOpenWarehouse}
-                  onOpenWarehouse={() => navigate('/app/warehouse?tab=returns')}
-                  reasonLabels={reasonLabels}
+          {tab !== 'lost' ? (
+            <div className="ret-filters">
+              <Input
+                type="search"
+                prefix={<Search aria-hidden />}
+                value={draft}
+                maxLength={100}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder={vi ? 'Mã phiếu, mã đơn, SKU, tên hàng' : 'Slip, order, SKU or item name'}
+                aria-label={vi ? 'Tìm phiếu trả hàng' : 'Search return slips'}
+              />
+              <Select
+                aria-label={vi ? 'Trạng thái phiếu' : 'Slip status'}
+                value={status}
+                onChange={(next) => {
+                  const choice = next as StatusChoice
+                  const nextTab = tabForStatus(tab, choice)
+                  patch({ status: choice, tab: nextTab === 'all' ? null : nextTab, page: null })
+                }}
+                options={[
+                  { value: '', label: vi ? 'Mọi trạng thái' : 'Any status' },
+                  ...SLIP_STATUSES.map((id) => ({ value: id, label: RETURN_STATUS_LABELS[id]?.[lang] ?? id, hint: counts ? String(counts.byStatus[id] ?? 0) : undefined })),
+                  { value: 'carrier_returning', label: vi ? 'Hãng đang hoàn về' : 'Carrier returns', hint: carrier.data ? String(carrier.data.shipments.length) : undefined },
+                ]}
+              />
+              <Select
+                aria-label={vi ? 'Lý do trả hàng' : 'Return reason'}
+                value={reason}
+                onChange={(next) => patch({ reason: next, page: null })}
+                options={[{ value: '', label: vi ? 'Mọi lý do' : 'Any reason' }, ...(reasons.data ?? []).map((option) => ({ value: option.code, label: option.label }))]}
+              />
+              <Select
+                aria-label={vi ? 'Ngày tạo phiếu' : 'Created date'}
+                value={created}
+                onChange={(next) => patch({ created: next as CreatedPreset, from: null, to: null, page: null })}
+                options={[
+                  { value: '', label: vi ? 'Mọi ngày tạo' : 'Any date' },
+                  { value: '7', label: vi ? 'Tạo trong 7 ngày' : 'Last 7 days' },
+                  { value: '30', label: vi ? 'Tạo trong 30 ngày' : 'Last 30 days' },
+                  { value: 'custom', label: vi ? 'Chọn ngày tạo' : 'Pick dates' },
+                ]}
+              />
+              {seesMoney ? (
+                <Select
+                  aria-label={vi ? 'Sắp xếp' : 'Sort'}
+                  value={sort}
+                  onChange={(next) => patch({ sort: next, page: null })}
+                  options={[
+                    { value: '', label: tab === 'all' ? (vi ? 'Việc cần làm trước' : 'Work first') : vi ? 'Mới nhất trước' : 'Newest first' },
+                    { value: 'loss_desc', label: vi ? 'Lỗ nhiều nhất trước' : 'Largest loss first' },
+                    { value: 'loss_asc', label: vi ? 'Lỗ ít nhất trước' : 'Smallest loss first' },
+                  ]}
                 />
-              ) : loading ? (
-                <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={6} className="p-4" />
-              ) : error ? (
-                <div className="m-4 rounded-lg border border-danger/40 bg-danger-soft px-4 py-3 text-sm text-danger">
-                  {error}
+              ) : null}
+              {created === 'custom' ? (
+                <div className="ret-dates">
+                  <Input type="date" label={vi ? 'Từ ngày' : 'From'} value={from} max={to || undefined} error={badRange ? (vi ? 'Từ ngày phải trước đến ngày' : 'From must be before to') : undefined} onChange={(event) => patch({ from: event.target.value, page: null })} />
+                  <Input type="date" label={vi ? 'Đến ngày' : 'To'} value={to} min={from || undefined} onChange={(event) => patch({ to: event.target.value, page: null })} />
                 </div>
-              ) : visibleItems.length === 0 ? (
-                <EmptyState
-                  className="justify-center border-0 py-16"
-                  title={emptyCopy.title}
-                  description={emptyCopy.description}
-                  action={
-                    emptyCopy.action === 'show-all' ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setStatusFilter('all')}
-                      >
-                        {vi ? 'Xem tất cả phiếu' : 'View all slips'}
-                      </Button>
-                    ) : emptyCopy.action === 'clear-search' ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => setQuery('')}
-                      >
-                        {vi ? 'Xóa tìm kiếm' : 'Clear search'}
-                      </Button>
-                    ) : undefined
-                  }
-                />
-              ) : (
-                <Table className="w-full min-w-[640px] text-left text-sm">
-                  <TableHeader className="sticky top-0 z-10 border-b border-line bg-surface-alt/95">
-                    <TableRow className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                      <TableHead className="px-4 py-3">RMA</TableHead>
-                      <TableHead className="px-3 py-3">{vi ? 'Loại' : 'Type'}</TableHead>
-                      <TableHead className="px-3 py-3">{vi ? 'Trạng thái' : 'Status'}</TableHead>
-                      <TableHead className="px-3 py-3">{vi ? 'Nhóm đơn' : 'Group'}</TableHead>
-                      <TableHead className="px-3 py-3 text-right whitespace-nowrap">{vi ? 'Tiền hoàn' : 'Refund'}</TableHead>
-                      <TableHead className="px-4 py-3">{vi ? 'Tạo lúc' : 'Created'}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody className="divide-y divide-line">
-                    {queuePaging.pagedItems.map((row) => {
-                      const selectedRow = selected?.id === row.id
-                      const typeLabel = RETURN_TYPE_LABELS[row.type]
-                      return (
-                        <TableRow
-                          key={row.id}
-                          onClick={() => setSelectedId(row.id)}
-                          className={cn(
-                            'cursor-pointer transition-colors',
-                            selectedRow
-                              ? 'bg-primary-soft'
-                              : 'hover:bg-surface-alt/80',
-                          )}
-                        >
-                          <TableCell className="px-4 py-3 font-mono text-xs font-semibold">
-                            {displayRef(row.rmaCode)}
-                          </TableCell>
-                          <TableCell className="px-3 py-3 text-xs">
-                            {typeLabel
-                              ? vi
-                                ? typeLabel.vi
-                                : typeLabel.en
-                              : row.type}
-                          </TableCell>
-                          <TableCell className="px-3 py-3">
-                            <StatusBadge domain="return" status={row.status} locale={vi ? 'vi' : 'en'} />
-                          </TableCell>
-                          <TableCell className="px-3 py-3 font-mono text-xs text-ink-muted">
-                            {displayRef(row.orderGroupCode)}
-                          </TableCell>
-                          <TableCell className="px-3 py-3 text-right text-xs whitespace-nowrap tabular-nums">
-                            {typeof row.refundAmount === 'number' ? (
-                              <>
-                                <span className="block text-sm font-semibold text-ink">{formatCurrency(row.refundAmount)}</span>
-                                <span className={row.refundState === 'refunded' ? 'text-success' : 'text-ink-muted'}>
-                                  {RETURN_REFUND_LABELS[row.refundState ?? 'none'][vi ? 'vi' : 'en']}
-                                </span>
-                              </>
-                            ) : (
-                              <span className="text-ink-subtle">—</span>
-                            )}
-                          </TableCell>
-                          <TableCell className="px-4 py-3 text-xs text-ink-muted">
-                            {row.createdAt
-                              ? formatDateTime(row.createdAt)
-                              : '—'}
-                          </TableCell>
-                        </TableRow>
-                      )
-                    })}
-                  </TableBody>
-                </Table>
-              )}
+              ) : null}
             </div>
-            {!carrierMode && !loading && visibleItems.length > 0 ? (
-              <QueuePaginationBar
-                vi={vi}
-                className="border-t border-line px-4 py-2"
-                rangeStart={queuePaging.rangeStart}
-                rangeEnd={queuePaging.rangeEnd}
-                total={queuePaging.total}
-                page={queuePaging.page}
-                totalPages={queuePaging.totalPages}
-                onPrev={() => queuePaging.setPage((p) => Math.max(1, p - 1))}
-                onNext={() =>
-                  queuePaging.setPage((p) =>
-                    Math.min(queuePaging.totalPages, p + 1),
-                  )
+          ) : null}
+
+          {slipId && !slip && detail.error ? (
+            <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 rounded-lg bg-danger-soft px-4 py-2 text-sm text-danger">
+              <span className="min-w-0 flex-1">{detail.error}</span>
+              <Button size="sm" variant="secondary" onClick={() => patch({ slip: null })}>{vi ? 'Đóng' : 'Close'}</Button>
+            </div>
+          ) : null}
+
+          <section className={cn('owner-panel overflow-hidden rounded-lg', tab === 'lost' && 'mt-3')} aria-busy={list.loading}>
+            {tab === 'lost' ? (
+              <LostParcelsTab vi={vi} reloadKey={lostReload} />
+            ) : carrierMode ? (
+              carrierPanel
+            ) : !data ? (
+              badRange ? null : <LoadBlock vi={vi} loading={list.loading} retry={list.retry} title={vi ? 'Chưa tải được phiếu trả hàng' : 'Could not load return slips'} detail={list.error} />
+            ) : items.length === 0 ? (
+              <EmptyState
+                className="border-0 py-16"
+                title={emptyCopy.title}
+                description={emptyCopy.description}
+                action={
+                  emptyCopy.action ? (
+                    <Button variant="secondary" size="sm" onClick={emptyCopy.action === 'clear-search' ? () => { setDraft(''); patch({ q: null, page: null }) } : clearFilters}>
+                      {emptyCopy.action === 'clear-search' ? (vi ? 'Xóa tìm kiếm' : 'Clear search') : vi ? 'Xem tất cả phiếu' : 'View all slips'}
+                    </Button>
+                  ) : undefined
                 }
               />
-            ) : null}
+            ) : (
+              <>
+                <ReturnsTable
+                  data={data}
+                  vi={vi}
+                  seesMoney={seesMoney}
+                  grouped={tab === 'all' && !sort}
+                  groupCounts={status ? null : (counts?.byTab ?? null)}
+                  lossSort={sort || null}
+                  onSortLoss={() => patch({ sort: sort === 'loss_desc' ? 'loss_asc' : 'loss_desc', page: null })}
+                  openId={slipId}
+                  onOpen={openSlip}
+                />
+                {seesMoney && data.totals ? <ReturnsTotals totals={data.totals} vi={vi} /> : null}
+                <Pagination
+                  locale={lang}
+                  page={page}
+                  totalPages={totalPages}
+                  total={data.total}
+                  rangeStart={(page - 1) * pageSize + 1}
+                  rangeEnd={Math.min(page * pageSize, data.total)}
+                  busy={list.loading}
+                  pageSize={pageSize}
+                  pageSizes={PAGE_SIZES}
+                  onPageSizeChange={(size) => {
+                    setPageSize(size)
+                    patch({ page: null })
+                  }}
+                  onPageChange={(next) => patch({ page: next === 1 ? null : String(next) })}
+                />
+              </>
+            )}
           </section>
 
-          {selected ? (
-          <aside className="owner-panel flex min-h-[28rem] w-full shrink-0 flex-col overflow-hidden rounded-lg lg:w-80">
-              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-                <div className="-mx-4 -mt-4 mb-4 rounded-t-lg border-b border-line bg-surface-alt p-4">
-                  <p className="text-xs font-bold uppercase tracking-wider text-primary">
-                    {vi ? 'Chi tiết phiếu' : 'Request detail'}
-                  </p>
-                  <h2 className="mt-1 font-mono text-lg font-bold text-ink">
-                    {selected.rmaCode}
-                  </h2>
-                  {selected.source === 'marketplace' ? (
-                    <p className="mt-1 text-xs text-ink-muted">
-                      {vi ? 'Khách tự yêu cầu trên ' : 'Requested by the customer on '}
-                      {platformName(selected.platform) || 'website'}
-                      {selected.externalRef ? ` · #${selected.externalRef}` : ''}
-                    </p>
-                  ) : null}
-                </div>
-
-                <dl className="space-y-2 rounded-lg border border-line bg-surface-sunken/50 p-3 text-sm">
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-ink-subtle">{vi ? 'Trạng thái' : 'Status'}</dt>
-                    <dd>
-                      <StatusBadge domain="return" status={selected.status} locale={vi ? 'vi' : 'en'} />
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-ink-subtle">{vi ? 'Loại' : 'Type'}</dt>
-                    <dd className="text-right text-xs font-medium">
-                      {RETURN_TYPE_LABELS[selected.type]
-                        ? vi
-                          ? RETURN_TYPE_LABELS[selected.type]!.vi
-                          : RETURN_TYPE_LABELS[selected.type]!.en
-                        : selected.type}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-ink-subtle">{vi ? 'Nhóm đơn' : 'Group'}</dt>
-                    <dd className="font-mono text-xs">{displayRef(selected.orderGroupCode)}</dd>
-                  </div>
-                </dl>
-
-                <RefundSummary slip={selected} vi={vi} />
-
-                {selected.customerNote ? (
-                  <p className="rounded-lg border border-line bg-surface-alt/60 px-3 py-2 text-xs text-ink">
-                    <span className="font-semibold">
-                      {vi ? 'Ghi chú khách: ' : 'Customer note: '}
-                    </span>
-                    {selected.customerNote}
-                  </p>
-                ) : null}
-
-                {selected.exchangeItems.length > 0 ? (
-                  <div>
-                    <p className="mb-1.5 text-xs font-semibold text-ink">
-                      {vi ? 'Đổi sang' : 'Exchange for'}
-                    </p>
-                    <ul className="space-y-1">
-                      {selected.exchangeItems.map((item) => (
-                        <li key={item.sellerSku} className="text-xs">
-                          <span className="font-mono font-semibold">{item.sellerSku}</span>
-                          <span className="text-ink-muted"> × {item.quantity}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : null}
-
-                {selected.replacementStatus ? (
-                  <p className="rounded-lg border border-line px-3 py-2 text-xs">
-                    <span className="font-semibold">
-                      {vi ? 'Đơn thay thế: ' : 'Replacement: '}
-                    </span>
-                    {selected.replacementStatus}
-                    {selected.replacementGroupCode
-                      ? ` · ${displayRef(selected.replacementGroupCode)}`
-                      : ''}
-                    {selected.replacementError
-                      ? ` — ${selected.replacementError}`
-                      : ''}
-                  </p>
-                ) : null}
-
-                {selected.type === 'exchange' &&
-                selected.status === 'closed' &&
-                selected.replacementStatus === 'failed' ? (
-                  <Button
-                    type="button"
-                    className="w-full"
-                    disabled={busy}
-                    onClick={() => void onRecreateReplacement()}
-                  >
-                    {busy ? (
-                      <Spinner label="" className="size-3.5" />
-                    ) : null}
-                    {vi ? 'Tạo lại đơn thay thế' : 'Recreate replacement'}
-                  </Button>
-                ) : null}
-
-                <div>
-                  <p className="mb-1.5 text-xs font-semibold text-ink">
-                    {vi ? 'Sản phẩm' : 'Items'}
-                  </p>
-                  <ul className="space-y-1.5">
-                    {selected.items.map((item) => (
-                      <li
-                        key={`${item.sellerSku}-${item.reasonCode}`}
-                        className="rounded-lg border border-line px-2.5 py-2 text-xs"
-                      >
-                        <div className="flex items-baseline justify-between gap-3">
-                          <span className="min-w-0 text-sm font-semibold text-ink">
-                            {item.name ?? <span className="font-mono">{item.sellerSku}</span>}
-                          </span>
-                          {typeof item.refundAmount === 'number' ? (
-                            <span className="shrink-0 font-semibold tabular-nums text-ink">{formatCurrency(item.refundAmount)}</span>
-                          ) : null}
-                        </div>
-                        <p className="mt-0.5 text-ink-muted">
-                          {item.variation ? `${item.variation} · ` : ''}
-                          {typeof item.unitPrice === 'number' ? `${formatCurrency(item.unitPrice)} ` : ''}× {item.quantity}
-                        </p>
-                        {item.name ? <p className="mt-0.5 font-mono text-ink-subtle">{item.sellerSku}</p> : null}
-                        {item.reasonLabel ? (
-                          <p className="mt-1 text-ink-muted">
-                            {vi ? 'Lý do: ' : 'Reason: '}
-                            {item.reasonLabel}
-                          </p>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                {selected.status === 'awaiting_receipt' || selected.status === 'received' ? (
-                  <div className="space-y-2 border-t border-line pt-3">
-                    <p className="text-xs font-semibold text-ink">
-                      {vi ? 'Bước tiếp theo' : 'Next step'}
-                    </p>
-                    <p className="text-xs text-ink-muted">
-                      {selected.status === 'awaiting_receipt'
-                        ? vi
-                          ? 'Kho nhận hàng ở tab Hoàn hàng, mục Chờ nhận.'
-                          : 'The warehouse receives the goods in Returns, To receive.'
-                        : vi
-                          ? 'Kho kiểm hàng và thùng ở tab Hoàn hàng, mục Chờ kiểm.'
-                          : 'The warehouse inspects goods and packaging in Returns, To inspect.'}
-                    </p>
-                    {canOpenWarehouse ? (
-                      <Button
-                        type="button"
-                        className="w-full"
-                        onClick={() => navigate('/app/warehouse?tab=returns')}
-                      >
-                        {vi ? 'Xác nhận hoàn hàng' : 'Confirm return'}
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {canCancelSlip && selected.status === 'awaiting_receipt' ? (
-                  <div className="space-y-2 border-t border-line pt-3">
-                    <label className="block text-xs font-medium text-ink">
-                      {vi ? 'Lý do hủy phiếu' : 'Cancel reason'}
-                    </label>
-                    <Textarea
-                      value={actionNote}
-                      onChange={(e) => setActionNote(e.target.value)}
-                      rows={3}
-                      className="w-full"
-                    />
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="w-full gap-1.5 border-danger/40 text-danger hover:bg-danger-soft"
-                      disabled={busy}
-                      onClick={() => void onCancelSlip()}
-                    >
-                      <XCircle className="h-3.5 w-3.5" />
-                      {vi ? 'Hủy phiếu' : 'Cancel slip'}
-                    </Button>
-                  </div>
-                ) : null}
-
-                {selected.status === 'requested' && !canDecide ? (
-                  <p className="flex items-start gap-1.5 border-t border-line pt-3 text-xs text-ink-muted">
-                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                    {vi
-                      ? 'Chờ chủ shop duyệt. Bạn sẽ nhận hàng khi phiếu chuyển sang Chờ nhận hàng.'
-                      : 'Waiting for the store owner to decide. You receive the goods once the slip moves to Awaiting receipt.'}
-                  </p>
-                ) : selected.status === 'requested' ? (
-                  <div className="space-y-2 border-t border-line pt-3">
-                    <label className="block text-xs font-medium text-ink">
-                      {vi ? 'Ghi chú duyệt / lý do từ chối' : 'Approve note / reject reason'}
-                    </label>
-                    <Textarea
-                      value={actionNote}
-                      onChange={(e) => setActionNote(e.target.value)}
-                      rows={3}
-                      placeholder={
-                        vi
-                          ? 'Không bắt buộc khi duyệt. Từ chối: phải ghi lý do (tối thiểu 3 ký tự)'
-                          : 'Optional when approving. Reject: a reason is required (at least 3 characters)'
-                      }
-                      className="w-full"
-                    />
-                    <div className="flex flex-col gap-2">
-                      <Button
-                        type="button"
-                        className="w-full gap-1.5 bg-success text-on-primary hover:bg-success"
-                        disabled={busy}
-                        onClick={() => void onApprove()}
-                      >
-                        {busy ? (
-                          <Spinner label="" className="size-3.5" />
-                        ) : (
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        )}
-                        {vi ? 'Duyệt' : 'Approve'}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="w-full gap-1.5 border-danger/40 text-danger hover:bg-danger-soft"
-                        disabled={busy}
-                        onClick={() => void onReject()}
-                      >
-                        <XCircle className="h-3.5 w-3.5" />
-                        {vi ? 'Từ chối' : 'Reject'}
-                      </Button>
-                    </div>
-                    <p className="flex items-start gap-1.5 text-xs text-ink-subtle">
-                      <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                      {vi
-                        ? 'Người tạo phiếu không tự duyệt được, cần chủ shop khác duyệt.'
-                        : 'The slip creator cannot approve it; another store owner must.'}
-                    </p>
-                  </div>
-                ) : selected.decisionNote ? (
-                  <p className="rounded-lg border border-line px-3 py-2 text-xs">
-                    <span className="font-semibold">
-                      {vi ? 'Quyết định: ' : 'Decision: '}
-                    </span>
-                    {selected.decisionNote}
-                  </p>
-                ) : null}
-              </div>
-              <div className="flex flex-col gap-2 border-t border-line p-4">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="w-full gap-1.5"
-                  onClick={() => printCurrentSlip('slip')}
-                >
-                  <Printer className="h-3.5 w-3.5" />
-                  {vi ? 'In phiếu trả hàng' : 'Print RMA slip'}
-                </Button>
-                <Button variant="primary" onClick={() => printCurrentSlip('label')} className="w-full">
-                  <Printer className="h-3.5 w-3.5" />
-                  {vi ? 'In nhãn trả hàng' : 'Print return label'}
-                </Button>
-              </div>
-          </aside>
+          {tab === 'warehouse' && !carrierMode && !filtered && (carrierParcels > 0 || carrier.error) ? (
+            <section className="owner-panel mt-5 overflow-hidden rounded-lg">
+              <h2 className="px-4 pt-4 text-base font-bold text-ink">
+                {vi ? `Hãng đang hoàn về, ${carrierParcels} kiện` : `Carrier returns, ${carrierParcels} parcels`}
+              </h2>
+              {carrierPanel}
+            </section>
           ) : null}
-          </div>
         </div>
       </div>
 
+      {slip ? (
+        <ReturnDrawer
+          slip={slip}
+          vi={vi}
+          loading={detail.loading}
+          error={detail.error}
+          onRetry={detail.retry}
+          canDecide={canDecide}
+          canOpenWarehouse={canOpenWarehouse}
+          busy={busy}
+          note={notes[slip.id] ?? ''}
+          onNote={(note) => setNotes((before) => ({ ...before, [slip.id]: note }))}
+          position={index < 0 ? null : { index, count: items.length }}
+          onStep={(offset) => {
+            const next = items[index + offset]
+            if (next) openSlip(next.id)
+          }}
+          onClose={closeSlip}
+          onDecide={(decision) => void decide(decision)}
+          onRecreate={() => void recreate()}
+          onOpenWarehouse={() => navigate('/app/warehouse?tab=returns')}
+          onPrint={(kind) => {
+            if (!printReturnSlip(slip, kind, vi)) {
+              showToast(vi ? 'Không mở được hộp thoại in.' : 'Could not open the print dialog.', 'danger')
+            }
+          }}
+          onSaveFee={saveFee}
+          moreToDo={canDecide && decidedId === slip.id && !list.loading ? (counts?.byTab.need_action ?? 0) : 0}
+          onNextToDo={() => void openNextToDo()}
+        />
+      ) : null}
     </div>
   )
 }

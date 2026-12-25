@@ -36,7 +36,8 @@ vi.mock('../api/packaging-catalog.api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/packaging-catalog.api')>()),
   listSingleUseMaterialCodes: () => singleUse(),
 }))
-vi.mock('../api/packing-plan.api', () => ({ getPackingPlan: () => Promise.resolve(null) }))
+const plan = vi.fn<() => Promise<unknown>>()
+vi.mock('../api/packing-plan.api', () => ({ getPackingPlan: () => plan() }))
 vi.mock('../api/proof-photos.api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/proof-photos.api')>()),
   uploadProofPhotos: () => Promise.resolve([]),
@@ -44,6 +45,7 @@ vi.mock('../api/proof-photos.api', async (importOriginal) => ({
 
 beforeEach(() => {
   singleUse.mockResolvedValue([])
+  plan.mockResolvedValue(null)
 })
 afterEach(() => {
   cleanup()
@@ -71,6 +73,7 @@ async function saveDiscard() {
   fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
   fireEvent.click(trigger)
   fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Loại bỏ' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Bao bì khác' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Lưu kết quả kiểm' }))
   return screen.findByRole('dialog')
 }
@@ -150,6 +153,115 @@ describe('WarehouseReturnsPanel — kiểm hàng hoàn', () => {
     expect(inspect).not.toHaveBeenCalled()
   })
 
+  const box = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name })
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả kiểm' }))
+
+  it('25/12/2026 — thùng của shop còn tốt: gửi own_reusable kèm dòng hạng A', async () => {
+    inspect.mockResolvedValue(slip)
+    renderPanel()
+    await chooseDiscard()
+    await typeCode('CTN-001')
+    expect(box('Thùng của shop, còn tốt').checked).toBe(true)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Đã gỡ nhãn vận chuyển cũ' }))
+    save()
+    await waitFor(() => expect(inspect).toHaveBeenCalledTimes(1))
+    expect(inspect.mock.calls[0]?.[1]).toMatchObject({ box_state: 'own_reusable', packaging: [{ material_code: 'CTN-001', grade: 'A' }] })
+  })
+
+  it('25/12/2026 — thùng của shop đã hỏng: gửi own_damaged, câu "còn dùng lại được" đổi theo', async () => {
+    inspect.mockResolvedValue(slip)
+    renderPanel()
+    await chooseDiscard()
+    await typeCode('CTN-001')
+    fireEvent.click(box('Thùng của shop, đã hỏng'))
+    expect(discard().checked).toBe(true)
+    save()
+    await waitFor(() => expect(inspect).toHaveBeenCalledTimes(1))
+    expect(inspect.mock.calls[0]?.[1]).toMatchObject({ box_state: 'own_damaged', packaging: [{ grade: 'C' }] })
+  })
+
+  it('25/12/2026 — bao bì khác: gửi other_packaging, không gửi thùng', async () => {
+    inspect.mockResolvedValue(slip)
+    renderPanel()
+    await chooseDiscard()
+    await typeCode('CTN-001')
+    fireEvent.click(box('Bao bì khác'))
+    save()
+    await waitFor(() => expect(inspect).toHaveBeenCalledTimes(1))
+    expect(inspect.mock.calls[0]?.[1]).toMatchObject({ box_state: 'other_packaging' })
+    expect(inspect.mock.calls[0]?.[1]).not.toHaveProperty('packaging')
+  })
+
+  it('26/12/2026 — chưa chọn và không có mã thùng: không gửi, nhắc chọn; chọn "Bao bì khác" thì lưu được', async () => {
+    inspect.mockResolvedValue(slip)
+    renderPanel()
+    await chooseDiscard()
+    // Menu đóng xong mới trả con trỏ về nút, chờ để không lẫn với lần đưa con trỏ khi báo lỗi.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Kết quả kiểm AO-M' })))
+    expect(reuse().checked).toBe(false)
+    expect(discard().checked).toBe(false)
+    expect(screen.queryByRole('checkbox', { name: 'Đã gỡ nhãn vận chuyển cũ' })).toBeNull()
+    save()
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Chọn khách gửi về bằng gì.')
+    expect(document.activeElement).toBe(box('Thùng của shop, còn tốt'))
+    expect(alert.closest('section')?.textContent).toContain('Thùng / vật tư hoàn')
+    expect(inspect).not.toHaveBeenCalled()
+    fireEvent.click(box('Bao bì khác'))
+    expect(screen.queryByRole('alert')).toBeNull()
+    save()
+    await waitFor(() => expect(inspect).toHaveBeenCalledTimes(1))
+    expect(inspect.mock.calls[0]?.[1]).toMatchObject({ box_state: 'other_packaging' })
+  })
+
+  it('26/12/2026 — có mã thùng điền sẵn từ kiện đã đóng: lưu được mà không cần bấm chọn, vẫn phải tích gỡ nhãn', async () => {
+    plan.mockResolvedValue({ parcels: [{ parcelNo: 1, box: { code: 'CTN-009' } }] })
+    inspect.mockResolvedValue(slip)
+    renderPanel()
+    await chooseDiscard()
+    await waitFor(() => expect(box('Thùng của shop, còn tốt').checked).toBe(true))
+    save()
+    expect((await screen.findByRole('alert')).textContent).toContain('gỡ nhãn')
+    expect(inspect).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Đã gỡ nhãn vận chuyển cũ' }))
+    save()
+    await waitFor(() => expect(inspect).toHaveBeenCalledTimes(1))
+    expect(inspect.mock.calls[0]?.[1]).toMatchObject({ box_state: 'own_reusable', packaging: [{ material_code: 'CTN-009', grade: 'A' }] })
+  })
+
+  it('26/12/2026 — chưa có mã, bấm "Không dùng được, bỏ": tính là đã chọn, gửi own_damaged', async () => {
+    inspect.mockResolvedValue(slip)
+    renderPanel()
+    await chooseDiscard()
+    fireEvent.click(discard())
+    expect(box('Thùng của shop, đã hỏng').checked).toBe(true)
+    save()
+    await waitFor(() => expect(inspect).toHaveBeenCalledTimes(1))
+    expect(inspect.mock.calls[0]?.[1]).toMatchObject({ box_state: 'own_damaged' })
+    expect(inspect.mock.calls[0]?.[1]).not.toHaveProperty('packaging')
+  })
+
+  it('25/12/2026 — chọn còn tốt mà thiếu mã thùng thì nhắc tại chỗ', async () => {
+    inspect.mockResolvedValue(slip)
+    renderPanel()
+    await chooseDiscard()
+    fireEvent.click(box('Thùng của shop, còn tốt'))
+    save()
+    expect((await screen.findByRole('alert')).textContent).toContain('nhập mã thùng')
+    expect(inspect).not.toHaveBeenCalled()
+  })
+
+  it('25/12/2026 — máy chủ báo RMA_BOX_STATE_MISMATCH: hiện ngay trong khối thùng', async () => {
+    inspect.mockRejectedValueOnce(new ApiError(400, ['Phải khai thùng nhập lại kho.'], 'RMA_BOX_STATE_MISMATCH'))
+    renderPanel()
+    await chooseDiscard()
+    fireEvent.click(box('Bao bì khác'))
+    save()
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Phải khai thùng nhập lại kho.')
+    expect(alert.closest('section')?.textContent).toContain('Thùng / vật tư hoàn')
+  })
+
   it('SKU ở ô khác: xác nhận thì gửi lại đúng một lần', async () => {
     const dialog = await saveDiscard()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Vẫn nhập vào ô này' }))
@@ -167,7 +279,8 @@ describe('WarehouseReturnsPanel — kiểm hàng hoàn', () => {
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
     fireEvent.click(trigger)
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Loại bỏ' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Lưu kết quả kiểm' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Bao bì khác' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Lưu kết quả kiểm' }))
     expect(await screen.findByText('Đã lưu kết quả kiểm')).toBeTruthy()
     expect(screen.getByText(/cái loại bỏ/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Đã rõ' }))

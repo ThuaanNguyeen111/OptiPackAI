@@ -45,6 +45,22 @@ export type HistoryItem = {
   /** (21/12/2026) Mốc đơn về hệ thống: câu chính không kèm hàng + hàng đã gộp mã trùng. */
   headline?: string
   lines?: { sku: string; quantity: number }[]
+  /** (25/12/2026) Mã nhóm đơn NG-… để hiện thay cho id. */
+  orderGroupCode?: string | null
+  /** (25/12/2026) Nội dung phiếu trả hàng của mốc này; mốc khác thì null. */
+  returnInfo?: HistoryReturnInfo | null
+}
+
+export type HistoryReturnInfo = {
+  rmaCode: string
+  typeLabel: string
+  platform: string
+  orderCodes: string[]
+  items: { sku: string; name: string | null; variation: string | null; quantity: number; reasonLabel: string }[]
+  /** Chỉ có ở mốc kho kiểm xong. */
+  inspection: { sku: string; quantity: number; result: string }[] | null
+  /** Chỉ có ở mốc kho kiểm xong; null = kho chưa ghi. */
+  boxState: string | null
 }
 
 export type HistoryCategoryOption = {
@@ -75,6 +91,8 @@ export type HistoryQuery = {
   sku?: string
   order_group_id?: string
   order_code?: string
+  /** Một ô tìm: đúng mã đơn, mã nhóm, mã phiếu; không khớp mã nào thì tìm đúng SKU. */
+  q?: string
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -105,6 +123,7 @@ function toQuery(params: HistoryQuery): string {
   if (params.sku) qs.set('sku', params.sku)
   if (params.order_group_id) qs.set('order_group_id', params.order_group_id)
   if (params.order_code) qs.set('order_code', params.order_code)
+  if (params.q) qs.set('q', params.q)
   const encoded = qs.toString()
   return encoded ? `?${encoded}` : ''
 }
@@ -118,6 +137,43 @@ function mapActor(raw: unknown): HistoryActor | null {
     id,
     name: pickString(row.name) || id,
     role: pickString(row.role) || null,
+  }
+}
+
+function rows(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.flatMap((row): Record<string, unknown>[] => {
+        const record = asRecord(row)
+        return record ? [record] : []
+      }) : []
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((text): text is string => typeof text === 'string') : []
+}
+
+function mapReturnInfo(raw: unknown): HistoryReturnInfo | null {
+  const row = asRecord(raw)
+  if (!row) return null
+  return {
+    rmaCode: pickString(row.rmaCode),
+    typeLabel: pickString(row.typeLabel, row.type),
+    platform: pickString(row.platform),
+    orderCodes: strings(row.orderCodes),
+    items: rows(row.items).map((item) => ({
+      sku: pickString(item.sku),
+      name: pickString(item.name) || null,
+      variation: pickString(item.variation) || null,
+      quantity: typeof item.quantity === 'number' ? item.quantity : 0,
+      reasonLabel: pickString(item.reasonLabel),
+    })),
+    inspection: Array.isArray(row.inspection)
+      ? rows(row.inspection).map((line) => ({
+          sku: pickString(line.sku),
+          quantity: typeof line.quantity === 'number' ? line.quantity : 0,
+          result: pickString(line.result),
+        }))
+      : null,
+    boxState: pickString(row.boxState) || null,
   }
 }
 
@@ -152,6 +208,9 @@ function mapItem(raw: unknown): HistoryItem | null {
     fromStatus: pickString(row.fromStatus, row.from_status) || null,
     toStatus: pickString(row.toStatus, row.to_status) || null,
     details: asRecord(row.details) ?? undefined,
+    photoUrls: strings(row.photoUrls),
+    orderGroupCode: pickString(row.orderGroupCode) || null,
+    returnInfo: mapReturnInfo(row.returnInfo),
   }
 }
 

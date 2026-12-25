@@ -188,23 +188,18 @@ export function MoneySection({
     <section className="ov-card" aria-busy={loaded.loading}>
       {heading}
       <div className="ov-money">
-        <div className="ov-carton carton">
+        <div className="ov-carton carton" data-long={Math.abs(left) >= 1e9 || undefined}>
           <div>
             <h3><HelpLabel help={help.remaining} label={helpLabel}>{vi ? 'Còn lại sau phí vận chuyển và bao bì' : 'Left after shipping and packaging'}</HelpLabel></h3>
             <strong>{vnd(left)}</strong>
             <p className="ov-carton-note">{vi ? 'Chưa trừ giá nhập hàng và chi phí khác' : 'Purchase price and other costs not deducted'}</p>
           </div>
           <div className="ov-periods">
-            {compare ? (
-              <>
-                <p>{vi ? 'Kỳ này' : 'This period'}</p>
-                <span className="ov-period-bar" aria-hidden><i style={{ width: `${(left / widest) * 100}%` }} /></span>
-              </>
+            {compare || leftBefore ? (
+              <p>{vi ? 'Kỳ này' : 'This period'} {leftBefore ? leftChange.text : null}</p>
             ) : null}
-            <p>
-              {vi ? 'Kỳ trước' : 'Previous'} {vnd(leftBefore)}
-              {leftBefore ? <>, <span className="whitespace-nowrap">{leftChange.text}{leftChange.versusPrevious ? (vi ? ' so với kỳ trước' : ' vs previous') : ''}</span></> : null}
-            </p>
+            {compare ? <span className="ov-period-bar" aria-hidden><i style={{ width: `${(left / widest) * 100}%` }} /></span> : null}
+            <p>{vi ? 'Kỳ trước' : 'Previous'} {vnd(leftBefore)}</p>
             {compare ? <span className="ov-period-bar" data-previous aria-hidden><i style={{ width: `${(leftBefore / widest) * 100}%` }} /></span> : null}
           </div>
         </div>

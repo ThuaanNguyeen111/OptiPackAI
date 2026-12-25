@@ -375,6 +375,7 @@ export type MarketplaceOrdersViewProps = {
   groupId: string
   hasGroupFilter: boolean
   onApplyGroupFilter: (v: string) => void
+  onClearCancelFilter: () => void
   onResetFilters: () => void
   syncing: boolean
   onSync: () => void
@@ -433,6 +434,7 @@ export function MarketplaceOrdersView({
   groupId,
   hasGroupFilter,
   onApplyGroupFilter,
+  onClearCancelFilter,
   onResetFilters,
   syncing,
   onSync,
@@ -708,6 +710,22 @@ export function MarketplaceOrdersView({
                 </Button>
               ) : null}
             </div>
+
+            {listParams.need_cancel_confirm ? (
+              <span className="inline-flex h-9 items-center gap-1 rounded-md border border-line bg-surface-alt pr-1 pl-2.5 text-xs text-ink">
+                <span className="text-ink-muted">{vi ? 'Đang lọc' : 'Filtered'}</span>
+                <span className="font-medium">{vi ? 'Chờ xác nhận hủy' : 'Cancel confirm'}</span>
+                <Button
+                  variant="ghost"
+                  onClick={onClearCancelFilter}
+                  aria-label={vi ? 'Bỏ lọc chờ xác nhận hủy' : 'Clear cancel filter'}
+                  size="sm"
+                  iconOnly
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </span>
+            ) : null}
 
             {hasGroupFilter ? (
               <span className="inline-flex h-9 items-center gap-1 rounded-md border border-line bg-surface-alt pr-1 pl-2.5 text-xs text-ink">

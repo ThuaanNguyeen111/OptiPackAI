@@ -1,7 +1,7 @@
 import { uploadProofPhotos } from '../../api/proof-photos.api'
 import { useDraft } from '../../lib/draft-store'
 import { ProofPhotoPicker } from '../proof/ProofPhotoPicker'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Alert } from '../ui/Alert'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
@@ -47,6 +47,7 @@ import type {
 import {
   RETURN_STATUS_LABELS,
   RETURN_TYPE_LABELS,
+  type ReturnBoxState,
   type ReturnRequest,
 } from '../../types/returns'
 
@@ -250,6 +251,7 @@ export function WarehouseReturnsPanel({
   async function onInspect(
     drafts: InspectDraft[],
     packaging?: PackagingInspectInput[],
+    boxState?: ReturnBoxState,
   ): Promise<void> {
     if (!selected) return
     let photoUrls: string[] | null = null
@@ -273,6 +275,7 @@ export function WarehouseReturnsPanel({
         })),
         // AOFP-373 — thùng/vật tư thu hồi vào đúng kho đang nhận hàng hoàn.
         ...(packaging && packaging.length > 0 ? { packaging: packaging.map((p) => ({ ...p, warehouse_id: warehouseId || undefined })) } : {}),
+        ...(boxState ? { box_state: boxState } : {}),
         photo_urls: photoUrls,
       })
     }
@@ -289,7 +292,7 @@ export function WarehouseReturnsPanel({
       const code = packaging?.[0]?.material_code
       if (getApiErrorCode(err) === 'PKG_MATERIAL_NOT_REUSABLE' && code) {
         setSingleUseCodes((current) => new Set([...current, code]))
-      } else if (getApiErrorCode(err)?.startsWith('PKG_')) {
+      } else if (getApiErrorCode(err)?.startsWith('PKG_') || getApiErrorCode(err) === 'RMA_BOX_STATE_MISMATCH') {
         setPackagingError({ slipId, message: formatApiError(err) })
       } else {
         setError(formatApiError(err))
@@ -611,15 +614,15 @@ function InspectForm({
   onError: (message: string) => void
   packagingError: string | null
   onPackagingEdit: () => void
-  onSubmit: (drafts: InspectDraft[], packaging?: PackagingInspectInput[]) => Promise<void>
+  onSubmit: (drafts: InspectDraft[], packaging?: PackagingInspectInput[], boxState?: ReturnBoxState) => Promise<void>
 }) {
   // Lỗi kiểm tra ngay trên form (chưa gửi lên máy chủ) cũng hiện trong khối thùng / vật tư, cạnh chỗ thao tác.
   const [localPackagingError, setLocalPackagingError] = useState<string | null>(null)
-  const shownPackagingError = localPackagingError ?? packagingError
   const editPackaging = (): void => {
     setLocalPackagingError(null)
     onPackagingEdit()
   }
+  const firstBoxRef = useRef<HTMLInputElement>(null)
   const [materialCode, setMaterialCode] = useState('')
   const [materialTouched, setMaterialTouched] = useState(false)
   const [materialQty, setMaterialQty] = useState(1)
@@ -627,6 +630,9 @@ function InspectForm({
   const [labelRemoved, setLabelRemoved] = useState(false)
   // Thùng về có phải thùng của shop không (21/12/2026). Không phải (khách tự đóng) thì không nhập gì vào tồn.
   const [packagingMine, setPackagingMine] = useState(true)
+  // Nhân viên đã tự chọn "Khách gửi về bằng". Có mã thùng thì tính là đã chọn; chưa có cả hai thì không cho lưu,
+  // vì phiếu bỏ trống bị tính như mất thùng (lỗ dư tiền thùng, tồn thùng thiếu).
+  const [boxChosen, setBoxChosen] = useState(false)
   const [drafts, setDrafts] = useState<InspectDraft[]>(() =>
     items.map((item) => ({
       sellerSku: item.sellerSku,
@@ -642,13 +648,32 @@ function InspectForm({
   // Vật liệu dùng một lần: luôn là "bỏ", không cho chọn dùng lại (đổi sang mã khác thì trở về lựa chọn trước).
   const singleUse = singleUseCodes.has(shownMaterialCode.trim())
   const usable = materialUsable && !singleUse
+  // Cùng một câu trả lời với "Còn dùng lại được không?" bên dưới, nên đổi một bên thì bên kia đổi theo.
+  const boxState: ReturnBoxState | undefined = !packagingMine
+    ? 'other_packaging'
+    : !boxChosen && !shownMaterialCode.trim()
+      ? undefined
+      : usable
+        ? 'own_reusable'
+        : 'own_damaged'
+  const chooseBoxMessage = vi ? 'Chọn khách gửi về bằng gì.' : 'Choose how the customer sent it back.'
+  // Mã thùng của kiện tải về trễ cũng tính là đã chọn, nên lỗi "chưa chọn" phải tắt theo.
+  const missingChoice = localPackagingError === chooseBoxMessage && !boxState
+  const shownPackagingError = (localPackagingError === chooseBoxMessage ? null : localPackagingError) ?? packagingError
+  const chooseBox = (next: ReturnBoxState): void => {
+    editPackaging()
+    setBoxChosen(true)
+    setPackagingMine(next !== 'other_packaging')
+    if (next !== 'other_packaging') setMaterialUsable(next === 'own_reusable')
+  }
   const filledDrafts = drafts.map((row) =>
     row.binLocationId
       ? row
       : { ...row, binLocationId: preferredBinIdForSku(row.sellerSku, assignments, new Set(bins.map((bin) => bin.id))) },
   )
 
-  const filledPackaging = Boolean(shownMaterialCode)
+  // Kho tự gõ mã thì không còn là mã lấy từ kiện đã đóng.
+  const fromParcel = Boolean(shownMaterialCode) && !materialTouched && packagingMine
   const restockQty = filledDrafts.reduce((sum, line) => (line.result === 'restock' ? sum + line.quantity : sum), 0)
   const discardQty = filledDrafts.reduce((sum, line) => (line.result === 'discard' ? sum + line.quantity : sum), 0)
 
@@ -743,46 +768,53 @@ function InspectForm({
               {vi ? 'Thùng / vật tư hoàn' : 'Returned packaging'}
             </h3>
             <p className="mt-0.5 text-xs text-ink-muted">
-              {filledPackaging
+              {fromParcel
                 ? vi
                   ? 'Từ kiện đã đóng — sửa nếu khác.'
                   : 'From the packed parcel — edit if different.'
                 : vi
-                  ? 'Không bắt buộc nếu không thu hồi thùng.'
-                  : 'Optional if no carton comes back.'}
+                  ? 'Chọn khách gửi về bằng gì. Mã thùng chỉ bắt buộc khi thùng còn tốt.'
+                  : 'Choose how the customer sent it back. The carton code is only required when the carton is still good.'}
             </p>
           </div>
-          <fieldset className="space-y-2">
+          <fieldset className="space-y-2" aria-describedby={missingChoice ? 'returned-box-error' : undefined}>
             <legend className="text-sm font-medium text-ink">
-              {vi ? 'Thùng về có phải thùng của shop không?' : 'Is the returned carton ours?'}
+              {vi ? 'Khách gửi về bằng' : 'The customer sent it back in'}
             </legend>
-            <div className="flex flex-wrap gap-x-6 gap-y-2">
+            {/* Màn cảm ứng: mỗi dòng cao 44px cho dễ chạm. */}
+            <div className="flex flex-col items-start sm:gap-2 [&_label]:min-h-11 sm:[&_label]:min-h-0">
               <Radio
-                name="returned-packaging-mine"
-                label={vi ? 'Thùng của shop' : 'Our carton'}
-                checked={packagingMine}
-                onChange={() => {
-                  editPackaging()
-                  setPackagingMine(true)
-                }}
+                ref={firstBoxRef}
+                name="returned-box-state"
+                label={vi ? 'Thùng của shop, còn tốt' : 'Our carton, still good'}
+                checked={boxState === 'own_reusable'}
+                disabled={singleUse}
+                onChange={() => chooseBox('own_reusable')}
               />
               <Radio
-                name="returned-packaging-mine"
-                label={vi ? 'Không phải thùng của shop' : 'Not our carton'}
-                checked={!packagingMine}
-                onChange={() => {
-                  editPackaging()
-                  setLocalPackagingError(null)
-                  setPackagingMine(false)
-                }}
+                name="returned-box-state"
+                label={vi ? 'Thùng của shop, đã hỏng' : 'Our carton, damaged'}
+                checked={boxState === 'own_damaged'}
+                onChange={() => chooseBox('own_damaged')}
+              />
+              <Radio
+                name="returned-box-state"
+                label={vi ? 'Bao bì khác' : 'Other packaging'}
+                checked={boxState === 'other_packaging'}
+                onChange={() => chooseBox('other_packaging')}
               />
             </div>
+            {missingChoice ? (
+              <div id="returned-box-error">
+                <Alert tone="danger">{chooseBoxMessage}</Alert>
+              </div>
+            ) : null}
           </fieldset>
           {!packagingMine ? (
             <p className="text-sm text-ink-muted">
               {vi
-                ? 'Đã xác nhận không phải vật liệu đóng gói của shop — không nhập thùng nào vào tồn.'
-                : 'Confirmed it is not our packaging — nothing is added to stock.'}
+                ? 'Không nhập thùng nào vào tồn.'
+                : 'No carton is added to stock.'}
             </p>
           ) : (
             <>
@@ -798,7 +830,7 @@ function InspectForm({
                   }}
                   placeholder="CTN-009"
                   controlSize="sm"
-                  className="w-32 font-mono"
+                  className="w-40 font-mono sm:w-56"
                 />
                 <CountInput
                   label={vi ? 'Số lượng' : 'Qty'}
@@ -817,25 +849,21 @@ function InspectForm({
                 <legend className="text-sm font-medium text-ink">
                   {vi ? 'Còn dùng lại được không?' : 'Can it be used again?'}
                 </legend>
-                <div className="flex flex-wrap gap-x-6 gap-y-2">
+                <div className="flex flex-col items-start gap-x-6 sm:flex-row sm:flex-wrap sm:gap-y-2 [&_label]:min-h-11 sm:[&_label]:min-h-0">
                   <Radio
                     name="returned-packaging-usable"
                     label={vi ? 'Dùng lại được, nhập vào tồn' : 'Usable, add to stock'}
-                    checked={usable}
+                    checked={boxState === 'own_reusable'}
                     disabled={singleUse}
-                    onChange={() => {
-                      editPackaging()
-                      setMaterialUsable(true)
-                    }}
+                    onChange={() => chooseBox('own_reusable')}
                   />
                   <Radio
                     name="returned-packaging-usable"
                     label={vi ? 'Không dùng được, bỏ' : 'Not usable, discard'}
-                    checked={!usable}
+                    checked={boxState === 'own_damaged'}
                     onChange={() => {
                       if (singleUse) return
-                      editPackaging()
-                      setMaterialUsable(false)
+                      chooseBox('own_damaged')
                     }}
                   />
                 </div>
@@ -853,15 +881,17 @@ function InspectForm({
                     </p>
                   </Alert>
                 ) : null}
-                {usable ? (
-                  <Checkbox
-                    label={vi ? 'Đã gỡ nhãn vận chuyển cũ' : 'Old shipping label removed'}
-                    checked={labelRemoved}
-                    onChange={(event) => {
-                      editPackaging()
-                      setLabelRemoved(event.target.checked)
-                    }}
-                  />
+                {boxState === 'own_reusable' ? (
+                  <div className="[&_label]:min-h-11 sm:[&_label]:min-h-0">
+                    <Checkbox
+                      label={vi ? 'Đã gỡ nhãn vận chuyển cũ' : 'Old shipping label removed'}
+                      checked={labelRemoved}
+                      onChange={(event) => {
+                        editPackaging()
+                        setLabelRemoved(event.target.checked)
+                      }}
+                    />
+                  </div>
                 ) : null}
               </fieldset>
             </>
@@ -886,12 +916,26 @@ function InspectForm({
               onError(vi ? 'Nhập lại kho phải chọn ô.' : 'Restock needs a bin.')
               return
             }
+            if (!boxState) {
+              setLocalPackagingError(chooseBoxMessage)
+              // Đưa về đúng câu còn thiếu: trên điện thoại khối này có thể nằm ngoài màn hình.
+              firstBoxRef.current?.focus()
+              return
+            }
             const code = packagingMine ? shownMaterialCode.trim() : ''
             if (code && usable && !labelRemoved) {
               setLocalPackagingError(
                 vi
                   ? 'Thùng dùng lại được phải xác nhận đã gỡ nhãn cũ.'
                   : 'A reusable item needs the old label removed.',
+              )
+              return
+            }
+            if (boxState === 'own_reusable' && !code) {
+              setLocalPackagingError(
+                vi
+                  ? 'Thùng của shop còn tốt thì nhập mã thùng để cộng lại vào tồn.'
+                  : 'Enter the carton code so a good carton goes back to stock.',
               )
               return
             }
@@ -907,7 +951,7 @@ function InspectForm({
                   },
                 ]
               : undefined
-            void onSubmit(filledDrafts, packaging)
+            void onSubmit(filledDrafts, packaging, boxState)
           }}
         >
           {vi ? 'Lưu kết quả kiểm' : 'Save inspection'}

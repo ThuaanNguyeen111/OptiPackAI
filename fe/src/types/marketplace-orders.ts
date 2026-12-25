@@ -66,6 +66,8 @@ export type ListOrdersParams = {
   progress?: string
   /** 22/12/2026 — ô tìm thông minh (BE): tên sàn, mã đơn, mã nhóm, tên / SĐT người nhận. */
   q?: string
+  /** Chỉ đơn khách xin hủy đang chờ xác nhận. */
+  need_cancel_confirm?: true
   consolidated_group_id?: string
   consolidated_group_code?: string
   before?: string

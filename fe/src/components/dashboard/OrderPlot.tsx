@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { OrdersDay } from '../../lib/dashboard-money'
 import { dayMonth, num, vnd, weekday } from './overview-format'
 
@@ -44,12 +44,15 @@ export function OrderPlot({
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 640, height: 280 })
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = box.current
     if (!element) return
-    const observer = new ResizeObserver(() => {
+    // Đo ngay trước lần vẽ đầu, không đợi ResizeObserver: tab chạy nền gọi nó trễ, chữ trong biểu đồ sẽ bị co nhỏ.
+    const measure = (): void => {
       if (element.clientWidth > 0) setSize({ width: element.clientWidth, height: element.clientHeight })
-    })
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
@@ -132,7 +135,7 @@ export function OrderPlot({
       }}
     >
       {top > 0 ? (
-        <svg aria-hidden data-narrow={narrow || undefined}>
+        <svg aria-hidden viewBox={`0 0 ${W} ${H}`} data-narrow={narrow || undefined}>
           <PlotMarks {...{ days, values, top, W, H, L, R, slot, centre, narrow, isMoney, today, active, vi, large }} />
         </svg>
       ) : (
@@ -195,6 +198,7 @@ function PlotMarks({
   }
   const series = ['received', 'delivered'] as const
   const tick = n <= 7 ? 1 : ([1, 2, 3, 5, 7].find((k) => k * slot >= 48) ?? 10)
+  const tops: [number, number][] = []
   const nameValues = n <= 7 && !isMoney && !narrow
 
   const barPath = (i: number, k: number): ReactNode => {
@@ -236,8 +240,14 @@ function PlotMarks({
         const named = isPeak && (nameValues || !every)
         const isToday = d.date === today
         const show = every || isPeak || on
-        const spread = slot > 30 ? (bar + gap) / 2 : 8
-        const highest = Math.max(...(values[i] ?? [0, 0]))
+        const spread = slot > 30 ? Math.max((bar + gap) / 2, slot < 34 ? slot / 4 : 0) : 8
+        const pair = values[i] ?? [0, 0]
+        // Cột rất hẹp: hai số cạnh nhau gần bằng độ cao thì nâng số sau lên một dòng để không dính.
+        const tight = every && slot < 34
+        const before = tight && i > 0 ? tops[i - 1]?.[1] : undefined
+        const raise = (own: number, near: number | undefined): number => (tight && near !== undefined && Math.abs(own - near) < 12 ? Math.min(own, near - 13) : own)
+        const first = raise(y(Math.max(0, pair[0])) - 6, before)
+        tops[i] = [first, raise(y(Math.max(0, pair[1])) - 6, first)]
         return (
           <g key={d.date} data-on={on || undefined}>
             {show ? [0, 1].map((k) => {
@@ -245,15 +255,15 @@ function PlotMarks({
               if (!every && isPeak && k === 1 && !on) return null
               const at = named ? x + (k ? gap : n > 7 ? 4 : -gap) : x + (k ? spread : -spread)
               return (
-                <text key={k} className="ov-value" x={at} y={y(Math.max(0, values[i]?.[k] ?? 0)) - 6}
+                <text key={k} className="ov-value" x={at} y={tops[i]?.[k]}
                   textAnchor={named ? (k ? 'start' : 'end') : 'middle'}>
                   {label(values[i]?.[k] ?? 0)}{named ? (k ? words.delivered : words.received) : ''}
                 </text>
               )
             }) : null}
             {isPeak ? (
-              <text className="ov-value ov-peak" y={y(highest) - 21} textAnchor="middle"
-                x={Math.min(W - R - (named ? 30 : 38) + (slot < 30 ? 12 : 0), Math.max(L + (named ? 30 : 46), x - (slot > 30 ? spread : 0)))}>
+              <text className="ov-value ov-peak" y={Math.min(...(tops[i] ?? [0])) - 15} textAnchor={nameValues ? 'end' : 'middle'}
+                x={nameValues ? x - gap : Math.min(W - R - (named ? 30 : 38) + (slot < 30 ? 12 : 0), Math.max(L + (named ? 30 : 46), x - (slot > 30 ? spread : 0)))}>
                 {named ? words.peak : words.peakIn}
               </text>
             ) : null}
