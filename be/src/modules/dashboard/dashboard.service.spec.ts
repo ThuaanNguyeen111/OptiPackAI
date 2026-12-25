@@ -51,7 +51,16 @@ describe('DashboardService.summary', () => {
   const g1 = new Types.ObjectId();
   const g2 = new Types.ObjectId();
 
-  function build(over: Partial<Record<string, ModelMock>> = {}): { service: DashboardService; report: jest.Mock } {
+  /** Phần lấy từ MoneyService: cùng số với `/dashboard/orders-by-day`. */
+  const byDay = {
+    total: { unitsSold: 5 },
+    previous: { unitsSold: 4 },
+    topProducts: [{ sku: 'AO-DEN-M', name: 'Áo', variation: 'Đen / M', quantity: 5, revenueVnd: 400_000, orders: 2 }],
+    returns: { closed: 1, rate: 0.5, byType: [{ type: 'return_refund', count: 1 }] },
+  };
+
+  function build(over: Partial<Record<string, ModelMock>> = {}): { service: DashboardService; report: jest.Mock; ordersByDay: jest.Mock } {
+    const ordersByDay = jest.fn().mockResolvedValue(byDay);
     const report = jest.fn().mockResolvedValue({ packagingCostVnd: 30_000, orders: 3 });
     const service = new DashboardService(
       (over.order ?? model([
@@ -83,7 +92,7 @@ describe('DashboardService.summary', () => {
           { order_group_id: g1, attempt_count: 1, created_at: new Date('2026-10-23T00:00:00Z'), delivered_at: new Date('2026-10-24T00:00:00Z') },
         ] },
       ])) as never,
-      (over.ret ?? model([{ when: (f) => f.status === 'closed', rows: [{ type: 'return_refund' }] }])) as never,
+      model() as never,
       (over.plan ?? model([{ when: (f) => f.status === 'packed', rows: [{ order_group_id: g1, packed_at: new Date('2026-10-22T20:00:00Z') }] }])) as never,
       model() as never,
       (over.stock ?? model([{ when: () => true, rows: [
@@ -94,8 +103,9 @@ describe('DashboardService.summary', () => {
         { code: 'BOX-L', name: 'Thùng L', kind: 'box', qty_new: 50, qty_reused: 0, reorder_level: 10 },
       ] }]) as never,
       { summary: report } as never,
+      { ordersByDay } as never,
     );
-    return { service, report };
+    return { service, report, ordersByDay };
   }
 
   it('doanh thu: đặt hàng (trừ đơn hủy) + đã giao theo vận đơn; theo sàn; theo ngày giờ VN', async () => {
@@ -143,19 +153,28 @@ describe('DashboardService.summary', () => {
     expect(s.costs).toMatchObject({ shippingCostVnd: 45_900, ordersShipped: 2, shippingCostPerOrderVnd: 22_950, packagingCostVnd: 30_000, packagingCostPerOrderVnd: 10_000, fulfillmentCostRate: 0.19 });
     expect(report).toHaveBeenCalledWith(from, to, undefined, { $nin: [] });
     expect(s.delivery).toMatchObject({ shipmentsCreated: 2, shipmentsDelivered: 1, firstAttemptSuccessRate: 1, avgDeliveryHours: 24 });
-    expect(s.returns).toMatchObject({ customerRequests: 1, returnRate: 1 });
   });
 
-  it('trả hàng: mọi phiếu đã đóng, không lọc ngày', async () => {
-    const ret = model([{ when: (f) => f.status === 'closed', rows: [{ type: 'return_refund' }, { type: 'exchange' }] }]);
-    const s = await build({ ret }).service.summary(from, to, undefined, now);
-    expect(s.returns).toMatchObject({ customerRequests: 2, returnRate: 2 });
-    expect(s.returns.byType).toEqual([
-      { type: 'return_refund', count: 1 },
-      { type: 'exchange', count: 1 },
+  it('chi phí kỳ trước tính riêng cho đúng khoảng ngày kỳ trước', async () => {
+    const previousFrom = '2026-10-14T17:00:00.000Z';
+    const shipment = model([
+      { when: (f) => (f.created_at as { $gte?: Date } | undefined)?.$gte?.toISOString() === previousFrom, rows: [{ order_group_id: g2, estimated_cost_vnd: 40_000, carrier_parcels: [] }] },
     ]);
-    expect(ret.find).toHaveBeenCalledWith(expect.objectContaining({ status: 'closed' }));
-    expect(ret.find.mock.calls.some(([f]) => 'closed_at' in (f as Filter) || 'created_at' in (f as Filter))).toBe(false);
+    const { service, report } = build({ shipment });
+    const s = await service.summary(from, to, undefined, now);
+    expect(report).toHaveBeenCalledWith(previousFrom, from, undefined, { $nin: [] });
+    expect(s.costs).toMatchObject({ shippingCostVnd: 0, ordersShipped: 0, shippingCostPerOrderVnd: null });
+    expect(s.costs.previous).toMatchObject({ shippingCostVnd: 40_000, ordersShipped: 2, shippingCostPerOrderVnd: 20_000, packagingCostPerOrderVnd: 10_000 });
+  });
+
+  it('AOFP-762: số món đã bán, top sản phẩm và trả hàng lấy đúng số của đơn theo ngày', async () => {
+    const { service, ordersByDay } = build();
+    const s = await service.summary(from, to, 'aurelle', now);
+    expect(ordersByDay).toHaveBeenCalledWith(from, to, 'aurelle', now);
+    expect(s.sales.current.unitsSold).toBe(5);
+    expect(s.sales.previous.unitsSold).toBe(4);
+    expect(s.sales.topProducts).toEqual(byDay.topProducts);
+    expect(s.returns).toEqual({ customerRequests: 1, returnRate: 0.5, byType: [{ type: 'return_refund', count: 1 }] });
   });
 
   it('hỏa tốc: đóng trước hạn = đúng hạn; quá hạn chưa đóng = trễ', async () => {

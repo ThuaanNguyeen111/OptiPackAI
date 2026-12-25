@@ -14,6 +14,7 @@ import { OrderGroupsService } from '../src/modules/order-groups/order-groups.ser
 import { OrdersService } from '../src/modules/orders/orders.service';
 import { PackingPlanService } from '../src/modules/packing/packing-plan.service';
 import { PackingSessionService } from '../src/modules/packing/packing-session.service';
+import { DashboardService } from '../src/modules/dashboard/dashboard.service';
 import { MoneyService, type MoneySummary } from '../src/modules/dashboard/money/money.service';
 import { InspectionResult } from '../src/modules/shipments/enums/return.enums';
 import { ReturnsController } from '../src/modules/shipments/returns.controller';
@@ -481,7 +482,7 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
       // Chi tiết đơn cộng từ đúng các dòng đó.
       expect((await money().group(groupId)).totals).toEqual(current.totals);
       const byDay = await money().ordersByDay(undefined, new Date(Date.now() + 60_000).toISOString());
-      expect(byDay.total).toMatchObject({ ordersReceived: 1, receivedVnd: PRICE, ordersDelivered: 1, revenueNetVnd: PRICE, whereNow: { delivered: 1 } });
+      expect(byDay.total).toMatchObject({ ordersReceived: 1, receivedVnd: PRICE, ordersDelivered: 1, revenueNetVnd: PRICE, whereNow: { delivered: 1 }, progress: { packed: 1, shipped: 1, delivered: 1 } });
     });
 
     it('đơn hủy: đếm riêng theo sàn, không tính vào tiền', async () => {
@@ -489,8 +490,41 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
       await col('orders').updateOne({ _id: orderId }, { $set: { status: 'canceled' } });
       const { total, days } = await money().ordersByDay(undefined, new Date(Date.now() + 60_000).toISOString());
       expect(total).toMatchObject({ ordersReceived: 1, ordersCounted: 0, receivedVnd: 0, whereNow: { canceled: 1 } });
-      expect(total.byPlatform).toEqual([{ platform: PLATFORM, ordersReceived: 1, ordersCanceled: 1, ordersDelivered: 0, revenueNetVnd: 0 }]);
+      expect(total.byPlatform).toEqual([{ platform: PLATFORM, ordersReceived: 1, ordersCanceled: 1, ordersCounted: 0, receivedVnd: 0, unitsSold: 0, ordersDelivered: 0, revenueNetVnd: 0 }]);
       expect(days.at(-1)?.byPlatform).toEqual(total.byPlatform);
+    });
+
+    it('AOFP-762: số món đã bán và sản phẩm bán chạy bỏ đơn hủy, chờ thanh toán; đơn của kỳ trước nằm ở kỳ trước', async () => {
+      const { orderId } = await placeOrder(2);
+      const template = must(await col('orders').findOne<{ items: Record<string, unknown>[] }>({ _id: orderId }), 'đơn');
+      const DAY = 24 * 60 * 60 * 1000;
+      const copy = (no: string, over: Record<string, unknown>): Record<string, unknown> => ({
+        ...template, _id: new Types.ObjectId(), platform_order_id: `E2E-762-${no}`, consolidated_group_id: null, consolidation_key: `e2e-762-${no}`, ...over,
+      });
+      const item = (sku: string, quantity: number, unit_price: number): Record<string, unknown> => ({ ...template.items[0], sku, name: `Hàng ${sku}`, quantity, unit_price });
+      await col('orders').insertMany([
+        copy('1', { items: [item(TEE, 3, 100_000), item(SKU, 1, PRICE), item(SKU, 1, PRICE)] }),
+        copy('2', { status: 'canceled', items: [item(TEE, 50, 100_000)] }),
+        copy('3', { status: 'unpaid', items: [item(TEE, 50, 100_000)] }),
+        copy('4', { platform: 'lazada', total_amount: 90_000, items: [item(TEE, 1, 80_000)] }),
+        copy('5', { created_at: new Date(Date.now() - 10 * DAY), items: [item(TEE, 7, 100_000)] }),
+      ]);
+      const to = new Date(Date.now() + 60_000);
+      const from = new Date(to.getTime() - 7 * DAY);
+      const { total, previous, topProducts, returns: slips } = await money().ordersByDay(from.toISOString(), to.toISOString());
+      expect(total).toMatchObject({ ordersReceived: 5, ordersCounted: 3, unitsSold: 8, receivedVnd: 2 * PRICE + 700_000 + 90_000, progress: { packed: 0, shipped: 0, delivered: 0 } });
+      expect(previous).toMatchObject({ ordersReceived: 1, ordersCounted: 1, unitsSold: 7, receivedVnd: 700_000 });
+      expect(topProducts.map((p) => [p.sku, p.quantity, p.revenueVnd, p.orders])).toEqual([[SKU, 4, 4 * PRICE, 2], [TEE, 4, 380_000, 2]]);
+      expect(slips).toEqual({ closed: 0, rate: null, byType: [] });
+      for (const key of ['ordersCounted', 'receivedVnd', 'unitsSold'] as const) {
+        expect(total.byPlatform.reduce((sum, row) => sum + row[key], 0)).toBe(total[key]);
+      }
+      const summary762 = await app.get(DashboardService).summary(from.toISOString(), to.toISOString());
+      expect(summary762.sales.topProducts).toEqual(topProducts);
+      expect([summary762.sales.current.unitsSold, summary762.sales.previous.unitsSold]).toEqual([8, 7]);
+      // Lọc theo ngày đi qua index created_at, không quét cả bảng.
+      const plan = await col('orders').find({ created_at: { $gte: from, $lt: to }, origin: { $ne: 'replacement' }, is_demo: { $ne: true } }).explain('queryPlanner');
+      expect(JSON.stringify(plan)).toContain('IXSCAN');
     });
 
     it('trả hoàn tiền, thùng còn tốt: lỗ = ship về (bằng ship đi) + vật tư; khung tiền ra đúng số lỗ', async () => {
@@ -503,6 +537,9 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
       expect(current.totals).toMatchObject({ revenue: 0, return_shipping: -feeOf(shipment), box_recovered: 5_000 });
       expect(current.totals.remaining).toBe(current.totals.shipping_difference - slip.cost.totalVnd);
       expect(current.returnLoss).toMatchObject({ totalVnd: slip.cost.totalVnd, count: 1, byReason: [{ reasonCode: 'defective' }] });
+      const byDay = await money().ordersByDay(undefined, new Date(Date.now() + 60_000).toISOString());
+      expect(byDay.returns).toEqual({ closed: 1, rate: 1, byType: [{ type: 'return_refund', count: 1 }] });
+      expect(byDay.total.unitsSold).toBe(1); // khách trả vẫn tính là đã bán
 
       // Nhân viên kho không nhận được số tiền lỗ; danh sách của chủ shop có dòng tổng.
       expect(await app.get(ReturnsController).get(rmaId, warehouse)).not.toHaveProperty('cost');

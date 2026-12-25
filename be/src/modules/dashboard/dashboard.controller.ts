@@ -25,7 +25,7 @@ export class DashboardController {
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'Bảng điều khiển: việc cần xử lý ngay, doanh thu (đặt hàng + đã giao, so kỳ trước, theo sàn, theo ngày giờ VN), giao hàng, chi phí ship + bao bì, trả hàng, đơn hỏa tốc đúng hạn, kho thiếu/hết hàng, vật tư dưới mức đặt lại. ?from&to ISO (mặc định 30 ngày, tối đa 366), ?platform (lazada | aurelle | …). Kết quả được lưu tạm 5 giây theo bộ tham số (xem range.generatedAt).',
+      'Bảng điều khiển: việc cần xử lý ngay, doanh thu (đặt hàng + đã giao, so kỳ trước, theo sàn, theo ngày giờ VN), số món đã bán, 10 sản phẩm bán chạy, giao hàng, chi phí ship + bao bì (kèm kỳ trước ở `costs.previous`), trả hàng của đơn giao trong kỳ, đơn hỏa tốc đúng hạn, kho thiếu/hết hàng, vật tư dưới mức đặt lại. ?from&to ISO (mặc định 30 ngày, tối đa 366), ?platform (lazada | aurelle | …). Kết quả được lưu tạm 5 giây theo bộ tham số (xem range.generatedAt).',
   })
   async summary(
     @Query('from') from?: string,
@@ -60,7 +60,7 @@ export class DashboardController {
 
   @Get('orders-by-day')
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
-  @ApiOperation({ summary: 'Đơn nhận và đơn đã giao theo ngày (giờ VN) và cả kỳ: số đơn, tiền hàng, tiền hoàn, theo sàn, đơn đang ở đâu, đơn nhận từ mấy ngày trước; `returns.rate` chia cho đơn giao trong đúng kỳ.' })
+  @ApiOperation({ summary: 'Đơn nhận và đơn đã giao theo ngày (giờ VN) và cả kỳ: số đơn, tiền hàng, tiền hoàn, theo sàn, đơn đang ở đâu, đơn nhận từ mấy ngày trước, số món đã bán; `previous` là kỳ trước, `topProducts` là 10 sản phẩm bán chạy, `returns.rate` = số đơn có phiếu trả / đơn giao trong đúng kỳ (không vượt 100%).' })
   ordersByDay(@Query('from') from?: string, @Query('to') to?: string, @Query('platform') platform?: string) {
     return this.moneyService.ordersByDay(from, to, platform);
   }

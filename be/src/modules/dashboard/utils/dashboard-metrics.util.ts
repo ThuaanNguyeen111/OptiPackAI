@@ -75,3 +75,40 @@ export function shippingCostOf(shipment: {
   if (billed.length > 0) return billed.reduce((sum, p) => sum + (p.fee?.total ?? 0), 0);
   return shipment.estimated_cost_vnd ?? 0;
 }
+
+export interface DeliveredOrder {
+  orderId: string;
+  groupId: string;
+  /** Đơn gốc: đơn gửi lại vì mất kiện tính chung với đơn gốc. */
+  root: string;
+}
+
+export interface ReturnsOfDelivered {
+  /** Số phiếu khách trả đã đóng của các đơn giao trong kỳ. */
+  closed: number;
+  /** Số ĐƠN có phiếu / số đơn đã giao trong kỳ: 1 đơn trả làm nhiều phiếu vẫn là 1, nên không vượt 100%. */
+  rate: number | null;
+  byType: { type: string; count: number }[];
+}
+
+/** Phiếu cũ không ghi đơn gốc thì tính cho đơn đầu tiên của nhóm. Phiếu của đơn không giao trong kỳ bị bỏ qua. */
+export function returnsOfDelivered(
+  slips: readonly { type: string; orderId: string | null; groupId: string }[],
+  delivered: readonly DeliveredOrder[],
+): ReturnsOfDelivered {
+  const byOrder = new Map(delivered.map((d) => [d.orderId, d.root]));
+  const byGroup = new Map([...delivered].reverse().map((d) => [d.groupId, d.root]));
+  const returned = new Set<string>();
+  const byType = new Map<string, number>();
+  for (const slip of slips) {
+    const root = slip.orderId === null ? byGroup.get(slip.groupId) : byOrder.get(slip.orderId);
+    if (root === undefined) continue;
+    returned.add(root);
+    byType.set(slip.type, (byType.get(slip.type) ?? 0) + 1);
+  }
+  return {
+    closed: [...byType.values()].reduce((total, n) => total + n, 0),
+    rate: ratio(returned.size, new Set(delivered.map((d) => d.root)).size),
+    byType: [...byType].map(([type, count]) => ({ type, count })),
+  };
+}
