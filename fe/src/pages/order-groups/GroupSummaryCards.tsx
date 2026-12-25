@@ -12,7 +12,7 @@ const TONE_CLASS: Record<CardTone, string> = {
 }
 
 function sameFilter(a: GroupFilter, b: GroupFilter): boolean {
-  return a.stage === b.stage && a.status === b.status && a.express === b.express && a.shortage === b.shortage && a.overdue === b.overdue
+  return (Object.keys(NO_FILTER) as (keyof GroupFilter)[]).every((key) => a[key] === b[key])
 }
 
 /**
@@ -38,13 +38,14 @@ export function GroupSummaryCards({
 }) {
   const [queue, setQueue] = useState<DashboardActionQueue | null>(null)
   const [incidents, setIncidents] = useState<IncidentSummary | null>(null)
+  const { platform } = filter
 
   useEffect(() => {
     if (!enabled) return
     let cancelled = false
     // Số đếm việc chờ không phụ thuộc khoảng ngày, nhưng API bắt `from` < `to`: lấy 24 giờ gần nhất.
     const now = Date.now()
-    void getDashboardSummary({ from: new Date(now - 24 * 60 * 60 * 1000).toISOString(), to: new Date(now).toISOString() })
+    void getDashboardSummary({ from: new Date(now - 24 * 60 * 60 * 1000).toISOString(), to: new Date(now).toISOString(), ...(platform ? { platform } : {}) })
       .then((summary) => {
         if (!cancelled) setQueue(summary.actionQueue)
       })
@@ -57,10 +58,10 @@ export function GroupSummaryCards({
     return () => {
       cancelled = true
     }
-  }, [enabled, reloadKey])
+  }, [enabled, reloadKey, platform])
 
   if (!enabled) return null
-  const cards = buildSummaryCards(queue, incidents, vi, incidentsPath)
+  const cards = buildSummaryCards(queue, incidents, vi, incidentsPath, platform)
   if (cards.length === 0) return null
 
   return (
@@ -98,7 +99,7 @@ export function GroupSummaryCards({
           )
         }
         if (card.filter) {
-          const next = active ? NO_FILTER : card.filter
+          const next = active ? { ...NO_FILTER, platform } : card.filter
           return (
             // eslint-disable-next-line no-restricted-syntax -- thẻ số liệu bấm được để lọc, không phải nút lệnh
             <button

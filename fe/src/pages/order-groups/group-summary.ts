@@ -1,5 +1,7 @@
 import type { DashboardActionQueue } from '../../api/dashboard.api'
 import type { IncidentSummary } from '../../api/order-groups.api'
+import type { MarketplacePlatform } from '../../lib/platforms'
+import type { OrderGroup } from '../../types/order-groups'
 
 /** Bộ lọc của trang Nhóm đơn, lưu trên địa chỉ. */
 export type GroupFilter = {
@@ -9,6 +11,19 @@ export type GroupFilter = {
   express: boolean
   shortage: boolean
   overdue: boolean
+  /** Hỏa tốc còn tối đa 60 phút tới hạn đóng gói. */
+  dueSoon: boolean
+  /** Sàn đang lọc (Tổng quan mang sang); null = mọi sàn. */
+  platform: MarketplacePlatform | null
+}
+
+/** Chưa đóng gói xong: chỉ các bước này mới tính trễ hạn đóng gói. */
+const PRE_PACK_STATUSES = ['awaiting_packaging', 'picking', 'picked', 'partial_needs_review', 'pending_approval', 'approved_for_packing']
+
+/** Hỏa tốc quá hạn, cùng luật với số ở Tổng quan. Cờ `isOverdue` không tắt khi nhóm đã đóng xong nên không dùng để đếm. */
+export function isExpressPackOverdue(group: OrderGroup, now = Date.now()): boolean {
+  if (group.orderPriority !== 'express' || !group.packagingDeadline) return false
+  return PRE_PACK_STATUSES.includes(group.fulfillmentStatus) && new Date(group.packagingDeadline).getTime() < now
 }
 
 export type CardTone = 'danger' | 'warning' | 'neutral'
@@ -28,14 +43,17 @@ export type Card = {
   to?: string
 }
 
-export const NO_FILTER: GroupFilter = { stage: null, status: null, express: false, shortage: false, overdue: false }
+export const NO_FILTER: GroupFilter = { stage: null, status: null, express: false, shortage: false, overdue: false, dueSoon: false, platform: null }
 
 export function buildSummaryCards(
   queue: DashboardActionQueue | null,
   incidents: IncidentSummary | null,
   vi: boolean,
   incidentsPath: string | null,
+  /** Số đếm đang theo sàn nào thì bấm thẻ cũng giữ sàn đó. */
+  platform: GroupFilter['platform'] = null,
 ): Card[] {
+  const base: GroupFilter = { ...NO_FILTER, platform }
   const cards: Card[] = []
   if (queue) {
     cards.push({
@@ -46,7 +64,7 @@ export function buildSummaryCards(
         : 'Picker reported missing items; choose ship what is there or re-pick.',
       value: queue.partialNeedsReview,
       tone: 'danger',
-      filter: { ...NO_FILTER, status: 'partial_needs_review' },
+      filter: { ...base, status: 'partial_needs_review' },
     })
     cards.push({
       key: 'shortage',
@@ -56,7 +74,7 @@ export function buildSummaryCards(
         : 'Stock cannot cover the orders; receive more stock.',
       value: queue.stockShortageGroups,
       tone: 'danger',
-      filter: { ...NO_FILTER, shortage: true },
+      filter: { ...base, shortage: true },
     })
     const lateTotal = queue.expressOverdue + queue.expressDueSoon
     cards.push({
@@ -71,7 +89,7 @@ export function buildSummaryCards(
             : `${String(queue.expressOverdue)} late · ${String(queue.expressDueSoon)} due soon`
           : undefined,
       tone: queue.expressOverdue > 0 ? 'danger' : 'warning',
-      filter: { ...NO_FILTER, express: true, overdue: queue.expressOverdue > 0 },
+      filter: { ...base, express: true, overdue: queue.expressOverdue > 0, dueSoon: queue.expressOverdue === 0 },
     })
   }
   if (incidents) {

@@ -149,8 +149,11 @@ export async function getIncidentCount(): Promise<number | null> {
   return (await getIncidentSummary())?.count ?? null
 }
 
+/** `is_due_soon`: nhóm hỏa tốc chưa đóng xong, còn tối đa 60 phút tới hạn đóng gói. */
+export type GroupListParams = ListOrderGroupsParams & { is_due_soon?: boolean }
+
 export async function listOrderGroups(
-  params: ListOrderGroupsParams = {},
+  params: GroupListParams = {},
   /** (13/11/2026) Huỷ khi đổi bộ lọc. */
   opts: { signal?: AbortSignal } = {},
 ): Promise<OrderGroup[]> {
@@ -169,6 +172,7 @@ export async function listOrderGroups(
         : String(params.stock_shortage),
     is_overdue:
       params.is_overdue === undefined ? undefined : String(params.is_overdue),
+    is_due_soon: params.is_due_soon ? 'true' : undefined,
     packing_blocked:
       params.packing_blocked === undefined
         ? undefined

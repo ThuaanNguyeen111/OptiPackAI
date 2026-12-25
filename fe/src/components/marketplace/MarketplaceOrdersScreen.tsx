@@ -64,6 +64,8 @@ export function MarketplaceOrdersScreen({
   const [groupId, setGroupId] = useState(
     () => searchParams.get('group')?.trim() ?? '',
   )
+  // Mở từ Tổng quan (?need_cancel_confirm=true): chỉ đơn chờ xác nhận hủy.
+  const awaitingCancel = searchParams.get('need_cancel_confirm') === 'true'
   const [searchTerm, setSearchTerm] = useState('')
   // 22/12/2026 — ô tìm thông minh: gửi lên BE (`q`) sau khi ngừng gõ 350 ms, tìm trong MỌI đơn: tên sàn, mã đơn,
   // mã nhóm, tên / SĐT người nhận (bỏ dấu). Trước chỉ lọc tên sàn trong ~20 đơn đã tải nên gõ "tiki" không ra.
@@ -103,10 +105,11 @@ export function MarketplaceOrdersScreen({
       shop_id: shopFilter === 'all' ? undefined : shopFilter,
       progress,
       q: serverQuery || undefined,
+      need_cancel_confirm: awaitingCancel ? (true as const) : undefined,
       consolidated_group_id: validGroup,
       consolidated_group_code: /^NG-\d{6}-[0-9A-F]{10}$/i.test(rawGroup) ? rawGroup : undefined,
     }
-  }, [groupId, shopFilter, statusFilter, serverQuery])
+  }, [groupId, shopFilter, statusFilter, serverQuery, awaitingCancel])
 
   const { session } = useAuth()
   const canSeeIncidents = session?.role === UserRole.ADMIN || session?.role === UserRole.STORE_OWNER
@@ -132,7 +135,7 @@ export function MarketplaceOrdersScreen({
   useEffect(() => {
     void ordersApi.load(listParams)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listParams.shop_id, listParams.progress, listParams.q, listParams.consolidated_group_id, listParams.consolidated_group_code])
+  }, [listParams.shop_id, listParams.progress, listParams.q, listParams.need_cancel_confirm, listParams.consolidated_group_id, listParams.consolidated_group_code])
 
   useEffect(() => {
     let cancelled = false
@@ -294,13 +297,16 @@ export function MarketplaceOrdersScreen({
     setSelectedOrderId(order.id)
   }
 
-  const emptyMessage = vi
+  const emptyOrders = vi
     ? canSync
       ? 'Chưa có đơn. Bấm Đồng bộ ngay nếu shop đã kết nối, hoặc kết nối shop mới.'
       : 'Chưa có đơn trong hệ thống. Liên hệ Admin để đồng bộ đơn từ sàn.'
     : canSync
       ? 'No orders yet. Sync now if the shop is connected, or connect a new shop.'
       : 'No orders yet. Ask an Admin to sync orders from the marketplace.'
+  const emptyMessage = !awaitingCancel
+    ? emptyOrders
+    : vi ? 'Không có đơn nào chờ xác nhận hủy.' : 'No orders awaiting cancel confirmation.'
 
   const colSpan = ops ? 8 : 7
 
@@ -328,6 +334,7 @@ export function MarketplaceOrdersScreen({
       groupId={displayRef(groupId, groupMetaById.get(groupId)?.groupCode ?? '')}
       hasGroupFilter={Boolean(groupId)}
       onApplyGroupFilter={applyGroupFilter}
+      onClearCancelFilter={() => setSearchParams(groupId ? { group: groupId } : {}, { replace: true })}
       onResetFilters={resetFilters}
       syncing={ordersApi.syncing}
       onSync={() => void handleSync()}

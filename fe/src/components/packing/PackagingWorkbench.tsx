@@ -221,13 +221,8 @@ function ExpressRemain({
   )
 }
 
-type QueueTab =
-  | 'partial_needs_review'
-  | 'approved_for_packing'
-  | 'awaiting_packaging'
-  | 'pending_approval'
-  | 'blocked'
-  | 'packed'
+const QUEUE_TABS = ['partial_needs_review', 'approved_for_packing', 'awaiting_packaging', 'pending_approval', 'blocked', 'packed'] as const
+type QueueTab = (typeof QUEUE_TABS)[number]
 
 /** Tab hàng đợi chứa nhóm theo trạng thái; null = nhóm không còn/chưa tới bước đóng gói (vd đang lấy hàng, đã hủy). */
 function queueTabForGroup(group: OrderGroup, blockedIds: ReadonlySet<string>): QueueTab | null {
@@ -454,12 +449,14 @@ export function PackagingWorkbench() {
   // Khớp vai trò được phép ở `GET /documents/shipping-label/:groupId` (Đóng gói + Admin).
   const canPrintLabel = canAssign
 
-  const [tab, setTab] = useState<QueueTab>('pending_approval')
   const [queueQuery, setQueueQuery] = useState('')
   // Mở thẳng một nhóm: /app/packing?group=<mã nhóm hoặc id nhóm> (trang Lấy hàng, nút "Bước tiếp theo" ở Nhóm đơn).
   const [searchParams, setSearchParams] = useSearchParams()
   const deepLinkCode = searchParams.get('group')?.trim() || null
-  const [tabBootstrapped, setTabBootstrapped] = useState(false)
+  // Mở đúng tab từ Tổng quan: /app/packing?tab=pending_approval | approved_for_packing.
+  const urlTab = QUEUE_TABS.find((id) => id === searchParams.get('tab')) ?? null
+  const [tab, setTab] = useState<QueueTab>(urlTab ?? 'pending_approval')
+  const [tabBootstrapped, setTabBootstrapped] = useState(urlTab !== null)
   const [allGroups, setAllGroups] = useState<OrderGroup[]>([])
   const [listLoading, setListLoading] = useState(true)
   const [packedLoading, setPackedLoading] = useState(true)

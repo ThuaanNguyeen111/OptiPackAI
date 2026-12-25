@@ -18,8 +18,9 @@ function bucket(received: number, delivered: number) {
     ordersReceived: received, ordersCounted: received - 2, receivedVnd: 800_000, ordersDelivered: delivered,
     deliveredVnd: 1_000_000, refundedVnd: 100_000, revenueNetVnd: 900_000, whereNow: PLACES,
     receivedAgo: { sameDay: 1, oneDay: 2, twoDays: 0, threePlusDays: 1 },
+    unitsSold: received * 2, progress: { packed: received, shipped: delivered, delivered },
     byPlatform: [
-      { platform: 'aurelle', ordersReceived: received, ordersCanceled: 2, ordersDelivered: delivered, revenueNetVnd: 700_000 },
+      { platform: 'aurelle', ordersReceived: received, ordersCounted: received - 2, receivedVnd: 800_000, unitsSold: received * 2, ordersCanceled: 2, ordersDelivered: delivered, revenueNetVnd: 700_000 },
       { platform: 'lazada', ordersReceived: 0, ordersCanceled: 0, ordersDelivered: 1, revenueNetVnd: 200_000 },
     ],
   }
@@ -32,7 +33,7 @@ function ordersByDay(url: URL) {
   const first = Math.floor(from / 86_400_000)
   const count = Math.floor(to / 86_400_000) - first + 1
   const days = Array.from({ length: count }, (_, i) => ({ date: new Date((first + i) * 86_400_000).toISOString().slice(0, 10), ...bucket(4, 2) }))
-  return { days, total: bucket(4 * count, 2 * count), returns: { closed: 1, rate: 0.05 } }
+  return { days, total: bucket(4 * count, 2 * count), previous: bucket(20, 14), topProducts, returns: { closed: 1, rate: 0.05 } }
 }
 
 const period = (remaining: number, shipping: number) => ({
@@ -43,12 +44,16 @@ const period = (remaining: number, shipping: number) => ({
 
 let calls: URL[] = []
 let moneyFails = false
+let ordersFail = false
+let actionQueue: Record<string, number> = {}
+let topProducts: unknown[] = []
 let shippingDifference = -10_000
 
 function respond(input: string): Promise<Response> {
   const url = new URL(input, 'http://localhost')
   calls.push(url)
   const path = url.pathname.replace(/^\/api/, '')
+  if (path === '/dashboard/orders-by-day' && ordersFail) return Promise.resolve(Response.json({ message: 'Lỗi' }, { status: 500 }))
   if (path === '/dashboard/orders-by-day') return Promise.resolve(Response.json(ordersByDay(url)))
   if (path === '/dashboard/money') {
     if (moneyFails) return Promise.resolve(Response.json({ message: 'Lỗi tính tiền' }, { status: 500 }))
@@ -74,8 +79,8 @@ function respond(input: string): Promise<Response> {
     return Promise.resolve(Response.json({
       summary: {
         range: { from: '', to: '', previousFrom: '2026-12-11T17:00:00.000Z', previousTo: '2026-12-18T17:00:00.000Z', platform: null, generatedAt: '2026-12-25T05:00:00.000Z' },
-        actionQueue: { expressOverdue: 1, awaitingPick: 3 },
-        sales: { current: {}, previous: { ordersReceived: 20, ordersDelivered: 14 }, change: {}, byPlatform: [], daily: [] },
+        actionQueue,
+        sales: { current: { ordersReceived: 30, ordersDelivered: 28, ordersCanceled: 3 }, previous: { ordersReceived: 60, ordersDelivered: 56 }, change: {}, byPlatform: [], daily: [] },
         delivery: { shipmentsCreated: 9, shipmentsDelivered: 8, firstAttemptSuccessRate: 0.9, avgDeliveryHours: 31, returnedToWarehouse: 0 },
         costs: { ordersShipped: 9, ordersPacked: 10 },
         returns: { customerRequests: 1, byType: [{ type: 'exchange', count: 1 }], returnRate: 0.1 },
@@ -117,6 +122,9 @@ const lastCall = (path: string): URL | undefined => calls.filter((url) => url.pa
 beforeEach(() => {
   calls = []
   moneyFails = false
+  ordersFail = false
+  actionQueue = { expressOverdue: 1, expressDueSoon: 2, awaitingPick: 3 }
+  topProducts = []
   shippingDifference = -10_000
   writeSession({ accessToken: 'test', refreshToken: 'test', role: UserRole.ADMIN, mustChangePassword: false })
   localStorage.setItem('optipack-locale', 'vi')
@@ -172,7 +180,7 @@ describe('Tổng quan', () => {
   it('khung tiền dùng số của API; chênh lệch phí vận chuyển âm nằm bên Chi phí', async () => {
     await open()
     expect(screen.getByText('915.000 ₫')).toBeTruthy()
-    const costs = screen.getByRole('heading', { name: /^Chi phí/ }).closest('section') as HTMLElement
+    const costs = screen.getByRole('heading', { name: /^Chi phí(?! vận hành)/ }).closest('section') as HTMLElement
     expect(within(costs).getByText('−90.000')).toBeTruthy()
     expect(within(costs).getByText('−10.000')).toBeTruthy()
     expect(within(costs).getByText('Chiếm 67% chi phí.')).toBeTruthy()
@@ -216,6 +224,7 @@ describe('Tổng quan', () => {
   it('lọc Lazada: khung tiền báo không tính, API nhận đúng sàn', async () => {
     await open('/app?platform=lazada')
     expect(screen.getByText('Không tính cho Lazada')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /Hỏa tốc quá hạn/ }).getAttribute('href')).toBe('/app/order-groups?express=1&overdue=1&platform=lazada')
     expect(lastCall('/dashboard/orders-by-day')?.searchParams.get('platform')).toBe('lazada')
   })
 
@@ -231,6 +240,72 @@ describe('Tổng quan', () => {
   })
 })
 
+describe('Tổng quan bản AOFP-762', () => {
+  it('4 ô: hai phần theo sàn cộng lại bằng số lớn; lọc một sàn thì ẩn hai phần', async () => {
+    await open()
+    const tile = screen.getByRole('heading', { name: /^Doanh thu đã giao/ }).parentElement as HTMLElement
+    expect(within(tile).getByText('900.000 ₫')).toBeTruthy()
+    expect(within(tile).getByText('700.000 ₫')).toBeTruthy()
+    expect(within(tile).getByText('200.000 ₫')).toBeTruthy()
+    cleanup()
+    await open('/app?platform=aurelle')
+    const filtered = screen.getByRole('heading', { name: /^Doanh thu đã giao/ }).parentElement as HTMLElement
+    expect(within(filtered).queryByText('Lazada và Tiki')).toBeNull()
+  })
+
+  it('các bước: tỷ lệ tính theo bước trước, trên đơn nhận trong kỳ', async () => {
+    await open()
+    const steps = screen.getByRole('heading', { name: 'Đơn nhận trong kỳ đã đi tới đâu' }).parentElement as HTMLElement
+    expect(within(steps).getAllByText('100% của bước trước')).toHaveLength(2)
+    expect(within(steps).getByText('50% của bước trước')).toBeTruthy()
+  })
+
+  it('Việc làm trong kỳ: kỳ trước lấy cùng nguồn với biểu đồ, chỉ dùng số tổng hợp khi chưa có', async () => {
+    const work = () => (screen.getByRole('heading', { name: 'Việc làm trong kỳ' }).closest('.ov-done') as HTMLElement).textContent
+    await open()
+    // orders-by-day: 28 so với 20, 14 so với 14. Số tổng hợp cố ý khác hẳn.
+    expect(work()).toContain('tăng 40% so với kỳ trước')
+    expect(work()).not.toContain('giảm')
+    cleanup()
+    ordersFail = true
+    await open()
+    expect(work()?.match(/giảm 50% so với kỳ trước/g)).toHaveLength(2)
+  })
+
+  it('10 sản phẩm: trống thì nói rõ, có thì hiện mã và số món', async () => {
+    await open()
+    expect(screen.getByText('Chưa bán được món nào trong kỳ')).toBeTruthy()
+    cleanup()
+    topProducts = [{ sku: 'ATHUN-1', name: 'Áo thun', variation: 'Trắng / M', quantity: 19, revenueVnd: 2_373_000, orders: 18 }]
+    await open()
+    const row = screen.getByText('ATHUN-1').closest('tr') as HTMLTableRowElement
+    expect([...row.cells].map((cell) => cell.textContent)).toEqual(['1', 'Áo thun, Trắng / MATHUN-1', '19', '2.373.000', '18'])
+    expect(screen.getByText('Trong kỳ chỉ có 1 mã sản phẩm bán được')).toBeTruthy()
+  })
+
+  it('dải việc gấp chỉ hiện khi có việc', async () => {
+    await open()
+    expect(screen.getByRole('link', { name: /Hỏa tốc quá hạn/ }).getAttribute('href')).toBe('/app/order-groups?express=1&overdue=1')
+    expect(screen.getByRole('link', { name: /Hỏa tốc sắp hạn/ }).getAttribute('href')).toBe('/app/order-groups?express=1&due_soon=1')
+    cleanup()
+    actionQueue = { awaitingPick: 3 }
+    await open()
+    expect(screen.queryByText('Cần xử lý ngay')).toBeNull()
+  })
+
+  it('Việc theo bước thu gọn vẫn thấy số, mở ra thì đường dẫn mang bộ lọc', async () => {
+    await open()
+    const toggle = screen.getByRole('button', { name: /Việc theo bước/ })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(toggle)
+    const to = (name: RegExp) => screen.getByRole('link', { name }).getAttribute('href')
+    expect(to(/Chờ giao/)).toBe('/app/shipping?tab=packed')
+    expect(to(/Kế hoạch chờ duyệt/)).toBe('/app/packing?tab=pending_approval')
+    expect(to(/Chờ xác nhận hủy/)).toBe('/app/orders?need_cancel_confirm=true')
+    expect(to(/Phiếu chờ nhận/)).toBe('/app/returns?status=awaiting_receipt')
+  })
+})
+
 describe('tab Đơn hàng', () => {
   it('chọn ngày bằng phím, ngày nằm trên địa chỉ, có cột Đơn hủy và sàn không có đơn ghi 0', async () => {
     await open('/app?tab=orders')
@@ -238,9 +313,9 @@ describe('tab Đơn hàng', () => {
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Chọn ngày' }), { key: 'Home' })
     expect(screen.getByTestId('address').textContent).toMatch(/day=\d{4}-\d\d-\d\d/)
     expect(screen.getAllByText('tiếp nhận 4 đơn, giao 2 đơn').length).toBeGreaterThan(0)
-    expect(screen.getByRole('columnheader', { name: 'Đơn hủy' })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Đơn hủy, tỷ lệ' })).toBeTruthy()
     const tiki = screen.getByRole('button', { name: 'Tiki' }).closest('tr') as HTMLElement
-    expect(within(tiki).getAllByText('0')).toHaveLength(4)
+    expect(within(tiki).getAllByText('0')).toHaveLength(5)
     fireEvent.click(screen.getByRole('button', { name: 'Xem cả kỳ' }))
     expect(screen.getByTestId('address').textContent).not.toContain('day=')
   })

@@ -27,6 +27,7 @@ export async function listOrders(
     status: params.status,
     progress: params.progress,
     q: params.q,
+    need_cancel_confirm: params.need_cancel_confirm ? 'true' : undefined,
     consolidated_group_id: params.consolidated_group_id,
     consolidated_group_code: params.consolidated_group_code,
     before: params.before,

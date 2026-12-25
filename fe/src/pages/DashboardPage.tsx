@@ -10,9 +10,18 @@ import { getPackingReport } from '../api/packing-plan.api'
 import { LoadBlock } from '../components/dashboard/LoadBlock'
 import { MoneySection } from '../components/dashboard/MoneySection'
 import { OrdersTab } from '../components/dashboard/OrdersTab'
-import { GoodsSection, MarketplaceSection, ReturnsSection, StockSection } from '../components/dashboard/OverviewSections'
+import {
+  CostsSection,
+  GoodsSection,
+  MarketplaceSection,
+  ReturnsSection,
+  StockSection,
+  TopProductsSection,
+  type PackingState,
+} from '../components/dashboard/OverviewSections'
 import { PackingReportTab } from '../components/dashboard/PackingReportTab'
-import { WorkSections } from '../components/dashboard/WorkSections'
+import { SalesTiles } from '../components/dashboard/SalesTiles'
+import { AlertStrip, StageSection } from '../components/dashboard/WorkSections'
 import { dayRange, isoDayMonth } from '../components/dashboard/overview-format'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { Button } from '../components/ui/Button'
@@ -101,7 +110,9 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
   const orders = singleDay ? dayOrders : wideOrders
   const packing = useLoad(getPackingReport, packingQuery)
   // Báo cáo đóng gói không lọc theo sàn: khi đang lọc sàn thì không ghép số của nó vào.
-  const packingAll = platform === '' ? packing.data : null
+  const packingAll: PackingState = platform !== ''
+    ? { report: null, reason: 'filtered' }
+    : { report: packing.data, reason: packing.data ? null : packing.loading ? 'loading' : 'error' }
 
   const selectTab = (next: string): void => update({ tab: next === 'overview' ? null : next, ...(next === 'orders' ? {} : { day: null }) })
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
@@ -197,6 +208,8 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
 
           {range && tab === 'overview' ? (
             <div className="ov-body">
+              {data ? <AlertStrip vi={vi} queue={data.actionQueue} platform={platform} alertTarget={(to) => (canOpen(to) ? to : '/app/orders')} /> : null}
+              <SalesTiles {...{ vi, orders, platform }} />
               <MoneySection
                 {...{ vi, range, platform, canOpen }}
                 loaded={money}
@@ -204,7 +217,6 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
               />
               {data ? (
                 <>
-                  <WorkSections vi={vi} queue={data.actionQueue} alertTarget={(to) => (canOpen(to) ? to : '/app/orders')} />
                   <GoodsSection
                     {...{ vi, orders, range, today }}
                     summary={data}
@@ -213,11 +225,16 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                     onOpenDay={(next) => update({ tab: 'orders', day: next })}
                     onOpenOrders={() => selectTab('orders')}
                   />
-                  <div className="ov-bottom">
+                  <div className="ov-middle">
+                    <CostsSection {...{ vi, orders }} summary={data} />
+                    <TopProductsSection {...{ vi, orders }} />
                     <MarketplaceSection {...{ vi, orders, platform }} />
+                  </div>
+                  <div className="ov-bottom">
                     <ReturnsSection {...{ vi, orders, money }} />
                     <StockSection vi={vi} warehouse={data.warehouse} />
                   </div>
+                  <StageSection vi={vi} queue={data.actionQueue} platform={platform} />
                 </>
               ) : (
                 <section className="ov-card">

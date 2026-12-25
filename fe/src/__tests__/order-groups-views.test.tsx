@@ -188,4 +188,35 @@ describe('Trang Nhóm đơn gộp: tab trạng thái và bộ lọc', () => {
     await waitFor(() => expect(calls()).toContainEqual({}))
     expect(screen.queryByRole('button', { name: 'Bỏ lọc' })).toBeNull()
   })
+
+  it.each([
+    ['overdue=1', { is_overdue: true }, 'Đã quá hạn'],
+    ['due_soon=1', { is_due_soon: true }, 'Hỏa tốc sắp hạn'],
+  ])('mở từ Tổng quan với %s: bỏ nhóm mẫu cho khớp số, bỏ lọc được', async (search, param, chip) => {
+    show(`?express=1&${search}`)
+    await waitFor(() => expect(calls()).toContainEqual({ order_priority: 'express', hide_demo: true, ...param }))
+    fireEvent.click(screen.getByRole('button', { name: chip }))
+    await waitFor(() => expect(calls().at(-1)).toEqual({ order_priority: 'express' }))
+    expect(screen.queryByRole('button', { name: chip })).toBeNull()
+  })
+
+  it('mang theo sàn từ Tổng quan: hỏi đúng sàn, hiện sàn đang lọc, bỏ được', async () => {
+    show('?status=picking&platform=tiki')
+    await waitFor(() => expect(calls()).toEqual([{ fulfillment_status: 'picking', platform: 'tiki' }]))
+    fireEvent.click(screen.getByRole('button', { name: 'Sàn Tiki' }))
+    await waitFor(() => expect(calls().at(-1)).toEqual({ fulfillment_status: 'picking' }))
+  })
+
+  it('chỉ đếm quá hạn khi là hỏa tốc, chưa đóng xong và đã qua hạn đóng gói', async () => {
+    const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
+    const express = (n: number, over: Partial<OrderGroup>) => group(`aaaaaaaaaaaaaaaaaaaa002${n}`, { orderPriority: 'express', isOverdue: true, ...over })
+    list.mockResolvedValue([
+      express(1, { packagingDeadline: at(-5) }),
+      express(2, { packagingDeadline: at(-5), fulfillmentStatus: 'delivered' }),
+      express(3, { packagingDeadline: at(30) }),
+      group('aaaaaaaaaaaaaaaaaaaa0024', { packagingDeadline: at(-5), isOverdue: true }),
+    ])
+    show()
+    expect(await screen.findByText('1 quá hạn')).toBeTruthy()
+  })
 })
