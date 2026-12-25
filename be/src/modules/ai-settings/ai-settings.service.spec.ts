@@ -224,6 +224,22 @@ describe('AiSettingsService — tham số theo từng việc (AOFP-765)', () => 
     expect(stored).toBeNull();
   });
 
+  it('AOFP-791 — Admin mở khoá: việc mở được nhận temperature khác 0, khoá lại thì về 0; đọc phiếu không mở được', async () => {
+    const service = make();
+    const locked = { response: expect.objectContaining({ error_code: 'AI_TASK_TEMPERATURE_LOCKED' }) as unknown };
+    await service.update({ tasks: [{ task: 'consolidation_rule', temperature: 0.4, unlocked: true }] }, actor);
+    expect(await service.getTaskParams('consolidation_rule')).toEqual({ temperature: 0.4, maxTokens: null });
+    expect((await service.view()).tasks[2]).toMatchObject({ locked: true, unlockable: true, unlocked: true, temperature: 0.4 });
+    expect((await service.view()).tasks[4]).toMatchObject({ task: 'receipt_ocr', locked: true, unlockable: false, unlocked: false });
+
+    await service.update({ tasks: [{ task: 'consolidation_rule', temperature: 0 }] }, actor); // khoá lại = gửi 0 không kèm unlocked
+    expect(stored?.tasks).toEqual([]);
+    expect((await service.view()).tasks[2]).toMatchObject({ unlocked: false, temperature: 0, customized: false });
+
+    await expect(service.update({ tasks: [{ task: 'receipt_ocr', temperature: 0, unlocked: true }] }, actor)).rejects.toMatchObject(locked);
+    await expect(service.tryTask('receipt_ocr', { temperature: 0, unlocked: true })).rejects.toMatchObject(locked);
+  });
+
   it('chạy thử gửi prompt thật của việc đã đăng ký + khung JSON + tham số đang nhập, không lưu gì, đọc được bị cắt + số token', async () => {
     const service = make();
     const messages = [{ role: 'system', content: 'prompt thật' }, { role: 'user', content: 'ca mẫu' }];

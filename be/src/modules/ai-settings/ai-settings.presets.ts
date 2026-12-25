@@ -82,18 +82,21 @@ export type AiTaskKey = (typeof AI_TASK_VALUES)[number];
 export interface AiTaskDefault {
   task: AiTaskKey;
   locked: boolean;
+  /** AOFP-791 — việc khoá mà Admin được tự mở: kết quả luôn được BE kiểm lại nên temperature cao chỉ kém ổn định, không hỏng dữ liệu. */
+  unlockable: boolean;
   temperature: number;
   /** null = không gửi max_tokens (nhà cung cấp tự quyết). */
   maxTokens: number | null;
 }
 
 export const AI_TASK_DEFAULTS: readonly AiTaskDefault[] = [
-  { task: 'packing_guide', locked: false, temperature: 0.3, maxTokens: null },
-  { task: 'choice_explanation', locked: false, temperature: 0.2, maxTokens: null },
-  { task: 'consolidation_rule', locked: true, temperature: 0, maxTokens: null },
-  { task: 'model_prompt', locked: true, temperature: 0, maxTokens: null },
+  { task: 'packing_guide', locked: false, unlockable: false, temperature: 0.3, maxTokens: null },
+  { task: 'choice_explanation', locked: false, unlockable: false, temperature: 0.2, maxTokens: null },
+  { task: 'consolidation_rule', locked: true, unlockable: true, temperature: 0, maxTokens: null },
+  { task: 'model_prompt', locked: true, unlockable: true, temperature: 0, maxTokens: null },
+  // Luôn khoá: AI đọc số lượng từ ảnh, không có gì để đối chiếu tự động.
   // Groq vẫn bị kẹp dưới trần OTPM (GROQ_VISION_MAX_TOKENS) trong receipt-ocr.service.
-  { task: 'receipt_ocr', locked: true, temperature: 0, maxTokens: null },
+  { task: 'receipt_ocr', locked: true, unlockable: false, temperature: 0, maxTokens: null },
 ];
 
 export const AI_TEMPERATURE_MAX = 1;

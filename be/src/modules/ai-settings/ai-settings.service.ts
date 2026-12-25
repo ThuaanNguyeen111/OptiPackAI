@@ -54,8 +54,12 @@ export interface AiTaskView {
   task: AiTaskKey;
   temperature: number;
   maxTokens: number | null;
-  /** true = temperature khoá ở 0, Admin không sửa được. */
+  /** true = việc trả kết quả cho máy đọc, temperature mặc định khoá ở 0. */
   locked: boolean;
+  /** AOFP-791 — true = Admin được mở khoá việc này. */
+  unlockable: boolean;
+  /** AOFP-791 — true = Admin đã mở khoá, temperature đang chỉnh được. */
+  unlocked: boolean;
   defaultTemperature: number;
   defaultMaxTokens: number | null;
   /** true = Admin đã lưu số riêng (khác dòng mặc định). */
@@ -261,7 +265,9 @@ export class AiSettingsService {
     const keyNote =
       (dto.api_key === undefined ? '' : trimmed(dto.api_key) ? ', đổi API key' : ', xoá API key') +
       (dto.require_receipt_ocr === undefined ? '' : dto.require_receipt_ocr ? ', bật bắt buộc đọc phiếu AI' : ', tắt bắt buộc đọc phiếu AI') +
-      (dto.tasks?.length ? `, tham số: ${dto.tasks.map((t) => `${t.task} t=${String(t.temperature)} max=${String(t.max_tokens ?? '-')}`).join('; ')}` : '');
+      (dto.tasks?.length
+        ? `, tham số: ${dto.tasks.map((t) => `${t.task} t=${String(t.temperature)} max=${String(t.max_tokens ?? '-')}${t.unlocked ? ' (mở khoá)' : ''}`).join('; ')}`
+        : '');
     await recordActivity(this.activityModel, {
       category: 'auth',
       action: 'ai_settings.updated',
@@ -367,7 +373,7 @@ export class AiSettingsService {
    * Không ném lỗi nhà cung cấp — trả ok:false kèm lý do.
    */
   async tryTask(task: AiTaskKey, dto: AiTaskParamsDto): Promise<AiTaskTryResult> {
-    assertUnlocked(task, dto.temperature);
+    assertUnlocked(task, dto.temperature, dto.unlocked);
     const build = this.tryBuilders.get(task);
     if (!build) {
       // Đọc phiếu không đăng ký ca mẫu: cần ảnh thật.
@@ -482,24 +488,31 @@ function defaultOf(task: AiTaskKey): (typeof AI_TASK_DEFAULTS)[number] {
   return found;
 }
 
-/** Tham số hiệu lực: việc khoá luôn temperature 0 kể cả khi DB lỡ có số khác. */
-function effectiveTask(task: AiTaskKey, saved: AiTaskSettings | undefined): { params: AiTaskParams; customized: boolean } {
+/** Tham số hiệu lực: việc khoá mà chưa mở thì temperature luôn 0, kể cả khi DB lỡ có số khác. */
+function effectiveTask(
+  task: AiTaskKey,
+  saved: AiTaskSettings | undefined,
+): { params: AiTaskParams; customized: boolean; unlocked: boolean } {
   const def = defaultOf(task);
-  if (!saved) return { params: { temperature: def.temperature, maxTokens: def.maxTokens }, customized: false };
+  if (!saved) return { params: { temperature: def.temperature, maxTokens: def.maxTokens }, customized: false, unlocked: false };
+  const unlocked = def.locked && def.unlockable && saved.unlocked === true;
   return {
-    params: { temperature: def.locked ? 0 : saved.temperature, maxTokens: saved.max_tokens ?? null },
+    params: { temperature: def.locked && !unlocked ? 0 : saved.temperature, maxTokens: saved.max_tokens ?? null },
     customized: true,
+    unlocked,
   };
 }
 
 export function taskViews(saved: AiTaskSettings[] | undefined): AiTaskView[] {
   return AI_TASK_DEFAULTS.map((def) => {
-    const { params, customized } = effectiveTask(def.task, saved?.find((t) => t.task === def.task));
+    const { params, customized, unlocked } = effectiveTask(def.task, saved?.find((t) => t.task === def.task));
     return {
       task: def.task,
       temperature: params.temperature,
       maxTokens: params.maxTokens,
       locked: def.locked,
+      unlockable: def.unlockable,
+      unlocked,
       defaultTemperature: def.temperature,
       defaultMaxTokens: def.maxTokens,
       customized,
@@ -507,11 +520,17 @@ export function taskViews(saved: AiTaskSettings[] | undefined): AiTaskView[] {
   });
 }
 
-function assertUnlocked(task: AiTaskKey, temperature: number): void {
-  if (defaultOf(task).locked && temperature !== 0) {
+/** Việc khoá: temperature khác 0 chỉ qua khi Admin gửi `unlocked: true`, và chỉ với việc `unlockable` (AOFP-791). */
+function assertUnlocked(task: AiTaskKey, temperature: number, unlocked: boolean | undefined): void {
+  const def = defaultOf(task);
+  if (!def.locked) return;
+  if (unlocked === true && !def.unlockable) {
+    throw new AppException('AI_TASK_TEMPERATURE_LOCKED', 'Việc này luôn khoá temperature ở 0, không mở khoá được.', HttpStatus.BAD_REQUEST, { task });
+  }
+  if (temperature !== 0 && unlocked !== true) {
     throw new AppException(
       'AI_TASK_TEMPERATURE_LOCKED',
-      'Việc này trả dữ liệu cho hệ thống xử lý nên temperature phải bằng 0.',
+      'Việc này trả dữ liệu cho hệ thống xử lý nên temperature phải bằng 0. Mở khoá trước nếu muốn đổi.',
       HttpStatus.BAD_REQUEST,
       { task },
     );
@@ -522,11 +541,12 @@ function assertUnlocked(task: AiTaskKey, temperature: number): void {
 export function mergeTasks(stored: AiTaskSettings[], incoming: AiTaskSettingsDto[]): AiTaskSettings[] {
   const byTask = new Map(stored.map((t) => [t.task, t]));
   for (const t of incoming) {
-    assertUnlocked(t.task, t.temperature);
+    assertUnlocked(t.task, t.temperature, t.unlocked);
     const def = defaultOf(t.task);
     const maxTokens = t.max_tokens ?? null;
-    if (t.temperature === def.temperature && maxTokens === def.maxTokens) byTask.delete(t.task);
-    else byTask.set(t.task, { task: t.task, temperature: t.temperature, max_tokens: maxTokens });
+    const unlocked = def.locked && t.unlocked === true;
+    if (t.temperature === def.temperature && maxTokens === def.maxTokens && !unlocked) byTask.delete(t.task);
+    else byTask.set(t.task, { task: t.task, temperature: t.temperature, max_tokens: maxTokens, unlocked });
   }
   return AI_TASK_DEFAULTS.flatMap((d) => byTask.get(d.task) ?? []);
 }

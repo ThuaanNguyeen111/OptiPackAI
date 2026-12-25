@@ -9,6 +9,8 @@ export class AiTaskSettings {
   @Prop({ type: Number, required: true, min: 0, max: 1 }) temperature!: number;
   /** null = không gửi max_tokens. */
   @Prop({ type: Number, default: null }) max_tokens!: number | null;
+  /** AOFP-791 — Admin đã mở khoá temperature của việc trả kết quả cho máy đọc. */
+  @Prop({ type: Boolean, default: false }) unlocked?: boolean;
 }
 export const AiTaskSettingsSchema = SchemaFactory.createForClass(AiTaskSettings);
 

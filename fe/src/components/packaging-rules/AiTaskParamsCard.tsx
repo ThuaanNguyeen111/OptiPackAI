@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Lock, Play, RotateCcw, XCircle } from 'lucide-react'
+import { Lock, LockOpen, Play, RotateCcw, XCircle } from 'lucide-react'
 import { type AiTaskKey, type AiTaskSettings, type AiTaskTry, getAiSettings, tryAiTask, updateAiSettings } from '../../api/ai-settings.api'
 import { formatApiError } from '../../lib/api'
 import { cn } from '../../lib/cn'
@@ -8,6 +8,7 @@ import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { LoadingSkeleton } from '../ui/Spinner'
+import { useConfirm } from '../ui/use-confirm'
 import { MAX_TOKENS_MAX, MAX_TOKENS_MIN, prettyJson, type Row, rowError, tryView } from './ai-task-params'
 
 type Draft = Record<AiTaskKey, Row>
@@ -67,12 +68,19 @@ const M_LABEL = { vi: 'Độ dài tối đa (max tokens)', en: 'Max length (max 
 
 function toDraft(tasks: AiTaskSettings[]): Draft {
   return Object.fromEntries(
-    tasks.map((t) => [t.task, { temperature: String(t.temperature), maxTokens: t.maxTokens === null ? '' : String(t.maxTokens) }]),
+    tasks.map((t) => [
+      t.task,
+      { temperature: String(t.temperature), maxTokens: t.maxTokens === null ? '' : String(t.maxTokens), unlocked: t.unlocked === true },
+    ]),
   ) as Draft
 }
 
-function toBody(row: Row): { temperature: number; max_tokens: number | null } {
-  return { temperature: Number(row.temperature), max_tokens: row.maxTokens.trim() === '' ? null : Number(row.maxTokens) }
+function toBody(row: Row): { temperature: number; max_tokens: number | null; unlocked?: boolean } {
+  return {
+    temperature: Number(row.temperature),
+    max_tokens: row.maxTokens.trim() === '' ? null : Number(row.maxTokens),
+    ...(row.unlocked ? { unlocked: true } : {}),
+  }
 }
 
 const num = (n: number, vi: boolean): string => n.toLocaleString(vi ? 'vi-VN' : 'en-US')
@@ -138,7 +146,9 @@ export function AiTaskParamsCard({ vi }: { vi: boolean }) {
         { title: vi ? 'Viết cho người đọc' : 'Written for people', tasks: saved.filter((t) => !t.locked) },
         {
           title: vi ? 'Trả kết quả cho máy đọc' : 'Machine-read results',
-          note: vi ? 'Độ đa dạng khoá ở 0 để kết quả luôn ổn định.' : 'Variety is locked at 0 so results stay stable.',
+          note: vi
+            ? 'Độ đa dạng khoá ở 0 để kết quả luôn ổn định; Admin mở khoá được, trừ đọc ảnh phiếu.'
+            : 'Variety is locked at 0 so results stay stable; an Admin can unlock it, except slip reading.',
           tasks: saved.filter((t) => t.locked),
         },
       ].filter((g) => g.tasks.length > 0)
@@ -221,11 +231,27 @@ function TaskRow({
 }) {
   const [trying, setTrying] = useState(false)
   const [tried, setTried] = useState<{ result: AiTaskTry; maxTokens: number | null } | null>(null)
+  const { confirm, confirmDialog } = useConfirm()
   const text = TASK_TEXT[task.task]
   const err = rowError(row, vi)
   const id = `ai-task-${task.task}`
   const body = toBody(row)
-  const changed = err === null && (body.temperature !== task.defaultTemperature || body.max_tokens !== task.defaultMaxTokens)
+  const changed =
+    err === null && (body.temperature !== task.defaultTemperature || body.max_tokens !== task.defaultMaxTokens || row.unlocked === true)
+  /** Việc khoá mà Admin chưa mở: thanh kéo đứng ở 0. */
+  const lockedNow = task.locked && !row.unlocked
+
+  async function unlock() {
+    const ok = await confirm({
+      title: vi ? 'Mở khoá độ đa dạng?' : 'Unlock variety?',
+      message: vi
+        ? 'Việc này trả kết quả cho máy đọc. Đặt temperature khác 0 thì cùng một câu có thể ra kết quả khác nhau giữa các lần. Hệ thống vẫn kiểm lại kết quả trước khi dùng.'
+        : 'This task returns machine-read results. With a temperature above 0 the same input can give different results between runs. The system still validates the result before using it.',
+      confirmLabel: vi ? 'Mở khoá' : 'Unlock',
+      cancelLabel: vi ? 'Huỷ' : 'Cancel',
+    })
+    if (ok) onChange({ unlocked: true })
+  }
   const mobileLabel = 'mb-1 block text-xs font-medium text-ink-muted md:sr-only'
 
   async function runTry() {
@@ -267,18 +293,33 @@ function TaskRow({
               max={1}
               step={0.1}
               value={row.temperature}
-              disabled={task.locked}
+              disabled={lockedNow}
               onChange={(e) => onChange({ temperature: e.target.value })}
-              className={cn('h-6 min-w-0 flex-1 accent-primary', task.locked ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}
+              className={cn('h-6 min-w-0 flex-1 accent-primary', lockedNow ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}
             />
             <output htmlFor={`${id}-t`} className="w-7 text-right text-sm font-semibold text-ink tabular-nums">
               {num(Number(row.temperature), vi)}
             </output>
           </div>
           {task.locked ? (
-            <p className="inline-flex items-center gap-1 text-xs text-ink-subtle">
-              <Lock className="h-3 w-3" aria-hidden />
-              {vi ? 'Khoá ở 0' : 'Locked at 0'}
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-subtle">
+              <span className="inline-flex items-center gap-1">
+                {lockedNow ? <Lock className="h-3 w-3" aria-hidden /> : <LockOpen className="h-3 w-3" aria-hidden />}
+                {lockedNow
+                  ? task.unlockable
+                    ? vi ? 'Khoá ở 0' : 'Locked at 0'
+                    : vi ? 'Luôn khoá ở 0' : 'Always locked at 0'
+                  : vi ? 'Đã mở khoá' : 'Unlocked'}
+              </span>
+              {!task.unlockable ? null : lockedNow ? (
+                <Button variant="link" size="sm" className="text-xs" onClick={() => void unlock()}>
+                  {vi ? 'Mở khoá' : 'Unlock'}
+                </Button>
+              ) : (
+                <Button variant="link" size="sm" className="text-xs" onClick={() => onChange({ unlocked: false, temperature: '0' })}>
+                  {vi ? 'Khoá lại' : 'Lock again'}
+                </Button>
+              )}
             </p>
           ) : (
             <div className="flex justify-between pr-9 text-xs text-ink-subtle" aria-hidden>
@@ -316,6 +357,7 @@ function TaskRow({
                 onChange({
                   temperature: String(task.defaultTemperature),
                   maxTokens: task.defaultMaxTokens === null ? '' : String(task.defaultMaxTokens),
+                  unlocked: false,
                 })
               }
             >
@@ -344,6 +386,7 @@ function TaskRow({
         </p>
       ) : null}
       {tried ? <TryResult task={task.task} result={tried.result} maxTokens={tried.maxTokens} vi={vi} /> : null}
+      {confirmDialog}
     </div>
   )
 }
