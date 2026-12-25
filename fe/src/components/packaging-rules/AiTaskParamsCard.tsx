@@ -255,41 +255,36 @@ function TaskRow({
         </div>
 
         <div>
+          <label htmlFor={`${id}-t`} className={mobileLabel}>
+            {vi ? T_LABEL.vi : T_LABEL.en}
+          </label>
+          <div className="flex items-center gap-2">
+            {/* eslint-disable-next-line no-restricted-syntax -- thanh kéo; components/ui chưa có ô kiểu range */}
+            <input
+              id={`${id}-t`}
+              type="range"
+              min={0}
+              max={1}
+              step={0.1}
+              value={row.temperature}
+              disabled={task.locked}
+              onChange={(e) => onChange({ temperature: e.target.value })}
+              className={cn('h-6 min-w-0 flex-1 accent-primary', task.locked ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}
+            />
+            <output htmlFor={`${id}-t`} className="w-7 text-right text-sm font-semibold text-ink tabular-nums">
+              {num(Number(row.temperature), vi)}
+            </output>
+          </div>
           {task.locked ? (
-            <>
-              <span className={mobileLabel}>{vi ? T_LABEL.vi : T_LABEL.en}</span>
-              <p className="inline-flex items-center gap-1.5 text-sm text-ink-muted">
-                <Lock className="h-3.5 w-3.5" aria-hidden />
-                <span className="font-semibold text-ink tabular-nums">0</span>
-                {vi ? '· khoá' : '· locked'}
-              </p>
-            </>
+            <p className="inline-flex items-center gap-1 text-xs text-ink-subtle">
+              <Lock className="h-3 w-3" aria-hidden />
+              {vi ? 'Khoá ở 0' : 'Locked at 0'}
+            </p>
           ) : (
-            <>
-              <label htmlFor={`${id}-t`} className={mobileLabel}>
-                {vi ? T_LABEL.vi : T_LABEL.en}
-              </label>
-              <div className="flex items-center gap-2">
-                {/* eslint-disable-next-line no-restricted-syntax -- thanh kéo; components/ui chưa có ô kiểu range */}
-                <input
-                  id={`${id}-t`}
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.1}
-                  value={row.temperature}
-                  onChange={(e) => onChange({ temperature: e.target.value })}
-                  className="h-6 min-w-0 flex-1 cursor-pointer accent-primary"
-                />
-                <output htmlFor={`${id}-t`} className="w-7 text-right text-sm font-semibold text-ink tabular-nums">
-                  {num(Number(row.temperature), vi)}
-                </output>
-              </div>
-              <div className="flex justify-between pr-9 text-xs text-ink-subtle" aria-hidden>
-                <span>{vi ? 'Ổn định' : 'Stable'}</span>
-                <span>{vi ? 'Đa dạng' : 'Varied'}</span>
-              </div>
-            </>
+            <div className="flex justify-between pr-9 text-xs text-ink-subtle" aria-hidden>
+              <span>{vi ? 'Ổn định' : 'Stable'}</span>
+              <span>{vi ? 'Đa dạng' : 'Varied'}</span>
+            </div>
           )}
         </div>
 

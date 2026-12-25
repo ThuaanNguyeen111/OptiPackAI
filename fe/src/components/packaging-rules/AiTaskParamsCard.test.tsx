@@ -111,18 +111,18 @@ describe('AiTaskParamsCard (AOFP-790)', () => {
     tryTask.mockReset()
   })
 
-  it('việc bị khoá không có ô temperature; đổi thanh kéo → Đã đổi + nút về mặc định', async () => {
+  it('việc bị khoá vẫn có thanh kéo nhưng không kéo được; đổi thanh kéo → Đã đổi + nút về mặc định', async () => {
     get.mockResolvedValue(settings('db'))
     render(<AiTaskParamsCard vi />)
-    const slider = await screen.findByRole('slider')
-    expect(screen.getAllByRole('slider')).toHaveLength(1)
-    expect(screen.getAllByText('· khoá')).toHaveLength(2)
+    const sliders = (await screen.findAllByRole('slider')) as HTMLInputElement[]
+    expect(sliders.map((s) => [s.value, s.disabled])).toEqual([['0.3', false], ['0', true], ['0', true]])
+    expect(screen.getAllByText('Khoá ở 0')).toHaveLength(2)
     expect(screen.queryByText('Đã đổi')).toBeNull()
 
-    fireEvent.change(slider, { target: { value: '0.7' } })
+    fireEvent.change(sliders[0], { target: { value: '0.7' } })
     expect(screen.getByText('Đã đổi')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /Về mặc định \(0,3/ }))
-    expect((screen.getByRole('slider') as HTMLInputElement).value).toBe('0.3')
+    expect((screen.getAllByRole('slider')[0] as HTMLInputElement).value).toBe('0.3')
     expect(screen.queryByText('Đã đổi')).toBeNull()
   })
 
