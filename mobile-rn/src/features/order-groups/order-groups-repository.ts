@@ -28,6 +28,8 @@ export const orderGroups = {
   async filtered(filter: GroupsFilter, q: string): Promise<OrderGroup[]> {
     const ask = async (query: Record<string, string>) => readGroups(await api.get('/order-groups', { query: { ...query, q: q.trim() || undefined } }));
     if (filter === 'express') return ask({ order_priority: 'express' });
+    // Bỏ nhóm mẫu để danh sách đúng bằng số ở Tổng quan.
+    if (filter === 'overdue') return ask({ order_priority: 'express', is_overdue: 'true', hide_demo: 'true' });
     const review = await ask({ fulfillment_status: 'partial_needs_review' });
     if (filter === 'review') return review;
     const seen = new Set(review.map((group) => group.id));

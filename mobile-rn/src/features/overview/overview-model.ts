@@ -37,7 +37,7 @@ export type Tile = { key: QueueKey; label: string; path: string };
 /** Ô «Cần xử lý ngay» (thứ tự, chữ và bộ lọc như web WorkSections). Ô ghi ngược sàn lỗi đã ẩn ở web nên app cũng bỏ. */
 export const URGENT_TILES: { danger: Tile[]; warning: Tile[] } = {
   danger: [
-    { key: 'expressOverdue', label: 'Hỏa tốc quá hạn', path: '/app/order-groups?express=1' },
+    { key: 'expressOverdue', label: 'Hỏa tốc quá hạn', path: '/app/order-groups?express=1&overdue=1' },
     { key: 'deliveryFailed', label: 'Giao thất bại', path: '/app/shipping?tab=delivery_failed' },
     { key: 'carrierBookingErrors', label: 'Lỗi đặt vận đơn', path: '/app/shipping?tab=awaiting_pickup&issue=booking' },
   ],

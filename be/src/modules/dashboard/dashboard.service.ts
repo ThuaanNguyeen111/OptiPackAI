@@ -6,6 +6,7 @@ import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { OrderStatus } from '../orders/enums/order-status.enum';
 import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
+import { PRE_PACK_STATUSES, expressPackOverdue } from '../order-groups/utils/express-overdue.util';
 import { Shipment, ShipmentDocument } from '../shipments/schemas/shipment.schema';
 import { ShipmentStatus } from '../shipments/enums/shipment-status.enum';
 import { ReturnRequest, ReturnRequestDocument } from '../shipments/schemas/return-request.schema';
@@ -50,15 +51,6 @@ const EXPRESS_DUE_SOON_MS = HOUR_MS;
 /** Danh sách "top" trong khối kho (SKU thiếu, SKU hết, vật tư dưới mức đặt lại). */
 const TOP_LIMIT = 10;
 
-/** Nhóm chưa đóng xong — hạn đóng gói của đơn hỏa tốc còn tính. */
-const PRE_PACK_STATUSES: GroupFulfillmentStatus[] = [
-  GroupFulfillmentStatus.AWAITING_PACKAGING,
-  GroupFulfillmentStatus.PENDING_APPROVAL,
-  GroupFulfillmentStatus.APPROVED_FOR_PACKING,
-  GroupFulfillmentStatus.PICKING,
-  GroupFulfillmentStatus.PICKED,
-  GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW,
-];
 /** Ngày theo giờ VN khi gộp ở Mongo — khớp `vnDayKey` (UTC+7, không đổi giờ mùa hè). */
 const VN_TIMEZONE = '+07:00';
 const IN_FLIGHT_SHIPMENT_STATUSES: ShipmentStatus[] = [
@@ -357,7 +349,7 @@ export class DashboardService {
       ordersAwaitingCancelConfirm, returnsToReview, returnsToReceive, returnsToInspect, marketplaceWritebackFailed,
     ] = await Promise.all([
       groups({ ...g, order_priority: 'express', fulfillment_status: { $in: PRE_PACK_STATUSES }, packaging_deadline: { $gte: now, $lte: new Date(now.getTime() + EXPRESS_DUE_SOON_MS) } }),
-      groups({ ...g, order_priority: 'express', fulfillment_status: { $in: PRE_PACK_STATUSES }, packaging_deadline: { $lt: now } }),
+      groups({ ...g, ...expressPackOverdue(now) }),
       groups({ ...g, fulfillment_status: GroupFulfillmentStatus.AWAITING_PACKAGING }),
       groups({ ...g, fulfillment_status: GroupFulfillmentStatus.PICKING }),
       groups({ ...g, fulfillment_status: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW }),

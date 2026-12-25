@@ -102,18 +102,20 @@ export function splitNoteError(note: string): string | null {
   return null;
 }
 
-/** Bộ lọc Tổng quan gửi sang, cùng tên tham số với web: `?status=picking`, `?express=1`, `?shortage=1`. */
+/** Bộ lọc Tổng quan gửi sang, cùng tên tham số với web: `?status=picking`, `?express=1`, `?express=1&overdue=1`, `?shortage=1`. */
 export type GroupsLink = { stage: GroupStageId } | { filter: GroupsFilter };
-export type GroupsFilter = 'express' | 'shortage' | 'review';
+export type GroupsFilter = 'express' | 'overdue' | 'shortage' | 'review';
 
 export const GROUPS_FILTER_LABELS: Record<GroupsFilter, string> = {
   express: 'Đơn hỏa tốc',
+  overdue: 'Hỏa tốc quá hạn',
   shortage: 'Nhóm thiếu hàng',
   review: 'Thiếu hàng cần duyệt',
 };
 
-export function readGroupsLink(params: { status?: string | string[]; express?: string | string[]; shortage?: string | string[] }): GroupsLink | null {
+export function readGroupsLink(params: { status?: string | string[]; express?: string | string[]; overdue?: string | string[]; shortage?: string | string[] }): GroupsLink | null {
   const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+  if (one(params.overdue) === '1') return { filter: 'overdue' };
   if (one(params.express) === '1') return { filter: 'express' };
   if (one(params.shortage) === '1') return { filter: 'shortage' };
   const status = one(params.status);

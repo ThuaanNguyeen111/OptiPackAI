@@ -48,7 +48,7 @@ export function OrderGroupsScreen(): React.JSX.Element {
   }, [stage, filter, submitted, own]);
 
   // Mở từ Tổng quan: áp dụng bộ lọc trên địa chỉ một lần rồi xóa, để lần sau vào tab không bị lọc nữa.
-  const params = useLocalSearchParams<{ status?: string; express?: string; shortage?: string }>();
+  const params = useLocalSearchParams<{ status?: string; express?: string; overdue?: string; shortage?: string }>();
   const link = own ? null : readGroupsLink(params);
   const linkKey = link ? JSON.stringify(link) : '';
   const [applied, setApplied] = useState('');
@@ -65,7 +65,7 @@ export function OrderGroupsScreen(): React.JSX.Element {
     }
   }
   useEffect(() => {
-    if (linkKey) router.setParams({ status: undefined, express: undefined, shortage: undefined });
+    if (linkKey) router.setParams({ status: undefined, express: undefined, overdue: undefined, shortage: undefined });
   }, [linkKey]);
 
   useFocusEffect(useCallback(() => {

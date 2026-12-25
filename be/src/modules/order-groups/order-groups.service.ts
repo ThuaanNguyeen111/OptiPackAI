@@ -81,6 +81,7 @@ import { User, UserDocument } from '../users/schemas/user.schema';
 import { addBusinessHours } from './utils/add-business-hours.util';
 import { groupIdSuffixFilters } from './utils/group-id-search.util';
 import { groupCodeLabel, parseGroupCode } from './utils/group-code.util';
+import { expressPackOverdue } from './utils/express-overdue.util';
 import { EXPRESS_PACK_OVERDUE_CANCEL_REASON, EXPRESS_TIMEOUT_CANCEL_REASON, applyShortAllowance } from './utils/express-shortage';
 import { StaffAssignmentService } from './staff-assignment.service';
 // Đọc TRỰC TIẾP schema PackingPlan (module packing/) — cùng pattern cross-module
@@ -980,7 +981,11 @@ export class OrderGroupsService {
       };
     }
     if (filter.stockShortage !== undefined) query.stock_shortage = filter.stockShortage ? true : { $ne: true };
-    if (filter.isOverdue !== undefined) query.is_overdue = filter.isOverdue ? true : { $ne: true };
+    // Tính lúc gọi, không đọc cờ `is_overdue`. Đặt trong $and để ô tìm, trạng thái và phần ghim bên dưới không ghi đè.
+    if (filter.isOverdue !== undefined) {
+      const overdue = expressPackOverdue(new Date());
+      query.$and = [filter.isOverdue ? overdue : { $nor: [overdue] }];
+    }
     // Khoảng ngày tạo nhóm [from, to) — mobile lọc danh sách Hỏa Tốc ở Tổng quan.
     if (filter.from || filter.to) {
       query.created_at = { ...(filter.from && { $gte: filter.from }), ...(filter.to && { $lt: filter.to }) };

@@ -72,7 +72,7 @@ export class ListOrderGroupsQueryDto {
   @MaxLength(64, { message: 'q tối đa 64 ký tự' })
   q?: string;
 
-  @ApiPropertyOptional({ enum: ['true', 'false'], description: '(09/10/2026) true = chỉ đơn hỏa tốc đã quá hạn.' })
+  @ApiPropertyOptional({ enum: ['true', 'false'], description: 'true = nhóm hỏa tốc quá hạn đóng gói và chưa đóng xong, tính lúc gọi (khớp số "Hỏa tốc quá hạn" ở Tổng quan). false = mọi nhóm còn lại. Trường `isOverdue` trong response rộng hơn: gồm cả nhóm từng trễ.' })
   @IsOptional()
   @IsIn(['true', 'false'], { message: 'is_overdue chỉ nhận true/false' })
   is_overdue?: 'true' | 'false';
