@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertTriangle, Images } from 'lucide-react'
 import type { OpenIncident } from '../../api/order-groups.api'
 import { Badge } from '../ui/Badge'
@@ -28,10 +28,24 @@ export function EvidencePhotosDialog({ urls, title, vi, onClose }: { urls: strin
   )
 }
 
-/** Nút "Xem ảnh bằng chứng (n)". Không có ảnh thì không hiện nút. */
+/** Nút "Xem ảnh bằng chứng (n)", chỉ đếm ảnh còn tải được. Không còn ảnh nào thì không hiện nút. */
 export function EvidenceButton({ urls, label, vi }: { urls: string[]; label: string; vi: boolean }) {
   const [open, setOpen] = useState(false)
-  if (urls.length === 0) return null
+  const [broken, setBroken] = useState<readonly string[]>([])
+  const urlsKey = urls.join('\n')
+  useEffect(() => {
+    const probes = urlsKey.split('\n').filter(Boolean).map((url) => {
+      const image = new Image()
+      image.onerror = () => setBroken((list) => [...list, url])
+      image.src = cloudinaryThumb(url)
+      return image
+    })
+    return () => {
+      for (const image of probes) image.onerror = null
+    }
+  }, [urlsKey])
+  const shown = urls.filter((url) => !broken.includes(url))
+  if (shown.length === 0) return null
   return (
     <>
       <Button
@@ -43,9 +57,9 @@ export function EvidenceButton({ urls, label, vi }: { urls: string[]; label: str
           setOpen(true)
         }}
       >
-        {vi ? 'Xem ảnh bằng chứng' : 'View evidence'} ({urls.length})
+        {vi ? 'Xem ảnh bằng chứng' : 'View evidence'} ({shown.length})
       </Button>
-      {open ? <EvidencePhotosDialog urls={urls} title={label} vi={vi} onClose={() => setOpen(false)} /> : null}
+      {open ? <EvidencePhotosDialog urls={shown} title={label} vi={vi} onClose={() => setOpen(false)} /> : null}
     </>
   )
 }

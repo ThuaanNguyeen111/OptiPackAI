@@ -559,7 +559,7 @@ export function AdminIncidentsPage() {
                         <p className="text-ink">{row.detail}</p>
                         {row.note ? <p className="text-xs text-ink-muted">{row.note}</p> : null}
                         {row.photoUrls.length > 0 ? (
-                          <div className="mt-1.5" onClick={(e) => e.stopPropagation()}>
+                          <div className="mt-1.5 empty:hidden" onClick={(e) => e.stopPropagation()}>
                             <PhotoThumbs urls={row.photoUrls.slice(0, 3)} alt={vi ? 'Ảnh bằng chứng' : 'Evidence'} size="h-10 w-10" />
                           </div>
                         ) : null}
