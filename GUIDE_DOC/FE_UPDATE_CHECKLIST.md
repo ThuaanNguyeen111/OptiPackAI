@@ -59,6 +59,7 @@ API ở `API_LIST.md` mục 56. Dùng `salesTiles`, `orderSteps`, `operatingCost
 - [ ] Rê chuột vào ngày: đơn nhận, đã giao, hai số doanh thu, đơn hủy.
 - [ ] Chi phí vận hành mỗi đơn, có kỳ trước. 10 sản phẩm bán chạy.
 - [ ] Tab Đơn hàng, bảng theo sàn: tỷ lệ hủy, số món đã bán.
+- [ ] Bấm việc ở Tổng quan mở đúng danh sách đã lọc ở Vận chuyển, Trả hàng, Đóng gói, Đơn hàng. "Chờ xác nhận hủy" mở `/app/orders?need_cancel_confirm=true`, gọi `GET /orders?need_cancel_confirm=true`.
 - [ ] Hai chỗ chữ: thùng carton tách "Kỳ trước …" và "Kỳ này giảm …"; báo cáo đóng gói tải lỗi thì ghi "Chưa tải được số kiện".
 - [x] Ba dòng loại phiếu trả đếm đúng kỳ (`returns.byType`), bỏ ghi chú "đếm mọi phiếu từ trước đến nay".
 

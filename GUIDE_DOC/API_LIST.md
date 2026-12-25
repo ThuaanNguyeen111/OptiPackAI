@@ -1519,6 +1519,8 @@ Chỉ thêm trường, không bỏ trường cũ. Store Owner và Admin. Web và
 | 🔄 GET | `/dashboard/orders-by-day?from&to&platform` | `total`, `days[]`: `unitsSold` (số món của `ordersCounted`, không trừ món khách trả), `progress { packed, shipped, delivered }` (trong chính các đơn nhận ở đó, bao nhiêu đơn đã qua từng bước, nên không vượt 100%). `byPlatform[]`: `ordersCounted`, `receivedVnd`, `unitsSold`; cộng các sàn bằng số chung. `previous`: kỳ trước cùng độ dài, cùng dạng với `total`. `topProducts[] { sku, name, variation, quantity, revenueVnd, orders }`: tối đa 10, xếp theo số món rồi tới tiền hàng. `returns.byType[]`. `range.previousFrom`, `range.previousTo` |
 | 🔄 GET | `/dashboard/summary?from&to&platform` | `sales.current.unitsSold`, `sales.previous.unitsSold`, `sales.topProducts[]` (cùng số với route trên), `costs.previous` (đủ trường như `costs`) |
 
+🆕 `GET /orders?need_cancel_confirm=true` (AOFP-810; Admin, Store Owner): chỉ đơn đang chờ xác nhận hủy, đúng số `actionQueue.ordersAwaitingCancelConfirm` khi xem tất cả sàn. Dùng chung với `q`, `before`, `limit`.
+
 🔄 **Đổi cách tính `returns` của `/dashboard/summary`:** `customerRequests`, `byType` chỉ đếm phiếu khách trả đã đóng của các đơn **giao trong kỳ**; `returnRate` = số ĐƠN có phiếu / số đơn giao trong kỳ, nên không vượt 100% (1 đơn trả làm 2 phiếu vẫn là 1 đơn). Trước đây đếm mọi phiếu từ trước tới nay. Khác câu chữ của issue ("lọc theo closed_at trong kỳ"): lọc theo ngày đóng phiếu thì tháng ít đơn giao mà nhiều phiếu cũ vẫn ra trên 100%.
 
 `costs.fulfillmentCostRate` giữ cách tính cũ (chia cho tổng tiền đơn gồm cả ship). Màn hình dùng `operatingCosts()` ở ops-core: chia cho `receivedVnd` đang hiện, để người xem tự chia lại được.
