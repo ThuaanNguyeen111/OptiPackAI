@@ -5,7 +5,7 @@ import type { StoreDb } from '../../src/modules/storefront/store-collections';
 import { buildBackorderEmail, buildShortShippedEmail } from '../../src/modules/storefront/aurelle-short-shipped-mail';
 import { buildExpressAskEmail, buildExpressCancelledEmail } from '../../src/modules/storefront/express-shortage-mail';
 import {
-  buildDeliveredEmail, buildDeliveryFailedEmail, buildOrderCancelledEmail, buildReturnCompletedEmail, type ReturnType,
+  buildDeliveredEmail, buildDeliveryFailedEmail, buildOrderCancelledEmail, buildParcelLostEmail, buildReturnCompletedEmail, buildSharedDeliveryEmail, type ReturnType,
 } from '../../src/modules/storefront/storefront-customer-mail';
 import type { MailItemLine } from '../../src/modules/storefront/storefront-mail-blocks';
 import { STOREFRONT_RETURN_WINDOW_DAYS } from '../../src/modules/storefront/storefront-returns.constants';
@@ -220,15 +220,59 @@ export async function sendDeliveredEmail(conn: StoreDb, publicOrderId: number, d
   try {
     const ctx = await loadContext(conn, publicOrderId);
     if (!ctx) return;
+    const partialReason = text(ctx.order.partial_delivery_reason, '') || null;
+    const received = ctx.items
+      .map((i) => {
+        const quantity = Number(i.quantity ?? 0);
+        const got = quantity - Number(i.short_quantity ?? 0);
+        return { ...i, quantity: got, line_total: quantity > 0 ? (Number(i.line_total ?? 0) / quantity) * got : 0 };
+      })
+      .filter((i) => i.quantity > 0);
     await send(ctx, buildDeliveredEmail({
       ...base(ctx, publicOrderId),
       deliveredAt,
-      items: itemLines(ctx.items),
-      total: Number(ctx.order.total_amount ?? 0),
+      partialReason,
+      items: itemLines(partialReason ? received : ctx.items),
+      total: Number(ctx.order.total_amount ?? 0) - (partialReason ? Number(ctx.order.short_refund_amount ?? 0) : 0),
       returnWindowDays: STOREFRONT_RETURN_WINDOW_DAYS,
     }));
   } catch (error: unknown) {
     logFail('giao hàng thành công', publicOrderId, error);
+  }
+}
+
+/** Hãng làm mất kiện: hỏi khách có muốn gửi lại không. */
+export async function sendParcelLostEmail(conn: StoreDb, publicOrderId: number, lossId: string): Promise<void> {
+  try {
+    const ctx = await loadContext(conn, publicOrderId);
+    if (!ctx) return;
+    const lost = (ctx.order.lost_parcels as { id: string; in_stock: boolean; items: { sku: string; quantity: number }[] }[] | undefined)?.find((l) => l.id === lossId);
+    if (!lost) return;
+    await send(ctx, buildParcelLostEmail({
+      ...base(ctx, publicOrderId),
+      inStock: lost.in_stock,
+      items: lost.items.map((w) => {
+        const line = ctx.items.find((i) => text(i.sku_snapshot, '').trim().toUpperCase() === w.sku.trim().toUpperCase());
+        return { productName: text(line?.product_name_snapshot, w.sku), variant: text(line?.variant_snapshot, ''), quantity: w.quantity };
+      }),
+    }));
+  } catch (error: unknown) {
+    logFail('kiện hàng bị thất lạc', publicOrderId, error);
+  }
+}
+
+/** OptiPack báo `shipped` mà đơn đi chung kiện với đơn khác của cùng người nhận. */
+export async function sendSharedDeliveryEmail(
+  conn: StoreDb,
+  publicOrderId: number,
+  shared: { orders: { number: string; shop: string }[]; collect_amount: number | null },
+): Promise<void> {
+  try {
+    const ctx = await loadContext(conn, publicOrderId);
+    if (!ctx) return;
+    await send(ctx, buildSharedDeliveryEmail({ ...base(ctx, publicOrderId), others: shared.orders, collectAmount: shared.collect_amount }));
+  } catch (error: unknown) {
+    logFail('đơn đi chung kiện', publicOrderId, error);
   }
 }
 
@@ -289,6 +333,9 @@ export async function sendReturnCompletedEmail(conn: StoreDb, returnId: Types.Ob
       refundAmount: Number(request.refund_amount ?? 0),
       refundedAt: request.refunded_at instanceof Date ? request.refunded_at : null,
       items,
+      notRefunded: ((request.refund_items as { sku: string; quantity: number }[] | null | undefined) ?? [])
+        .filter((r) => r.quantity === 0)
+        .map((r) => text(ctx.items.find((i) => text(i.sku_snapshot, '') === r.sku)?.product_name_snapshot, r.sku)),
       decisionNote: text(request.decision_note, '') || null,
     }));
   } catch (error: unknown) {

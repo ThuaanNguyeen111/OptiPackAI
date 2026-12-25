@@ -301,6 +301,10 @@ export class OrderGroup {
   @Prop({ type: SchemaTypes.ObjectId, default: null })
   source_return_id?: Types.ObjectId | null;
 
+  // Nhóm bị hủy vì hãng làm mất mọi kiện (khác hủy đơn): không còn kiện nào để tháo.
+  @Prop({ type: Boolean, default: false })
+  lost_in_transit?: boolean;
+
   // BẢN LƯU SẴN số đơn còn hiệu lực / đã hủy (để xem trực tiếp trong DB và
   // làm nền cho bộ lọc phía BE ở bước xử lý hủy đơn). Cập nhật mỗi lần đồng bộ chạm tới
   // nhóm (getOrCreateGroupForOrder) + script backfill cho dữ liệu cũ. API KHÔNG đọc 2

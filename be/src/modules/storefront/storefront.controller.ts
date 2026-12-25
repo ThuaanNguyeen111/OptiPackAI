@@ -4,7 +4,7 @@ import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { CatalogService } from './catalog.service';
 import { StorefrontOrdersService } from './storefront-orders.service';
-import { AddCartItemDto, CancelOrderDto, CheckoutDto, CreateStorefrontReturnDto, DeliveryOptionsQueryDto, SyncCartDto } from './dto/storefront.dto';
+import { AddCartItemDto, AnswerLostParcelDto, CancelOrderDto, CheckoutDto, CreateStorefrontReturnDto, DeliveryOptionsQueryDto, SyncCartDto } from './dto/storefront.dto';
 import { StorefrontExpressService } from './storefront-express.service';
 import { StorefrontReturnsService } from './storefront-returns.service';
 import { CustomerJwtGuard } from './customer-jwt.guard';
@@ -44,6 +44,7 @@ export class StorefrontController {
   @Get('orders') @UseGuards(CustomerJwtGuard) listOrders(@Req() req: CustomerRequest) { return this.orders.list(req.user.customerId); }
   // 27/11/2026 — khách đồng ý nhận phần có sẵn khi kho giao thiếu (không đồng ý thì dùng orders/:id/cancel).
   @Post('orders/:id/short-ship/accept') @UseGuards(CustomerJwtGuard) acceptShortShipment(@Req() req: CustomerRequest, @Param('id') id: string) { return this.orders.acceptShortShipment(req.user.customerId, id); }
+  @Post('orders/:id/lost-parcels/:lossId') @UseGuards(CustomerJwtGuard) answerLostParcel(@Req() req: CustomerRequest, @Param('id') id: string, @Param('lossId') lossId: string, @Body() dto: AnswerLostParcelDto) { return this.orders.answerLostParcel(req.user.customerId, id, lossId, dto.decision); }
   @Post('orders/:id/cancel') @UseGuards(CustomerJwtGuard) cancelOrder(@Req() req: CustomerRequest, @Param('id') id: string, @Body() dto: CancelOrderDto) { return this.orders.cancel(req.user.customerId, id, dto.reason); }
   @Post('orders/:id/returns') @UseGuards(CustomerJwtGuard) createReturn(@Req() req: CustomerRequest, @Param('id') id: string, @Body() dto: CreateStorefrontReturnDto) { return this.returns.create(req.user.customerId, id, dto); }
   @Get('returns') @UseGuards(CustomerJwtGuard) listReturns(@Req() req: CustomerRequest) { return this.returns.list(req.user.customerId); }

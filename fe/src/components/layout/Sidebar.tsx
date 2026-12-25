@@ -7,6 +7,7 @@ import { listAllMarketplaceShops } from '../../api/marketplace.api'
 import { useAuth } from '../../context/use-auth'
 import { usePortal } from '../../context/use-portal'
 import { usePreserveNavScroll } from '../../hooks/usePreserveNavScroll'
+import { isOwnGroupsRole } from '../../lib/rbac'
 import { useIncidentCount, useReturnWorkCount, useShortageCount } from '../../hooks/useShortageCount'
 import { cn } from '../../lib/cn'
 import {
@@ -364,7 +365,7 @@ export function Sidebar({ previewRole }: { previewRole?: UserRole } = {}) {
   // Gọi ở đây để menu cố định và ngăn trượt dùng chung một lần lấy số.
   const hasItem = (path: string) =>
     previewRole === undefined && session !== null && buildNav(session.role, features).some((g) => g.items.some((i) => i.to === path))
-  const shortageCount = useShortageCount(hasItem(ORDER_GROUPS_PATH))
+  const shortageCount = useShortageCount(hasItem(ORDER_GROUPS_PATH) && !isOwnGroupsRole(session?.role))
   const incidentCount = useIncidentCount(hasItem(INCIDENTS_PATH))
   // Chỉ Admin và Chủ cửa hàng duyệt phiếu trả; kho / giao hàng thấy mục này nhưng không cần số.
   const returnsPath = session?.role === UserRole.ADMIN ? ADMIN_RETURNS_PATH : RETURNS_PATH

@@ -46,6 +46,7 @@ describe('ReturnsService — trả hàng của khách trên sàn', () => {
   let outboxUpdate: jest.Mock<Promise<object>, [Record<string, unknown>, { $setOnInsert: Record<string, unknown> }]>;
   let session: { withTransaction: jest.Mock; endSession: jest.Mock };
   let service: ReturnsService;
+  let shipmentFindOne: jest.Mock;
 
   const lean = <T,>(value: T) => ({ select: () => ({ lean: () => Promise.resolve(value) }) });
 
@@ -66,9 +67,10 @@ describe('ReturnsService — trả hàng của khách trên sàn', () => {
     };
     outboxUpdate = jest.fn<Promise<object>, [Record<string, unknown>, { $setOnInsert: Record<string, unknown> }]>().mockResolvedValue({});
     session = { withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()), endSession: jest.fn() };
+    shipmentFindOne = jest.fn().mockResolvedValue({ delivered_at: new Date() });
     service = new ReturnsService(
       returnModel as never,
-      { findOne: jest.fn().mockResolvedValue({ delivered_at: new Date() }) } as never,
+      { findOne: shipmentFindOne } as never,
       orderGroupsService as never,
       {} as never,
       { startSession: jest.fn().mockResolvedValue(session) } as never,
@@ -79,6 +81,13 @@ describe('ReturnsService — trả hàng của khách trên sàn', () => {
       { find: jest.fn() } as never,
       { updateOne: outboxUpdate } as never,
     );
+  });
+
+  it('đơn thay thế của phiếu gắn 1 đơn → chép người nhận từ đúng đơn đó, không lấy đơn bất kỳ trong nhóm gộp', async () => {
+    returnModel.findById = jest.fn().mockResolvedValue({ _id: rmaId, type: ReturnType.EXCHANGE, status: ReturnStatus.CLOSED, order_group_id: groupId, source_order_id: orderId, replacement_status: null });
+    orderModel.findOne.mockResolvedValue(null);
+    await expect(service.createReplacement(rmaId.toString(), 'owner-1')).rejects.toThrow('Không tìm thấy đơn gốc');
+    expect(orderModel.findOne.mock.calls[0]).toEqual([{ _id: orderId }]);
   });
 
   describe('createFromMarketplace', () => {
@@ -110,6 +119,29 @@ describe('ReturnsService — trả hàng của khách trên sàn', () => {
       expect(String(created.source_order_id)).toBe(orderId.toString());
     });
 
+    it('đơn Chợ Phiên nằm trong nhóm AURELLE → phiếu ghi sàn + shop của Chợ Phiên (kết quả báo về đúng website)', async () => {
+      const result = await service.createFromMarketplace(MarketplacePlatform.CHOPHIEN, 'CP1', raw());
+      expect(result.outcome).toBe('created');
+      const created = (returnModel.create.mock.calls[0] as [[Record<string, unknown>]])[0][0];
+      expect(created).toMatchObject({ platform: 'chophien', shop_id: 'CP1', external_ref: 'sf-ret-1' });
+      // Lượt đồng bộ sau tra trùng theo đúng cặp vừa ghi → không tạo lần hai, không báo từ chối nhầm.
+      expect(returnModel.exists.mock.calls[0]).toEqual([{ platform: created.platform, external_ref: created.external_ref }]);
+    });
+
+    it('nhóm đã huỷ vì mất hết hàng nhưng khách đã nhận đơn gửi lại → vẫn trả được, hạn tính từ lúc nhận', async () => {
+      orderGroupsService.findOrderGroupById.mockResolvedValue({ _id: groupId, fulfillment_status: GroupFulfillmentStatus.CANCELED, platform: 'aurelle', shop_id: 'S1', __v: 3, updated_at: new Date() });
+      const receivedAt = jest.fn().mockResolvedValue(null);
+      Object.assign(service, { lostParcels: { receivedAt } });
+      expect(await service.createFromMarketplace(MarketplacePlatform.AURELLE, 'S1', raw())).toMatchObject({ outcome: 'rejected' });
+
+      const day = (n: number): Date => new Date(Date.now() - n * 86_400_000);
+      receivedAt.mockResolvedValue(day(16));
+      expect(await service.createFromMarketplace(MarketplacePlatform.AURELLE, 'S1', raw())).toMatchObject({ outcome: 'rejected' });
+      receivedAt.mockResolvedValue(day(2));
+      expect(await service.createFromMarketplace(MarketplacePlatform.AURELLE, 'S1', raw())).toMatchObject({ outcome: 'created' });
+      expect(orderGroupsService.transitionFulfillmentStatus).not.toHaveBeenCalled();
+    });
+
     it('số lượng được trả tính theo ĐƠN gốc: món đã hủy không tính, vượt số đã mua → từ chối', async () => {
       const over = await service.createFromMarketplace(
         MarketplacePlatform.AURELLE,
@@ -124,6 +156,49 @@ describe('ReturnsService — trả hàng của khách trên sàn', () => {
       );
       expect(cancelledSku).toMatchObject({ outcome: 'rejected' });
       expect(returnModel.create).not.toHaveBeenCalled();
+    });
+
+    describe('nhóm gộp còn "đang giao" vì kiện của đơn khác', () => {
+      const other = new Types.ObjectId();
+      const deliveredAt = new Date(Date.now() - 2 * 86_400_000);
+      const shipmentWith = (own: string, at: Date = deliveredAt): Record<string, unknown> => ({
+        delivered_at: null,
+        updated_at: new Date(),
+        carrier_parcels: [
+          { parcel_no: 1, order_id: orderId, order_ids: [orderId], carrier_status: own, carrier_status_at: at },
+          { parcel_no: 2, order_id: other, order_ids: [other], carrier_status: 'transporting', carrier_status_at: new Date() },
+        ],
+      });
+      beforeEach(() => {
+        orderGroupsService.findOrderGroupById.mockResolvedValue({ _id: groupId, fulfillment_status: GroupFulfillmentStatus.SHIPPED, platform: 'aurelle', shop_id: 'S1', __v: 3, updated_at: new Date() });
+      });
+
+      it('đơn của khách đã giao xong → nhận yêu cầu, hạn 15 ngày tính từ lúc kiện của đơn đó giao, nhóm giữ nguyên', async () => {
+        shipmentFindOne.mockResolvedValue(shipmentWith('delivered'));
+        const result = await service.createFromMarketplace(MarketplacePlatform.AURELLE, 'S1', raw());
+        expect(result.outcome).toBe('created');
+        const created = (returnModel.create.mock.calls[0] as [[Record<string, unknown>]])[0][0];
+        expect(created.delivered_at_snapshot).toEqual(deliveredAt);
+        expect(orderGroupsService.transitionFulfillmentStatus).not.toHaveBeenCalled();
+      });
+
+      it('trả đủ số của cả nhóm (đơn kia đã hủy) thì nhóm đang giao vẫn không bị đổi trạng thái', async () => {
+        shipmentFindOne.mockResolvedValue(shipmentWith('delivered'));
+        returnModel.create.mockResolvedValue([{ _id: rmaId, rma_code: 'RMA-1', type: ReturnType.RETURN_REFUND, source: 'marketplace', order_group_id: groupId, items: [{ seller_sku: 'ATD-M', quantity: 2 }] }]);
+        const result = await service.createFromMarketplace(MarketplacePlatform.AURELLE, 'S1', raw({ items: [{ seller_sku: 'ATD-M', quantity: 2, reason_code: 'defective' }] }));
+        expect(result.outcome).toBe('created');
+        expect(orderGroupsService.transitionFulfillmentStatus).not.toHaveBeenCalled();
+      });
+
+      it('đơn của khách chưa giao (đang đi hoặc bị mất) → vẫn từ chối; quá 15 ngày từ lúc giao → từ chối', async () => {
+        for (const status of ['transporting', 'lost']) {
+          shipmentFindOne.mockResolvedValue(shipmentWith(status));
+          expect(await service.createFromMarketplace(MarketplacePlatform.AURELLE, 'S1', raw())).toMatchObject({ outcome: 'rejected' });
+        }
+        shipmentFindOne.mockResolvedValue(shipmentWith('delivered', new Date(Date.now() - 16 * 86_400_000)));
+        expect(await service.createFromMarketplace(MarketplacePlatform.AURELLE, 'S1', raw())).toMatchObject({ outcome: 'rejected' });
+        expect(returnModel.create).not.toHaveBeenCalled();
+      });
     });
 
     it('KHÔNG đọc hồ sơ đóng gói của cả nhóm khi kiểm số lượng (dùng đơn gốc)', async () => {

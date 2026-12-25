@@ -76,6 +76,7 @@ export function resolveNotificationEmailPath(n: NotificationLinkInput, role: Use
   ) {
     return '/app/shipping';
   }
+  if (type === 'pickup_shift_missed' || type === 'pickup_unconfirmed') return '/app/shipping/schedule';
   if (type === 'group_ready_to_ship') return entityId ? `/app/shipping?groupId=${encodeURIComponent(entityId)}` : '/app/shipping';
   if (type === 'return_requested') return role === UserRole.ADMIN ? '/app/admin/returns' : '/app/returns';
   if (type === 'packing_blocked') {

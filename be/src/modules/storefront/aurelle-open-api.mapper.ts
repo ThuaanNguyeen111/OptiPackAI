@@ -65,6 +65,8 @@ export interface StorefrontOrderLike {
   promised_delivery_at?: Date | null;
   /** 27/11/2026 — đề nghị giao thiếu đang chờ / đã được khách trả lời. */
   short_ship_confirmation?: { status: string } | null;
+  /** Kiện hãng làm mất và câu trả lời của khách. */
+  lost_parcels?: { id: string; state: string }[] | null;
 }
 
 export interface StorefrontOrderItemLike {
@@ -188,6 +190,13 @@ export function toOpenApiOrder(order: StorefrontOrderLike, itemCount: number): L
     // 27/11/2026 — phần MỞ RỘNG: khách trả lời đề nghị giao thiếu (OptiPack mở khóa đóng gói khi accepted).
     ...(order.short_ship_confirmation
       ? { short_ship_decision: order.short_ship_confirmation.status === 'pending' ? 'pending' : 'accepted' }
+      : {}),
+    ...(order.lost_parcels?.some((l) => l.state !== 'waiting')
+      ? {
+          lost_parcel_decisions: order.lost_parcels
+            .filter((l) => l.state !== 'waiting')
+            .map((l) => ({ id: l.id, decision: l.state })),
+        }
       : {}),
   };
 }

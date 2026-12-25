@@ -328,4 +328,55 @@ describe('GhnAdapter', () => {
     expect(body).toEqual({ shop_id: 227609, from_district: 1462, to_district: 1443 });
     expect(services).toEqual([{ service_id: 53320, service_type_id: 2, short_name: 'Hàng nhẹ' }]);
   });
+
+  it('AOFP-771 — ca lấy hàng: GET /v2/shift/date; đặt đơn gửi pick_shift khi đã chọn ca', async () => {
+    mockGet.mockResolvedValue({
+      data: { code: 200, data: [{ id: 2, title: 'Ca lấy (12h00 - 18h00)', from_time: 43200, to_time: 64800 }] },
+    });
+    mockPost.mockResolvedValue({ data: { code: 200, data: { order_code: 'L88K7R', total_fee: 20900 } } });
+    const adapter = makeAdapter();
+
+    const shifts = await adapter.listPickShifts();
+    expect(String((mockGet.mock.calls[0] as unknown[])[0])).toContain('/v2/shift/date');
+    expect(shifts[0]?.id).toBe(2);
+    expect((shifts[0]?.to.getTime() ?? 0) - (shifts[0]?.from.getTime() ?? 0)).toBe(6 * 60 * 60 * 1000);
+
+    await adapter.createShipment({ ...createInput, pick_shift_id: 2 });
+    await adapter.createShipment(createInput);
+    const [, withShift] = mockPost.mock.calls[0] as [string, Record<string, unknown>];
+    const [, withoutShift] = mockPost.mock.calls[1] as [string, Record<string, unknown>];
+    expect(withShift.pick_shift).toEqual([2]);
+    expect(withoutShift).not.toHaveProperty('pick_shift');
+  });
+
+  it('AOFP-771 — đổi ca gọi Update Order; chi tiết đơn đọc ca hãng đang ghi', async () => {
+    mockPost.mockResolvedValue({ data: { code: 200, data: null } });
+    mockGet.mockResolvedValue({
+      data: {
+        code: 200,
+        data: {
+          order_code: 'L88K7R',
+          status: 'ready_to_pick',
+          pickup_shift: { from_time: '2026-12-24T00:00:00Z', to_time: '2026-12-24T05:00:00Z' },
+        },
+      },
+    });
+    const adapter = makeAdapter();
+
+    await adapter.updatePickShift('L88K7R', 3);
+    const [url, body] = mockPost.mock.calls[0] as [string, Record<string, unknown>];
+    expect(url).toContain('/v2/shipping-order/update');
+    expect(body).toEqual({ order_code: 'L88K7R', pick_shift: [3] });
+
+    const detail = await adapter.getShipmentDetail('L88K7R');
+    expect(detail.pickup_shift?.from.toISOString()).toBe('2026-12-24T00:00:00.000Z');
+  });
+
+  it('khai giá trị hàng: gửi đúng số, vượt mức GHN nhận thì khai tối đa 5 triệu', async () => {
+    mockPost.mockResolvedValue({ data: { code: 200, data: { order_code: '', total_fee: 20900 } } });
+    await makeAdapter().previewShipment({ ...createInput, insurance_value: 318_000 });
+    await makeAdapter().previewShipment({ ...createInput, insurance_value: 9_200_000 });
+    const sent = (mockPost.mock.calls as [string, { insurance_value: number }][]).map(([, body]) => body.insurance_value);
+    expect(sent).toEqual([318_000, 5_000_000]);
+  });
 });

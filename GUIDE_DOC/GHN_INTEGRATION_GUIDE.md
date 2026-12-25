@@ -598,7 +598,7 @@ Số AOFP gán lúc commit (tăng dần). Mỗi đợt kiểm tra đủ `npx tsc
 | Đơn Lazada bị che SĐT/tỉnh | Demo: `CARRIER_DEFAULT_PROVINCE`, `CARRIER_DEMO_RECIPIENT_PHONE`, hoặc Coordinator nhập `to_location`; mỗi giá trị tự bổ sung trả về trong `assumptions` của báo giá |
 | Sửa địa chỉ sau khi đã có mã GHN | Chưa dùng Update Order — phải huỷ ở hãng rồi tạo lại (đặt lại dùng `client_order_code` mới `...-R2-n`) |
 | Nhóm đơn bị huỷ (khách huỷ) khi vận đơn GHN đang chờ lấy | Chưa tự huỷ đơn GHN — Coordinator bấm huỷ ở hãng |
-| Phí COD / bảo hiểm | 🔄 19/11 (AOFP-319): `cod_amount` = tiền đơn COD, thu ở kiện có số nhỏ nhất chứa đơn đó (đơn trả trước = 0, mỗi đơn thu 1 lần; đặt lại sau hủy chia lại theo lượt mới); `insurance_value = 0` |
+| Phí COD / bảo hiểm | 🔄 23/12 (AOFP-785): `cod_amount` của đơn COD chia theo giá trị hàng trong từng kiện, phí ship chia cùng tỷ lệ, tổng luôn bằng tiền đơn (đơn trả trước = 0). Kiện không ghi món hoặc hàng giá 0: thu cả đơn ở kiện số nhỏ nhất. Đặt lại một kiện chỉ thu phần chưa thu. `insurance_value` = giá trị hàng trong kiện, tối đa 5 triệu. Phí khai đo trên staging: 0đ khi dưới 1 triệu, từ 1 triệu là 0,5% |
 | Calculate Fee chỉ nhận mã quận + mã phường kiểu cũ | Bắt buộc đổi địa chỉ sang mã GHN; địa chỉ 2 cấp mới khớp không được thì chọn tay |
 | Định dạng `address3/4/5` của Lazada sau sáp nhập 07/2025 chưa được kiểm chứng bằng response thật | Ghi log response thật của 1 đơn trước khi chốt mapper (C1) |
 | Webhook GHN không có chữ ký | Secret trên URL / header tuỳ chỉnh; chỉ nhận đơn có `ShopID` khớp `GHN_SHOP_ID` và `OrderCode` có trong DB |

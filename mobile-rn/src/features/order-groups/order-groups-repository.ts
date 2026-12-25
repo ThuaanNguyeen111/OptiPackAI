@@ -18,14 +18,15 @@ function readGroup(raw: unknown): OrderGroup {
 
 export const orderGroups = {
   /** Một chặng = vài trạng thái; BE lọc một trạng thái mỗi lần nên hỏi song song rồi gộp (giống web). */
-  async list(stage: GroupStageId, q: string): Promise<OrderGroup[]> {
+  async list(stage: GroupStageId, q: string, mine = false): Promise<OrderGroup[]> {
     const lists = await Promise.all(
-      statusesOf(stage).map(async (status) => readGroups(await api.get('/order-groups', { query: { fulfillment_status: status, q: q.trim() || undefined } }))),
+      statusesOf(stage).map(async (status) => readGroups(await api.get('/order-groups', { query: { fulfillment_status: status, q: q.trim() || undefined, mine: mine ? 'true' : undefined } }))),
     );
     return mergeStage(lists);
   },
-  async get(id: string): Promise<OrderGroup> {
-    return readGroup(await api.get(path(id)));
+  /** `mine`: nhân viên chỉ mở được nhóm giao cho mình (BE trả 403 nếu không phải). */
+  async get(id: string, mine = false): Promise<OrderGroup> {
+    return readGroup(await api.get(path(id), mine ? { query: { mine: 'true' } } : undefined));
   },
   /** `staffId` null = BE tự chọn người ít việc nhất. */
   async assign(id: string, staffId: string | null): Promise<OrderGroup> {

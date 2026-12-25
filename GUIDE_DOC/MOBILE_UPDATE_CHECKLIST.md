@@ -279,6 +279,14 @@ Màn Danh mục / SKU (`features/admin/catalog_screen.dart`, `_replaceSku`) đan
 | Ảnh phiếu NCC chống gian lận, nhập không đối chiếu, quét nhãn khi giao (handoff OCR bản 1.1, R1–R9) | Màn nhập kho có phiếu (mục 9g) | 🔄 07/12/2026: BE **có** ảnh dùng lại (R6), AI đọc phiếu + "không phải phiếu" (R1), số phiếu NCC; **không làm** R4 / R7 / R9 — thay bằng lần thử thất bại `ocrAttemptId` + cờ "Chưa đối chiếu AI" (AOFP-436); quét nhãn khi giao đã bỏ cùng shop tự giao |
 | `GET /app/version` (phiên bản app tối thiểu) | Bắt cập nhật app cũ; không cần khi chỉ demo trên máy nhóm | ✖ Bỏ 10/11/2026 (app không đưa lên store) |
 
+### 9i. ✅ Ca GHN tới lấy hàng, Lịch bàn giao (AOFP-771, app `mobile-rn` xong 24/12/2026)
+
+- Tạo vận đơn: chọn ca (mặc định sớm nhất); không lấy được ca vẫn tạo được. Hãng không có ca (Ahamove) thì không hiện.
+- Chi tiết vận đơn: hiện ca, cảnh báo «Quá ca lấy», nút **Đổi ca lấy hàng**. Nút **Hẹn hãng đến lấy** chỉ còn với vận đơn không theo ca.
+- Màn **Lịch bàn giao** (Menu, tab Giao hàng, thông báo `pickup_shift_missed` / `pickup_unconfirmed`): xem theo ngày, tìm mã, ghi kiện thiếu. Điều phối và Admin thao tác, Nhân viên kho chỉ xem. Không có kéo thả.
+- Quét bàn giao: quét liên tục mã hãng trên nhãn hoặc gõ tay, rồi bàn giao cả lượt. Mỗi lượt một hãng, tối đa 100 kiện. Máy chủ từ chối thì cả lượt không ghi, app tải lại lịch và giữ danh sách.
+- Chưa thử trên điện thoại thật (camera, nhãn in thật) và GHN thật.
+
 ### 9a. Ảnh bằng chứng (BE xong 10/11/2026)
 
 🟡 **App đã nối 13/11/2026 (chưa thử trên máy thật):** `features/proof/` (`ProofPhotoField` chụp / chọn ≤ 3 ảnh, thu nhỏ 1600 px, JPG 80; `ProofPhotoRepository.upload` gọi `POST /proof-photos`), `ApiClient.upload` (multipart, gửi tối đa 60 giây). Đã gắn: giao thành công (🔄 07/12: ảnh không còn bắt buộc — bỏ khoá nút), giao thất bại, kiểm hàng hoàn, báo lỗi kiện (không bắt buộc). Ảnh tải lên lúc bấm xác nhận, **chưa** vào hàng đợi ngoại tuyến (bước 4 dưới chưa làm): mất mạng thì báo lỗi, người dùng bấm lại. Repository giao hàng / hoàn hàng / đóng gói vẫn là dữ liệu giả, nên `photo_urls` mới chỉ kiểm ở mock; riêng tải ảnh gọi BE thật.

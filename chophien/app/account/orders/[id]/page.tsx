@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { Footer } from '@/components/layout/footer'
 import { Header } from '@/components/layout/header'
+import { LostParcelNotice } from '@/components/order/lost-parcel-notice'
 import { OrderProgressBar } from '@/components/order/order-progress'
 import { OrderTimeline } from '@/components/order/order-timeline'
 import { ReturnRequestForm } from '@/components/order/return-request-form'
@@ -49,8 +50,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const [showReturnForm, setShowReturnForm] = useState(false)
   const [cancelling, setCancelling] = useState(false)
   const [cancelError, setCancelError] = useState('')
-  // Chỉ hủy được khi đơn chưa đóng gói — sau đó hàng đã rời kho, phải dùng luồng trả hàng.
-  const canCancel = order?.status === 'pending' && order.fulfillmentStatus === 'awaiting_packaging'
+  // 23/12/2026 — máy chủ quyết định: kho đã lấy hàng thì khóa, trừ khi shop đang hỏi khách về giao thiếu / hàng tạm hết.
+  const canCancel = order?.canCancel === true
 
   // 27/11/2026 — kho đề nghị giao thiếu: khách đồng ý (giao phần có sẵn) hoặc hủy đơn trước hạn.
   const [accepting, setAccepting] = useState(false)
@@ -93,7 +94,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
       .catch(() => setOrderReturns([]))
   }, [orderId, delivered])
   const openReturn = orderReturns.find((item) => OPEN_RETURN_STATUSES.includes(item.status))
-  const canReturn = delivered && !openReturn
+  const canReturn = delivered && !openReturn && !order?.fullyReturned
 
   const subtotal = order?.subtotal ?? order?.items.reduce((sum, item) => sum + item.line_total, 0) ?? 0
   const discount = order?.discountAmount ?? 0
@@ -109,6 +110,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
     ? new Date(order.shortShipConfirmation.deadlineAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false })
     : ''
   const refunded = order?.refundedAmount ?? 0
+  const partialReason = order?.partialDeliveryReason ?? null
 
   return <>
     <Header />
@@ -167,7 +169,18 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             }).join(' · ')}</p>
             <p>Shop sẽ giao ngay khi có đủ hàng. Nếu không muốn chờ, bạn có thể hủy đơn miễn phí bên dưới — đơn COD nên bạn chưa bị trừ tiền.</p>
           </div>}
-          {order.cancelSource !== 'seller' && shortUnits > 0 && !shortPending && <div className="order-seller-notice" role="status">
+          {/* Đi chung kiện: chỉ nói khi hàng còn trên đường, để khách không từ chối nhầm cả kiện. */}
+          {order.sharedDelivery && ['shipped', 'failed_delivery'].includes(order.fulfillmentStatus) && <div className="order-seller-notice order-shared-notice" role="status">
+            <strong>Đơn này giao chung kiện với đơn {order.sharedDelivery.orders.map((o) => `${o.number} (${o.shop})`).join(', ')}</strong>
+            {order.sharedDelivery.collectAmount !== null && <p>Shipper thu một lần cho cả kiện: <strong>{formatVnd(order.sharedDelivery.collectAmount)}</strong>, đã gồm đơn này.</p>}
+            <p>Muốn trả một đơn, bạn nhận hàng rồi gửi yêu cầu trả. Từ chối nhận thì cả kiện quay về.</p>
+          </div>}
+          <LostParcelNotice order={order} onAnswered={async () => setOrder(await getOrder(order.id))} />
+          {partialReason && <div className="order-seller-notice" role="status">
+            <strong>Bạn đã nhận được một phần đơn hàng</strong>
+            <p>{partialReason}{shortRefund ? ` Phần này không tính tiền, đã trừ ${formatVnd(shortRefund)}.` : ''}</p>
+          </div>}
+          {order.cancelSource !== 'seller' && shortUnits > 0 && !shortPending && !partialReason && <div className="order-seller-notice" role="status">
             <strong>Kho giao thiếu {shortUnits} sản phẩm</strong>
             <p>Những sản phẩm thiếu không được tính tiền{shortRefund ? ` — giảm trừ ${formatVnd(shortRefund)}` : ''}. Phí vận chuyển giữ nguyên.</p>
             {shortRefund > 0 && order.status !== 'cancelled' && <p>Số tiền cần trả khi nhận hàng: <strong>{formatVnd(Math.max(0, order.totalAmount - shortRefund))}</strong>.</p>}
@@ -203,7 +216,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
                     <h3>{item.product_name_snapshot}</h3>
                     <p>{item.variant_snapshot}</p>
                     <p>{formatVnd(item.unit_price)} × {item.quantity}</p>
-                    {(item.short_quantity ?? 0) > 0 && <p className="order-item-short">Giao thiếu {item.short_quantity} — không tính tiền</p>}
+                    {(item.short_quantity ?? 0) > 0 && <p className="order-item-short">{partialReason ? 'Không giao được' : 'Giao thiếu'} {item.short_quantity} — không tính tiền</p>}
                   </div>
                   <strong className="order-detail-item-price">{formatVnd(item.line_total)}</strong>
                 </div>)}
@@ -216,9 +229,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               <div className="order-cost-line"><span>Giảm giá</span><strong>{discount ? `− ${formatVnd(discount)}` : '—'}</strong></div>
               <div className="order-cost-line"><span>Phí vận chuyển</span><strong>{shippingFee ? formatVnd(shippingFee) : 'Miễn phí'}</strong></div>
               <div className="order-cost-total"><span>Tổng thanh toán</span><strong>{formatVnd(order.totalAmount)}</strong></div>
-              {shortRefund > 0 && <div className="order-cost-line"><span>Giảm trừ do giao thiếu</span><strong>− {formatVnd(shortRefund)}</strong></div>}
+              {shortRefund > 0 && <div className="order-cost-line"><span>{partialReason ? 'Trừ phần không nhận được' : 'Giảm trừ do giao thiếu'}</span><strong>− {formatVnd(shortRefund)}</strong></div>}
               {/* 26/11/2026 — giao thiếu: số khách thật sự trả khi nhận (COD), phí ship giữ nguyên */}
               {shortRefund > 0 && order.status !== 'cancelled' && <div className="order-cost-total"><span>{order.paymentStatus === 'paid' ? 'Đã thanh toán' : 'Cần trả khi nhận hàng'}</span><strong>{formatVnd(Math.max(0, order.totalAmount - shortRefund))}</strong></div>}
+              {/* 23/12/2026 — đang có yêu cầu trả hàng: số tiền dự kiến hoàn */}
+              {openReturn?.expectedRefundAmount ? <div className="order-cost-line"><span>Dự kiến hoàn (trả hàng)</span><strong>{formatVnd(openReturn.expectedRefundAmount)}</strong></div> : null}
               {refunded > 0 && <div className="order-cost-line"><span>Đã hoàn tiền</span><strong>{formatVnd(refunded)}</strong></div>}
             </aside>
           </div>
@@ -228,6 +243,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             <div><span>Trạng thái thanh toán</span><strong>{getPaymentStatusLabel(order.paymentStatus)}</strong></div>
             <div><span>Giao hàng</span><strong>{order.displayStatus?.label ?? getFulfillmentStatusLabel(order.fulfillmentStatus)}</strong>{order.activeReturn && <em className="order-status order-status-return">Đang yêu cầu trả hàng</em>}</div>
           </div>
+
+          {order.cancelLockedByPicking && <div className="order-cancel-box"><p className="return-hint">Kho đã lấy hàng cho đơn này nên bạn không tự hủy được nữa. Cần hủy gấp, vui lòng liên hệ cửa hàng.</p></div>}
 
           {canCancel && <div className="order-cancel-box">
             <button className="button order-cancel-button" disabled={cancelling} onClick={() => void handleCancel()} type="button">{cancelling ? 'Đang hủy...' : 'Hủy đơn hàng'}</button>

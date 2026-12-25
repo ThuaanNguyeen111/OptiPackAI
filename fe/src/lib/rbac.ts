@@ -64,6 +64,8 @@ const NATURAL_HOME: Record<Role, string> = {
   [UserRole.SHIPPING_COORDINATOR]: '/app/shipping',
 }
 
+export const PICKUP_SCHEDULE_PATH = '/app/shipping/schedule'
+
 function normalizePath(pathname: string): string {
   if (pathname.length > 1 && pathname.endsWith('/')) {
     return pathname.slice(0, -1)
@@ -93,6 +95,16 @@ export function homePath(role: Role, features?: readonly Feature[] | null): stri
   return first ? FEATURE_PATHS[first] : '/app/profile'
 }
 
+/** Nhân viên kho / đóng gói: trang Nhóm đơn chỉ hiện nhóm được giao cho chính họ và chỉ để xem. */
+export function isOwnGroupsRole(role: Role | undefined | null): boolean {
+  return role === UserRole.WAREHOUSE_STAFF || role === UserRole.PACKAGING_STAFF
+}
+
+function canSeeOwnGroups(role: Role, features: readonly Feature[] | null): boolean {
+  if (!isOwnGroupsRole(role)) return false
+  return (features ?? []).includes(role === UserRole.WAREHOUSE_STAFF ? 'picking' : 'packing')
+}
+
 export function canAccessPath(
   role: Role,
   pathname: string,
@@ -102,6 +114,10 @@ export function canAccessPath(
   if (role === UserRole.ADMIN) return true
   if (ALWAYS_ALLOWED.some((p) => path === p || path.startsWith(`${p}/`))) return true
   if (path === '/app/admin' || path.startsWith('/app/admin/')) return false
+  // Lịch bàn giao: điều phối vận chuyển thao tác, nhân viên kho (trang lấy hàng) chỉ xem.
+  if (path === PICKUP_SCHEDULE_PATH) return (features ?? []).some((f) => f === 'shipping' || f === 'picking')
+  // Nhân viên kho / đóng gói xem nhóm được giao cho mình ngay khi có trang làm việc của họ.
+  if (path === FEATURE_PATHS.order_groups && canSeeOwnGroups(role, features)) return true
   const feature = featureOfPath(path)
   return feature !== null && (features ?? []).includes(feature)
 }

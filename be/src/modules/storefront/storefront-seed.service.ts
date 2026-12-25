@@ -59,6 +59,8 @@ export class StorefrontSeedService implements OnModuleInit {
       ),
     ]);
 
+    // package_cm = [dài, rộng, cao] của gói hàng (cm), Open API /products/get trả ra package_* (TC-IT21).
+    // Áo/đầm theo khuôn gấp và độ dày ở docs/PACKAGING_STANDARD.md §5; giày theo hộp gốc của dữ liệu demo.
     const records = [
       {
         slug: 'minimal-cotton-shirt',
@@ -79,6 +81,7 @@ export class StorefrontSeedService implements OnModuleInit {
         ],
         size_guide_note: 'Đo vòng ngực, eo và hông tại vị trí lớn nhất. Sai số 1–2 cm do đặc tính vải.',
         is_featured: true,
+        package_cm: [30, 22, 0.3],
         variants: [
           { sku: 'MCS-BLK-M', variant_name: 'Black / M', color: 'Black', size: 'M', price: 690000, compare_at_price: 790000, stock: 12, is_default: true },
           { sku: 'MCS-WHT-L', variant_name: 'White / L', color: 'White', size: 'L', price: 690000, compare_at_price: 790000, stock: 8, is_default: false },
@@ -103,6 +106,7 @@ export class StorefrontSeedService implements OnModuleInit {
         ],
         size_guide_note: 'Phom váy midi hơi ôm. Nếu bạn nằm giữa hai size, nên chọn size lớn hơn.',
         is_featured: true,
+        package_cm: [30, 22, 0.3],
         variants: [
           { sku: 'LMD-NAT-S', variant_name: 'Natural / S', color: 'Natural', size: 'S', price: 890000, compare_at_price: null, stock: 5, is_default: true },
         ],
@@ -122,6 +126,7 @@ export class StorefrontSeedService implements OnModuleInit {
         size_chart: [],
         size_guide_note: 'Kích thước: 28 × 22 × 10 cm. Quai đeo điều chỉnh được.',
         is_featured: false,
+        package_cm: [28, 22, 10],
         variants: [
           { sku: 'ELB-TAN-ONE', variant_name: 'Tan / One size', color: 'Tan', size: null, price: 1290000, compare_at_price: null, stock: 3, is_default: true },
         ],
@@ -141,6 +146,7 @@ export class StorefrontSeedService implements OnModuleInit {
         size_chart: [],
         size_guide_note: 'Kích thước: 70 × 70 cm. Chất liệu lụa mềm, phù hợp nhiều cách thắt.',
         is_featured: false,
+        package_cm: [18, 18, 1],
         variants: [
           { sku: 'SSS-CRM-ONE', variant_name: 'Cream / One size', color: 'Cream', size: null, price: 390000, compare_at_price: 450000, stock: 10, is_default: true },
         ],
@@ -160,6 +166,7 @@ export class StorefrontSeedService implements OnModuleInit {
         size_chart: [],
         size_guide_note: 'Chiều dài 3.2 cm. Bảo quản trong túi vải, tránh tiếp xúc với nước hoa.',
         is_featured: false,
+        package_cm: [7, 7, 4],
         variants: [
           { sku: 'PDE-GLD-ONE', variant_name: 'Gold / One size', color: 'Gold', size: null, price: 450000, compare_at_price: null, stock: 7, is_default: true },
         ],
@@ -184,6 +191,7 @@ export class StorefrontSeedService implements OnModuleInit {
         ],
         size_guide_note: 'Chiều dài bàn chân tham khảo theo cm. Nếu ở giữa hai size, nên chọn size lớn hơn.',
         is_featured: false,
+        package_cm: [33, 21, 12],
         variants: [
           { sku: 'SLL-BRN-37', variant_name: 'Brown / 37', color: 'Brown', size: '37', price: 1190000, compare_at_price: 1390000, stock: 4, is_default: true },
           { sku: 'SLL-BRN-38', variant_name: 'Brown / 38', color: 'Brown', size: '38', price: 1190000, compare_at_price: 1390000, stock: 5, is_default: false },
@@ -228,6 +236,9 @@ export class StorefrontSeedService implements OnModuleInit {
               size: item.size ?? null,
               price: item.price,
               compare_at_price: item.compare_at_price ?? null,
+              length_cm: record.package_cm[0],
+              width_cm: record.package_cm[1],
+              height_cm: record.package_cm[2],
               is_default: item.is_default,
               is_active: true,
             },

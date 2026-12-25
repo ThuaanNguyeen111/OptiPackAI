@@ -44,6 +44,13 @@ const PackagingInspectionRecordSchema = SchemaFactory.createForClass(PackagingIn
  * (giả lập khách) hoặc tự động khi kiện giao thất bại về kho. Không gọi API
  * reverse-order của Lazada. Hoàn tiền là việc của sàn — hệ thống chỉ quản lý HÀNG.
  */
+@Schema({ _id: false })
+export class ReturnRefundItem {
+  @Prop({ required: true }) seller_sku!: string;
+  @Prop({ type: Number, required: true, min: 0 }) quantity!: number;
+}
+export const ReturnRefundItemSchema = SchemaFactory.createForClass(ReturnRefundItem);
+
 @Schema({ collection: 'return_requests', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class ReturnRequest {
   @Prop({ required: true, unique: true }) rma_code!: string;
@@ -65,6 +72,8 @@ export class ReturnRequest {
   @Prop({ type: SchemaTypes.ObjectId, default: null }) replacement_group_id!: Types.ObjectId | null;
   @Prop({ type: String, default: null }) replacement_error!: string | null;
   @Prop({ type: [InspectionLineSchema], default: [] }) inspection!: InspectionLine[];
+  /** Số lượng được hoàn tiền của từng món, chốt lúc kho kiểm. null = hoàn theo số trả (phiếu cũ, phiếu không kiểm hàng). */
+  @Prop({ type: [ReturnRefundItemSchema], default: null }) refund_items?: ReturnRefundItem[] | null;
   @Prop({ type: [PackagingInspectionRecordSchema], default: [] }) packaging_inspection!: PackagingInspectionRecord[]; // G4
   @Prop({ type: String, default: null }) customer_note!: string | null;
   @Prop({ type: String, default: null }) decision_note!: string | null;

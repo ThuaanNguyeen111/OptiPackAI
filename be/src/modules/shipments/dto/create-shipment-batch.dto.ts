@@ -4,8 +4,10 @@ import {
   ArrayMinSize,
   IsArray,
   IsDateString,
+  IsInt,
   IsMongoId,
   IsOptional,
+  Min,
   IsString,
   Matches,
   ValidateNested,
@@ -62,6 +64,17 @@ export class CreateShipmentBatchDto {
   @IsOptional()
   @IsDateString({}, { message: 'pickup_at phải là ngày giờ ISO 8601' })
   pickup_at?: string;
+
+  @ApiProperty({
+    required: false,
+    example: 202612231,
+    description: 'AOFP-771 — mã ca từ GET /shipments/pickup-shifts; bỏ trống = ca sớm nhất. Cả chuyến chung một ca.',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'pickup_shift_id phải là số nguyên' })
+  @Min(1, { message: 'pickup_shift_id không hợp lệ' })
+  pickup_shift_id?: number;
 
   @ApiProperty({
     required: false,

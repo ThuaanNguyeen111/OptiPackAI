@@ -64,7 +64,7 @@ export function applyServerPicked<L extends { key: string; qtyPicked: number }>(
 }
 
 /** Phần ô / kế hoạch lấy theo ô của một dòng (máy chủ tính lại sau mỗi lần quét). */
-export type ServerBinKeys = 'bin_location_id' | 'bin_code' | 'zone_code' | 'other_bins' | 'oldest_lot' | 'pick_plan' | 'pick_plan_shortfall'
+export type ServerBinKeys = 'bin_location_id' | 'bin_code' | 'zone_code' | 'other_bins' | 'oldest_lot' | 'pick_plan' | 'pick_plan_shortfall' | 'picked_bins'
 
 type BinLine = {
   key: string
@@ -75,6 +75,7 @@ type BinLine = {
   oldest_lot: unknown
   pick_plan: { bin_location_id: string; zone_type: 'pick' | 'reserve'; quantity_on_hand: number }[]
   pick_plan_shortfall: number
+  picked_bins: unknown[]
 }
 
 /**
@@ -97,6 +98,7 @@ export function applyServerBins<L extends BinLine>(
       s.bin_code === line.bin_code &&
       s.pick_plan_shortfall === line.pick_plan_shortfall &&
       JSON.stringify(s.pick_plan) === JSON.stringify(line.pick_plan) &&
+      JSON.stringify(s.picked_bins) === JSON.stringify(line.picked_bins) &&
       JSON.stringify(s.other_bins) === JSON.stringify(line.other_bins)
     if (same) return line
     changed = true
@@ -109,6 +111,7 @@ export function applyServerBins<L extends BinLine>(
       oldest_lot: s.oldest_lot,
       pick_plan: s.pick_plan,
       pick_plan_shortfall: s.pick_plan_shortfall,
+      picked_bins: s.picked_bins,
     }
     if (s.bin_location_id && s.bin_location_id !== line.bin_location_id) moved.push({ line: updated, fromBin: line.bin_code })
     return updated

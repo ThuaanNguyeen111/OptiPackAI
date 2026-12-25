@@ -67,6 +67,7 @@ const SHIPMENT_TONES: Record<string, StatusTone> = {
   returning_to_warehouse: 'return',
   returned_to_warehouse: 'return',
   cancelled: 'default',
+  lost: 'danger',
 }
 
 const RETURN_TONES: Record<string, StatusTone> = {

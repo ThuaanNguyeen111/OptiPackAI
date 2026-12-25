@@ -187,6 +187,7 @@ describe('Hàng hoàn về kho', () => {
 
 it('thông báo vận chuyển/trả hàng mở màn của app; trang khác vẫn mở web', () => {
   expect(nativeRouteFor('/app/shipping')).toBe('/shipping');
+  expect(nativeRouteFor('/app/shipping/schedule')).toBe('/pickup-schedule');
   expect(nativeRouteFor('/app/shipping?groupId=abc')).toBe('/shipment-new/abc');
   expect(nativeRouteFor('/app/admin/returns')).toBe('/returns');
   expect(nativeRouteFor('/app/warehouse?tab=returns')).toBe('/warehouse-returns');

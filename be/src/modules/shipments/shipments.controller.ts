@@ -1,6 +1,8 @@
+import type { RecipientProducts } from '../orders/utils/products-by-recipient.util';
 import { ListShipmentsQueryDto } from './dto/list-query.dto';
-import { Body, Controller, Get, HttpStatus, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpStatus, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { PickupScheduleService, type PickupSchedule } from './pickup-schedule.service';
 import { ShipmentsService, ShipmentActor, type CarrierChoice, type ShipmentBatchResult, type ShipmentRecipient } from './shipments.service';
 import { CreateShipmentBatchDto } from './dto/create-shipment-batch.dto';
 import { AppException } from '../../common/exceptions/app-exception';
@@ -10,7 +12,14 @@ import { ShipmentEventDocument } from './schemas/shipment-event.schema';
 import { ShipmentStatus } from './enums/shipment-status.enum';
 import { DELIVERY_FAILURE_REASON_LABELS, DeliveryFailureReason } from './enums/delivery-failure-reason.enum';
 import {
+  AnswerLostDto,
+  ConfirmLostDto,
+  BookCarrierDto,
+  ChangePickupShiftDto,
+  HandoverDto,
+  PickupScheduleQueryDto,
   CancelCarrierDto,
+  PickupShiftQueryDto,
   FailShipmentDto,
   RetryShipmentDto,
   SchedulePickupDto,
@@ -23,6 +32,8 @@ import {
 import type { ToLocationDto } from '../shipping/dto/shipping.dto';
 import type { ToLocationInput } from '../shipping/live-carrier.service';
 import { GHN_STATUS_LABELS, carrierParcelOrderIds } from './carrier-status.util';
+import { canConfirmLost } from './lost-parcel.util';
+import { CUSTOMER_ACTOR, LostParcelsService } from './lost-parcels.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -67,6 +78,8 @@ export interface ShipmentResponse {
   etaFrom: Date | null;
   etaTo: Date | null;
   pickupAt: Date | null;
+  /** AOFP-771 — ca hãng tới lấy; null = không hẹn theo ca. */
+  pickupShift: { id: number; title: string; from: Date; to: Date } | null;
   // C4/C5 (14/10/2026) — giao qua hãng API (GHN). carrierManaged=false với vận đơn cũ.
   carrierManaged: boolean;
   carrierAdapter: string | null;
@@ -94,6 +107,25 @@ export interface ShipmentResponse {
     carrierStatusLabel: string | null;
     bookingError: string | null;
     codAmountVnd: number;
+    /** AOFP-771 — giờ kho bàn giao kiện cho người của hãng. */
+    handedOverAt: Date | null;
+    /** Hãng đã báo mất / hỏng và Điều phối chưa xác nhận. */
+    canConfirmLost: boolean;
+    lostConfirmedAt: Date | null;
+    lostNote: string | null;
+    /** Phần của từng đơn trong kiện mất và câu trả lời của khách. */
+    losses: {
+      id: string;
+      orderId: string;
+      items: { sku: string; quantity: number }[];
+      amountVnd: number;
+      inStock: boolean;
+      state: 'waiting' | 'resending' | 'declined';
+      decidedAt: Date | null;
+      byCustomer: boolean;
+      resendOrderCode: string | null;
+      resendGroupId: string | null;
+    }[];
   }[];
   /** AOFP-319 — tổng tiền hãng thu hộ của các kiện (vận đơn hãng). */
   codAmountVnd: number;
@@ -106,6 +138,10 @@ export interface ShipmentResponse {
   recipientAddress: string | null;
   /** Các sàn có đơn còn hiệu lực trong nhóm (nhóm gộp đa sàn có từ 2 sàn). */
   platforms: string[];
+  /** 23/12/2026 — sản phẩm của các đơn còn hiệu lực trong nhóm (tên, phân loại, số lượng). */
+  products: { name: string; variation: string | null; quantity: number }[];
+  /** 24/12/2026 — sản phẩm chia theo tên người nhận, kèm sàn từng người đặt. */
+  recipientProducts: RecipientProducts[];
   /** AOFP-336 — tổng tiền thu hộ (đơn COD) của nhóm; người giao (hãng) thu số này. */
   recipientCodVnd: number;
 }
@@ -144,6 +180,9 @@ export function toShipmentResponse(doc: ShipmentDocument, recipient?: ShipmentRe
     etaFrom: doc.eta_from ?? null,
     etaTo: doc.eta_to ?? null,
     pickupAt: doc.pickup_at ?? null,
+    pickupShift: doc.pickup_shift
+      ? { id: doc.pickup_shift.shift_id, title: doc.pickup_shift.title, from: doc.pickup_shift.from, to: doc.pickup_shift.to }
+      : null,
     carrierManaged: doc.carrier_kind === 'live',
     carrierAdapter: doc.carrier_adapter ?? null,
     carrierStatus: doc.carrier_status ?? null,
@@ -176,6 +215,22 @@ export function toShipmentResponse(doc: ShipmentDocument, recipient?: ShipmentRe
       carrierStatusLabel: p.carrier_status ? (GHN_STATUS_LABELS[p.carrier_status] ?? p.carrier_status) : null,
       bookingError: p.booking_error ?? null,
       codAmountVnd: p.cod_amount ?? 0,
+      handedOverAt: p.handed_over_at ?? null,
+      canConfirmLost: canConfirmLost(p),
+      lostConfirmedAt: p.lost_confirmed_at ?? null,
+      lostNote: p.lost_note ?? null,
+      losses: (p.losses ?? []).map((l) => ({
+        id: l.loss_id,
+        orderId: l.order_id.toString(),
+        items: l.items.map((i) => ({ sku: i.sku, quantity: i.quantity })),
+        amountVnd: l.amount,
+        inStock: l.in_stock,
+        state: l.state,
+        decidedAt: l.decided_at,
+        byCustomer: l.decided_by === CUSTOMER_ACTOR.userId,
+        resendOrderCode: l.resend_order_code,
+        resendGroupId: l.resend_group_id?.toString() ?? null,
+      })),
     })),
     codAmountVnd: (doc.carrier_parcels ?? []).reduce((sum, p) => sum + (p.cod_amount ?? 0), 0),
     pickedUpAt: doc.picked_up_at ?? null,
@@ -185,6 +240,8 @@ export function toShipmentResponse(doc: ShipmentDocument, recipient?: ShipmentRe
     recipientPhone: recipient?.phone ?? null,
     recipientAddress: recipient?.address ?? null,
     platforms: recipient?.platforms ?? [],
+    products: recipient?.products ?? [],
+    recipientProducts: recipient?.recipientProducts ?? [],
     recipientCodVnd: recipient?.codAmountVnd ?? 0,
   };
 }
@@ -209,7 +266,7 @@ function toLocationOf(dto: ToLocationDto | undefined): ToLocationInput | null {
 }
 
 /** carrier_code + service_code phải đi cùng nhau (hoặc cùng bỏ trống: Tiki tới lấy / hỏa tốc tự chọn Ahamove). */
-function carrierChoiceOf(dto: { carrier_code?: string; service_code?: string; pickup_at?: string; to_location?: ToLocationDto }): CarrierChoice | undefined {
+function carrierChoiceOf(dto: { carrier_code?: string; service_code?: string; pickup_at?: string; pickup_shift_id?: number; to_location?: ToLocationDto }): CarrierChoice | undefined {
   if (!dto.carrier_code && !dto.service_code) return undefined;
   if (!dto.carrier_code || !dto.service_code) {
     throw new AppException(
@@ -222,6 +279,7 @@ function carrierChoiceOf(dto: { carrier_code?: string; service_code?: string; pi
     carrierCode: dto.carrier_code,
     serviceCode: dto.service_code,
     pickupAt: dto.pickup_at ? new Date(dto.pickup_at) : undefined,
+    pickupShiftId: dto.pickup_shift_id,
     toLocation: toLocationOf(dto.to_location),
   };
 }
@@ -264,7 +322,9 @@ function actorOf(user: AuthenticatedUser): ShipmentActor {
 export class ShipmentsController {
   constructor(
     private readonly shipmentsService: ShipmentsService,
+    private readonly pickupScheduleService: PickupScheduleService,
     private readonly groups: OrderGroupsService,
+    private readonly lostParcels: LostParcelsService,
   ) {}
 
   private async response(doc: ShipmentDocument, recipient?: ShipmentRecipient | null): Promise<ShipmentResponse> {
@@ -347,11 +407,34 @@ export class ShipmentsController {
         carrierCode: dto.carrier_code,
         serviceCode: dto.service_code,
         pickupAt: dto.pickup_at ? new Date(dto.pickup_at) : undefined,
+        pickupShiftId: dto.pickup_shift_id,
         toLocation: toLocationOf(dto.to_location),
       },
       dto.note,
       actorOf(user),
     );
+  }
+
+  // Khai báo TRƯỚC `:id`, nếu không "pickup-shifts" bị hiểu là mã vận đơn.
+  @Get('pickup-shifts')
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @ApiOperation({ summary: 'AOFP-771 — ca hãng tới lấy hàng còn nhận được; hãng không có ca trả mảng rỗng.' })
+  async pickupShifts(@Query() q: PickupShiftQueryDto): Promise<{ id: number; title: string; from: Date; to: Date }[]> {
+    return this.shipmentsService.listPickShifts(q.carrier_code);
+  }
+
+  @Get('pickup-schedule')
+  @Roles(UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR, UserRole.WAREHOUSE_STAFF)
+  @ApiOperation({ summary: 'AOFP-771 — lịch bàn giao theo ngày (giờ VN): vận đơn theo ca, kiện quá ca, nhóm đã đóng gói chưa có vận đơn.' })
+  async pickupSchedule(@Query() query: PickupScheduleQueryDto): Promise<PickupSchedule> {
+    return this.pickupScheduleService.schedule(query.date);
+  }
+
+  @Post('handover')
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @ApiOperation({ summary: 'AOFP-771 — ghi nhận bàn giao kiện cho tài xế (kèm kiện thiếu + lý do). Không đổi trạng thái vận đơn.' })
+  async handover(@Body() dto: HandoverDto, @CurrentUser() user: AuthenticatedUser): Promise<{ handedOver: number; missing: number }> {
+    return this.pickupScheduleService.handover({ items: dto.items, missing: dto.missing ?? [] }, actorOf(user));
   }
 
   @Get('carrier/statuses')
@@ -429,15 +512,39 @@ export class ShipmentsController {
   @Post(':id/carrier/book')
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Tạo (lại) vận đơn ở hãng cho các kiện CHƯA có mã hãng (gọi lại an toàn, hãng không tạo trùng).' })
-  async carrierBook(@Param('id') id: string): Promise<ShipmentResponse> {
-    return toShipmentResponse(await this.shipmentsService.bookCarrierParcels(id));
+  // Web cũ gọi không kèm body → giá trị mặc định.
+  async carrierBook(@Param('id') id: string, @Body() dto: BookCarrierDto = new BookCarrierDto()): Promise<ShipmentResponse> {
+    return toShipmentResponse(await this.shipmentsService.bookCarrierParcels(id, dto.pickup_shift_id));
+  }
+
+  @Post(':id/carrier/pickup-shift')
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @ApiOperation({ summary: 'AOFP-771 — đổi ca hãng tới lấy cho mọi kiện đã đặt (giữ mã vận đơn). Chỉ khi vận đơn còn chờ hãng lấy.' })
+  async changePickupShift(@Param('id') id: string, @Body() dto: ChangePickupShiftDto, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse> {
+    return toShipmentResponse(await this.shipmentsService.changePickupShift(id, dto.pickup_shift_id, actorOf(user)));
+  }
+
+  @Post(':id/parcels/:parcelNo/confirm-lost')
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Xác nhận hãng đã làm mất / hỏng một kiện (chỉ khi hãng đã báo). Báo Chủ cửa hàng và hỏi khách có muốn gửi lại không.' })
+  async confirmLost(
+    @Param('id') id: string, @Param('parcelNo', ParseIntPipe) parcelNo: number, @Body() dto: ConfirmLostDto, @CurrentUser() user: AuthenticatedUser,
+  ): Promise<ShipmentResponse> {
+    return toShipmentResponse(await this.lostParcels.confirm(id, parcelNo, dto.note.trim(), actorOf(user)));
+  }
+
+  @Post('lost/:lossId/answer')
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Ghi câu trả lời của khách về phần hàng bị mất (khi khách trả lời qua điện thoại thay vì trên website).' })
+  async answerLost(@Param('lossId') lossId: string, @Body() dto: AnswerLostDto, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse> {
+    return toShipmentResponse(await this.lostParcels.decide(lossId, dto.decision, actorOf(user)));
   }
 
   @Patch(':id/to-location')
   @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Sửa địa chỉ gửi hãng (số nhà / phường / tỉnh / SĐT) khi hãng báo sai địa chỉ, rồi tự tạo lại ở hãng. Chỉ khi còn kiện chưa có mã hãng.' })
   async toLocation(@Param('id') id: string, @Body() dto: UpdateToLocationDto): Promise<ShipmentResponse> {
-    return toShipmentResponse(await this.shipmentsService.updateToLocation(id, toLocationOf(dto) ?? {}));
+    return toShipmentResponse(await this.shipmentsService.updateToLocation(id, toLocationOf(dto) ?? {}, dto.pickup_shift_id));
   }
 
   @Get(':id/carrier/label')

@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { isPlainText } from '@/components/ui/plain-text';
 import { UserRole } from '@/features/auth/auth-models';
 import { nativeRouteFor } from '@/features/notifications/notification-nav';
-import { canReassignPicker, canSplitOrder, groupPlatforms, mergeStage, nextStepRoute, readTimeline, splitNoteError } from '@/features/order-groups/order-groups-model';
+import { canReassignPicker, canSplitOrder, groupPlatforms, mergeStage, nextStepRoute, ownWorkRoute, readTimeline, splitNoteError } from '@/features/order-groups/order-groups-model';
 import { canCancelOrder, orderPlatformsLabel, readOrder, readOrderList } from '@/features/orders/orders-model';
 import { changeRate, chartMax, percent, rangeFor, readPackingReport } from '@/features/overview/overview-model';
 import {
@@ -211,4 +211,16 @@ it('chữ ghép với biến ("Kiện {n}") vẫn được bọc Text, phần t�
   expect(isPlainText(['Xác nhận niêm phong kiện ', 1])).toBe(true);
   expect(isPlainText(['Kiện ', createElement('b')])).toBe(false);
   expect(isPlainText(null)).toBe(false);
+});
+
+describe('trang Nhóm đơn của nhân viên kho / đóng gói', () => {
+  const at = (fulfillmentStatus: string) => ({ id: 'g1', fulfillmentStatus });
+
+  it('chỉ có nút mở trang làm việc của chính họ', () => {
+    expect(ownWorkRoute(at('picking'), UserRole.WAREHOUSE_STAFF)?.label).toBe('Mở trang lấy hàng');
+    expect(ownWorkRoute(at('approved_for_packing'), UserRole.WAREHOUSE_STAFF)).toBeNull();
+    expect(ownWorkRoute(at('approved_for_packing'), UserRole.PACKAGING_STAFF)?.label).toBe('Mở trạm đóng gói');
+    expect(ownWorkRoute(at('delivered'), UserRole.PACKAGING_STAFF)).toBeNull();
+    expect(ownWorkRoute(at('picking'), UserRole.ADMIN)).toBeNull();
+  });
 });

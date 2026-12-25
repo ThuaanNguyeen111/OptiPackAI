@@ -23,7 +23,11 @@ export type AurelleWritebackStatus =
   | 'short_shipped'
   | 'canceled_by_seller'
   // 27/11/2026 — kho lấy lại mà tồn không đủ: đơn chờ shop bổ sung hàng (khách có thể hủy)
-  | 'backordered';
+  | 'backordered'
+  // Hãng làm mất kiện: hỏi khách; đã có câu trả lời; mất hết và khách không nhận nữa
+  | 'parcel_lost'
+  | 'parcel_lost_resolved'
+  | 'lost_canceled';
 
 /** Nhóm đơn đổi trạng thái → trạng thái gửi sàn (chỉ mức nhóm cần gửi: đóng gói xong). */
 export function writebackStatusForGroup(status: GroupFulfillmentStatus): AurelleWritebackStatus | null {
@@ -77,6 +81,13 @@ export function writebackStatusForReturn(status: ReturnStatus): string | null {
   }
 }
 
+export interface LostParcelPush {
+  id: string;
+  items?: { sku: string; quantity: number }[];
+  in_stock?: boolean;
+  decision?: 'resend' | 'decline';
+}
+
 export interface EnqueueStatusPushInput {
   orderGroupId: Types.ObjectId | string;
   shipmentId?: Types.ObjectId | string | null;
@@ -88,6 +99,10 @@ export interface EnqueueStatusPushInput {
   confirmDeadlineAt?: Date | null;
   /** 27/11/2026 — chỉ `backordered`. */
   missingItems?: { sku: string; missing_quantity: number }[];
+  /** `delivered` mà khách chỉ nhận một phần: số tiền khách đã trả (kèm `shippedItems` = số nhận được). */
+  collectedAmount?: number;
+  /** `parcel_lost` / `parcel_lost_resolved`: phần mất của đơn. */
+  lostParcel?: LostParcelPush;
   /** Có giá trị = sự kiện của phiếu trả hàng (kind = return_status), nếu không là trạng thái đơn. */
   returnRequestId?: Types.ObjectId | string | null;
   /** Trạng thái đơn (AurelleWritebackStatus) hoặc trạng thái phiếu trả hàng (approved|rejected|received|closed|canceled). */
@@ -132,6 +147,8 @@ export async function enqueueStatusPush(
         ...(input.shippedItems && { shipped_items: input.shippedItems }),
         ...(input.confirmDeadlineAt && { confirm_deadline_at: input.confirmDeadlineAt }),
         ...(input.missingItems && { missing_items: input.missingItems }),
+        ...(input.collectedAmount !== undefined && { collected_amount: input.collectedAmount }),
+        ...(input.lostParcel && { lost_parcel: input.lostParcel }),
         note: input.note ?? null,
         shipment_id: input.shipmentId ?? null,
         status: input.status,

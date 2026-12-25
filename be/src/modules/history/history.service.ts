@@ -582,6 +582,10 @@ export class HistoryService {
         return_received: 'Kho đã nhận lại kiện hoàn',
         carrier_cancelled: 'Đã hủy vận đơn ở hãng',
         carrier_incident: `Hãng báo sự cố${e.note ? `: ${e.note}` : ''}`,
+        pickup_shift_changed: e.note ?? 'Đổi ca lấy hàng',
+        handed_over: e.note ?? 'Bàn giao kiện cho hãng',
+        parcel_lost: e.note ?? 'Xác nhận hãng làm mất kiện',
+        lost_answered: e.note ?? 'Khách đã trả lời về kiện mất',
       };
       return {
         id: `se:${String(e._id)}`,
@@ -771,7 +775,7 @@ export class HistoryService {
   private async fromOrders(groupIds: Types.ObjectId[]): Promise<RawItem[]> {
     const orders = await this.orderModel
       .find({ consolidated_group_id: { $in: groupIds } })
-      .select('platform platform_order_id items created_at consolidated_group_id origin')
+      .select('platform platform_order_id items created_at consolidated_group_id origin resend_root_order_id')
       .lean();
     return orders.map((o) => {
       const items = arr(o.items);
@@ -782,7 +786,7 @@ export class HistoryService {
         if (found) found.quantity += i.quantity;
         else lines.push({ sku: i.sku, quantity: i.quantity });
       }
-      const headline = o.origin === 'replacement' ? 'Tạo đơn thay thế (đổi hàng)' : `Đơn ${o.platform_order_id} từ ${PLATFORM_LABELS[o.platform]} về hệ thống`;
+      const headline = o.resend_root_order_id ? `Tạo đơn gửi lại ${o.platform_order_id} (hãng làm mất kiện)` : o.origin === 'replacement' ? 'Tạo đơn thay thế (đổi hàng)' : `Đơn ${o.platform_order_id} từ ${PLATFORM_LABELS[o.platform]} về hệ thống`;
       return {
       id: `od:${String(o._id)}`,
       occurredAt: (o as { created_at?: Date }).created_at ?? new Date(0),

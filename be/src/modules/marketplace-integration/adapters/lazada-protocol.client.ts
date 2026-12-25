@@ -104,6 +104,8 @@ export interface LazadaOrderRaw {
   promised_delivery_time?: string;
   /** 27/11/2026 — CHỈ AURELLE: khách trả lời đề nghị giao thiếu (`pending` | `accepted`). */
   short_ship_decision?: string;
+  /** CHỈ website tự xây: khách trả lời về kiện hãng làm mất. */
+  lost_parcel_decisions?: { id: string; decision: string }[];
 }
 
 interface LazadaGetOrdersResponse {

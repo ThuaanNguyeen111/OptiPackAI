@@ -1,4 +1,4 @@
-import { apiRequest } from '../lib/api'
+import { apiRequest, CARRIER_REQUEST_TIMEOUT_MS } from '../lib/api'
 import type {
   DeliveryFailureReason,
   FailureReasonOption,
@@ -7,7 +7,7 @@ import type {
   ShipmentListResult,
   ShipmentStatus,
 } from '../types/shipments'
-import { mapEvent, mapShipment } from '@optipack/ops-core/shipments'
+import { mapEvent, mapPickupShift, mapShipment, type PickupShift } from '@optipack/ops-core/shipments'
 import { asRecord, pickNumber, pickString, toIso } from '@optipack/ops-core/parse'
 
 function toQuery(params: Record<string, string | undefined>): string {
@@ -93,6 +93,17 @@ export type ShipmentToLocation = {
   phone?: string
 }
 
+/** AOFP-771 — ca hãng tới lấy còn nhận được; hãng không có ca trả mảng rỗng. */
+export async function listPickupShifts(carrierCode: string): Promise<PickupShift[]> {
+  const res = await apiRequest<unknown>(
+    `/shipments/pickup-shifts${toQuery({ carrier_code: carrierCode })}`,
+    { auth: true },
+  )
+  return Array.isArray(res)
+    ? res.map(mapPickupShift).filter((shift): shift is PickupShift => shift !== null)
+    : []
+}
+
 export async function startShipment(
   orderGroupId: string,
   note?: string,
@@ -100,6 +111,7 @@ export async function startShipment(
     carrierCode?: string
     serviceCode?: string
     toLocation?: ShipmentToLocation
+    pickupShiftId?: number
   },
 ): Promise<Shipment> {
   const toLocation = compactLocation(choice?.toLocation)
@@ -113,6 +125,7 @@ export async function startShipment(
         ...(choice?.carrierCode ? { carrier_code: choice.carrierCode } : {}),
         ...(choice?.serviceCode ? { service_code: choice.serviceCode } : {}),
         ...(toLocation ? { to_location: toLocation } : {}),
+        ...(choice?.pickupShiftId ? { pickup_shift_id: choice.pickupShiftId } : {}),
       },
     }),
   )
@@ -140,12 +153,24 @@ export async function listCarrierStatuses(): Promise<{ status: string; label: st
   })
 }
 
-export async function bookCarrierShipment(id: string): Promise<Shipment> {
+export async function bookCarrierShipment(id: string, pickupShiftId?: number): Promise<Shipment> {
   return requireShipment(
     await apiRequest<unknown>(`/shipments/${encodeURIComponent(id)}/carrier/book`, {
       method: 'POST',
       auth: true,
-      body: {},
+      body: pickupShiftId ? { pickup_shift_id: pickupShiftId } : {},
+    }),
+  )
+}
+
+export async function changePickupShift(id: string, pickupShiftId: number): Promise<Shipment> {
+  return requireShipment(
+    await apiRequest<unknown>(`/shipments/${encodeURIComponent(id)}/carrier/pickup-shift`, {
+      method: 'POST',
+      auth: true,
+      body: { pickup_shift_id: pickupShiftId },
+      // Đổi ca gọi hãng lần lượt từng kiện.
+      timeoutMs: CARRIER_REQUEST_TIMEOUT_MS,
     }),
   )
 }
@@ -153,12 +178,13 @@ export async function bookCarrierShipment(id: string): Promise<Shipment> {
 export async function updateShipmentLocation(
   id: string,
   location: ShipmentToLocation,
+  pickupShiftId?: number,
 ): Promise<Shipment> {
   return requireShipment(
     await apiRequest<unknown>(`/shipments/${encodeURIComponent(id)}/to-location`, {
       method: 'PATCH',
       auth: true,
-      body: location,
+      body: pickupShiftId ? { ...location, pickup_shift_id: pickupShiftId } : location,
     }),
   )
 }
@@ -199,6 +225,28 @@ export async function syncCarrierShipment(id: string): Promise<Shipment> {
       method: 'POST',
       auth: true,
       body: {},
+    }),
+  )
+}
+
+/** Điều phối xác nhận hãng đã làm mất / hỏng một kiện. */
+export async function confirmParcelLost(id: string, parcelNo: number, note: string): Promise<Shipment> {
+  return requireShipment(
+    await apiRequest<unknown>(`/shipments/${encodeURIComponent(id)}/parcels/${String(parcelNo)}/confirm-lost`, {
+      method: 'POST',
+      auth: true,
+      body: { note },
+    }),
+  )
+}
+
+/** Ghi câu trả lời của khách về phần hàng bị mất (khi khách không chọn trên website). */
+export async function answerParcelLoss(lossId: string, decision: 'resend' | 'decline'): Promise<Shipment> {
+  return requireShipment(
+    await apiRequest<unknown>(`/shipments/lost/${encodeURIComponent(lossId)}/answer`, {
+      method: 'POST',
+      auth: true,
+      body: { decision },
     }),
   )
 }
@@ -281,6 +329,7 @@ export async function createShipmentBatch(input: {
   service_code: string
   note?: string
   pickup_at?: string
+  pickup_shift_id?: number
   to_location?: ShipmentToLocation
 }): Promise<{ tripCode: string }> {
   const location = input.to_location ? compactLocation(input.to_location) : undefined
@@ -293,6 +342,7 @@ export async function createShipmentBatch(input: {
       service_code: input.service_code,
       ...(input.note?.trim() ? { note: input.note.trim() } : {}),
       ...(input.pickup_at ? { pickup_at: input.pickup_at } : {}),
+      ...(input.pickup_shift_id ? { pickup_shift_id: input.pickup_shift_id } : {}),
       ...(location ? { to_location: location } : {}),
     },
   })

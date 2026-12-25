@@ -122,7 +122,7 @@ import { AppException } from '../../common/exceptions/app-exception';
 import { findDistrict, findProvince, warehouseCodeFor, warehouseCodeSeq, type VnDistrict, type VnProvince } from './vn-admin-units';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { StockReservationService } from '../order-groups/stock-reservation.service';
-import { PickableItem } from '../../common/interfaces/packaging.interface';
+import { PickableItem, PickedBinStock } from '../../common/interfaces/packaging.interface';
 import { BACKDATE_REASONS, DOCUMENT_NO_MISMATCH_REASONS, MISMATCH_REASONS, PARTIAL_REASONS, REJECT_LOT_REASONS, reasonText } from '../../common/reasons/reason-codes';
 
 /** 10/12/2026 — đủ thông tin để xác định 1 mã tồn (SKU nội bộ, hoặc SKU sàn + shop khi chưa nối). */
@@ -258,7 +258,8 @@ export interface PickingListItem extends PickableItem {
   pick_sequence: number | null; // K2 — null = kệ chuẩn cũ (v1) hoặc chưa gán vị trí
   master_sku: string | null; // K4b — SKU nội bộ nếu SKU sàn đã nối (tồn tính chung)
   bin_location_id: string | null; // K3 — ô CHÍNH nên lấy (gửi kèm khi quét pick-item)
-  other_bins: { bin_location_id: string; bin_code: string; quantity_on_hand: number; oldest_lot: PickingLot | null }[]; // K3 — 1 SKU nhiều ô
+  // K3 — 1 SKU nhiều ô. 23/12/2026: zone_type để web biết ô nào là khu lưu trữ.
+  other_bins: { bin_location_id: string; bin_code: string; zone_type: 'pick' | 'reserve'; quantity_on_hand: number; oldest_lot: PickingLot | null }[];
   /** 15/10/2026 — lô cũ nhất còn hàng ở ô chính (FIFO theo ngày nhập); null = chưa có lô/chưa gán. */
   oldest_lot: PickingLot | null;
   /**
@@ -268,6 +269,8 @@ export interface PickingListItem extends PickableItem {
   pick_plan: PickPlanStep[];
   /** 21/12/2026 — phần còn phải lấy mà các ô trong kho không đủ (0 = đủ). */
   pick_plan_shortfall: number;
+  /** 23/12/2026 — ô đã lấy trong lượt này: tồn ô trước và sau khi lấy. */
+  picked_bins: (PickedBinStock & { bin_code: string })[];
 }
 
 export interface PickPlanStep {
@@ -1126,6 +1129,15 @@ export class WarehouseService {
       return assignmentsBySku.get(`S:${normalizeSellerSku(sku)}`) ?? [];
     };
 
+    // Ô đã lấy có thể không còn dòng tồn (lấy hết) → tra mã ô riêng.
+    const pickedBinIds = [...new Set(items.flatMap((i) => (i.picked_bins ?? []).map((b) => b.bin_location_id)))];
+    const missingBinIds = pickedBinIds.filter((id) => !binMap.has(id));
+    const pickedBinCodes = new Map(
+      missingBinIds.length === 0
+        ? []
+        : (await this.binModel.find({ _id: { $in: missingBinIds.map((id) => new Types.ObjectId(id)) } }).lean()).map((b) => [b._id.toString(), b.bin_code] as const),
+    );
+
     const enriched: PickingListItem[] = items.map((item) => {
       const candidates = candidatesForSku(item.sku);
       const assignment = candidates[0];
@@ -1153,6 +1165,10 @@ export class WarehouseService {
         ...item,
         pick_plan: pickPlan,
         pick_plan_shortfall: need,
+        picked_bins: (item.picked_bins ?? []).map((b) => ({
+          ...b,
+          bin_code: binMap.get(b.bin_location_id)?.bin_code ?? pickedBinCodes.get(b.bin_location_id) ?? '?',
+        })),
         zone_code: zone?.zone_code ?? 'ZZZ', // xếp cuối nếu chưa gán — 'ZZZ' sort sau mọi zone_code thật (thường 1-2 ký tự)
         bin_code: bin?.bin_code ?? 'CHƯA GÁN VỊ TRÍ',
         pick_sequence: bin?.pick_sequence ?? null,
@@ -1165,6 +1181,7 @@ export class WarehouseService {
           .map((c) => ({
             bin_location_id: c.bin_location_id.toString(),
             bin_code: binMap.get(c.bin_location_id.toString())?.bin_code ?? '?',
+            zone_type: inReserve(c) === 1 ? ('reserve' as const) : ('pick' as const),
             quantity_on_hand: c.quantity_on_hand,
             oldest_lot: lotOf(c),
           })),

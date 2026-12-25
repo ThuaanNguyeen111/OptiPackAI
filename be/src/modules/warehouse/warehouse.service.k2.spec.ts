@@ -130,7 +130,7 @@ describe('WarehouseService — bố cục kho mới K2', () => {
     orderGroupsService.getPickableItemsForGroup.mockResolvedValue({
       items: [
         { sku: 'QUAN', quantity: 25, picked_quantity: 0 },
-        { sku: 'AO', quantity: 50, picked_quantity: 10 },
+        { sku: 'AO', quantity: 50, picked_quantity: 10, picked_bins: [{ bin_location_id: pickBin._id.toString(), quantity: 10, stock_before: 40, stock_after: 30 }] },
       ],
     });
     assignmentModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([
@@ -157,5 +157,9 @@ describe('WarehouseService — bố cục kho mới K2', () => {
     // AO: cần 50, đã lấy 10 → còn 40; ô chỉ có 30 → thiếu 10.
     expect(ao?.pick_plan).toEqual([expect.objectContaining({ bin_code: 'KA-D1-P02-T01-1', quantity: 30 })]);
     expect(ao?.pick_plan_shortfall).toBe(10);
+    // 23/12/2026 — tồn ô trước / sau khi lấy kèm mã ô; ô khác có loại khu.
+    expect(ao?.picked_bins).toEqual([{ bin_location_id: pickBin._id.toString(), bin_code: 'KA-D1-P02-T01-1', quantity: 10, stock_before: 40, stock_after: 30 }]);
+    expect(quan?.picked_bins).toEqual([]);
+    expect(quan?.other_bins).toEqual([expect.objectContaining({ bin_code: 'KR-D1-P01-T01-1', zone_type: 'reserve' })]);
   });
 });

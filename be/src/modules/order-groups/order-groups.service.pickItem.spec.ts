@@ -111,7 +111,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
   }
 
   function mockPickedEvents(
-    events: { seller_sku: string; scanned_quantity: number }[],
+    events: { seller_sku: string; scanned_quantity: number; [key: string]: unknown }[],
   ): void {
     const lean = jest.fn().mockResolvedValue(events);
     pickEventModel.find.mockReturnValue({
@@ -451,6 +451,27 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
     await pickingFor(service).confirmPicked(groupId, 3, 'user-1');
 
     expect(transition).toHaveBeenCalledWith(groupId, GroupFulfillmentStatus.PICKED, 3, undefined, 'user-1');
+  });
+
+  it('23/12/2026 — picking-list trả tồn ô trước / sau khi lấy: gộp nhiều lượt quét cùng ô, bỏ lượt đã trả hàng', async () => {
+    const binA = '6700000000000000000000a1';
+    const binB = '6700000000000000000000b2';
+    mockGroup();
+    mockOrderedItems([{ sku: 'AO', quantity: 25 }]);
+    mockPickedEvents([
+      { seller_sku: 'AO', scanned_quantity: 5, remaining_stock_after: 195, bin_location_id: binB, kind: 'scan', created_at: new Date('2026-12-23T09:03:00Z') },
+      { seller_sku: 'AO', scanned_quantity: 12, remaining_stock_after: 0, bin_location_id: binA, kind: 'scan', created_at: new Date('2026-12-23T09:02:00Z') },
+      { seller_sku: 'AO', scanned_quantity: 8, remaining_stock_after: 12, bin_location_id: binA, created_at: new Date('2026-12-23T09:01:00Z') },
+      { seller_sku: 'AO', scanned_quantity: 3, remaining_stock_after: 7, bin_location_id: binB, kind: 'scan', restocked_at: new Date(), created_at: new Date('2026-12-23T09:00:00Z') },
+    ]);
+    productMasterModel.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([]) });
+
+    const { items } = await service.getPickableItemsForGroup(groupId);
+
+    expect(items[0]?.picked_bins).toEqual([
+      { bin_location_id: binA, quantity: 20, stock_before: 20, stock_after: 0 },
+      { bin_location_id: binB, quantity: 5, stock_before: 200, stock_after: 195 },
+    ]);
   });
 
   it('picking-list KHÔNG chặn SKU chưa đo: trả số đặt + đã quét, số đo null, ready=false', async () => {

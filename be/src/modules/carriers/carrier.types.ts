@@ -70,8 +70,18 @@ export interface CalculateFeeInput {
   cod_value?: number;
 }
 
+/** 23/12/2026 (AOFP-771) — 1 ca hãng tới kho lấy hàng. Mã ca đổi theo ngày, không ghi cứng. */
+export interface CarrierPickShift {
+  id: number;
+  title: string;
+  from: Date;
+  to: Date;
+}
+
 export interface CreateShipmentInput {
   client_order_code: string; // mã vận đơn nội bộ (SHP-...) — GHN chống tạo trùng theo mã này
+  /** AOFP-771 — ca lấy hàng đã chọn; bỏ trống = hãng tự xếp. */
+  pick_shift_id?: number;
   recipient: CarrierRecipient;
   parcel: CarrierParcel;
   items: CarrierItem[];
@@ -97,6 +107,8 @@ export interface CarrierOrderDetail {
   carrier_status: string; // trạng thái gốc của hãng (VD ready_to_pick)
   converted_weight_g: number | null;
   updated_at: Date | null;
+  /** AOFP-771 — ca lấy hàng hãng ĐANG ghi cho đơn (GHN); bỏ trống = hãng không báo. */
+  pickup_shift?: { from: Date; to: Date } | null;
   /** 01/12/2026 — Ahamove: lý do huỷ / giao thất bại của hãng (GHN để trống). */
   reason?: string | null;
   /** 01/12/2026 — Ahamove: tài xế đang nhận đơn (GHN để trống). */

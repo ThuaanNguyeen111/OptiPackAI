@@ -94,3 +94,26 @@ export function aggregateOrderItems(
 
   return Array.from(groups.values());
 }
+
+/** 23/12/2026 — 1 dòng sản phẩm hiện ở trang Giao hàng: tên, phân loại, số lượng. */
+export interface OrderProductLine {
+  name: string;
+  variation: string | null;
+  quantity: number;
+}
+
+// Chức năng: Gộp hàng của mọi đơn trong nhóm thành danh sách «tên sản phẩm × số lượng», bỏ món đã hủy.
+export function summarizeOrderProducts(
+  items: readonly Pick<RawOrderItemForAggregation, 'sku' | 'name' | 'variation' | 'quantity' | 'status'>[],
+): OrderProductLine[] {
+  const lines = new Map<string, OrderProductLine>();
+  for (const item of items) {
+    if (item.status === OrderStatus.CANCELED) continue;
+    const variation = item.variation?.trim() ?? '';
+    const key = JSON.stringify([item.sku, item.name, variation]);
+    const line = lines.get(key);
+    if (line) line.quantity += item.quantity;
+    else lines.set(key, { name: item.name, variation: variation === '' ? null : variation, quantity: item.quantity });
+  }
+  return [...lines.values()];
+}

@@ -9,19 +9,35 @@ import {
   StorefrontOrderEvent,
   StorefrontOrderEventDocument,
   StorefrontOrderItem,
+  StorefrontInventoryStock,
+  StorefrontInventoryStockDocument,
   StorefrontOrderItemDocument,
+  StorefrontProductVariant,
+  StorefrontProductVariantDocument,
   StorefrontReturnRequest,
   StorefrontReturnRequestDocument,
 } from './schemas/storefront.schema';
 import { CreateStorefrontReturnDto } from './dto/storefront.dto';
 import { AurelleWebhookPublisher } from './aurelle-webhook.publisher';
-import { EXCHANGE_SHIPMENT_LABELS, STOREFRONT_RETURN_LABELS, STOREFRONT_RETURN_REASON_LABELS } from './aurelle-return-api';
+import {
+  computeReturnRefund,
+  EXCHANGE_SHIPMENT_LABELS,
+  SHOP_FAULT_RETURN_REASONS,
+  STOREFRONT_RETURN_LABELS,
+  STOREFRONT_RETURN_REASON_LABELS,
+} from './aurelle-return-api';
+import { sellableQuantity } from './storefront-stock.util';
 import { STOREFRONT_RETURN_WINDOW_DAYS } from './storefront-returns.constants';
 import { StorefrontCustomerMailer } from './storefront-customer-mailer';
 
 /** Cùng hạn với phía kho (RETURN_WINDOW_DAYS = 15 ngày kể từ khi nhận hàng). */
 export { STOREFRONT_RETURN_WINDOW_DAYS };
 const DAY_MS = 86_400_000;
+
+type OrderLine = Pick<
+  StorefrontOrderItem,
+  'order_id' | 'sku_snapshot' | 'product_name_snapshot' | 'variant_snapshot' | 'image_snapshot' | 'quantity' | 'line_total'
+>;
 
 /** Tra nhãn theo chuỗi bất kỳ (dữ liệu cũ có thể có giá trị lạ) — không có thì trả lại chính giá trị đó. */
 function lookup(labels: Record<string, string>, key: string): string {
@@ -32,7 +48,7 @@ function lookup(labels: Record<string, string>, key: string): string {
  * 20/10/2026 — Khách tự gửi yêu cầu trả hàng. Website CHỈ ghi nhận yêu cầu và báo OptiPack
  * (webhook `return_requested`); OptiPack kéo qua Open API, kiểm tra lại điều kiện phía kho,
  * rồi báo kết quả duyệt/từ chối/nhận hàng ngược lại (`/reverse/order/update`).
- * 21/10/2026 — thêm đổi hàng (`type = exchange`, chọn biến thể cùng sản phẩm) và khách tự hủy
+ * 21/10/2026 — khách tự hủy
  * yêu cầu khi cửa hàng chưa xử lý (`requested`).
  */
 @Injectable()
@@ -45,6 +61,8 @@ export class StorefrontReturnsService {
     private readonly webhookPublisher: AurelleWebhookPublisher,
     // 16/12/2026 — email "Đã nhận yêu cầu trả hàng". Optional: spec cũ dựng service bằng new.
     @Optional() private readonly customerMailer?: StorefrontCustomerMailer,
+    @Optional() @InjectModel(StorefrontProductVariant.name) private readonly variantModel?: Model<StorefrontProductVariantDocument>,
+    @Optional() @InjectModel(StorefrontInventoryStock.name) private readonly stockModel?: Model<StorefrontInventoryStockDocument>,
   ) {}
 
   async create(customerId: string, orderId: string, dto: CreateStorefrontReturnDto) {
@@ -69,6 +87,7 @@ export class StorefrontReturnsService {
     }
 
     await this.assertItemsReturnable(order._id, dto);
+    if (dto.type === 'exchange') await this.assertExchangeable(dto);
 
     let created: StorefrontReturnRequestDocument;
     try {
@@ -78,6 +97,7 @@ export class StorefrontReturnsService {
         public_order_id: order.public_order_id,
         type: dto.type,
         items: dto.items.map((item) => ({ sku: item.sku, quantity: item.quantity, reason_code: item.reason_code })),
+        exchange_items: dto.type === 'exchange' ? dto.items.map((item) => ({ sku: item.sku, quantity: item.quantity })) : [],
         customer_note: dto.customer_note?.trim() ?? '',
       });
     } catch (error: unknown) {
@@ -102,7 +122,7 @@ export class StorefrontReturnsService {
       this.webhookPublisher.notifyReturnRequested(order.public_order_id, created._id.toString());
     }
     this.customerMailer?.returnRequested(order, created);
-    return this.toResponse(created, order.order_number);
+    return this.toResponse(created, order.order_number, await this.itemModel.find({ order_id: order._id }).lean());
   }
 
   async list(customerId: string) {
@@ -115,7 +135,10 @@ export class StorefrontReturnsService {
       .select('order_number')
       .lean();
     const numbers = new Map(orders.map((o) => [o._id.toString(), o.order_number]));
-    return returns.map((r) => this.toResponse(r, numbers.get(r.order_id.toString()) ?? ''));
+    const lines = await this.itemModel.find({ order_id: { $in: returns.map((r) => r.order_id) } }).lean();
+    return returns.map((r) =>
+      this.toResponse(r, numbers.get(r.order_id.toString()) ?? '', lines.filter((line) => String(line.order_id) === String(r.order_id))),
+    );
   }
 
   async findOne(customerId: string, id: string) {
@@ -130,7 +153,7 @@ export class StorefrontReturnsService {
       .limit(50)
       .lean();
     return {
-      ...this.toResponse(doc, order?.order_number ?? ''),
+      ...this.toResponse(doc, order?.order_number ?? '', await this.itemModel.find({ order_id: doc.order_id }).lean()),
       events: events.map((event) => ({
         label: event.label,
         reason: event.reason,
@@ -174,7 +197,29 @@ export class StorefrontReturnsService {
     });
     if (doc.public_order_id !== null) this.webhookPublisher.notifyReturnCanceled(doc.public_order_id, doc._id.toString());
     const order = await this.orderModel.findById(doc.order_id).select('order_number').lean();
-    return this.toResponse(doc, order?.order_number ?? '');
+    return this.toResponse(doc, order?.order_number ?? '', await this.itemModel.find({ order_id: doc.order_id }).lean());
+  }
+
+  /** Đổi hàng = giao lại đúng sản phẩm đã mua: chỉ khi lỗi thuộc về cửa hàng và còn đủ hàng. */
+  private async assertExchangeable(dto: CreateStorefrontReturnDto): Promise<void> {
+    if (!dto.items.every((item) => SHOP_FAULT_RETURN_REASONS.includes(item.reason_code))) {
+      throw new BadRequestException(
+        sfError(SF_ERROR_CODES.EXCHANGE_INVALID, 'Cửa hàng chỉ đổi sản phẩm khi hàng lỗi, giao sai hoặc không đúng mô tả.'),
+      );
+    }
+    const variants = (await this.variantModel?.find({ sku: { $in: dto.items.map((item) => item.sku) } }).lean()) ?? [];
+    const stocks = (await this.stockModel?.find({ variant_id: { $in: variants.map((variant) => variant._id) } }).lean()) ?? [];
+    for (const item of dto.items) {
+      const variant = variants.find((row) => row.sku === item.sku);
+      const available = stocks
+        .filter((row) => String(row.variant_id) === String(variant?._id))
+        .reduce((sum, row) => sum + sellableQuantity(variant, row), 0);
+      if (!variant?.is_active || available < item.quantity) {
+        throw new BadRequestException(
+          sfError(SF_ERROR_CODES.OUT_OF_STOCK, `"${variant?.variant_name ?? item.sku}" không còn đủ hàng để đổi. Vui lòng chọn hoàn tiền.`),
+        );
+      }
+    }
   }
 
   /** Món phải thuộc đơn, không khai trùng, không vượt số lượng còn được trả (trừ các phiếu trước đã duyệt/đang xử lý). */
@@ -227,7 +272,17 @@ export class StorefrontReturnsService {
     }
   }
 
-  private toResponse(doc: StorefrontReturnRequestDocument, orderNumber: string) {
+  /** `lines` = hàng của đơn gốc: lấy tên, ảnh, đơn giá từng món và tính tiền hoàn dự kiến. */
+  private toResponse(doc: StorefrontReturnRequestDocument, orderNumber: string, lines: OrderLine[]) {
+    const lineOf = (sku: string): OrderLine | undefined =>
+      lines.find((line) => line.sku_snapshot.trim().toUpperCase() === sku.trim().toUpperCase());
+    const decided = doc.refund_items && doc.refund_items.length > 0 ? doc.refund_items : null;
+    const refunded = (item: { sku: string; quantity: number }): { sku: string; quantity: number } => ({
+      sku: item.sku,
+      quantity: decided ? (decided.find((row) => row.sku === item.sku)?.quantity ?? 0) : item.quantity,
+    });
+    // Từ chối / đã hủy / đổi hàng thì không có tiền hoàn; đã đóng thì dùng số đã chốt (`refundAmount`).
+    const expects = doc.type !== 'exchange' && ['requested', 'approved', 'received'].includes(doc.status);
     return {
       id: doc.id,
       orderId: doc.order_id.toString(),
@@ -240,7 +295,15 @@ export class StorefrontReturnsService {
         quantity: item.quantity,
         reasonCode: item.reason_code,
         reasonLabel: lookup(STOREFRONT_RETURN_REASON_LABELS, item.reason_code),
+        name: lineOf(item.sku)?.product_name_snapshot ?? null,
+        variant: lineOf(item.sku)?.variant_snapshot ?? null,
+        image: lineOf(item.sku)?.image_snapshot ?? null,
+        amount: doc.type === 'exchange' || !lineOf(item.sku) ? null : computeReturnRefund(doc.type, [refunded(item)], lines),
+        // Số lượng được hoàn tiền theo kết quả kiểm; null = chưa kiểm hoặc hoàn đủ số trả.
+        refundedQuantity: decided ? refunded(item).quantity : null,
       })),
+      // 23/12/2026 — số tiền dự kiến hoàn khi yêu cầu còn đang xử lý (cùng công thức với lúc chốt, không gồm phí vận chuyển).
+      expectedRefundAmount: expects ? computeReturnRefund(doc.type, doc.items, lines) : null,
       exchangeItems: doc.exchange_items.map((item) => ({ sku: item.sku, quantity: item.quantity })),
       // 22/10/2026 — hàng đổi đang được giao tới khách (null = chưa gửi).
       exchangeShipment: doc.exchange_shipment

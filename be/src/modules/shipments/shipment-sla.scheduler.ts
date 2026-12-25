@@ -1,13 +1,33 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { ShipmentsService } from './shipments.service';
+import { LostParcelsService } from './lost-parcels.service';
 
 /** Mỗi 15 phút: gắn cờ + gửi thông báo các vận đơn quá hạn giao. */
 @Injectable()
 export class ShipmentSlaScheduler {
   private readonly logger = new Logger(ShipmentSlaScheduler.name);
 
-  constructor(private readonly shipmentsService: ShipmentsService) {}
+  private answersRunning = false;
+
+  constructor(
+    private readonly shipmentsService: ShipmentsService,
+    private readonly lostParcels: LostParcelsService,
+  ) {}
+
+  /** Mỗi 30 giây: khách vừa trả lời về kiện mất trên website → tạo đơn gửi lại hoặc khép phần đó. */
+  @Cron('*/30 * * * * *')
+  async lostParcelAnswers(): Promise<void> {
+    if (this.answersRunning) return;
+    this.answersRunning = true;
+    try {
+      await this.lostParcels.processAnswers();
+    } catch (error) {
+      this.logger.error('Nhận câu trả lời về kiện mất thất bại.', error);
+    } finally {
+      this.answersRunning = false;
+    }
+  }
 
   @Cron('*/15 * * * *')
   async run(): Promise<void> {
@@ -16,6 +36,28 @@ export class ShipmentSlaScheduler {
       if (flagged > 0) this.logger.warn(`Gắn cờ quá hạn giao cho ${String(flagged)} vận đơn.`);
     } catch (error) {
       this.logger.error('Quét vận đơn quá hạn thất bại.', error);
+    }
+  }
+
+  /** AOFP-771 — mỗi 15 phút: vận đơn qua ca mà hãng chưa lấy → hỏi lại hãng rồi mới báo. */
+  @Cron('5-59/15 * * * *')
+  async missedPickups(): Promise<void> {
+    try {
+      const flagged = await this.shipmentsService.flagMissedPickups();
+      if (flagged > 0) this.logger.warn(`Quá ca lấy hàng: ${String(flagged)} vận đơn.`);
+    } catch (error) {
+      this.logger.error('Quét vận đơn quá ca lấy hàng thất bại.', error);
+    }
+  }
+
+  /** AOFP-771 — mỗi 15 phút: kiện đã bàn giao quá 2 giờ mà hãng chưa báo đã lấy. */
+  @Cron('10-59/15 * * * *')
+  async unconfirmedHandovers(): Promise<void> {
+    try {
+      const flagged = await this.shipmentsService.flagUnconfirmedHandovers();
+      if (flagged > 0) this.logger.warn(`Hãng chưa xác nhận đã lấy: ${String(flagged)} vận đơn.`);
+    } catch (error) {
+      this.logger.error('Quét bàn giao chưa được hãng xác nhận thất bại.', error);
     }
   }
 

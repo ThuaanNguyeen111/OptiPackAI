@@ -666,15 +666,21 @@ html.dark .ship-bench {
   .ship-bench {
     grid-template-columns: repeat(12, minmax(0, 1fr));
     gap: 1.5rem;
-    align-items: start;
+    /* Hàng đợi và khung chi tiết cuộn riêng, không để hai thanh cuộn lồng nhau. */
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 0;
+    flex: 1;
   }
 
   .ship-bench-main {
-    grid-column: span 8;
+    grid-column: span 7;
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: 1.5rem;
   }
 
   .ship-bench-side {
-    grid-column: span 4;
+    grid-column: span 5;
     border-top: 0;
     border-left: 0;
   }
@@ -702,11 +708,9 @@ html.dark .ship-bench-side {
 
 @media (min-width: 1024px) {
   .ship-bench-side {
-    position: sticky;
-    top: 0.25rem;
-    align-self: start;
-    max-height: calc(100svh - 10.75rem);
+    min-height: 0;
     overflow-y: auto;
+    padding-bottom: 1.5rem;
     border-top: 0;
     border-left: 0;
   }

@@ -6,14 +6,15 @@ const labels = (role: UserRole, features: Set<string>) => workTabsFor(role, feat
 
 describe('tab theo vai trò', () => {
   it('tối đa 4 tab việc (thêm Menu là 5), việc chính của vai trò đứng đầu', () => {
-    expect(labels(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.WAREHOUSE_STAFF))).toEqual(['Lấy hàng', 'Kho', 'Hàng hoàn']);
-    expect(labels(UserRole.PACKAGING_STAFF, defaultFeaturesFor(UserRole.PACKAGING_STAFF))).toEqual(['Đóng gói']);
+    expect(labels(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.WAREHOUSE_STAFF))).toEqual(['Lấy hàng', 'Kho', 'Hàng hoàn', 'Nhóm đơn']);
+    expect(labels(UserRole.PACKAGING_STAFF, defaultFeaturesFor(UserRole.PACKAGING_STAFF))).toEqual(['Đóng gói', 'Nhóm đơn']);
     expect(labels(UserRole.SHIPPING_COORDINATOR, defaultFeaturesFor(UserRole.SHIPPING_COORDINATOR))).toEqual(['Giao hàng']);
     expect(labels(UserRole.STORE_OWNER, defaultFeaturesFor(UserRole.STORE_OWNER))).toEqual(['Tổng quan', 'Đơn hàng', 'Nhóm đơn', 'Trả hàng']);
     expect(labels(UserRole.ADMIN, defaultFeaturesFor(UserRole.ADMIN))).toEqual(['Tổng quan', 'Lấy hàng', 'Đóng gói', 'Đơn hàng']);
   });
 
   it('Admin tắt trang thì tab biến mất, bật thêm thì tab mới vào sau tab quen thuộc', () => {
+    // Trang Đóng gói bị tắt thì trang Nhóm đơn của nhân viên đóng gói cũng mất theo.
     expect(labels(UserRole.PACKAGING_STAFF, new Set(['shipping']))).toEqual(['Giao hàng']);
     expect(labels(UserRole.SHIPPING_COORDINATOR, new Set(['shipping', 'dashboard', 'packing']))).toEqual(['Giao hàng', 'Tổng quan', 'Đóng gói']);
     expect(labels(UserRole.PACKAGING_STAFF, new Set(['packing', 'dashboard', 'picking', 'orders', 'shipping']))).toHaveLength(4);
@@ -40,8 +41,8 @@ describe('tab theo vai trò', () => {
       const item = items.find((i) => i.label === label);
       return item && ('route' in item ? item.route : item.path);
     };
-    expect(['Tổng quan', 'Đơn hàng', 'Nhóm đơn', 'Trả hàng', 'Hàng hoàn về kho', 'Đóng gói', 'Vận chuyển'].map(target)).toEqual([
-      '/overview', '/orders', '/order-groups', '/returns', '/warehouse-returns', '/packing', '/shipping',
+    expect(['Tổng quan', 'Đơn hàng', 'Nhóm đơn', 'Trả hàng', 'Hàng hoàn về kho', 'Đóng gói', 'Vận chuyển', 'Lịch bàn giao'].map(target)).toEqual([
+      '/overview', '/orders', '/order-groups', '/returns', '/warehouse-returns', '/packing', '/shipping', '/pickup-schedule',
     ]);
     expect(['Người dùng', 'Lịch sử thao tác', 'Sự cố'].map(target)).toEqual(['/app/admin', '/app/admin/history', '/app/admin/incidents']);
     // Shipper giả lập đã bỏ khỏi app (18/12).
@@ -51,9 +52,11 @@ describe('tab theo vai trò', () => {
   it('Menu lọc theo trang được bật; Báo cáo chỉ hiện riêng khi không xem được Tổng quan', () => {
     const items = (role: UserRole, f: Set<string>) => menuFor(role, f).flatMap((g) => g.items.map((i) => i.label));
     expect(items(UserRole.WAREHOUSE_STAFF, defaultFeaturesFor(UserRole.WAREHOUSE_STAFF))).toEqual([
+      'Nhóm đơn',
       'Lấy hàng',
       'Tra cứu ô kệ & SKU',
       'Hàng hoàn về kho',
+      'Lịch bàn giao',
       'Tình trạng kho',
       'Vật liệu đóng gói',
       'Lịch sử thao tác',
@@ -77,6 +80,9 @@ describe('thanh dưới sáng đúng khu của màn đang mở', () => {
     expect(keys).toContain('pick');
     expect(activeNavKey('/pick-group/abc', warehouse, null)).toBe('pick');
     expect(activeNavKey('/pick', warehouse, null)).toBe('pick');
+    const coordinator = workTabsFor(UserRole.SHIPPING_COORDINATOR, defaultFeaturesFor(UserRole.SHIPPING_COORDINATOR));
+    expect(activeNavKey('/pickup-schedule', coordinator, null)).toBe('shipping');
+    expect(activeNavKey('/pickup-schedule', warehouse, null)).toBe('menu');
   });
 
   it('Hàng hoàn và màn kiểm hàng hoàn sáng tab Hàng hoàn; đơn của Admin sáng Đơn hàng', () => {

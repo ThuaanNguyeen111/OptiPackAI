@@ -26,6 +26,13 @@ export type ReturnItem = {
   quantity: number
   reasonCode: string
   reasonLabel: string
+  /** 23/12/2026 — theo đơn gốc của khách; BE cũ / không tra được thì null. */
+  name?: string | null
+  variation?: string | null
+  unitPrice?: number | null
+  refundAmount?: number | null
+  /** Lỗi của shop: hoàn đủ tiền dù hàng về bị hỏng. */
+  shopFault?: boolean
 }
 
 export type ExchangeItem = {
@@ -70,6 +77,17 @@ export type ReturnRequest = {
   closedAt: string | null
   createdAt: string | null
   updatedAt: string | null
+  /** 23/12/2026 — tiền hoàn cho khách, không gồm phí vận chuyển; null = không hoàn hoặc không tính được. */
+  refundAmount?: number | null
+  refundState?: ReturnRefundState
+}
+
+export type ReturnRefundState = 'expected' | 'refunded' | 'none'
+
+export const RETURN_REFUND_LABELS: Record<ReturnRefundState, { vi: string; en: string }> = {
+  expected: { vi: 'Dự kiến hoàn', en: 'Expected refund' },
+  refunded: { vi: 'Đã hoàn', en: 'Refunded' },
+  none: { vi: 'Không hoàn tiền', en: 'No refund' },
 }
 
 export type InspectReturnLineInput = {
@@ -153,6 +171,10 @@ function mapInspection(raw: unknown): ReturnInspectionLine | null {
   }
 }
 
+function amountOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
 function mapItem(raw: unknown): ReturnItem | null {
   const row = asRecord(raw)
   if (!row) return null
@@ -163,6 +185,11 @@ function mapItem(raw: unknown): ReturnItem | null {
     quantity: pickNumber(row.quantity) || 1,
     reasonCode: pickString(row.reasonCode, row.reason_code),
     reasonLabel: pickString(row.reasonLabel, row.reason_label),
+    shopFault: row.shopFault === true,
+    name: pickString(row.name) || null,
+    variation: pickString(row.variation) || null,
+    unitPrice: amountOrNull(row.unitPrice),
+    refundAmount: amountOrNull(row.refundAmount),
   }
 }
 
@@ -215,6 +242,8 @@ export function mapReturnRequest(raw: unknown): ReturnRequest | null {
     closedAt: toIso(row.closedAt) ?? toIso(row.closed_at),
     createdAt: toIso(row.createdAt) ?? toIso(row.created_at),
     updatedAt: toIso(row.updatedAt) ?? toIso(row.updated_at),
+    refundAmount: amountOrNull(row.refundAmount),
+    refundState: row.refundState === 'expected' || row.refundState === 'refunded' ? row.refundState : 'none',
   }
 }
 

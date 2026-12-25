@@ -1,7 +1,7 @@
 import { UserRole } from '@/features/auth/auth-models';
 
 type NativeRoute = 'overview' | 'pick' | 'stock' | 'packing' | 'shipping' | 'returns' | 'orders' | 'order-groups' | 'warehouse-returns';
-type MenuRoute = `/${NativeRoute}`;
+type MenuRoute = `/${NativeRoute}` | '/pickup-schedule';
 
 /** Tab việc. `web`: một trang của web mở trong WebView chung (tab `web`); `native`: màn của app. */
 export type WorkKey = 'overview' | 'pick' | 'stock' | 'packing' | 'shipping' | 'returns' | 'orders' | 'groups' | 'inbound';
@@ -37,6 +37,16 @@ const PREFERRED: Record<UserRole, WorkKey[]> = {
 /** Bù chỗ trống khi Admin bật thêm trang cho vai trò: việc theo dòng chảy đơn trước. */
 const ALL_WORK: WorkKey[] = ['overview', 'pick', 'packing', 'shipping', 'orders', 'groups', 'returns', 'stock', 'inbound'];
 
+/**
+ * Nhân viên kho / đóng gói có trang làm việc của mình thì có luôn trang Nhóm đơn (chỉ nhóm được giao, chỉ xem),
+ * khớp `canAccessPath` của web (fe/src/lib/rbac.ts).
+ */
+function withOwnGroups(role: UserRole, features: Set<string>): Set<string> {
+  const own =
+    (role === UserRole.WAREHOUSE_STAFF && features.has('picking')) || (role === UserRole.PACKAGING_STAFF && features.has('packing'));
+  return own ? new Set([...features, 'order_groups']) : features;
+}
+
 const allowed = (needs: string[], features: Set<string>): boolean => needs.some((f) => features.has(f));
 
 /**
@@ -44,10 +54,11 @@ const allowed = (needs: string[], features: Set<string>): boolean => needs.some(
  * trước, rồi tab của trang được bật thêm. Ẩn tab chỉ để gọn — quyền thật do BE kiểm.
  */
 export function workTabsFor(role: UserRole, features: Set<string>): WorkTab[] {
+  const pages = withOwnGroups(role, features);
   const keys: WorkKey[] = [];
   for (const key of [...PREFERRED[role], ...ALL_WORK]) {
     if (keys.length >= MAX_WORK_TABS) break;
-    if (allowed(WORK_TABS[key].needs, features) && !keys.includes(key)) keys.push(key);
+    if (allowed(WORK_TABS[key].needs, pages) && !keys.includes(key)) keys.push(key);
   }
   return keys.map((k) => WORK_TABS[k]);
 }
@@ -73,7 +84,7 @@ const SECTION_OF: Record<string, WorkKey> = {
   pick: 'pick', 'pick-group': 'pick',
   stock: 'stock', 'stock-overview': 'stock', 'stock-bin': 'stock',
   packing: 'packing', 'packing-group': 'packing', 'packing-view': 'packing',
-  shipping: 'shipping', shipment: 'shipping', 'shipment-new': 'shipping',
+  shipping: 'shipping', shipment: 'shipping', 'shipment-new': 'shipping', 'pickup-schedule': 'shipping',
   returns: 'returns', return: 'returns',
   orders: 'orders', order: 'orders',
   'order-groups': 'groups', 'order-group': 'groups',
@@ -87,7 +98,8 @@ export function activeNavKey(pathname: string, tabs: WorkTab[], webPath: string 
   return key && tabs.some((tab) => tab.key === key) ? key : 'menu';
 }
 
-export type MenuItem = { label: string; feature: string | null } & ({ path: string } | { route: MenuRoute });
+/** `feature`: trang cần có; mảng = có một trong các trang là thấy. */
+export type MenuItem = { label: string; feature: string | string[] | null } & ({ path: string } | { route: MenuRoute });
 export type MenuGroup = { title: string | null; items: MenuItem[] };
 
 // Chép từ fe/src/lib/nav-config.ts (ADMIN_NAV / STAFF_NAV) — sửa bên web thì sửa cả đây.
@@ -110,6 +122,7 @@ const ADMIN_MENU: MenuGroup[] = [
       { label: 'Hàng hoàn về kho', route: '/warehouse-returns', feature: null },
       { label: 'Đóng gói', route: '/packing', feature: null },
       { label: 'Vận chuyển', route: '/shipping', feature: null },
+      { label: 'Lịch bàn giao', route: '/pickup-schedule', feature: null },
       { label: 'Tình trạng kho', path: '/app/inventory', feature: null },
       { label: 'Vật liệu đóng gói', path: '/app/admin/packaging-materials', feature: null },
     ],
@@ -155,6 +168,8 @@ const STAFF_MENU: MenuGroup[] = [
       { label: 'Hàng hoàn về kho', route: '/warehouse-returns', feature: 'picking' },
       { label: 'Đóng gói', route: '/packing', feature: 'packing' },
       { label: 'Vận chuyển', route: '/shipping', feature: 'shipping' },
+      // Điều phối bàn giao, nhân viên kho chỉ xem (như canAccessPath của web).
+      { label: 'Lịch bàn giao', route: '/pickup-schedule', feature: ['shipping', 'picking'] },
       { label: 'Tình trạng kho', path: '/app/inventory', feature: 'inventory' },
       { label: 'Vật liệu đóng gói', path: '/app/packaging-materials', feature: 'packaging_materials' },
     ],
@@ -162,13 +177,23 @@ const STAFF_MENU: MenuGroup[] = [
   { title: null, items: [{ label: 'Lịch sử thao tác', path: '/app/history', feature: 'history' }] },
 ];
 
+/** Nhân viên kho / đóng gói: Nhóm đơn (việc được giao) nằm đầu mục Vận hành kho (khớp web `FLOOR_STAFF_NAV`). */
+const FLOOR_STAFF_MENU: MenuGroup[] = STAFF_MENU.map((group) => {
+  const isGroups = (item: MenuItem) => item.feature === 'order_groups';
+  if (group.title === 'Cửa hàng') return { ...group, items: group.items.filter((item) => !isGroups(item)) };
+  if (group.title !== 'Vận hành kho') return group;
+  return { ...group, items: [...STAFF_MENU.flatMap((g) => g.items.filter(isGroups)), ...group.items] };
+});
+
 /** Menu của một tài khoản; nhóm không còn mục nào thì bỏ. Báo cáo chỉ hiện riêng khi không xem được Tổng quan. */
 export function menuFor(role: UserRole, features: Set<string>): MenuGroup[] {
   if (role === UserRole.ADMIN) return ADMIN_MENU;
-  return STAFF_MENU.map((group) => ({
+  const pages = withOwnGroups(role, features);
+  const floorStaff = role === UserRole.WAREHOUSE_STAFF || role === UserRole.PACKAGING_STAFF;
+  return (floorStaff ? FLOOR_STAFF_MENU : STAFF_MENU).map((group) => ({
     ...group,
     items: group.items.filter(
-      (item) => item.feature !== null && features.has(item.feature) && !(item.feature === 'analytics' && features.has('dashboard')),
+      (item) => item.feature !== null && allowed([item.feature].flat(), pages) && !(item.feature === 'analytics' && pages.has('dashboard')),
     ),
   })).filter((group) => group.items.length > 0);
 }

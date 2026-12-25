@@ -5,6 +5,7 @@ import {
   CarrierFeeBreakdown,
   CarrierLabel,
   CarrierOrderDetail,
+  CarrierPickShift,
   CarrierService,
   CreateShipmentInput,
   CreateShipmentResult,
@@ -33,4 +34,8 @@ export interface CarrierAdapter {
     clientOrderCode: string,
   ): Promise<CarrierOrderDetail | null>;
   createLabel(carrierOrderCodes: string[]): Promise<CarrierLabel>;
+  /** AOFP-771 — ca lấy hàng; hãng không có khái niệm ca (Ahamove gọi xe ngay) thì không cài. */
+  listPickShifts?(): Promise<CarrierPickShift[]>;
+  /** AOFP-771 — đổi ca của đơn đã đặt, giữ nguyên mã vận đơn. */
+  updatePickShift?(carrierOrderCode: string, pickShiftId: number): Promise<void>;
 }

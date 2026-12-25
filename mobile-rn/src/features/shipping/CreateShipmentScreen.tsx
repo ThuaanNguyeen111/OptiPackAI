@@ -16,8 +16,10 @@ import { platformName } from '@/lib/platforms';
 import { useTheme } from '@/theme/theme';
 import { compactAddress, quoteUnavailableText } from '@optipack/ops-core/shipping-display';
 import { dedupeRecipients, type RecipientPreview } from '@optipack/ops-core/shipping-recipients';
+import type { PickupShift } from '@optipack/ops-core/shipments';
 import type { ShippingGroupQuote, ShippingServiceQuote } from '@optipack/ops-core/shipping-quote';
-import { formatVnd } from './shipping-model';
+import { PickupShiftField } from './PickupShiftField';
+import { formatVnd, shiftClosed } from './shipping-model';
 import { shipping } from './shipping-repository';
 
 const keyOf = (quote: Pick<ShippingServiceQuote, 'carrierCode' | 'serviceCode'>) => `${quote.carrierCode}:${quote.serviceCode}`;
@@ -28,6 +30,9 @@ export function CreateShipmentScreen({ groupId }: { groupId: string }): React.JS
   const [group, setGroup] = useState<PickGroup | null>(null);
   const [quote, setQuote] = useState<ShippingGroupQuote | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  const [shift, setShift] = useState<PickupShift | null>(null);
+  /** Tăng khi ca vừa chọn đã đóng, để tải lại danh sách ca. */
+  const [shiftLoad, setShiftLoad] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -52,18 +57,20 @@ export function CreateShipmentScreen({ groupId }: { groupId: string }): React.JS
     return () => { active = false; };
   }, [groupId, attempt]);
 
+  const choice = quote?.quotes.find((item) => keyOf(item) === picked);
+
   async function create() {
-    const choice = quote?.quotes.find((item) => keyOf(item) === picked);
     if (!choice) return;
     setBusy(true);
     setError('');
     try {
-      const shipment = await shipping.create(groupId, choice.carrierCode, choice.serviceCode);
+      const shipment = await shipping.create(groupId, choice.carrierCode, choice.serviceCode, shift?.id);
       router.replace({ pathname: '/shipment/[id]', params: { id: shipment.id } });
       // Tạo xong thì in nhãn ngay; in lỗi vẫn còn nút In ở màn vận đơn.
       await openDocument(`/documents/shipping-label/${encodeURIComponent(groupId)}`).catch(() => undefined);
     } catch (err) {
       setError(errorMessage(err));
+      if (shiftClosed(err)) setShiftLoad((count) => count + 1);
     } finally {
       setBusy(false);
     }
@@ -122,6 +129,7 @@ export function CreateShipmentScreen({ groupId }: { groupId: string }): React.JS
           );
         })}
       </View>
+      {choice ? <PickupShiftField key={`${choice.carrierCode}-${shiftLoad}`} carrierCode={choice.carrierCode} value={shift} failedHint=" Vẫn tạo được vận đơn, hệ thống tự lấy ca sớm nhất." onChange={setShift} /> : null}
       <Button loading={busy} disabled={!picked} onPress={() => void create()}>Tạo vận đơn & in nhãn</Button>
       <Button variant="ghost" size="md" onPress={() => openWeb('/app/shipping')}>Sửa địa chỉ, giao chung chuyến: mở bản đầy đủ</Button>
     </ScrollView>

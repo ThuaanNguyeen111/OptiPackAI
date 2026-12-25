@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
+import type { LostParcelPush } from '../status-outbox.util';
 
 /**
  * 20/10/2026 — Hàng đợi ghi ngược trạng thái đơn lên sàn (hiện chỉ AURELLE).
@@ -49,6 +50,23 @@ export class MarketplaceStatusOutbox {
     default: undefined,
   })
   missing_items?: { sku: string; missing_quantity: number }[];
+
+  /** Chỉ `delivered` nhận một phần (kèm `shipped_items` = số khách nhận được): số tiền khách đã trả. */
+  @Prop({ type: Number, default: undefined })
+  collected_amount?: number;
+
+  /** Chỉ `parcel_lost` / `parcel_lost_resolved`: phần hàng hãng làm mất. */
+  @Prop({
+    type: {
+      _id: false,
+      id: { type: String, required: true },
+      items: { type: [{ _id: false, sku: { type: String, required: true }, quantity: { type: Number, required: true } }], default: undefined },
+      in_stock: { type: Boolean, default: undefined },
+      decision: { type: String, enum: ['resend', 'decline'], default: undefined },
+    },
+    default: undefined,
+  })
+  lost_parcel?: LostParcelPush;
 
   /** Phiếu trả hàng gây ra sự kiện (chỉ `kind = return_status`). */
   @Prop({ type: SchemaTypes.ObjectId, default: null })

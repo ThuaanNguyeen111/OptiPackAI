@@ -10,7 +10,8 @@ export function Segmented<T extends string>({
   disabled,
 }: {
   value: T;
-  options: { value: T; label: string }[];
+  /** `disabled` = khóa riêng một lựa chọn (mờ, không bấm được). */
+  options: { value: T; label: string; disabled?: boolean }[];
   onChange: (value: T) => void;
   disabled?: boolean;
 }): React.JSX.Element {
@@ -22,10 +23,10 @@ export function Segmented<T extends string>({
           <Pressable
             key={o.value}
             accessibilityRole="tab"
-            accessibilityState={{ selected: on, disabled }}
-            disabled={disabled}
+            accessibilityState={{ selected: on, disabled: disabled || o.disabled }}
+            disabled={disabled || o.disabled}
             onPress={() => onChange(o.value)}
-            className={cn('h-10 flex-1 items-center justify-center rounded-md', on && 'bg-primary')}
+            className={cn('h-10 flex-1 items-center justify-center rounded-md', on && 'bg-primary', o.disabled && 'opacity-40')}
           >
             <Text className={cn('font-medium', on ? 'text-on-primary' : 'text-ink-muted')}>{o.label}</Text>
           </Pressable>

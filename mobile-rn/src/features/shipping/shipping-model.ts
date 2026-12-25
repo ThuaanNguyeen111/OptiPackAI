@@ -1,11 +1,11 @@
 import { UserRole } from '@/features/auth/auth-models';
 import { groupStatusLabels, type PickGroup } from '@/features/picking/picking-model';
 import { carrierBookingProblems, humanCarrierError } from '@optipack/ops-core/carrier-display';
-import { SHIPMENT_TABS, mapShipment, tabOfShipmentStatus, type QueueTab, type Shipment } from '@optipack/ops-core/shipments';
+import { SHIPMENT_TABS, allHandedOver, mapShipment, tabOfShipmentStatus, type QueueTab, type Shipment } from '@optipack/ops-core/shipments';
 import { ApiError } from '@/lib/api/api-error';
 
 /** Thao tác hằng ngày trên một vận đơn ở app; việc hiếm (giao chung chuyến, sửa địa chỉ, huỷ ở hãng…) mở bản web. */
-export type ShipmentAction = 'pickup' | 'deliver' | 'fail' | 'retry' | 'sync' | 'receiveReturn';
+export type ShipmentAction = 'pickup' | 'shift' | 'deliver' | 'fail' | 'retry' | 'sync' | 'receiveReturn';
 
 const COORDINATORS: UserRole[] = [UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN];
 /** Khớp `@Roles` của BE (`shipments.controller.ts`): nhận hàng hoàn là việc của kho. */
@@ -20,10 +20,14 @@ export function shipmentActions(shipment: Shipment, role: UserRole): ShipmentAct
   const actions: ShipmentAction[] = [];
   const coordinator = COORDINATORS.includes(role);
   const { status, carrierManaged } = shipment;
-  if (coordinator && status === 'awaiting_pickup') actions.push('pickup');
+  // Đã hẹn ca với hãng thì đổi ca, không hẹn giờ riêng (BE chặn). Kiện chưa có mã hãng: tạo lại trên web.
+  if (coordinator && status === 'awaiting_pickup') {
+    if (!shipment.pickupShift) actions.push('pickup');
+    else if (!allHandedOver(shipment) && (shipment.carrierParcels ?? []).every((parcel) => parcel.carrierOrderCode)) actions.push('shift');
+  }
   if (coordinator && !carrierManaged && status === 'out_for_delivery') actions.push('deliver', 'fail');
   if (coordinator && !carrierManaged && status === 'delivery_failed') actions.push('retry');
-  if (coordinator && carrierManaged && status !== 'delivered' && status !== 'cancelled' && status !== 'returned_to_warehouse') {
+  if (coordinator && carrierManaged && status !== 'delivered' && status !== 'cancelled' && status !== 'returned_to_warehouse' && status !== 'lost') {
     actions.push('sync');
   }
   if (canReceiveReturn(role) && status === 'returning_to_warehouse') actions.push('receiveReturn');
@@ -64,6 +68,9 @@ export function shipmentTab(shipment: Pick<Shipment, 'status'>): QueueTab {
   return tabOfShipmentStatus(shipment.status);
 }
 
+/** Ca vừa chọn đã đóng: phải tải lại danh sách ca. Lỗi khác thì giữ nguyên ca người dùng chọn. */
+export const shiftClosed = (err: unknown): boolean => err instanceof ApiError && err.errorCode === 'SHP_PICKUP_SHIFT_UNAVAILABLE';
+
 export { formatVnd } from '@/lib/format';
 
 /** Mốc hẹn: các giờ chẵn còn lại trong ngày (8–17h) và sáng/chiều mai. */
@@ -96,7 +103,7 @@ export type GroupShippingStep =
 
 /** Quét mã nhóm: đã có vận đơn → mở vận đơn (in nhãn); đóng gói xong → tạo vận đơn & in nhãn; chưa xong → nói nhóm đang ở đâu. */
 export function shippingStepFor(group: PickGroup, shipments: Shipment[]): GroupShippingStep {
-  const live = shipments.find((shipment) => shipment.status !== 'cancelled');
+  const live = shipments.find((shipment) => shipment.status !== 'cancelled' && shipment.status !== 'lost');
   if (live) return { kind: 'shipment', id: live.id };
   if (group.status === 'packed') return { kind: 'create', groupId: group.id };
   const step = groupStatusLabels[group.status] ?? group.status;

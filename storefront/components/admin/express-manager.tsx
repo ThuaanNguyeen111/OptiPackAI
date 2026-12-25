@@ -16,6 +16,11 @@ const HCM_NAME = 'Thành phố Hồ Chí Minh'
 /** So khớp tên phường không phân biệt dấu / hoa thường (giống BE). */
 const norm = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().trim().replace(/\s+/g, ' ')
 
+/** Sắp theo tên riêng, bỏ chữ Phường / Xã / Đặc khu ở đầu để dễ dò. */
+const bareName = (ward: string) => norm(ward).replace(/^(phuong|xa|thi tran|dac khu) /, '')
+
+type WardFilter = 'all' | 'selected' | 'unselected'
+
 function formatDateTime(iso: string | null) {
   if (!iso) return '—'
   return new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })
@@ -30,7 +35,8 @@ export function ExpressManager({ onUnauthorized }: Props) {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [isDefault, setIsDefault] = useState(true)
   const [search, setSearch] = useState('')
-  const [onlySelected, setOnlySelected] = useState(false)
+  const [saved, setSaved] = useState<Set<string>>(new Set())
+  const [wardFilter, setWardFilter] = useState<WardFilter>('all')
   const [orders, setOrders] = useState<AdminExpressOrder[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -43,6 +49,7 @@ export function ExpressManager({ onUnauthorized }: Props) {
 
   function applyWards(result: { wards: string[]; isDefault: boolean }) {
     setSelected(new Set(result.wards.map(norm)))
+    setSaved(new Set(result.wards.map(norm)))
     setIsDefault(result.isDefault)
   }
 
@@ -55,7 +62,7 @@ export function ExpressManager({ onUnauthorized }: Props) {
         const communes = hcm ? await getCommunesByProvinceId(hcm.idProvince) : []
         const [wards, expressOrders] = await Promise.all([getAdminExpressWards(), getAdminExpressOrders(7)])
         if (!current) return
-        setAllWards(communes.map((commune) => commune.name))
+        setAllWards(communes.map((commune) => commune.name).sort((a, b) => bareName(a).localeCompare(bareName(b))))
         applyWards(wards)
         setOrders(expressOrders)
       } catch (err) { if (current) fail(err) }
@@ -66,8 +73,26 @@ export function ExpressManager({ onUnauthorized }: Props) {
 
   const visibleWards = useMemo(() => {
     const q = norm(search)
-    return allWards.filter((ward) => (!q || norm(ward).includes(q)) && (!onlySelected || selected.has(norm(ward))))
-  }, [allWards, search, onlySelected, selected])
+    return allWards.filter((ward) => (!q || norm(ward).includes(q)) && (wardFilter === 'all' || selected.has(norm(ward)) === (wardFilter === 'selected')))
+  }, [allWards, search, wardFilter, selected])
+  const selectedCount = allWards.filter((ward) => selected.has(norm(ward))).length
+  const unsaved = allWards.filter((ward) => selected.has(norm(ward)) !== saved.has(norm(ward))).length
+  const filters: { id: WardFilter; label: string; count: number }[] = [
+    { id: 'all', label: 'Tất cả', count: allWards.length },
+    { id: 'selected', label: 'Đã chọn', count: selectedCount },
+    { id: 'unselected', label: 'Chưa chọn', count: allWards.length - selectedCount },
+  ]
+
+  /** Chọn / bỏ chọn một lượt mọi phường đang hiện (theo ô tìm và bộ lọc). */
+  function setVisible(on: boolean) {
+    const keys = visibleWards.map(norm)
+    setSelected((current) => {
+      const next = new Set(current)
+      for (const key of keys) { if (on) next.add(key); else next.delete(key) }
+      return next
+    })
+    setNotice('')
+  }
 
   function toggle(ward: string) {
     setSelected((current) => {
@@ -130,22 +155,30 @@ export function ExpressManager({ onUnauthorized }: Props) {
     </table></div>
     <div className="admin-express-actions"><button className="admin-secondary" type="button" onClick={() => void reloadOrders()}>Tải lại đơn</button></div>
 
-    <h3>Phường được giao hỏa tốc ({String(selected.size)}/{String(allWards.length)} phường TP.HCM)</h3>
-    <div className="admin-express-actions">
-      <input type="search" placeholder="Tìm phường…" value={search} onChange={(e) => setSearch(e.target.value)} />
-      <label><input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} /> Chỉ hiện phường đã chọn</label>
-    </div>
-    <div className="admin-table-wrap"><table>
-      <tbody>
-        {visibleWards.map((ward) => <tr key={ward}>
-          <td><label><input type="checkbox" checked={selected.has(norm(ward))} onChange={() => toggle(ward)} /> {ward}</label></td>
-        </tr>)}
-        {!visibleWards.length && <tr><td className="empty">{allWards.length ? 'Không có phường phù hợp.' : 'Đang tải danh sách phường…'}</td></tr>}
-      </tbody>
-    </table></div>
-    <div className="admin-express-actions">
-      <button className="button" type="button" disabled={busy} onClick={() => void save()}>Lưu danh sách phường</button>
-      <button className="admin-secondary" type="button" disabled={busy || isDefault} onClick={() => void reset()}>Quay về mặc định</button>
+    <h3>Phường được giao hỏa tốc</h3>
+    <div className="admin-wards">
+      <div className="admin-wards-bar">
+        <input type="search" aria-label="Tìm phường" placeholder="Tìm phường, xã…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="admin-segments" role="group" aria-label="Lọc phường">
+          {filters.map((item) => <button key={item.id} type="button" aria-pressed={wardFilter === item.id} onClick={() => setWardFilter(item.id)}>{item.label} <b>{String(item.count)}</b></button>)}
+        </div>
+        <div className="admin-wards-bulk">
+          <button type="button" disabled={busy || !visibleWards.length} onClick={() => setVisible(true)}>Chọn hết</button>
+          <button type="button" disabled={busy || !visibleWards.length} onClick={() => setVisible(false)}>Bỏ hết</button>
+        </div>
+      </div>
+      <div className="admin-wards-grid">
+        {visibleWards.map((ward) => {
+          const on = selected.has(norm(ward))
+          return <label key={ward} className={on ? 'on' : undefined} title={ward}><input type="checkbox" checked={on} onChange={() => toggle(ward)} /><span>{ward}</span></label>
+        })}
+        {!visibleWards.length && <p className="empty">{allWards.length ? 'Không có phường phù hợp.' : 'Đang tải danh sách phường…'}</p>}
+      </div>
+      <div className="admin-wards-foot">
+        <span>{unsaved > 0 ? `${String(unsaved)} thay đổi chưa lưu` : `Đang giao hỏa tốc ${String(selectedCount)}/${String(allWards.length)} phường, xã TP.HCM`}</span>
+        <button className="admin-secondary" type="button" disabled={busy || isDefault} onClick={() => void reset()}>Quay về mặc định</button>
+        <button className="button" type="button" disabled={busy} onClick={() => void save()}>Lưu danh sách phường</button>
+      </div>
     </div>
   </section>
 }

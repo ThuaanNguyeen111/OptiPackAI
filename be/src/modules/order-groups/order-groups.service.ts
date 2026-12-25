@@ -44,9 +44,12 @@ import {
 } from '../orders/enums/order-status.enum';
 import {
   aggregateOrderItems,
+  summarizeOrderProducts,
+  type OrderProductLine,
   type AggregatedOrderItemView,
   RawOrderItemForAggregation,
 } from '../orders/utils/aggregate-order-items.util';
+import { productsByRecipient, type RecipientProducts } from '../orders/utils/products-by-recipient.util';
 import { computeRecipientKey } from '../orders/utils/consolidation-key.util';
 import { summarizeRecipientNames, type RecipientNameSummary } from './utils/recipient-name.util';
 import { buildConsolidationReason, type ConsolidationReason } from './utils/consolidation-reason.util';
@@ -59,6 +62,7 @@ import { ORD_GROUP_ERROR_CODES } from './order-groups.errors';
 import {
   PackableItem,
   PickableItem,
+  PickedBinStock,
   OrderGroupForPackaging,
   OrderGroupForPicking,
 } from '../../common/interfaces/packaging.interface';
@@ -121,6 +125,10 @@ export interface GroupOrderCounts {
   hasMaskedRecipientName?: boolean;
   /** Lý do gộp (trường trùng giữa các đơn còn hiệu lực); null khi < 2 đơn hiệu lực. */
   consolidation?: ConsolidationReason | null;
+  /** 23/12/2026 — sản phẩm của các đơn còn hiệu lực (trang Giao hàng). */
+  products?: OrderProductLine[];
+  /** 24/12/2026 — sản phẩm chia theo tên người nhận, kèm sàn từng người đặt. */
+  recipientProducts?: RecipientProducts[];
 }
 
 /** Một đơn trong nhóm — trả kèm chi tiết nhóm đơn. */
@@ -276,6 +284,14 @@ export const GROUP_STATUSES_NEEDING_ACTIVE_ORDERS: GroupFulfillmentStatus[] = [
   GroupFulfillmentStatus.PACKED,
 ];
 
+/** Hàng của nhóm đã rời kho. */
+const LEFT_WAREHOUSE_GROUP_STATUSES: GroupFulfillmentStatus[] = [
+  GroupFulfillmentStatus.SHIPPED,
+  GroupFulfillmentStatus.DELIVERED,
+  GroupFulfillmentStatus.RETURNING,
+  GroupFulfillmentStatus.RETURNED,
+];
+
 @Injectable()
 export class OrderGroupsService {
   private readonly logger = new Logger(OrderGroupsService.name);
@@ -395,6 +411,16 @@ export class OrderGroupsService {
         });
         if (actualCount !== existing.order_count) {
           const grew = actualCount > existing.order_count;
+          // 23/12/2026 (AOFP-787) — kho đang lấy hàng cho nhóm này: đơn vào sau cũng phải báo website
+          // "đang chuẩn bị hàng" để khóa nút hủy của khách. Xếp TRƯỚC khi lưu số đơn: lỗi thì lượt đồng bộ sau làm lại.
+          if (grew && existing.last_picked_at && isStorefrontPlatform(order.platform)) {
+            await enqueueStatusPush(this.statusOutboxModel, {
+              orderGroupId: existing._id,
+              orderId: order._id,
+              status: 'processing',
+              discriminator: 'first_pick',
+            });
+          }
           existing.order_count = actualCount;
           await existing.save();
           // K5 — có đơn gộp đến muộn -> nhu cầu hàng tăng -> giữ chỗ lại.
@@ -606,7 +632,8 @@ export class OrderGroupsService {
       order_id: string;
       platform_order_id: string;
       recipient_name: string | null;
-      /** Khóa gộp của đơn: đơn AURELLE cùng khóa được đóng chung kiện. */
+      recipient_phone: string | null;
+      /** Khóa gộp của đơn: đơn website cùng khóa và cùng người nhận được đóng chung kiện. */
       consolidation_key: string | null;
       items: PackableItem[];
     }[]
@@ -627,7 +654,7 @@ export class OrderGroupsService {
         consolidated_group_id: group._id,
         status: { $nin: notPackableStatuses() },
       })
-      .select('_id platform_order_id items created_at recipient.full_name consolidation_key')
+      .select('_id platform_order_id items created_at recipient.full_name recipient.phone consolidation_key')
       .sort({ created_at: 1, _id: 1 })
       .lean();
 
@@ -635,7 +662,7 @@ export class OrderGroupsService {
       order_id: string;
       platform_order_id: string;
       recipient_name: string | null;
-      /** Khóa gộp của đơn: đơn AURELLE cùng khóa được đóng chung kiện. */
+      recipient_phone: string | null;
       consolidation_key: string | null;
       items: PackableItem[];
     }[] = [];
@@ -662,6 +689,7 @@ export class OrderGroupsService {
         order_id: order._id.toString(),
         platform_order_id: order.platform_order_id,
         recipient_name: (order.recipient as { full_name?: string } | undefined)?.full_name ?? null,
+        recipient_phone: (order.recipient as { phone?: string } | undefined)?.phone ?? null,
         consolidation_key: order.consolidation_key,
         items: await this.mapSkuQuantitiesToPackableItems(
           group.platform,
@@ -777,6 +805,41 @@ export class OrderGroupsService {
       quantities.set(event.seller_sku, (quantities.get(event.seller_sku) ?? 0) + event.scanned_quantity);
     }
     return quantities;
+  }
+
+  // Chức năng: Tồn ô trước / sau khi lấy của từng SKU trong lượt lấy hiện tại.
+  /**
+   * 23/12/2026 — trang Lấy hàng hiện "tồn ô trước khi lấy → sau khi lấy" cả khi đã lấy xong / tải lại trang / quét
+   * bằng điện thoại. Mỗi lượt quét đã lưu tồn còn lại của ô (`remaining_stock_after`), nên tồn trước của ô =
+   * tồn sau + số lấy của lượt quét ĐẦU ở ô đó; tồn sau = của lượt quét CUỐI. Event cũ không có ô → bỏ qua.
+   */
+  private async getPickedBinStocks(group: OrderGroupDocument): Promise<Map<string, PickedBinStock[]>> {
+    const events = await this.pickEventModel
+      .find({ order_group_id: group._id, ...this.roundFilter(group.pick_round) })
+      .select('seller_sku scanned_quantity remaining_stock_after bin_location_id kind restocked_at created_at')
+      .lean();
+    const scans = events
+      .filter((e) => ((e.kind as string | undefined) ?? 'scan') === 'scan' && e.bin_location_id && !e.restocked_at && e.scanned_quantity > 0)
+      .sort((a, b) => (a.created_at?.getTime() ?? 0) - (b.created_at?.getTime() ?? 0));
+    const result = new Map<string, PickedBinStock[]>();
+    for (const e of scans) {
+      const binId = String(e.bin_location_id);
+      const list = result.get(e.seller_sku) ?? [];
+      const same = list.find((b) => b.bin_location_id === binId);
+      if (same) {
+        same.quantity += e.scanned_quantity;
+        same.stock_after = e.remaining_stock_after;
+      } else {
+        list.push({
+          bin_location_id: binId,
+          quantity: e.scanned_quantity,
+          stock_before: e.remaining_stock_after + e.scanned_quantity,
+          stock_after: e.remaining_stock_after,
+        });
+      }
+      result.set(e.seller_sku, list);
+    }
+    return result;
   }
 
   // Chức năng: Ghép số lượng theo SKU với hồ sơ đóng gói (kích thước, cân nặng) thành danh sách món để tính thùng.
@@ -1363,6 +1426,7 @@ export class OrderGroupsService {
       active: number;
       canceled: number;
       names?: (string | null)[];
+      items?: (RawOrderItemForAggregation[] | null)[];
       recipients?: ({ platform?: string; phone?: string; address?: string; city?: string; name?: string } | null)[];
     }>([
       { $match: { consolidated_group_id: { $in: groupIds } } },
@@ -1381,6 +1445,22 @@ export class OrderGroupsService {
           names: {
             $push: {
               $cond: [{ $in: ['$status', notPackableStatuses()] }, null, '$recipient.full_name'],
+            },
+          },
+          // 23/12/2026 — sản phẩm của đơn còn hiệu lực, chỉ các field cần hiện.
+          items: {
+            $push: {
+              $cond: [
+                { $in: ['$status', notPackableStatuses()] },
+                null,
+                {
+                  $map: {
+                    input: { $ifNull: ['$items', []] },
+                    as: 'i',
+                    in: { sku: '$$i.sku', name: '$$i.name', variation: '$$i.variation', quantity: '$$i.quantity', status: '$$i.status' },
+                  },
+                },
+              ],
             },
           },
           // Để giải thích "vì sao gộp" (trường trùng giữa các đơn còn hiệu lực).
@@ -1410,6 +1490,13 @@ export class OrderGroupsService {
         recipientNames: names.names,
         recipientNamesDiffer: names.differ,
         hasMaskedRecipientName: names.hasMasked,
+        products: summarizeOrderProducts((row.items ?? []).flatMap((list) => list ?? [])),
+        // `items` và `recipients` được $push cùng lượt nên cùng thứ tự đơn.
+        recipientProducts: productsByRecipient(
+          (row.recipients ?? []).flatMap((r, index) =>
+            r ? [{ name: r.name, platform: r.platform, items: row.items?.[index] ?? [] }] : [],
+          ),
+        ),
         consolidation: buildConsolidationReason(
           (row.recipients ?? []).filter((r): r is NonNullable<typeof r> => r !== null),
         ),
@@ -2287,6 +2374,12 @@ export class OrderGroupsService {
    * hàng của đơn đã hủy.
    */
   async handleOrderBecameUnfulfillable(groupId: string): Promise<void> {
+    // Hàng đã rời kho (đã giao hãng, đã giao khách, đang hoàn, mất trên đường): không còn kiện để tháo.
+    const left = await this.orderGroupModel.exists({
+      _id: groupId,
+      $or: [{ fulfillment_status: { $in: LEFT_WAREHOUSE_GROUP_STATUSES } }, { lost_in_transit: true }],
+    });
+    if (left) return;
     // Đã bắt đầu đóng (kế hoạch packing/packed): KHÔNG thay cả kế
     // hoạch — mỗi đơn có kiện riêng nên chỉ kiện của đơn bị hủy phải tháo.
     const sessionStarted = await this.markCanceledOrdersForUnpack(groupId);
@@ -2981,6 +3074,7 @@ export class OrderGroupsService {
       .lean();
     const productMap = new Map(products.map((p) => [p.seller_sku, p]));
     const allocationsBySku = await this.getOrderAllocationsBySku(group);
+    const pickedBins = await this.getPickedBinStocks(group);
     // Phần khách hỏa tốc đã đồng ý thiếu (chỉ lượt lấy hiện tại) để web mở "Hoàn tất lấy hàng".
     const allowed = new Map<string, number>();
     if (group.short_allowance?.pick_round === group.pick_round) {
@@ -2996,6 +3090,7 @@ export class OrderGroupsService {
         sku,
         quantity: ordered.get(sku) ?? 0,
         picked_quantity: picked.get(sku) ?? 0,
+        picked_bins: pickedBins.get(sku) ?? [],
         short_allowed_quantity: allowed.get(sku) ?? 0,
         packaging_profile_ready: ready,
         length_cm: d?.package_length_cm ?? null,

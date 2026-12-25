@@ -181,6 +181,8 @@ describe('ReturnsService — G3', () => {
       // 10/11/2026 — hàng hoàn vào kệ → xếp lượt tính lại các nhóm đang thiếu hàng.
       expect(orderGroupsService.scheduleShortageRecheck).toHaveBeenCalledWith('kiểm hàng hoàn');
       expect((returnModel.findOneAndUpdate.mock.calls[0] as [unknown, { $set: { status: string } }])[1].$set.status).toBe(ReturnStatus.CLOSED);
+      const saved = (returnModel.findOneAndUpdate.mock.calls[0] as [unknown, { $set: { refund_items?: { quantity: number }[] } }])[1].$set.refund_items;
+      expect(saved?.map((i) => i.quantity)).toEqual([2]); // hàng lỗi do shop: hoàn đủ dù 1 cái bị loại bỏ
     });
 
     it('10/11/2026 — ảnh hàng hoàn lúc kiểm được lưu vào phiếu (không gửi → [])', async () => {
@@ -219,6 +221,15 @@ describe('ReturnsService — G3', () => {
       expect(created.items).toEqual([expect.objectContaining({ seller_sku: 'B', quantity: 1 })]);
       expect(created.source_order_id).toEqual(orderB);
       expect((orderModel.find.mock.calls[0] as [{ _id: { $in: Types.ObjectId[] } }])[0]._id.$in).toEqual([orderB]);
+    });
+
+    it('biết món thật trong kiện về → ghi đúng số đó, kể cả khi đơn đặt nhiều hơn (giao thiếu)', async () => {
+      const orderB = new Types.ObjectId();
+      orderModel.find.mockReturnValue({ select: () => ({ lean: () => Promise.resolve([{ _id: orderB, items: [{ sku: 'B', quantity: 3, status: 'pending' }] }]) }) });
+      await service.createFromFailedDelivery(groupId.toString(), new Types.ObjectId().toString(), 'wh-1', {} as never, [orderB], [{ sku: 'B', quantity: 2 }]);
+      const created = (returnModel.create.mock.calls[0] as [[{ items: { seller_sku: string; quantity: number }[]; source_order_id: unknown }]])[0][0];
+      expect(created.items).toEqual([expect.objectContaining({ seller_sku: 'B', quantity: 2 })]);
+      expect(created.source_order_id).toEqual(orderB);
     });
 
     it('chưa quét gì (dữ liệu cũ) → dùng số lượng đặt', async () => {

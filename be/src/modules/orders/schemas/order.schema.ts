@@ -309,6 +309,23 @@ export class Order {
   @Prop({ type: SchemaTypes.ObjectId, default: null })
   source_return_id?: Types.ObjectId | null;
 
+  // Đơn GỬI LẠI (RES-…, origin = replacement) vì hãng làm mất kiện: trỏ về đơn khách đặt.
+  // Gửi lại mà mất tiếp thì vẫn trỏ về đơn gốc, không trỏ về lần gửi lại trước.
+  @Prop({ type: SchemaTypes.ObjectId, default: null })
+  resend_root_order_id?: Types.ObjectId | null;
+
+  // Tiền của các kiện đã mất (đã chuyển sang đơn gửi lại hoặc khách không nhận nữa). Chỉ dùng cho
+  // doanh thu; KHÔNG trừ khi chia tiền thu hộ, vì kiện mất đã đặt với hãng theo số tiền cũ.
+  @Prop({ type: Number, default: 0, min: 0 })
+  lost_amount?: number;
+
+  // Chỉ website tự xây: khách trả lời có muốn gửi lại kiện mất không (đồng bộ từ Open API).
+  @Prop({
+    type: [{ _id: false, loss_id: { type: String, required: true }, decision: { type: String, enum: ['resend', 'decline'], required: true } }],
+    default: undefined,
+  })
+  lost_decisions?: { loss_id: string; decision: 'resend' | 'decline' }[];
+
   // KHÔNG có @Prop — Mongoose tự sinh 2 field này qua option `timestamps`
   // ở @Schema() phía trên. Khai báo type-only (đúng convention đã dùng ở
   // user.schema.ts) để TypeScript biết kiểu, tránh phải cast/`.get()`
@@ -327,6 +344,8 @@ export class Order {
 
 export const OrderSchema = SchemaFactory.createForClass(Order);
 
+// Các đơn gửi lại của một đơn gốc (hãng làm mất kiện).
+OrderSchema.index({ resend_root_order_id: 1 }, { partialFilterExpression: { resend_root_order_id: { $type: 'objectId' } } });
 // Chỉ index đơn đang chờ xử lý nhóm (rất ít) cho cron quét lại.
 OrderSchema.index({ group_resync_pending: 1 }, { partialFilterExpression: { group_resync_pending: true } });
 

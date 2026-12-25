@@ -33,7 +33,11 @@ export type PartnerStatus =
   // 22/10/2026 — hành động của NGƯỜI BÁN (không phải mốc giao hàng):
   | 'short_shipped' // kho giao thiếu một số đơn vị (kèm items[])
   | 'canceled_by_seller' // người bán hủy đơn trước khi giao
-  | 'backordered'; // 27/11/2026 — một số SKU tạm hết, shop đang bổ sung (kèm missing_items[])
+  | 'backordered' // 27/11/2026 — một số SKU tạm hết, shop đang bổ sung (kèm missing_items[])
+  // Hãng làm mất kiện: hỏi khách; đã có câu trả lời; mất hết và khách không nhận nữa.
+  | 'parcel_lost'
+  | 'parcel_lost_resolved'
+  | 'lost_canceled';
 
 export const PARTNER_STATUSES: readonly PartnerStatus[] = [
   'processing',
@@ -48,6 +52,9 @@ export const PARTNER_STATUSES: readonly PartnerStatus[] = [
   'short_shipped',
   'canceled_by_seller',
   'backordered',
+  'parcel_lost',
+  'parcel_lost_resolved',
+  'lost_canceled',
 ];
 
 /** Nhãn tiếng Việt hiện cho khách trong hành trình đơn. */
@@ -65,6 +72,9 @@ export const PARTNER_STATUS_LABELS: Record<PartnerStatus, string> = {
   short_shipped: 'Người bán giao thiếu hàng',
   canceled_by_seller: 'Người bán đã hủy đơn',
   backordered: 'Một số sản phẩm tạm hết — shop đang bổ sung hàng',
+  parcel_lost: 'Đơn vị vận chuyển làm mất kiện hàng — chờ bạn chọn cách xử lý',
+  parcel_lost_resolved: 'Đã ghi nhận lựa chọn của bạn về kiện bị mất',
+  lost_canceled: 'Đơn kết thúc vì hàng bị mất và không gửi lại',
 };
 
 export function isPartnerStatus(value: unknown): value is PartnerStatus {
@@ -84,12 +94,21 @@ export interface StatusUpdateInput {
   shipperPhone?: string | null;
   reason?: string | null;
   idempotencyKey: string;
-  /** 22/10/2026 — chỉ `short_shipped`: số đơn vị kho GIAO ĐƯỢC theo SKU (SKU không có = giao đủ). */
+  /**
+   * `short_shipped`: số đơn vị kho GIAO ĐƯỢC theo SKU (SKU không có = giao đủ).
+   * `delivered` kèm `items`: khách chỉ nhận được bấy nhiêu, phần còn lại mất hoặc quay về.
+   */
   items?: { sku: string; shipped_quantity: number }[];
   /** 27/11/2026 — `short_shipped`: có = shop CHỜ khách đồng ý / hủy tới mốc này rồi mới đóng gói. */
   confirmDeadline?: Date | null;
   /** 27/11/2026 — chỉ `backordered`: SKU tạm hết và số thiếu. */
   missingItems?: { sku: string; missing_quantity: number }[];
+  /** `delivered` nhận một phần: số tiền khách đã trả. */
+  collectedAmount?: number | null;
+  /** `parcel_lost` / `parcel_lost_resolved`. */
+  lostParcel?: { id: string; items?: { sku: string; quantity: number }[]; in_stock?: boolean; decision?: 'resend' | 'decline' } | null;
+  /** Chỉ `shipped`: các đơn khác đi chung kiện và số tiền shipper thu một lần (null = không thu / chưa rõ). */
+  sharedDelivery?: { orders: { number: string; shop: string }[]; collect_amount: number | null } | null;
 }
 
 export interface StatusUpdateResult {
@@ -124,8 +143,10 @@ export interface StatusUpdateCollections {
   };
 }
 
-/** Mốc giao hàng thật (đổi `fulfillment_status`) — khác 2 hành động người bán. */
-const SELLER_ACTIONS: readonly PartnerStatus[] = ['short_shipped', 'canceled_by_seller', 'backordered'];
+/** Không phải mốc giao hàng (không đổi `fulfillment_status`): việc của người bán / kiện bị mất. */
+const SELLER_ACTIONS: readonly PartnerStatus[] = [
+  'short_shipped', 'canceled_by_seller', 'backordered', 'parcel_lost', 'parcel_lost_resolved', 'lost_canceled',
+];
 
 /** Trạng thái nghĩa là hàng đã rời kho OptiPack — trừ hẳn phần giữ chỗ trên website. */
 const LEFT_WAREHOUSE: readonly PartnerStatus[] = [
@@ -144,7 +165,7 @@ const ON_THE_WAY: readonly PartnerStatus[] = ['shipped', 'in_transit', 'out_for_
 /**
  * 23/10/2026 — `fulfillment_status` của đơn website tương ứng (enum cũ giữ nguyên để không vỡ luật
  * hủy/trả hàng): chặng vận chuyển chi tiết đều là `shipped`; `processing` không đổi trạng thái giao
- * (vẫn `awaiting_packaging` — khách còn tự hủy được). Chi tiết chặng nằm ở `tracking_stage`.
+ * (vẫn `awaiting_packaging`; từ mốc này khách hết tự hủy — customer-cancel.util.ts). Chi tiết chặng nằm ở `tracking_stage`.
  */
 function fulfillmentStatusFor(status: PartnerStatus): string | null {
   if (status === 'processing') return null;
@@ -185,7 +206,7 @@ export async function applyPartnerStatusUpdate(
         order_id: order._id,
         public_order_id: input.publicOrderId,
         status: input.status,
-        label: PARTNER_STATUS_LABELS[input.status],
+        label: labelOf(input),
         tracking_code: input.trackingCode ?? null,
         trip_code: input.tripCode ?? null,
         reason: input.reason ?? null,
@@ -208,11 +229,15 @@ export async function applyPartnerStatusUpdate(
 
   // 1b) 22/10/2026 — hành động người bán: hủy đơn / giao thiếu (không phải mốc giao hàng).
   if (SELLER_ACTIONS.includes(input.status)) {
-    const applied = input.status === 'canceled_by_seller'
-      ? await applySellerCancel(cols, order, input)
-      : input.status === 'backordered'
-        ? await applyBackordered(cols, order, input)
-        : await applyShortShipped(cols, order, input);
+    const apply = {
+      canceled_by_seller: applySellerCancel,
+      backordered: applyBackordered,
+      short_shipped: applyShortShipped,
+      parcel_lost: applyParcelLost,
+      parcel_lost_resolved: applyParcelLostResolved,
+      lost_canceled: applyLostCanceled,
+    }[input.status as 'short_shipped'];
+    const applied = await apply(cols, order, input);
     return { order_id: input.publicOrderId, status: input.status, updated_at: new Date().toISOString(), applied };
   }
 
@@ -237,9 +262,18 @@ export async function applyPartnerStatusUpdate(
     fulfillment_updated_at: input.eventTime,
     updated_at: new Date(),
   };
+  // Tạo lại vận đơn thì ghi theo lần mới nhất: không còn chung kiện thì bỏ thông báo cũ.
+  if (input.status === 'shipped') set.shared_delivery = input.sharedDelivery ?? null;
   if (input.status === 'delivered') {
     set.status = 'completed';
     set.payment_status = 'paid';
+    if (input.items?.length) {
+      await markNotReceived(cols, order, input.items);
+      set.partial_delivery_reason = input.reason ?? 'Phần còn lại không giao được.';
+      if (typeof input.collectedAmount === 'number') {
+        set.short_refund_amount = Math.max(0, Number(order.total_amount ?? 0) - input.collectedAmount);
+      }
+    }
   }
   // 27/11/2026 — đơn đã đi tiếp (đóng gói / giao): hết "chờ bổ sung hàng"; đề nghị giao thiếu khách
   // chưa trả lời coi như đã chấp nhận (shop giao phần có sẵn sau khi hết hạn).
@@ -300,6 +334,85 @@ export async function applyPartnerStatusUpdate(
     updated_at: new Date().toISOString(),
     applied: true,
   };
+}
+
+function labelOf(input: StatusUpdateInput): string {
+  if (input.status === 'delivered' && input.items?.length) return 'Đã giao một phần đơn hàng';
+  if (input.status === 'parcel_lost_resolved') {
+    return input.lostParcel?.decision === 'resend' ? 'Shop đang chuẩn bị gửi lại phần hàng bị mất' : 'Phần hàng bị mất sẽ không gửi lại';
+  }
+  return PARTNER_STATUS_LABELS[input.status];
+}
+
+/** Khách chỉ nhận được `received` (theo SKU): phần thiếu ghi vào `short_quantity` nên không tính tiền, không đòi trả. */
+async function markNotReceived(cols: StatusUpdateCollections, order: Doc, received: { sku: string; shipped_quantity: number }[]): Promise<void> {
+  if (!cols.orderItems) return;
+  const lines = (await cols.orderItems.find({ order_id: order._id }).toArray()) as OrderLine[];
+  for (const { sku, shipped_quantity } of received) {
+    let left = Math.max(0, Math.floor(shipped_quantity));
+    for (const line of lines.filter((l) => sameSku(l.sku_snapshot, sku))) {
+      const got = Math.min(line.quantity, left);
+      left -= got;
+      await cols.orderItems.updateOne({ _id: line._id }, { $set: { short_quantity: line.quantity - got } });
+    }
+  }
+}
+
+const sameSku = (a: string, b: string): boolean => a.trim().toUpperCase() === b.trim().toUpperCase();
+
+interface LostParcelDoc {
+  id: string;
+  items: { sku: string; quantity: number }[];
+  in_stock: boolean;
+  state: string;
+  reported_at: Date;
+  decided_at: Date | null;
+  decided_by: string | null;
+}
+
+/** Hãng làm mất kiện: ghi phần bị mất và chờ khách chọn gửi lại hay không nhận nữa. */
+async function applyParcelLost(cols: StatusUpdateCollections, order: Doc, input: StatusUpdateInput): Promise<boolean> {
+  const lost = input.lostParcel;
+  const current = (order.lost_parcels as LostParcelDoc[] | undefined) ?? [];
+  if (!lost?.items?.length || order.status === 'cancelled' || current.some((l) => l.id === lost.id)) return false;
+  const entry: LostParcelDoc = {
+    id: lost.id,
+    items: lost.items,
+    in_stock: lost.in_stock ?? true,
+    state: 'waiting',
+    reported_at: input.eventTime,
+    decided_at: null,
+    decided_by: null,
+  };
+  await cols.orders.updateOne({ _id: order._id }, { $set: { lost_parcels: [...current, entry], updated_at: new Date() } });
+  return true;
+}
+
+/** Câu trả lời đã được OptiPack xử lý (khách tự chọn, hoặc shop ghi thay). Gửi lại → đơn quay về bước chuẩn bị hàng. */
+async function applyParcelLostResolved(cols: StatusUpdateCollections, order: Doc, input: StatusUpdateInput): Promise<boolean> {
+  const { id, decision } = input.lostParcel ?? {};
+  const current = (order.lost_parcels as LostParcelDoc[] | undefined) ?? [];
+  if (!decision || order.status === 'cancelled' || !current.some((l) => l.id === id)) return false;
+  const next = current.map((l) =>
+    l.id !== id || l.state === decision ? l : { ...l, state: decision, decided_at: input.eventTime, decided_by: 'shop' });
+  const set: Doc = { lost_parcels: next, updated_at: new Date() };
+  if (decision === 'resend') Object.assign(set, { tracking_stage: 'processing', fulfillment_status: 'shipped', fulfillment_updated_at: input.eventTime });
+  await cols.orders.updateOne({ _id: order._id }, { $set: set });
+  return true;
+}
+
+/** Mất hết hàng và khách không nhận nữa: đơn kết thúc, không thu tiền. Tồn website đã trừ lúc hàng rời kho nên không nhả. */
+async function applyLostCanceled(cols: StatusUpdateCollections, order: Doc, input: StatusUpdateInput): Promise<boolean> {
+  if (order.status === 'cancelled') return false;
+  await cols.orders.updateOne({ _id: order._id }, {
+    $set: {
+      status: 'cancelled',
+      cancel_source: 'customer',
+      cancel_reason: input.reason ?? 'Đơn vị vận chuyển làm mất hàng và bạn không nhận gửi lại.',
+      updated_at: new Date(),
+    },
+  });
+  return true;
 }
 
 /** Trạng thái giao hàng còn hủy được (hàng chưa rời kho). */

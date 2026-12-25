@@ -545,8 +545,8 @@ export function MarketplaceOrderDetailScreen({
                         }
                       >
                         {vi
-                          ? `${groupRecipientNames.join(', ')}, cùng số điện thoại và địa chỉ. Kiểm tra trước khi đóng chung.`
-                          : `${groupRecipientNames.join(', ')}, same phone and address. Check before packing together.`}
+                          ? `${groupRecipientNames.join(', ')}, cùng số điện thoại và địa chỉ. Mỗi người được đóng kiện riêng.`
+                          : `${groupRecipientNames.join(', ')}, same phone and address. Each person gets a separate parcel.`}
                       </Alert>
                     ) : null}
 

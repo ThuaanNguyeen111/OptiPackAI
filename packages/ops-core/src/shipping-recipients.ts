@@ -50,6 +50,12 @@ export function readRecipients(raw: unknown): RecipientPreview[] {
   return Array.isArray(list) ? list.flatMap((item) => mapRecipientPreview(item) ?? []) : []
 }
 
+/** Giá trị mà mọi người nhận trong nhóm đều giống nhau; khác nhau → '' (địa chỉ gửi kèm áp cho mọi kiện). */
+export function agreedValue(rows: RecipientPreview[], pick: (row: RecipientPreview) => string | null): string {
+  const values = new Set(rows.map((row) => pick(row)?.trim() ?? ''))
+  return values.size === 1 ? ([...values][0] ?? '') : ''
+}
+
 /** Cùng người + cùng địa chỉ (nhiều đơn của một người) chỉ hiện một dòng. */
 export function dedupeRecipients(rows: RecipientPreview[]): RecipientPreview[] {
   const seen = new Set<string>()

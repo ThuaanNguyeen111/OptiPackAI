@@ -8,7 +8,7 @@ import { formatVnd, formatVnDateTime, mailBlocks, orderLabel, type MailItemLine 
  *  #8 Hoàn tất trả hàng — chỉ gửi lúc `closed`, ghi số tiền hoàn (đổi hàng thì không có số tiền).
  * Hàm thuần: chỉ dựng tiêu đề + HTML. Bên gửi: BE (storefront-customer-mailer.ts — #1, #5 khách hủy, #6)
  * và mock Open API (scripts/aurelle-portal/short-shipped-mailer.ts — #3, #4, #5 shop hủy, #8).
- * Nội dung chỉ lấy từ dữ liệu đơn / yêu cầu; câu chữ chính sách (hủy khi chưa đóng gói, trả hàng 15 ngày,
+ * Nội dung chỉ lấy từ dữ liệu đơn / yêu cầu; câu chữ chính sách (hủy khi kho chưa lấy hàng, trả hàng 15 ngày,
  * hoàn theo phương thức thanh toán ban đầu) lấy đúng như website đang ghi.
  */
 
@@ -71,7 +71,7 @@ export function buildOrderPlacedEmail(input: OrderPlacedMailInput): MailResult {
     ]),
     b.box('Giao đến', [`${a.recipientName} · ${a.phone}`, [a.addressLine, a.ward, a.district ?? '', a.province].filter((x) => x.trim()).join(', ')]),
     input.customerNote?.trim() ? b.box('Ghi chú của bạn', [input.customerNote.trim()]) : '',
-    b.notice('Bạn có thể tự hủy đơn trên trang đơn hàng khi đơn chưa được đóng gói.'),
+    b.notice('Bạn có thể tự hủy đơn trên trang đơn hàng khi kho chưa lấy hàng.'),
     b.button(input.url, 'Xem đơn hàng'),
   ].join('\n');
   return {
@@ -87,6 +87,8 @@ export interface DeliveredMailInput extends CustomerMailBase {
   items: MailItemLine[];
   total: number;
   returnWindowDays: number;
+  /** Khách chỉ nhận được một phần: lý do phần còn lại không tới. */
+  partialReason?: string | null;
 }
 
 export function buildDeliveredEmail(input: DeliveredMailInput): MailResult {
@@ -94,15 +96,17 @@ export function buildDeliveredEmail(input: DeliveredMailInput): MailResult {
   const b = mailBlocks(brand);
   const label = orderLabel(input.orderNumber);
   const body = [
-    b.heading(`Đơn hàng ${label}`, 'Giao hàng thành công'),
+    b.heading(`Đơn hàng ${label}`, input.partialReason ? 'Đã giao một phần đơn hàng' : 'Giao hàng thành công'),
     b.greeting(input.customerName),
-    b.paragraph(`Đơn ${label} đã được giao tới bạn lúc ${formatVnDateTime(input.deliveredAt)}. Cảm ơn bạn đã mua sắm tại ${brand.name}.`),
+    b.paragraph(input.partialReason
+      ? `Bạn đã nhận được một phần đơn ${label}. ${input.partialReason} Phần này không tính tiền.`
+      : `Đơn ${label} đã được giao tới bạn lúc ${formatVnDateTime(input.deliveredAt)}. Cảm ơn bạn đã mua sắm tại ${brand.name}.`),
     b.items('Sản phẩm đã nhận', input.items),
     b.totals([['Tổng thanh toán', formatVnd(input.total)]]),
     b.notice(`Nếu sản phẩm có vấn đề, bạn có thể gửi yêu cầu trả hàng trên trang đơn hàng trong ${String(input.returnWindowDays)} ngày kể từ khi nhận hàng.`),
     b.button(input.url, 'Xem đơn hàng'),
   ].join('\n');
-  return { subject: `Đơn ${label} đã được giao thành công`, html: render(input, 'Cảm ơn bạn đã mua sắm cùng shop.', body) };
+  return { subject: input.partialReason ? `Đơn ${label} đã giao một phần` : `Đơn ${label} đã được giao thành công`, html: render(input, 'Cảm ơn bạn đã mua sắm cùng shop.', body) };
 }
 
 // ---------------------------------------------------------------- #4 Giao hàng không thành công
@@ -133,6 +137,52 @@ export function buildDeliveryFailedEmail(input: DeliveryFailedMailInput): MailRe
     b.button(input.url, 'Xem đơn hàng'),
   ].join('\n');
   return { subject: `Đơn ${label} giao chưa thành công`, html: render(input, 'Shop sẽ sắp xếp giao lại đơn của bạn.', body) };
+}
+
+// ---------------------------------------------------------------- Kiện hàng bị thất lạc, hỏi khách
+
+export interface ParcelLostMailInput extends CustomerMailBase {
+  items: MailItemLine[];
+  inStock: boolean;
+}
+
+export function buildParcelLostEmail(input: ParcelLostMailInput): MailResult {
+  const b = mailBlocks(mailBrandFor(input.storeCode, input.storeName));
+  const label = orderLabel(input.orderNumber);
+  const body = [
+    b.heading(`Đơn hàng ${label}`, 'Kiện hàng của bạn bị thất lạc'),
+    b.greeting(input.customerName),
+    b.paragraph(`Đơn vị vận chuyển đã làm mất hàng trong đơn ${label} trên đường giao tới bạn. Shop xin lỗi vì sự cố này.`),
+    b.items('Sản phẩm bị mất', input.items),
+    b.notice(`Bạn có thể chọn nhận gửi lại đúng các sản phẩm này, không mất thêm phí, hoặc không nhận nữa. Phần không nhận sẽ không tính tiền.${input.inStock ? '' : ' Sản phẩm đang tạm hết hàng nên gửi lại có thể lâu hơn bình thường.'}`),
+    b.button(input.url, 'Chọn cách xử lý'),
+  ].join('\n');
+  return { subject: `Đơn ${label}: kiện hàng bị thất lạc, bạn muốn gửi lại không?`, html: render(input, 'Chọn nhận gửi lại hoặc không nhận nữa.', body) };
+}
+
+// ---------------------------------------------------------------- Đơn đi chung kiện với đơn khác
+
+export interface SharedDeliveryMailInput extends CustomerMailBase {
+  others: { number: string; shop: string }[];
+  /** Tiền shipper thu một lần cho cả kiện; null = không thu, chưa rõ, hoặc hàng nằm ở nhiều kiện. */
+  collectAmount: number | null;
+}
+
+export function buildSharedDeliveryEmail(input: SharedDeliveryMailInput): MailResult {
+  const b = mailBlocks(mailBrandFor(input.storeCode, input.storeName));
+  const label = orderLabel(input.orderNumber);
+  const others = input.others.map((o) => `${orderLabel(o.number)} (${o.shop})`).join(', ');
+  const body = [
+    b.heading(`Đơn hàng ${label}`, 'Các đơn của bạn được giao chung một kiện'),
+    b.greeting(input.customerName),
+    b.paragraph(`Đơn ${label} được đóng chung kiện với đơn ${others} vì cùng người nhận và địa chỉ.`),
+    ...(input.collectAmount
+      ? [b.notice(`Shipper thu một lần cho cả kiện: ${formatVnd(input.collectAmount)}. Số tiền này đã gồm tất cả các đơn trên.`)]
+      : []),
+    b.paragraph('Muốn trả một trong các đơn, bạn cứ nhận kiện hàng rồi gửi yêu cầu trả cho đơn đó. Từ chối nhận kiện thì tất cả các đơn đều quay về.'),
+    b.button(input.url, 'Xem đơn hàng'),
+  ].join('\n');
+  return { subject: `Đơn ${label} được giao chung kiện với đơn khác của bạn`, html: render(input, 'Các đơn cùng người nhận được đóng chung kiện.', body) };
 }
 
 // ---------------------------------------------------------------- #5 Đơn hàng đã bị hủy
@@ -225,6 +275,8 @@ export interface ReturnCompletedMailInput extends CustomerMailBase {
   refundAmount: number;
   refundedAt?: Date | null;
   items: MailItemLine[];
+  /** Tên món không được hoàn tiền vì không đạt khi kiểm. */
+  notRefunded?: string[];
   decisionNote?: string | null;
 }
 
@@ -246,6 +298,8 @@ export function buildReturnCompletedEmail(input: ReturnCompletedMailInput): Mail
         `Tiền được hoàn theo phương thức thanh toán ban đầu${input.refundedAt ? ` — ngày ${formatVnDateTime(input.refundedAt).split(', ')[1] ?? ''}` : ''}.`)
       : '',
     b.items(input.type === 'refund_only' ? 'Sản phẩm được hoàn tiền' : 'Sản phẩm đã trả', input.items),
+    input.type === 'exchange' ? b.notice('Shop đang chuẩn bị sản phẩm mới để giao lại cho bạn, không thu thêm tiền.') : '',
+    input.notRefunded?.length ? b.box('Không hoàn tiền', [`Hàng nhận về bị hỏng nên shop không hoàn tiền: ${input.notRefunded.join(', ')}.`]) : '',
     input.decisionNote?.trim() ? b.box('Ghi chú của shop', [input.decisionNote.trim()]) : '',
     b.button(input.url, 'Xem yêu cầu'),
   ].join('\n');

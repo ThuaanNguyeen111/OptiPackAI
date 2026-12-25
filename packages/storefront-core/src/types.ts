@@ -122,6 +122,11 @@ export type StorefrontOrder = {
   publicOrderId: number | null
   /** Yêu cầu trả hàng chưa xử lý xong của đơn (null nếu không có). */
   activeReturn?: { id: string; status: string; statusLabel: string } | null
+  /** 23/12/2026 — đã trả hết hàng của đơn (yêu cầu trả đã xong). */
+  fullyReturned?: boolean
+  /** 23/12/2026 — khách còn tự hủy được không; true ở cờ sau = kho đã lấy hàng nên khóa. */
+  canCancel?: boolean
+  cancelLockedByPicking?: boolean
   /** 22/10/2026 — ai hủy đơn: khách tự hủy hay người bán hủy (hết hàng...). */
   cancelSource?: 'customer' | 'seller' | null
   cancelReason?: string | null
@@ -133,6 +138,12 @@ export type StorefrontOrder = {
   shortShipConfirmation?: { status: 'pending' | 'accepted' | 'auto_accepted'; deadlineAt: string | null; decidedAt: string | null } | null
   /** 27/11/2026 — SKU tạm hết, shop đang bổ sung (tự mất khi đơn đóng gói). */
   backorder?: { items: { sku: string; missing_quantity: number }[]; since: string } | null
+  /** Phần hàng hãng làm mất và lựa chọn của khách. */
+  lostParcels?: { id: string; items: { sku: string; quantity: number }[]; inStock: boolean; state: 'waiting' | 'resend' | 'decline'; reportedAt: string }[]
+  /** Khách chỉ nhận được một phần đơn: vì sao phần còn lại không tới. */
+  partialDeliveryReason?: string | null
+  /** Đơn đi chung kiện với đơn khác của cùng người nhận: số tiền shipper thu một lần (null = không thu / chưa rõ / hàng nằm ở nhiều kiện). */
+  sharedDelivery?: { orders: { number: string; shop: string }[]; collectAmount: number | null } | null
   /** 23/10/2026 — chặng giao chi tiết (processing, in_transit, out_for_delivery...), null với đơn cũ. */
   trackingStage?: string | null
   /** 23/10/2026 — nhãn trạng thái DUY NHẤT (dùng chung danh sách + chi tiết đơn). */
@@ -253,6 +264,13 @@ export type StorefrontReturnItem = {
   quantity: number
   reasonCode: string
   reasonLabel: string
+  /** 23/12/2026 — lấy từ đơn gốc; BE cũ không trả. */
+  name?: string | null
+  variant?: string | null
+  image?: string | null
+  amount?: number | null
+  /** Số lượng được hoàn tiền theo kết quả kiểm; null = chưa kiểm hoặc hoàn đủ. */
+  refundedQuantity?: number | null
 }
 
 export type StorefrontReturn = {
@@ -277,6 +295,8 @@ export type StorefrontReturn = {
   decisionNote: string | null
   /** 22/10/2026 — số tiền hoàn khi yêu cầu hoàn tất (null = chưa hoàn tất). */
   refundAmount?: number | null
+  /** 23/12/2026 — số tiền dự kiến hoàn khi yêu cầu đang xử lý (không gồm phí vận chuyển). */
+  expectedRefundAmount?: number | null
   refundedAt?: string | null
   createdAt: string
   updatedAt: string

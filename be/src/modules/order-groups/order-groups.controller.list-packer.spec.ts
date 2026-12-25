@@ -31,3 +31,34 @@ describe('OrderGroupsController.list — nhân viên đóng gói chỉ thấy vi
     expect(listOrderGroups).toHaveBeenLastCalledWith(expect.objectContaining({ assignedPackerId: undefined }));
   });
 });
+
+describe('OrderGroupsController — trang Nhóm đơn của nhân viên (mine=true)', () => {
+  const ME = '64b000000000000000000001';
+  const OTHER = '64b000000000000000000002';
+  const user = (role: UserRole): AuthenticatedUser => ({ userId: ME, email: 'x@y.vn', role, mustChangePassword: false });
+
+  it('nhân viên kho: ép theo chính mình, bỏ qua người khác gửi lên; không có mine thì trang Lấy hàng vẫn thấy tất cả', async () => {
+    const listOrderGroups = jest.fn().mockResolvedValue([]);
+    const service = { listOrderGroups, getOrderCountsForGroups: jest.fn().mockResolvedValue(new Map()), getPackersForGroups: jest.fn().mockResolvedValue(new Map()) };
+    const controller = new OrderGroupsController(service as never, {} as never, {} as never);
+    await controller.list({ mine: 'true', assigned_staff_id: OTHER }, user(UserRole.WAREHOUSE_STAFF));
+    expect(listOrderGroups).toHaveBeenLastCalledWith(expect.objectContaining({ assignedStaffId: ME }));
+    await controller.list({}, user(UserRole.WAREHOUSE_STAFF));
+    expect(listOrderGroups).toHaveBeenLastCalledWith(expect.objectContaining({ assignedStaffId: undefined }));
+    await controller.list({ mine: 'true' }, user(UserRole.ADMIN));
+    expect(listOrderGroups).toHaveBeenLastCalledWith(expect.objectContaining({ assignedStaffId: undefined, assignedPackerId: undefined }));
+  });
+
+  it.each([
+    [UserRole.WAREHOUSE_STAFF, OTHER, ME],
+    [UserRole.PACKAGING_STAFF, ME, OTHER],
+  ])('vai trò %s mở nhóm của người khác → 403', async (role, pickerId, packerId) => {
+    const id = '64b0000000000000000000aa';
+    const service = {
+      findOrderGroupById: jest.fn().mockResolvedValue({ _id: id, assigned_staff_id: pickerId }),
+      getPackersForGroups: jest.fn().mockResolvedValue(new Map([[id, { id: packerId, name: null }]])),
+    };
+    const controller = new OrderGroupsController(service as never, {} as never, {} as never);
+    await expect(controller.findOne(id, { mine: 'true' }, user(role))).rejects.toMatchObject({ errorCode: 'ORD_GROUP_NOT_ASSIGNED_TO_YOU' });
+  });
+});

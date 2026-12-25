@@ -3,6 +3,7 @@ import type {
   AdjustmentReason,
   ArrangementAlternatives,
   ChoiceExplanation,
+  PackagingUsageLine,
   PackingBoxSources,
   PackingFeedbackReport,
   PackingGuideTrace,
@@ -196,6 +197,12 @@ export function sealParcel(
     weight_kg: weightKg,
     ...(photoUrls.length > 0 ? { photo_urls: photoUrls } : {}),
   })
+}
+
+/** AOFP-780 — tồn trước → sau của thùng/túi/vật tư từng kiện dùng (chỉ đọc). */
+export async function getPackagingUsage(groupId: string): Promise<PackagingUsageLine[]> {
+  const res = await apiRequest<{ lines: PackagingUsageLine[] }>(groupPath(groupId, '/packaging-usage'), { auth: true })
+  return res.lines
 }
 
 export async function getPackingBoxSources(groupId: string): Promise<PackingBoxSources> {

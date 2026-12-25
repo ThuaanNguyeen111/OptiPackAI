@@ -7,6 +7,7 @@ import { SHIPMENT_ERROR_CODES } from './shipments.errors';
 import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
 import { AppException } from '../../common/exceptions/app-exception';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
+import { chargesPerParcel } from '../shipping/utils/cod.util';
 
 //!=============================================
 // C4/C5 (14/10/2026) — vận đơn giao qua HÃNG API (GHN/mock).
@@ -24,9 +25,9 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
   let shipmentModel: Record<'findById' | 'findOne' | 'findOneAndUpdate' | 'updateOne' | 'create' | 'exists', jest.Mock>;
   let eventModel: { create: jest.Mock };
   let orderGroupsService: { findOrderGroupById: jest.Mock; transitionFulfillmentStatus: jest.Mock };
-  let shippingService: Record<'countParcelsToUnpack' | 'quoteChosenService' | 'persistCosts' | 'resolveLiveService' | 'parcelsOfGroup', jest.Mock>;
+  let shippingService: Record<'countParcelsToUnpack' | 'quoteChosenService' | 'persistCosts' | 'resolveLiveService' | 'parcelsOfGroup' | 'itemsOfParcels', jest.Mock>;
   let adapter: Record<'cancelShipment' | 'createLabel' | 'getShipmentDetail', jest.Mock>;
-  let liveCarrier: { adapterCodeFor: jest.Mock; adapterFor: jest.Mock; bookParcel: jest.Mock };
+  let liveCarrier: { adapterCodeFor: jest.Mock; adapterFor: jest.Mock; bookParcel: jest.Mock; chargesFor: jest.Mock };
   let webhookEventModel: Record<'create' | 'updateOne' | 'deleteOne' | 'findOneAndUpdate', jest.Mock>;
   let config: Record<string, unknown>;
   let service: ShipmentsService;
@@ -75,6 +76,7 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
       transitionFulfillmentStatus: jest.fn().mockResolvedValue({}),
     };
     shippingService = {
+      itemsOfParcels: jest.fn().mockResolvedValue(null),
       countParcelsToUnpack: jest.fn().mockResolvedValue(0),
       quoteChosenService: jest.fn(),
       persistCosts: jest.fn().mockResolvedValue(undefined),
@@ -88,7 +90,8 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
       createLabel: jest.fn().mockResolvedValue({ url: 'https://label', expires_at: new Date() }),
       getShipmentDetail: jest.fn(),
     };
-    liveCarrier = { adapterCodeFor: jest.fn(() => 'mock'), adapterFor: jest.fn(() => adapter), bookParcel: jest.fn() };
+    liveCarrier = { adapterCodeFor: jest.fn(() => 'mock'), adapterFor: jest.fn(() => adapter), bookParcel: jest.fn(),
+      chargesFor: jest.fn((parcels: unknown[]) => Promise.resolve(parcels.map(() => ({ codAmount: 0, goodsValue: 0, items: [] })))) };
     webhookEventModel = {
       create: jest.fn().mockResolvedValue([{ _id: new Types.ObjectId() }]),
       updateOne: jest.fn().mockResolvedValue({}),
@@ -175,14 +178,19 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
         carrierParcel: { weight_g: 300, length_cm: 30, width_cm: 25, height_cm: 4 },
         result: { carrier_order_code: 'GHN2', sort_code: null, fee: { total: 20000 }, expected_delivery_at: null },
         assumptions: [],
-        codAmount: 150000,
       });
       shipmentModel.findOneAndUpdate.mockImplementation((_f: unknown, u: { $set: Record<string, unknown> }) => Promise.resolve(liveShipment(u.$set)));
 
+      // Chia tiền bằng luật thật: A 200k đã thu ở kiện 1, B 150k.
+      const orders = new Map([[orderId.toString(), 200_000], [otherId.toString(), 150_000]].map(([id, total]) => [String(id), { platform: 'aurelle', payment_method: 'COD', total_amount: Number(total), items: [] }]));
+      liveCarrier.chargesFor.mockImplementation((parcels: { parcelNo: number; orderIds: string[] }[], booked: (number | null)[]) =>
+        Promise.resolve(chargesPerParcel(parcels.map((p) => ({ ...p, contents: [] })), orders, booked)));
+
       await service.bookCarrierParcels(shipmentId.toString());
 
+      expect((liveCarrier.chargesFor.mock.calls[0] as unknown[])[1]).toEqual([200_000, null]); // kiện 1 đang có mã
       expect(liveCarrier.bookParcel).toHaveBeenCalledTimes(1);
-      expect((liveCarrier.bookParcel.mock.calls[0] as [{ codOrderIds: string[] }])[0].codOrderIds).toEqual([otherId.toString()]);
+      expect((liveCarrier.bookParcel.mock.calls[0] as [{ charge: { codAmount: number } }])[0].charge.codAmount).toBe(150_000);
       const set = (shipmentModel.findOneAndUpdate.mock.calls[0] as [unknown, { $set: { carrier_parcels: { cod_amount: number }[] } }])[1].$set;
       expect(set.carrier_parcels.map((p) => p.cod_amount)).toEqual([200000, 150000]);
     });
@@ -338,6 +346,38 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
       expect(shipmentModel.findOneAndUpdate).not.toHaveBeenCalled();
       // AOFP-338 F-52 — loại thông báo riêng, không phải "đang hoàn về kho".
       expect(notifications.notify).toHaveBeenCalledWith(expect.objectContaining({ type: NotificationType.CARRIER_INCIDENT }));
+      // Điều phối xác minh trước; Chủ cửa hàng chỉ nhận tin khi Điều phối đã xác nhận mất.
+      expect(notifications.notify.mock.calls.map((c) => (c as [{ recipientRole: number }])[0].recipientRole)).toEqual([UserRole.SHIPPING_COORDINATOR]);
+    });
+
+    it('hãng báo thêm về kiện ĐÃ xác nhận mất → chỉ ghi sổ và báo Điều phối, không đổi vận đơn', async () => {
+      shipmentModel.findOne.mockResolvedValue(liveShipment({
+        status: ShipmentStatus.OUT_FOR_DELIVERY,
+        carrier_parcels: [
+          { parcel_no: 1, order_id: orderId, carrier_order_code: 'GHN1', carrier_status: 'lost', lost_confirmed_at: new Date() },
+          { parcel_no: 2, order_id: orderId, carrier_order_code: 'GHN2', carrier_status: 'delivering' },
+        ],
+      }));
+      expect(await service.processCarrierEvent(evt('delivered'), 'carrier_webhook', actor)).toBe('recorded:lost_confirmed');
+      expect(shipmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(shipmentModel.updateOne).not.toHaveBeenCalled();
+      expect(outboxModel.updateOne).not.toHaveBeenCalled();
+      expect(eventTypes()).toEqual([ShipmentEventType.CARRIER_INCIDENT]);
+      expect(notifications.notify).toHaveBeenCalledTimes(1);
+    });
+
+    it('một kiện đã xác nhận mất, kiện còn lại giao xong → vận đơn giao xong', async () => {
+      const current = liveShipment({
+        status: ShipmentStatus.OUT_FOR_DELIVERY,
+        carrier_parcels: [
+          { parcel_no: 1, order_id: orderId, carrier_order_code: 'GHN1', carrier_status: 'delivering' },
+          { parcel_no: 2, order_id: orderId, carrier_order_code: 'GHN2', carrier_status: 'lost', lost_confirmed_at: new Date() },
+        ],
+      });
+      shipmentModel.findOne.mockResolvedValue(current);
+      shipmentModel.findOneAndUpdate.mockImplementation((_f: unknown, u: { $set: Record<string, unknown> }) => Promise.resolve({ ...current, ...u.$set }));
+      await service.processCarrierEvent(evt('delivered'), 'carrier_webhook', actor);
+      expect((shipmentModel.findOneAndUpdate.mock.calls[0] as [unknown, { $set: Record<string, unknown> }])[1].$set.status).toBe(ShipmentStatus.DELIVERED);
     });
 
     it('delivery_fail → delivery_failed, lý do GHN-DFC1A4 → customer_unreachable', async () => {
@@ -598,6 +638,29 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
       expect(set.carrier_status).toBeUndefined(); // vận đơn đang giao — không kéo lùi về "ready_to_pick"
     });
 
+    it('AOFP-771 — đặt lại kiện đã huỷ: kiện đã bàn giao giữ nguyên giờ bàn giao, kiện đặt lại thì xoá', async () => {
+      const handedAt = new Date('2026-11-19T01:00:00Z');
+      const current = twoParcels('ready_to_pick', 'cancel', { status: ShipmentStatus.AWAITING_PICKUP });
+      const parcelsIn = current.carrier_parcels as Record<string, unknown>[];
+      Object.assign(parcelsIn[0] ?? {}, { handed_over_at: handedAt, handed_over_by: 'u9' });
+      Object.assign(parcelsIn[1] ?? {}, { handed_over_at: handedAt, handed_over_by: 'u9' });
+      shipmentModel.findById.mockResolvedValue(current);
+      shipmentModel.findOneAndUpdate.mockImplementation((_f: unknown, u: { $set: Record<string, unknown> }) => Promise.resolve({ ...current, ...u.$set }));
+      shippingService.parcelsOfGroup.mockResolvedValue([
+        { orderId: orderB.toString(), cartonIndex: 0, parcelNo: 2, actualG: 300, outer: { length_mm: 300, width_mm: 250, height_mm: 40 } },
+      ]);
+      liveCarrier.bookParcel.mockResolvedValue({
+        result: { carrier_order_code: 'GHN2B', sort_code: null, fee: { total: 20000 }, expected_delivery_at: null },
+        carrierParcel: { weight_g: 300, length_cm: 30, width_cm: 25, height_cm: 4 },
+      });
+
+      const updated = await service.bookCarrierParcels(shipmentId.toString());
+
+      const parcels = updated.carrier_parcels as unknown as { handed_over_at: Date | null; handed_over_by: string | null }[];
+      expect(parcels[0]).toMatchObject({ handed_over_at: handedAt, handed_over_by: 'u9' });
+      expect(parcels[1]).toMatchObject({ handed_over_at: null, handed_over_by: null });
+    });
+
     it('AC3 — kiện 1 (đơn A) đã giao, kiện 2 (đơn B) hoàn → phiếu hoàn chỉ đơn B, chỉ đơn B báo "returned", nhóm giữ "đã giao"', async () => {
       const current = twoParcels('delivered', 'returned', { status: ShipmentStatus.RETURNING_TO_WAREHOUSE });
       shipmentModel.findById.mockResolvedValue(current);
@@ -605,10 +668,36 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
 
       await service.receiveReturn(shipmentId.toString(), 0, actor);
 
-      expect(returnsService.createFromFailedDelivery).toHaveBeenCalledWith(groupId.toString(), shipmentId.toString(), actor.userId, expect.anything(), [orderB]);
+      expect(returnsService.createFromFailedDelivery).toHaveBeenCalledWith(groupId.toString(), shipmentId.toString(), actor.userId, expect.anything(), [orderB], null);
       expect(orderGroupsService.transitionFulfillmentStatus).toHaveBeenCalledWith(groupId.toString(), GroupFulfillmentStatus.DELIVERED, 5, expect.anything());
       expect(keys()).toHaveLength(1);
       expect(keys()[0]).toMatch(new RegExp(`^ord:${orderB.toString()}:returned:`));
+    });
+
+    it('đơn 2 kiện chỉ kiện 2 về → phiếu hoàn nhận đúng món trong kiện 2, không phải cả đơn', async () => {
+      const current = twoParcels('delivered', 'returned', { status: ShipmentStatus.RETURNING_TO_WAREHOUSE });
+      (current.carrier_parcels as Record<string, unknown>[]).forEach((p) => { p.order_id = orderId; p.order_ids = [orderId]; });
+      shipmentModel.findById.mockResolvedValue(current);
+      shipmentModel.findOneAndUpdate.mockImplementation((_f: unknown, u: { $set: Record<string, unknown> }) => Promise.resolve({ ...current, ...u.$set }));
+      const inParcel = [{ sku: 'AO', quantity: 1 }];
+      shippingService.itemsOfParcels.mockResolvedValue(inParcel);
+
+      await service.receiveReturn(shipmentId.toString(), 0, actor);
+
+      expect(shippingService.itemsOfParcels).toHaveBeenCalledWith(groupId.toString(), [2]);
+      expect(returnsService.createFromFailedDelivery).toHaveBeenCalledWith(groupId.toString(), shipmentId.toString(), actor.userId, expect.anything(), [orderId], inParcel);
+    });
+
+    it('kiện 2 bị mất, kiện 1 giao xong → vận đơn và nhóm KHÔNG thành "đã giao"; đơn A vẫn báo đã giao, đơn B không báo gì', async () => {
+      shipmentModel.findOne.mockResolvedValue(twoParcels('delivering', 'lost'));
+
+      const result = await service.processCarrierEvent(evt('GHN1', 'delivered'), 'carrier_webhook', actor);
+
+      expect(result).toContain('recorded:out_for_delivery');
+      expect(shipmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(orderGroupsService.transitionFulfillmentStatus).not.toHaveBeenCalled();
+      expect(keys()).toHaveLength(1);
+      expect(keys()[0]).toMatch(new RegExp(`^ord:${orderId.toString()}:delivered:`));
     });
 
     it('mọi kiện hoàn → nhóm returned, báo "returned" cho từng đơn', async () => {
@@ -618,7 +707,7 @@ describe('ShipmentsService — C4/C5 hãng API', () => {
 
       await service.receiveReturn(shipmentId.toString(), 0, actor);
 
-      expect(returnsService.createFromFailedDelivery).toHaveBeenCalledWith(groupId.toString(), shipmentId.toString(), actor.userId, expect.anything(), [orderId, orderB]);
+      expect(returnsService.createFromFailedDelivery).toHaveBeenCalledWith(groupId.toString(), shipmentId.toString(), actor.userId, expect.anything(), [orderId, orderB], null);
       expect(orderGroupsService.transitionFulfillmentStatus).toHaveBeenCalledWith(groupId.toString(), GroupFulfillmentStatus.RETURNED, 5, expect.anything());
       expect(keys().map((k) => k.split(':').slice(0, 3).join(':')).sort()).toEqual([`ord:${orderB.toString()}:returned`, `ord:${orderId.toString()}:returned`].sort());
     });

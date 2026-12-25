@@ -55,7 +55,7 @@ npm run typecheck && npm run lint && npm test
 | 1 | ApiClient (refresh xoay vòng), đăng nhập thật + MFA + Google, khoá 72 giờ, quên / đổi mật khẩu, tab theo vai trò | xong, kể cả con cú ở màn đăng nhập (`packages/shared` để lại tới khi dùng chung kiểu dữ liệu ở giai đoạn 2) |
 | 2 | Kho: lấy hàng, quét, hàng đợi offline (giữ 8 quy tắc trong `mobile/README.md`) | có Lấy hàng, tra tồn theo ô/SKU, Hàng hoàn về kho (nhận, kiểm); nhập kho, kiểm kê, chuyển ô còn mở |
 | 3 | Đóng gói | màn native từ 17/12: hàng đợi 4 tab, chấp nhận/từ chối kế hoạch, quyết định thiếu hàng, từng kiện in phiếu → in tem → cân → ảnh → niêm phong, hoàn tất. Hình 3D + hướng dẫn: trang `/embed/packing/...` của web nhúng trong màn (`EmbedView`). Đổi thùng, chuyển món, xếp tay, xem lại kiện lệch cân: bản web |
-| 4 | Giao hàng | màn native từ 17/12: 8 tab, quét nhãn, tạo vận đơn & in nhãn, giao thành công/thất bại có ảnh, giao lại, hẹn lấy hàng. Giao chung chuyến, sửa địa chỉ, huỷ ở hãng: nút mở bản web |
+| 4 | Giao hàng | màn native từ 17/12: 8 tab, quét nhãn, tạo vận đơn & in nhãn, giao thành công/thất bại có ảnh, giao lại, chọn và đổi ca lấy hàng, Lịch bàn giao có quét kiện. Giao chung chuyến, sửa địa chỉ, huỷ ở hãng: nút mở bản web |
 | 5 | Chủ shop / Admin, thông báo + FCM | native từ 17/12: Tổng quan (biểu đồ svg), Đơn hàng (tìm, hủy phía người bán), Nhóm đơn (5 chặng, giao người lấy, lịch sử), Trả hàng. Thiết lập, Báo cáo, Lịch sử, Sự cố vẫn mở web (bảng tự thành thẻ trên màn hẹp). Thông báo chạm → màn app nếu có. FCM Android đã tích hợp |
 | 6 | Thay app, xoá `mobile/` | chưa |
 

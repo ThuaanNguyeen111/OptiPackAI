@@ -7,6 +7,7 @@ import {
 } from './components/auth/ProtectedRoute'
 import { MfaDisabledNotice } from './components/auth/MfaDisabledNotice'
 import { AppLayout } from './components/layout/AppLayout'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { ToastProvider } from './components/ui/Toast'
 import { AuthProvider } from './context/auth-provider'
 import { SessionExpiredDialog } from './components/auth/SessionExpiredDialog'
@@ -89,6 +90,9 @@ const OrderSyncSettingsPage = lazy(() =>
 const ShipperSimPage = lazy(() =>
   import('./pages/ShipperSimPage').then((m) => ({ default: m.ShipperSimPage })),
 )
+const PickupSchedulePage = lazy(() =>
+  import('./pages/PickupSchedulePage').then((m) => ({ default: m.PickupSchedulePage })),
+)
 const ShippingPage = lazy(() =>
   import('./pages/ShippingPage').then((m) => ({ default: m.ShippingPage })),
 )
@@ -130,6 +134,7 @@ function App() {
       <ToastProvider>
       <AuthProvider>
         <SessionExpiredDialog />
+        <ErrorBoundary>
         <Suspense fallback={<PageFallback />}>
         <Routes>
           <Route index element={<LandingPage />} />
@@ -182,6 +187,7 @@ function App() {
                 <Route path="inventory/reserve" element={<WarehouseInventoryPage />} />
                 <Route path="packing" element={<PackingPage />} />
                 <Route path="shipping" element={<ShippingPage />} />
+                <Route path="shipping/schedule" element={<PickupSchedulePage />} />
                 <Route path="packaging-rules" element={<PackagingRulesPage />} />
                 <Route path="packaging-materials" element={<PackagingMaterialsPage />} />
                 <Route path="staff" element={<StaffManagementPage />} />
@@ -213,6 +219,7 @@ function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </Suspense>
+        </ErrorBoundary>
       </AuthProvider>
       </ToastProvider>
     </BrowserRouter>

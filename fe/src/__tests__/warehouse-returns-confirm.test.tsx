@@ -1,11 +1,12 @@
 // AOFP-362 (issue #240, đợt 4) — SKU đã nằm ở ô khác: hỏi bằng hộp chung rồi mới gửi lại.
 // 19/12/2026 — đã bỏ tab "Cách ly": hộp xác nhận kiểm thử qua luồng kiểm hàng (Chờ kiểm).
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WarehouseReturnsPanel } from '../components/warehouse/WarehouseReturnsPanel'
 import { ApiError } from '../lib/api'
 
 const inspect = vi.fn()
+const singleUse = vi.fn<() => Promise<string[]>>()
 
 const slip = {
   id: 'r1',
@@ -31,12 +32,19 @@ vi.mock('../api/shipments.api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/shipments.api')>()),
   listShipments: () => Promise.resolve({ items: [], total: 0, page: 1, limit: 50 }),
 }))
+vi.mock('../api/packaging-catalog.api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/packaging-catalog.api')>()),
+  listSingleUseMaterialCodes: () => singleUse(),
+}))
 vi.mock('../api/packing-plan.api', () => ({ getPackingPlan: () => Promise.resolve(null) }))
 vi.mock('../api/proof-photos.api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/proof-photos.api')>()),
   uploadProofPhotos: () => Promise.resolve([]),
 }))
 
+beforeEach(() => {
+  singleUse.mockResolvedValue([])
+})
 afterEach(() => {
   cleanup()
   inspect.mockReset()
@@ -82,22 +90,53 @@ describe('WarehouseReturnsPanel — kiểm hàng hoàn', () => {
     expect(inspect).toHaveBeenCalledTimes(1)
   })
 
-  it('vật liệu không tái sử dụng được: lỗi hiện trong khối Thùng / vật tư hoàn, cạnh chỗ thao tác', async () => {
+  it('chọn Loại bỏ: báo rõ khách có được hoàn tiền món đó không', async () => {
+    renderPanel()
+    await chooseDiscard()
+    expect(await screen.findByText('Hàng hỏng: khách không được hoàn tiền món này.')).toBeTruthy()
+  })
+
+  const reuse = () => screen.getByRole<HTMLInputElement>('radio', { name: 'Dùng lại được, nhập vào tồn' })
+  const discard = () => screen.getByRole<HTMLInputElement>('radio', { name: 'Không dùng được, bỏ' })
+  const typeCode = async (value: string) =>
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Mã thùng hoặc vật tư' }), { target: { value } })
+
+  it('23/12/2026 — vật liệu dùng một lần: tự chọn "bỏ", khóa "dùng lại được", có giải thích; lưu gửi hạng C', async () => {
+    singleUse.mockResolvedValue(['MAILER-20X30'])
+    inspect.mockResolvedValue(slip)
+    renderPanel()
+    await chooseDiscard()
+    await typeCode('MAILER-20X30')
+    const alert = await screen.findByRole('status')
+    expect(alert.textContent).toContain('MAILER-20X30 không tái sử dụng được')
+    expect(alert.textContent).toContain('Không thể chuyển sang')
+    expect(alert.closest('section')?.textContent).toContain('Thùng / vật tư hoàn')
+    expect(discard().checked).toBe(true)
+    expect(reuse().disabled).toBe(true)
+    expect(screen.queryByRole('checkbox', { name: 'Đã gỡ nhãn vận chuyển cũ' })).toBeNull()
+    // Đổi sang thùng dùng lại được thì mở khóa.
+    await typeCode('CTN-001')
+    expect(reuse().disabled).toBe(false)
+    expect(reuse().checked).toBe(true)
+    await typeCode('MAILER-20X30')
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả kiểm' }))
+    await waitFor(() => expect(inspect).toHaveBeenCalledTimes(1))
+    expect(inspect.mock.calls[0]?.[1]).toMatchObject({ packaging: [{ material_code: 'MAILER-20X30', grade: 'C' }] })
+  })
+
+  it('không tải được danh mục: máy chủ báo lúc lưu thì cũng tự chọn "bỏ" và khóa lại', async () => {
+    singleUse.mockRejectedValue(new Error('mất mạng'))
     inspect.mockRejectedValueOnce(
       new ApiError(400, ['Vật liệu "MAILER-20X30" không tái sử dụng được — đánh dấu không dùng lại được.'], 'PKG_MATERIAL_NOT_REUSABLE'),
     )
     renderPanel()
     await chooseDiscard()
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Mã thùng hoặc vật tư' }), { target: { value: 'MAILER-20X30' } })
+    await typeCode('MAILER-20X30')
     fireEvent.click(screen.getByRole('checkbox', { name: 'Đã gỡ nhãn vận chuyển cũ' }))
     fireEvent.click(screen.getByRole('button', { name: 'Lưu kết quả kiểm' }))
-    const alert = await screen.findByRole('alert')
-    expect(alert.textContent).toContain('MAILER-20X30')
-    // Nằm trong khối thùng / vật tư hoàn, không phải banner đầu trang.
-    expect(alert.closest('section')?.textContent).toContain('Thùng / vật tư hoàn')
-    // Đổi lựa chọn "Không dùng được, bỏ" thì cảnh báo biến mất.
-    fireEvent.click(screen.getByRole('radio', { name: 'Không dùng được, bỏ' }))
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect((await screen.findByRole('status')).textContent).toContain('MAILER-20X30 không tái sử dụng được')
+    expect(discard().checked).toBe(true)
+    expect(reuse().disabled).toBe(true)
   })
 
   it('chưa xác nhận gỡ nhãn cũ: nhắc ngay trong khối thùng, chưa gửi lên máy chủ', async () => {

@@ -23,9 +23,10 @@ import {
   Users,
   Warehouse,
   type LucideIcon,
+  CalendarClock,
 } from 'lucide-react'
 import { UserRole } from '../types/auth'
-import { canSeeNavItem, type Feature } from './rbac'
+import { canSeeNavItem, isOwnGroupsRole, PICKUP_SCHEDULE_PATH, type Feature } from './rbac'
 
 export type NavItem = {
   to: string
@@ -62,7 +63,8 @@ const picking: NavItem = { to: '/app/warehouse', labelVi: 'Lấy hàng trong kho
 const inventory: NavItem = { to: '/app/inventory', end: true, labelVi: 'Tình trạng kho', labelEn: 'Inventory', icon: Database }
 const reserveStock: NavItem = { to: '/app/inventory/reserve', labelVi: 'Khu lưu trữ', labelEn: 'Reserve stock', icon: Archive }
 const packing: NavItem = { to: '/app/packing', labelVi: 'Đóng gói', labelEn: 'Packing station', icon: Boxes }
-const shipping: NavItem = { to: '/app/shipping', labelVi: 'Vận chuyển', labelEn: 'Shipping', icon: Truck }
+const shipping: NavItem = { to: '/app/shipping', labelVi: 'Vận chuyển', labelEn: 'Shipping', icon: Truck, end: true }
+const pickupSchedule: NavItem = { to: PICKUP_SCHEDULE_PATH, labelVi: 'Lịch bàn giao', labelEn: 'Pickup schedule', icon: CalendarClock }
 const packingSettings: NavItem = { to: '/app/packaging-rules', labelVi: 'Cài đặt đóng gói & AI', labelEn: 'Packing & AI settings', icon: SlidersHorizontal }
 const analytics: NavItem = { to: '/app/analytics', labelVi: 'Báo cáo', labelEn: 'Analytics', icon: BarChart3 }
 
@@ -96,6 +98,7 @@ const ADMIN_NAV: NavGroup[] = [
       picking,
       packing,
       shipping,
+      pickupSchedule,
       inventory,
       reserveStock,
       { to: '/app/admin/packaging-materials', labelVi: 'Vật liệu đóng gói', labelEn: 'Packaging materials', icon: PackageOpen },
@@ -144,6 +147,7 @@ const STAFF_NAV: NavGroup[] = [
       picking,
       packing,
       shipping,
+      pickupSchedule,
       inventory,
       reserveStock,
       { to: '/app/packaging-materials', labelVi: 'Vật liệu đóng gói', labelEn: 'Packaging materials', icon: PackageOpen },
@@ -152,12 +156,18 @@ const STAFF_NAV: NavGroup[] = [
   { id: 'history', label: null, items: [{ to: '/app/history', labelVi: 'Lịch sử thao tác', labelEn: 'Activity history', icon: Clock }] },
 ]
 
+/** Nhân viên kho / đóng gói: Nhóm đơn (việc được giao) nằm đầu mục Vận hành kho, không nằm ở Cửa hàng. */
+const FLOOR_STAFF_NAV: NavGroup[] = STAFF_NAV.map((group) => {
+  if (group.id === 'store') return { ...group, items: group.items.filter((item) => item.to !== ORDER_GROUPS_PATH) }
+  return group.id === warehouseHeader.id ? { ...group, items: [...orderGroups, ...group.items] } : group
+})
+
 /** Menu của một tài khoản; nhóm không còn mục nào thì bỏ. */
 export function buildNav(role: UserRole, features: readonly Feature[] | null): NavGroup[] {
   if (role === UserRole.ADMIN) return ADMIN_NAV
   // Báo cáo nằm trong Tổng quan; chỉ hiện mục riêng khi tài khoản không được xem Tổng quan.
   const hasDashboard = canSeeNavItem(role, dashboard.to, features)
-  return STAFF_NAV.map((group) => ({
+  return (isOwnGroupsRole(role) ? FLOOR_STAFF_NAV : STAFF_NAV).map((group) => ({
     ...group,
     items: group.items.filter(
       (item) => canSeeNavItem(role, item.to, features) && !(item === analytics && hasDashboard),

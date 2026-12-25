@@ -46,6 +46,8 @@ export const NOTIFICATION_TYPE_LABEL: Record<string, string> = {
   delivery_returning: 'Đang hoàn hàng',
   carrier_incident: 'Sự cố vận chuyển',
   delivery_overdue: 'Giao hàng quá hạn',
+  pickup_shift_missed: 'Quá ca lấy hàng',
+  pickup_unconfirmed: 'Hãng chưa xác nhận đã lấy',
   return_requested: 'Yêu cầu trả hàng',
   stock_shortage: 'Thiếu tồn kho',
   packing_blocked: 'Không thể đóng gói',
