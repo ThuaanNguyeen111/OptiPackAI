@@ -1,4 +1,4 @@
-import { changeRate, ratio, resolveRange, shippingCostOf, vnDayKey, vnDaysBetween } from './dashboard-metrics.util';
+import { changeRate, ratio, resolveRange, returnsOfDelivered, shippingCostOf, vnDayKey, vnDaysBetween } from './dashboard-metrics.util';
 
 describe('dashboard-metrics.util (28/10/2026)', () => {
   const now = new Date('2026-10-28T10:00:00.000Z');
@@ -41,5 +41,22 @@ describe('dashboard-metrics.util (28/10/2026)', () => {
     })).toBe(45_100);
     expect(shippingCostOf({ estimated_cost_vnd: 30_000, carrier_parcels: [] })).toBe(30_000);
     expect(shippingCostOf({ estimated_cost_vnd: null })).toBe(0);
+  });
+
+  it('AOFP-762 returnsOfDelivered: 1 đơn trả làm nhiều phiếu vẫn là 1 đơn, tỷ lệ không vượt 100%', () => {
+    const delivered = [{ orderId: 'o1', groupId: 'g1', root: 'o1' }, { orderId: 'o2', groupId: 'g1', root: 'o2' }];
+    const slip = (orderId: string | null, type = 'return_refund'): { type: string; orderId: string | null; groupId: string } => ({ type, orderId, groupId: 'g1' });
+    expect(returnsOfDelivered([slip('o1'), slip('o1'), slip('o1', 'exchange')], delivered)).toEqual({
+      closed: 3, rate: 0.5, byType: [{ type: 'return_refund', count: 2 }, { type: 'exchange', count: 1 }],
+    });
+    // Phiếu cũ không ghi đơn gốc: tính cho đơn đầu của nhóm. Phiếu của đơn ngoài kỳ: bỏ qua.
+    expect(returnsOfDelivered([slip(null), slip('o1'), slip('khac')], delivered)).toMatchObject({ closed: 2, rate: 0.5 });
+    expect(returnsOfDelivered([], [])).toEqual({ closed: 0, rate: null, byType: [] });
+  });
+
+  it('AOFP-762 returnsOfDelivered: đơn gửi lại vì mất kiện tính chung với đơn gốc', () => {
+    const delivered = [{ orderId: 'goc', groupId: 'g1', root: 'goc' }, { orderId: 'gui-lai', groupId: 'g2', root: 'goc' }];
+    const slips = ['goc', 'gui-lai'].map((orderId, i) => ({ type: 'exchange', orderId, groupId: `g${String(i + 1)}` }));
+    expect(returnsOfDelivered(slips, delivered)).toMatchObject({ closed: 2, rate: 1 });
   });
 });

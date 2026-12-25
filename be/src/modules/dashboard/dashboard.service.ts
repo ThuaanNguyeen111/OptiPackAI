@@ -6,10 +6,11 @@ import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { OrderStatus } from '../orders/enums/order-status.enum';
 import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
+import { expressPackDueSoon, expressPackOverdue } from '../order-groups/utils/express-overdue.util';
 import { Shipment, ShipmentDocument } from '../shipments/schemas/shipment.schema';
 import { ShipmentStatus } from '../shipments/enums/shipment-status.enum';
 import { ReturnRequest, ReturnRequestDocument } from '../shipments/schemas/return-request.schema';
-import { ReturnStatus, ReturnType } from '../shipments/enums/return.enums';
+import { ReturnStatus } from '../shipments/enums/return.enums';
 import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-plan.schema';
 import { NOT_DEMO, PackingReportService, type GroupScope } from '../packing/packing-report.service';
 import {
@@ -24,6 +25,7 @@ import {
 } from '../packaging-materials/schemas/packaging-material.schema';
 import { MarketplacePlatform } from '../marketplace-integration/enums/platform.enum';
 import { DASHBOARD_ERROR_CODES } from './dashboard.errors';
+import { MoneyService, type TopProduct } from './money/money.service';
 import { amountAfterShortage } from '../shipping/utils/cod.util';
 import {
   average,
@@ -45,19 +47,9 @@ const HOUR_MS = 60 * 60 * 1000;
 export const DASHBOARD_CACHE_TTL_MS = 5_000;
 const DASHBOARD_CACHE_MAX_KEYS = 50;
 /** Đơn hỏa tốc "sắp quá hạn" khi còn ≤ chừng này (cùng mốc cảnh báo của cron SLA). */
-const EXPRESS_DUE_SOON_MS = HOUR_MS;
 /** Danh sách "top" trong khối kho (SKU thiếu, SKU hết, vật tư dưới mức đặt lại). */
 const TOP_LIMIT = 10;
 
-/** Nhóm chưa đóng xong — hạn đóng gói của đơn hỏa tốc còn tính. */
-const PRE_PACK_STATUSES: GroupFulfillmentStatus[] = [
-  GroupFulfillmentStatus.AWAITING_PACKAGING,
-  GroupFulfillmentStatus.PENDING_APPROVAL,
-  GroupFulfillmentStatus.APPROVED_FOR_PACKING,
-  GroupFulfillmentStatus.PICKING,
-  GroupFulfillmentStatus.PICKED,
-  GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW,
-];
 /** Ngày theo giờ VN khi gộp ở Mongo — khớp `vnDayKey` (UTC+7, không đổi giờ mùa hè). */
 const VN_TIMEZONE = '+07:00';
 const IN_FLIGHT_SHIPMENT_STATUSES: ShipmentStatus[] = [
@@ -65,8 +57,6 @@ const IN_FLIGHT_SHIPMENT_STATUSES: ShipmentStatus[] = [
   ShipmentStatus.IN_TRANSIT,
   ShipmentStatus.OUT_FOR_DELIVERY,
 ];
-/** Phiếu trả do khách yêu cầu (không gồm phiếu hệ thống tự tạo khi giao thất bại). */
-const CUSTOMER_RETURN_TYPES: ReturnType[] = [ReturnType.RETURN_REFUND, ReturnType.REFUND_ONLY, ReturnType.EXCHANGE];
 
 export interface SalesTotals {
   /** Đơn OptiPack nhận trong kỳ (theo thời điểm đồng bộ về), không gồm đơn thay thế khi đổi hàng. */
@@ -84,6 +74,26 @@ export interface SalesTotals {
   /** revenuePlaced / số đơn còn tính doanh thu. */
   avgOrderValueVnd: number | null;
   cancelRate: number | null;
+}
+
+/** 25/12/2026 (AOFP-762) — số món đã bán: món của đơn nhận trong kỳ, bỏ đơn hủy và chờ thanh toán. */
+export interface SalesPeriod extends SalesTotals {
+  unitsSold: number;
+}
+
+export interface OperatingCosts {
+  /** Phí ship các vận đơn tạo trong kỳ: phí thật từng kiện GHN, không có thì báo giá lúc tạo. */
+  shippingCostVnd: number;
+  /** Số đơn trong các vận đơn đó (để tính phí ship / đơn). */
+  ordersShipped: number;
+  shippingCostPerOrderVnd: number | null;
+  /** Chi phí thùng + vật tư của kế hoạch đóng xong trong kỳ (cùng số của `/packing/reports/summary`). */
+  packagingCostVnd: number;
+  /** Số đơn của các kế hoạch đó. */
+  ordersPacked: number;
+  packagingCostPerOrderVnd: number | null;
+  /** (ship + bao bì) / doanh thu đặt hàng của kỳ. */
+  fulfillmentCostRate: number | null;
 }
 
 export interface DashboardSummary {
@@ -111,12 +121,14 @@ export interface DashboardSummary {
     marketplaceWritebackFailed: number;
   };
   sales: {
-    current: SalesTotals;
-    previous: SalesTotals;
+    current: SalesPeriod;
+    previous: SalesPeriod;
     change: { ordersReceived: number | null; revenuePlacedVnd: number | null; revenueDeliveredVnd: number | null; avgOrderValueVnd: number | null };
     byPlatform: { platform: string; ordersReceived: number; ordersCanceled: number; revenuePlacedVnd: number; ordersDelivered: number; revenueDeliveredVnd: number }[];
     /** Mỗi ngày (giờ Việt Nam) trong kỳ, kể cả ngày bằng 0. */
     daily: { date: string; ordersReceived: number; revenuePlacedVnd: number; ordersDelivered: number; revenueDeliveredVnd: number }[];
+    /** 10 SKU bán nhiều nhất trong kỳ, cùng tập đơn với `unitsSold`. */
+    topProducts: TopProduct[];
   };
   delivery: {
     /** Vận đơn tạo trong kỳ (không gồm vận đơn đã huỷ ở hãng). */
@@ -129,29 +141,17 @@ export interface DashboardSummary {
     /** Vận đơn kho đã nhận lại trong kỳ (giao thất bại / hoàn). */
     returnedToWarehouse: number;
   };
-  costs: {
-    /** Phí ship các vận đơn tạo trong kỳ: phí thật từng kiện GHN, không có thì báo giá lúc tạo. */
-    shippingCostVnd: number;
-    /** Số đơn trong các vận đơn đó (để tính phí ship / đơn). */
-    ordersShipped: number;
-    shippingCostPerOrderVnd: number | null;
-    /** Chi phí thùng + vật tư của kế hoạch đóng xong trong kỳ (cùng số của `/packing/reports/summary`). */
-    packagingCostVnd: number;
-    /** Số đơn của các kế hoạch đó. */
-    ordersPacked: number;
-    packagingCostPerOrderVnd: number | null;
-    /** (ship + bao bì) / doanh thu đặt hàng của kỳ. */
-    fulfillmentCostRate: number | null;
-  };
+  /** `previous`: kỳ trước cùng độ dài. */
+  costs: OperatingCosts & { previous: OperatingCosts };
   returns: {
     /**
-     * Mọi phiếu khách đã đóng (`status = closed`) — khớp tab Đã đóng, không lọc ngày trên Tổng quan.
+     * 25/12/2026 (AOFP-762) — phiếu khách trả đã đóng của các đơn GIAO TRONG KỲ, cùng số với
+     * `/dashboard/orders-by-day`. Trước đây đếm mọi phiếu từ trước tới nay nên tỷ lệ có thể vượt 100%.
      * Tên field giữ `customerRequests` để FE/mobile không đổi contract.
-     * Không gồm chờ duyệt / đang về kho / từ chối / hủy, không gồm phiếu giao thất bại.
      */
     customerRequests: number;
     byType: { type: string; count: number }[];
-    /** Phiếu đã đóng (mọi lúc) / đơn đã giao của kỳ đang chọn. */
+    /** Số đơn có phiếu / số đơn giao trong kỳ, luôn từ 0 đến 1. */
     returnRate: number | null;
   };
   express: {
@@ -189,6 +189,9 @@ const NOT_PLACED_REVENUE: ReadonlySet<OrderStatus> = new Set([
 export function countsAsPlacedRevenue(status: OrderStatus): boolean {
   return !NOT_PLACED_REVENUE.has(status);
 }
+
+/** Phần doanh thu tính ở đây; số món và sản phẩm bán chạy lấy từ MoneyService. */
+type SalesBlock = Omit<DashboardSummary['sales'], 'current' | 'previous' | 'topProducts'> & { current: SalesTotals; previous: SalesTotals };
 
 /** Đơn nhận trong kỳ đã gộp ở Mongo theo sàn × ngày (giờ VN) × trạng thái — không nạp từng đơn vào RAM. */
 interface ReceivedBucket {
@@ -231,6 +234,7 @@ export class DashboardService {
     @InjectModel(SkuBinAssignment.name) private readonly stockModel: Model<SkuBinAssignmentDocument>,
     @InjectModel(PackagingMaterial.name) private readonly materialModel: Model<PackagingMaterialDocument>,
     private readonly packingReport: PackingReportService,
+    private readonly money: MoneyService,
   ) {}
 
   private readonly summaryCache = new Map<string, { expiresAt: number; value: Promise<DashboardSummary> }>();
@@ -273,34 +277,38 @@ export class DashboardService {
     const groupIds: Types.ObjectId[] = await this.groupModel.distinct('_id', platform ? { platform, ...NOT_DEMO } : { is_demo: true });
     const scope: GroupScope = platform ? { $in: groupIds } : { $nin: groupIds };
 
-    const [actionQueue, sales, deliveryAndCosts, returnsBlock, express, warehouse] = await Promise.all([
+    const before = { ...range, from: range.previousFrom, to: range.previousTo };
+    const [actionQueue, sales, current, previous, byDay, express, warehouse] = await Promise.all([
       this.actionQueue(now, platform, scope),
       this.sales(range, platform),
       this.deliveryAndCosts(range, scope),
-      this.closedCustomerReturns(scope),
+      this.deliveryAndCosts(before, scope),
+      // Số món, sản phẩm bán chạy, tỷ lệ trả hàng: lấy đúng số của `/dashboard/orders-by-day` để hai nơi luôn khớp.
+      this.money.ordersByDay(range.from.toISOString(), range.to.toISOString(), platform ?? undefined, now),
       this.express(range, now, platform),
       this.warehouse(platform, scope),
     ]);
     // Bao bì: cùng số của `/packing/reports/summary`, lọc sàn thì chỉ nhóm của sàn đó.
-    const packaging = await this.packingReport.summary(range.from.toISOString(), range.to.toISOString(), undefined, scope);
-    const { delivery, shipping } = deliveryAndCosts;
-    const packagingCostVnd = packaging.packagingCostVnd;
+    const [packaging, packagingBefore] = await Promise.all([
+      this.packingReport.summary(range.from.toISOString(), range.to.toISOString(), undefined, scope),
+      this.packingReport.summary(before.from.toISOString(), before.to.toISOString(), undefined, scope),
+    ]);
 
     return {
       range: { ...range, platform, generatedAt: now },
       actionQueue,
-      sales,
-      delivery,
-      costs: {
-        shippingCostVnd: shipping.costVnd,
-        ordersShipped: shipping.orders,
-        shippingCostPerOrderVnd: shipping.orders === 0 ? null : Math.round(shipping.costVnd / shipping.orders),
-        packagingCostVnd,
-        ordersPacked: packaging.orders,
-        packagingCostPerOrderVnd: packaging.orders === 0 ? null : Math.round(packagingCostVnd / packaging.orders),
-        fulfillmentCostRate: ratio(shipping.costVnd + packagingCostVnd, sales.current.revenuePlacedVnd),
+      sales: {
+        ...sales,
+        current: { ...sales.current, unitsSold: byDay.total.unitsSold },
+        previous: { ...sales.previous, unitsSold: byDay.previous.unitsSold },
+        topProducts: byDay.topProducts,
       },
-      returns: { ...returnsBlock, returnRate: ratio(returnsBlock.customerRequests, sales.current.ordersDelivered) },
+      delivery: current.delivery,
+      costs: {
+        ...operatingCosts(current.shipping, packaging, sales.current.revenuePlacedVnd),
+        previous: operatingCosts(previous.shipping, packagingBefore, sales.previous.revenuePlacedVnd),
+      },
+      returns: { customerRequests: byDay.returns.closed, byType: byDay.returns.byType, returnRate: byDay.returns.rate },
       express,
       warehouse,
     };
@@ -339,8 +347,8 @@ export class DashboardService {
       shipmentsInFlight, deliveryFailed, returningToWarehouse, carrierBookingErrors,
       ordersAwaitingCancelConfirm, returnsToReview, returnsToReceive, returnsToInspect, marketplaceWritebackFailed,
     ] = await Promise.all([
-      groups({ ...g, order_priority: 'express', fulfillment_status: { $in: PRE_PACK_STATUSES }, packaging_deadline: { $gte: now, $lte: new Date(now.getTime() + EXPRESS_DUE_SOON_MS) } }),
-      groups({ ...g, order_priority: 'express', fulfillment_status: { $in: PRE_PACK_STATUSES }, packaging_deadline: { $lt: now } }),
+      groups({ ...g, ...expressPackDueSoon(now) }),
+      groups({ ...g, ...expressPackOverdue(now) }),
       groups({ ...g, fulfillment_status: GroupFulfillmentStatus.AWAITING_PACKAGING }),
       groups({ ...g, fulfillment_status: GroupFulfillmentStatus.PICKING }),
       groups({ ...g, fulfillment_status: GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW }),
@@ -369,7 +377,7 @@ export class DashboardService {
 
   // ------------------------------------------------------------------ kinh doanh
 
-  private async sales(range: DashboardRange, platform: MarketplacePlatform | null): Promise<DashboardSummary['sales']> {
+  private async sales(range: DashboardRange, platform: MarketplacePlatform | null): Promise<SalesBlock> {
     const [received, previousReceived, delivered, previousDelivered] = await Promise.all([
       this.ordersReceived(range.from, range.to, platform),
       this.ordersReceived(range.previousFrom, range.previousTo, platform),
@@ -515,22 +523,6 @@ export class DashboardService {
     };
   }
 
-  // ------------------------------------------------------------------ trả hàng
-
-  private async closedCustomerReturns(scope: GroupScope): Promise<Omit<DashboardSummary['returns'], 'returnRate'>> {
-    const rows = await this.returnModel
-      .find({
-        ...this.byGroups(scope),
-        type: { $in: CUSTOMER_RETURN_TYPES },
-        status: ReturnStatus.CLOSED,
-      })
-      .select('type')
-      .lean<{ type: string }[]>();
-    const byType = new Map<string, number>();
-    for (const r of rows) byType.set(r.type, (byType.get(r.type) ?? 0) + 1);
-    return { customerRequests: rows.length, byType: [...byType.entries()].map(([type, count]) => ({ type, count })) };
-  }
-
   // ------------------------------------------------------------------ đơn hỏa tốc
 
   /**
@@ -641,6 +633,23 @@ function countOnce(counted: Set<string>, order: OrderRow): 0 | 1 {
   if (counted.has(key)) return 0;
   counted.add(key);
   return 1;
+}
+
+function operatingCosts(
+  shipping: { costVnd: number; orders: number },
+  packaging: { packagingCostVnd: number; orders: number },
+  revenuePlacedVnd: number,
+): OperatingCosts {
+  const perOrder = (vnd: number, orders: number): number | null => (orders === 0 ? null : Math.round(vnd / orders));
+  return {
+    shippingCostVnd: shipping.costVnd,
+    ordersShipped: shipping.orders,
+    shippingCostPerOrderVnd: perOrder(shipping.costVnd, shipping.orders),
+    packagingCostVnd: packaging.packagingCostVnd,
+    ordersPacked: packaging.orders,
+    packagingCostPerOrderVnd: perOrder(packaging.packagingCostVnd, packaging.orders),
+    fulfillmentCostRate: ratio(shipping.costVnd + packaging.packagingCostVnd, revenuePlacedVnd),
+  };
 }
 
 function deliveredAmount(order: OrderRow): number {

@@ -10,7 +10,7 @@ describe('DashboardService.cachedSummary', () => {
 
   beforeEach(() => {
     const unused = {} as never;
-    service = new DashboardService(unused, unused, unused, unused, unused, unused, unused, unused, unused);
+    service = new DashboardService(unused, unused, unused, unused, unused, unused, unused, unused, unused, unused);
     let call = 0;
     summary = jest.spyOn(service, 'summary').mockImplementation(() => {
       call += 1;

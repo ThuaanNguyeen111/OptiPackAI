@@ -27,7 +27,7 @@ describe('ShippingService — hãng API + so phương án đóng gói', () => {
   };
 
   let carrierModel: { find: jest.Mock; findOne: jest.Mock };
-  let liveCarrier: { quoteParcels: jest.Mock };
+  let liveCarrier: { quoteParcels: jest.Mock; customerShippingOf: jest.Mock };
   let packingPlanService: { boxOptionsForGroup: jest.Mock };
   let service: ShippingService;
 
@@ -37,6 +37,7 @@ describe('ShippingService — hãng API + so phương án đóng gói', () => {
       findOne: jest.fn((q: { code: string }) => Promise.resolve(q.code === 'GHN' ? ghn : tableCarrier)),
     };
     liveCarrier = {
+      customerShippingOf: jest.fn().mockResolvedValue(28_000),
       quoteParcels: jest.fn().mockImplementation((ref: { carrierCode: string; serviceCode: string }, parcels: { actualG: number }[]) =>
         Promise.resolve({
           carrierCode: ref.carrierCode, carrierName: 'GHN', serviceCode: ref.serviceCode, serviceName: 'Hàng nhẹ', etaMinDays: 1, etaMaxDays: 1,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ChevronRight, PackageX, Search } from 'lucide-react-native';
 import { Alert } from '@/components/ui/Alert';
 import { Badge, ExpressBadge } from '@/components/ui/Badge';
@@ -16,7 +16,7 @@ import { formatWhen } from '@/lib/format';
 import { useTheme } from '@/theme/theme';
 import type { GroupStageId } from '@optipack/ops-core/group-stages';
 import { GROUP_FULFILLMENT_STATUS_LABELS, type OrderGroup } from '@optipack/ops-core/order-groups';
-import { STAGE_TABS, groupPlatforms, isOwnGroupsRole } from './order-groups-model';
+import { GROUPS_FILTER_LABELS, STAGE_TABS, groupPlatforms, isOwnGroupsRole, readGroupsLink, type GroupsFilter } from './order-groups-model';
 import { orderGroups } from './order-groups-repository';
 
 export const openOrderGroup = (id: string) => router.push({ pathname: '/order-group/[id]', params: { id } });
@@ -25,6 +25,7 @@ export function OrderGroupsScreen(): React.JSX.Element {
   const { hex } = useTheme();
   const own = isOwnGroupsRole(useAuth((s) => s.user?.role));
   const [stage, setStage] = useState<GroupStageId>('wait');
+  const [filter, setFilter] = useState<GroupsFilter | null>(null);
   const [query, setQuery] = useState('');
   const [submitted, setSubmitted] = useState('');
   const [rows, setRows] = useState<OrderGroup[] | null>(null);
@@ -37,14 +38,35 @@ export function OrderGroupsScreen(): React.JSX.Element {
     setLoading(true);
     setError('');
     try {
-      const next = await orderGroups.list(stage, submitted, own);
+      const next = await (filter ? orderGroups.filtered(filter, submitted) : orderGroups.list(stage, submitted, own));
       if (request === loadId.current) setRows(next);
     } catch (err) {
       if (request === loadId.current) setError(errorMessage(err));
     } finally {
       if (request === loadId.current) setLoading(false);
     }
-  }, [stage, submitted, own]);
+  }, [stage, filter, submitted, own]);
+
+  // Mở từ Tổng quan: áp dụng bộ lọc trên địa chỉ một lần rồi xóa, để lần sau vào tab không bị lọc nữa.
+  const params = useLocalSearchParams<{ status?: string; express?: string; overdue?: string; due_soon?: string; shortage?: string }>();
+  const link = own ? null : readGroupsLink(params);
+  const linkKey = link ? JSON.stringify(link) : '';
+  const [applied, setApplied] = useState('');
+  if (linkKey !== applied) {
+    setApplied(linkKey);
+    if (link) {
+      setRows(null);
+      setQuery('');
+      setSubmitted('');
+      if ('stage' in link) {
+        setFilter(null);
+        setStage(link.stage);
+      } else setFilter(link.filter);
+    }
+  }
+  useEffect(() => {
+    if (linkKey) router.setParams({ status: undefined, express: undefined, overdue: undefined, due_soon: undefined, shortage: undefined });
+  }, [linkKey]);
 
   useFocusEffect(useCallback(() => {
     void load();
@@ -59,7 +81,12 @@ export function OrderGroupsScreen(): React.JSX.Element {
   return (
     <View className="flex-1">
       <View className="gap-3 pb-1 pt-4">
-        <ScrollTabs value={stage} options={STAGE_TABS} onChange={(value) => { setStage(value); setRows(null); }} />
+        {filter ? (
+          <View className="flex-row items-center justify-between gap-3 px-4">
+            <Text className="min-w-0 flex-1 font-medium">Đang lọc: {GROUPS_FILTER_LABELS[filter]}</Text>
+            <Button variant="secondary" size="sm" onPress={() => { setFilter(null); setRows(null); }}>Bỏ lọc</Button>
+          </View>
+        ) : <ScrollTabs value={stage} options={STAGE_TABS} onChange={(value) => { setStage(value); setRows(null); }} />}
         <View className="px-4">
           <Input
             accessibilityLabel="Tìm nhóm đơn"
@@ -84,7 +111,7 @@ export function OrderGroupsScreen(): React.JSX.Element {
           <View className="items-center gap-3 px-8 py-14">
             <PackageX size={40} color={hex['ui-ink-tertiary']} strokeWidth={1.75} />
             <Text className="text-center text-base text-ink-muted">
-              {error ? 'Kéo xuống để tải lại.' : submitted ? 'Không thấy nhóm khớp.' : own ? 'Không có nhóm nào giao cho bạn ở chặng này.' : 'Không có nhóm nào ở chặng này.'}
+              {error ? 'Kéo xuống để tải lại.' : submitted ? 'Không thấy nhóm khớp.' : filter ? 'Không có nhóm nào khớp bộ lọc.' : own ? 'Không có nhóm nào giao cho bạn ở chặng này.' : 'Không có nhóm nào ở chặng này.'}
             </Text>
           </View>
         )}

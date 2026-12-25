@@ -160,6 +160,16 @@ export function resolveNotificationPath(
   return '/app'
 }
 
+/** Giữ lại các bộ lọc màn app hiểu được: "?tab=…&issue=…" hoặc chuỗi rỗng. */
+function keepParams(search: string, keys: string[]): string {
+  const given = new URLSearchParams(search);
+  const keep = keys.flatMap((key) => {
+    const value = given.get(key);
+    return value ? [`${key}=${encodeURIComponent(value)}`] : [];
+  });
+  return keep.length > 0 ? `?${keep.join('&')}` : '';
+}
+
 /**
  * Trang web đã có màn riêng trong app → route của app; còn lại null (mở trong WebView).
  * Hàm trên giữ nguyên bản chép của web, việc đổi sang màn app nằm ở đây.
@@ -170,20 +180,15 @@ export function nativeRouteFor(path: string): string | null {
   if (pathname === '/app/shipping') {
     if (groupId) return `/shipment-new/${encodeURIComponent(groupId)}`;
     // Tổng quan mở thẳng tab (và lọc vận đơn đặt hãng lỗi), không rơi về tab đầu.
-    const keep = new URLSearchParams();
-    for (const key of ['tab', 'issue']) {
-      const value = new URLSearchParams(search).get(key);
-      if (value) keep.set(key, value);
-    }
-    return keep.size > 0 ? `/shipping?${keep.toString()}` : '/shipping';
+    return `/shipping${keepParams(search, ['tab', 'issue'])}`;
   }
   if (pathname === '/app/shipping/schedule') return '/pickup-schedule';
-  if (pathname === '/app/returns' || pathname === '/app/admin/returns') return '/returns';
+  if (pathname === '/app/returns' || pathname === '/app/admin/returns') return `/returns${keepParams(search, ['status'])}`;
   if (pathname === '/app/warehouse' && new URLSearchParams(search).get('tab') === 'returns') return '/warehouse-returns';
   const order = /^\/app\/(?:admin\/)?orders\/([^/]+)$/.exec(pathname);
   if (order) return `/order/${order[1]}`;
-  if (pathname === '/app/orders' || pathname === '/app/admin/orders') return '/orders';
-  if (pathname === '/app/order-groups') return groupId ? `/order-group/${encodeURIComponent(groupId)}` : '/order-groups';
+  if (pathname === '/app/orders' || pathname === '/app/admin/orders') return `/orders${keepParams(search, ['need_cancel_confirm'])}`;
+  if (pathname === '/app/order-groups') return groupId ? `/order-group/${encodeURIComponent(groupId)}` : `/order-groups${keepParams(search, ['status', 'express', 'overdue', 'due_soon', 'shortage'])}`;
   if (pathname === '/app/packing') return groupId ? `/packing-group/${encodeURIComponent(groupId)}` : '/packing';
   if (pathname === '/app' || pathname === '/app/dashboard') return '/overview';
   return null;

@@ -37,14 +37,14 @@ vào tab **Kiểm thử** của Business Portal STG bấm chuyển trạng thái
 ## 2. Phí hỏa tốc thu khách
 
 ```
-phí = min( làm tròn lên bội 5.000đ ( cước Ahamove ước tính + 10.000đ phí xử lý ), 100.000đ )
-đơn từ 1.000.000đ → miễn phí (như cũ)
+phí = đúng cước Ahamove báo cho địa chỉ khách, khóa lúc đặt
+(25/12/2026 bỏ: phí xử lý 10.000đ, làm tròn 5.000đ, mức trần 100.000đ, miễn ship từ 1.000.000đ)
 ```
 
 - Báo giá theo 1 kiện ước tính 1 kg, 30×20×10 cm (lúc đặt chưa đóng gói). Cước xe máy Ahamove
   tính chủ yếu theo quãng đường.
 - Cùng địa chỉ trong 10 phút thì dùng lại báo giá (không gọi lại Ahamove).
-- Ahamove lỗi mạng / chưa cấu hình → dùng mức cố định **45.000đ**, vẫn cho đặt.
+- Ahamove lỗi mạng / chưa cấu hình → dùng mức dự phòng **45.000đ**, vẫn cho đặt.
 - Ahamove báo không phục vụ địa chỉ / ngoài giờ → không cho chọn hỏa tốc (`outside_area`).
 - Cước thật khi tạo đơn ghi vào vận đơn như GHN (đối soát phí thu khách với cước hãng).
 - Website AURELLE gửi thêm `street` (số nhà, đường) cho `GET /storefront/delivery-options`.

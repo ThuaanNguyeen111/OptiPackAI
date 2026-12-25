@@ -14,7 +14,12 @@ import { OrderGroupsService } from '../src/modules/order-groups/order-groups.ser
 import { OrdersService } from '../src/modules/orders/orders.service';
 import { PackingPlanService } from '../src/modules/packing/packing-plan.service';
 import { PackingSessionService } from '../src/modules/packing/packing-session.service';
+import { DashboardService } from '../src/modules/dashboard/dashboard.service';
+import { MoneyService, type MoneySummary } from '../src/modules/dashboard/money/money.service';
 import { InspectionResult } from '../src/modules/shipments/enums/return.enums';
+import { ReturnsController } from '../src/modules/shipments/returns.controller';
+import { ShipmentsController } from '../src/modules/shipments/shipments.controller';
+import { HistoryService } from '../src/modules/history/history.service';
 import { LostParcelsService } from '../src/modules/shipments/lost-parcels.service';
 import { ReturnsMarketplaceSyncService } from '../src/modules/shipments/returns-marketplace-sync.service';
 import { ReturnsService } from '../src/modules/shipments/returns.service';
@@ -428,5 +433,216 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
     await pushToWebsite();
     expect((await webOrder(web.id)).refundedAmount).toBe(refund);
     expect((await col('sku_bin_assignments').findOne({ seller_sku: SKU }))?.quantity_on_hand).toBe(9); // không nhập lại
+  });
+
+  // ---------------------------------------------------------------- 25/12/2026 — tiền của đơn
+
+  describe('tiền của đơn: khung tiền, phiếu trả, kiện mất ra cùng một số', () => {
+    /** Ship khách trả (GHN giả lập báo lúc đặt), phí hãng thu và bao bì lấy từ chính dữ liệu vừa chạy. */
+    const owner = { userId: new Types.ObjectId().toString(), role: UserRole.STORE_OWNER, email: 'o@e2e.invalid' } as never;
+    const warehouse = { userId: STAFF, role: UserRole.WAREHOUSE_STAFF, email: 'w@e2e.invalid' } as never;
+    const money = (): MoneyService => app.get(MoneyService);
+    const summary = (): Promise<MoneySummary> => money().summary(undefined, new Date(Date.now() + 60_000).toISOString());
+    const feeOf = (shipment: ShipmentDocument): number => (shipment.carrier_parcels ?? []).reduce((total, p) => total + (p.fee?.total ?? 0), 0);
+
+    /** Ô nhập lại: chỉ chứa giày (mỗi ô 1 mã SKU). */
+    async function shoeBin(): Promise<string> {
+      await col('sku_bin_assignments').deleteMany({ seller_sku: TEE });
+      return String(must(await col('bin_locations').findOne({}), 'ô')._id);
+    }
+
+    /** Khách trả / đổi hàng, kho nhận và kiểm. */
+    async function returnGoods(web: WebOrder, orderId: Types.ObjectId, reason: string, result: InspectionResult, boxBack: boolean, type = 'return_refund'): Promise<string> {
+      await pushToWebsite();
+      await http('post', `/storefront/orders/${web.id}/returns`)
+        .send({ type, items: [{ sku: SKU, quantity: 1, reason_code: reason }] }).expect(201);
+      await returnsSync.syncShop(PLATFORM, SHOP);
+      const row = must(await col('return_requests').findOne({ source_order_id: orderId }), 'phiếu trả');
+      let rma = await returns.approve(String(row._id), Number(row.__v), COORDINATOR.userId);
+      rma = await returns.receive(rma._id.toString(), rma.__v, STAFF);
+      const bin = await shoeBin();
+      rma = await returns.inspect(rma._id.toString(), {
+        expected_version: rma.__v,
+        lines: [{ seller_sku: SKU, quantity: 1, result, ...(result === InspectionResult.RESTOCK ? { warehouse_id: warehouseId.toString(), bin_location_id: bin } : {}) }],
+        box_state: boxBack ? 'own_reusable' : 'other_packaging',
+        ...(boxBack ? { packaging: [{ material_code: BOX, quantity: 1, grade: 'A', old_label_removed: true, warehouse_id: warehouseId.toString(), reuse_cycle_seen: 0 } as never] } : {}),
+      }, STAFF);
+      return rma._id.toString();
+    }
+
+    it('giao thành công: khách trả đúng giá GHN báo; còn lại = tiền khách đưa − hãng thu − bao bì', async () => {
+      const { web, groupId } = await placeOrder(1);
+      const shipment = await carrierSays(await ship(groupId, 1), 1, 'delivered');
+      const { current } = await summary();
+      const packaging = -current.totals.packaging;
+      expect(packaging).toBeGreaterThanOrEqual(5_000);
+      expect(current.totals).toMatchObject({ revenue: PRICE, shipping_difference: web.totalAmount - PRICE - feeOf(shipment) });
+      expect(current.totals.remaining).toBe(web.totalAmount - feeOf(shipment) - packaging);
+      expect(current.deliveredOrders).toBe(1);
+      // Chi tiết đơn cộng từ đúng các dòng đó.
+      expect((await money().group(groupId)).totals).toEqual(current.totals);
+      const byDay = await money().ordersByDay(undefined, new Date(Date.now() + 60_000).toISOString());
+      expect(byDay.total).toMatchObject({ ordersReceived: 1, receivedVnd: PRICE, ordersDelivered: 1, revenueNetVnd: PRICE, whereNow: { delivered: 1 }, progress: { packed: 1, shipped: 1, delivered: 1 } });
+    });
+
+    it('đơn hủy: đếm riêng theo sàn, không tính vào tiền', async () => {
+      const { orderId } = await placeOrder(1);
+      await col('orders').updateOne({ _id: orderId }, { $set: { status: 'canceled' } });
+      const { total, days } = await money().ordersByDay(undefined, new Date(Date.now() + 60_000).toISOString());
+      expect(total).toMatchObject({ ordersReceived: 1, ordersCounted: 0, receivedVnd: 0, whereNow: { canceled: 1 } });
+      expect(total.byPlatform).toEqual([{ platform: PLATFORM, ordersReceived: 1, ordersCanceled: 1, ordersCounted: 0, receivedVnd: 0, unitsSold: 0, ordersDelivered: 0, revenueNetVnd: 0 }]);
+      expect(days.at(-1)?.byPlatform).toEqual(total.byPlatform);
+    });
+
+    it('AOFP-762: số món đã bán và sản phẩm bán chạy bỏ đơn hủy, chờ thanh toán; đơn của kỳ trước nằm ở kỳ trước', async () => {
+      const { orderId } = await placeOrder(2);
+      const template = must(await col('orders').findOne<{ items: Record<string, unknown>[] }>({ _id: orderId }), 'đơn');
+      const DAY = 24 * 60 * 60 * 1000;
+      const copy = (no: string, over: Record<string, unknown>): Record<string, unknown> => ({
+        ...template, _id: new Types.ObjectId(), platform_order_id: `E2E-762-${no}`, consolidated_group_id: null, consolidation_key: `e2e-762-${no}`, ...over,
+      });
+      const item = (sku: string, quantity: number, unit_price: number): Record<string, unknown> => ({ ...template.items[0], sku, name: `Hàng ${sku}`, quantity, unit_price });
+      await col('orders').insertMany([
+        copy('1', { items: [item(TEE, 3, 100_000), item(SKU, 1, PRICE), item(SKU, 1, PRICE)] }),
+        copy('2', { status: 'canceled', items: [item(TEE, 50, 100_000)] }),
+        copy('3', { status: 'unpaid', items: [item(TEE, 50, 100_000)] }),
+        copy('4', { platform: 'lazada', total_amount: 90_000, items: [item(TEE, 1, 80_000)] }),
+        copy('5', { created_at: new Date(Date.now() - 10 * DAY), items: [item(TEE, 7, 100_000)] }),
+      ]);
+      const to = new Date(Date.now() + 60_000);
+      const from = new Date(to.getTime() - 7 * DAY);
+      const { total, previous, topProducts, returns: slips } = await money().ordersByDay(from.toISOString(), to.toISOString());
+      expect(total).toMatchObject({ ordersReceived: 5, ordersCounted: 3, unitsSold: 8, receivedVnd: 2 * PRICE + 700_000 + 90_000, progress: { packed: 0, shipped: 0, delivered: 0 } });
+      expect(previous).toMatchObject({ ordersReceived: 1, ordersCounted: 1, unitsSold: 7, receivedVnd: 700_000 });
+      expect(topProducts.map((p) => [p.sku, p.quantity, p.revenueVnd, p.orders])).toEqual([[SKU, 4, 4 * PRICE, 2], [TEE, 4, 380_000, 2]]);
+      expect(slips).toEqual({ closed: 0, rate: null, byType: [] });
+      for (const key of ['ordersCounted', 'receivedVnd', 'unitsSold'] as const) {
+        expect(total.byPlatform.reduce((sum, row) => sum + row[key], 0)).toBe(total[key]);
+      }
+      const summary762 = await app.get(DashboardService).summary(from.toISOString(), to.toISOString());
+      expect(summary762.sales.topProducts).toEqual(topProducts);
+      expect([summary762.sales.current.unitsSold, summary762.sales.previous.unitsSold]).toEqual([8, 7]);
+      // Lọc theo ngày đi qua index created_at, không quét cả bảng.
+      const plan = await col('orders').find({ created_at: { $gte: from, $lt: to }, origin: { $ne: 'replacement' }, is_demo: { $ne: true } }).explain('queryPlanner');
+      expect(JSON.stringify(plan)).toContain('IXSCAN');
+    });
+
+    it('trả hoàn tiền, thùng còn tốt: lỗ = ship về (bằng ship đi) + vật tư; khung tiền ra đúng số lỗ', async () => {
+      const { web, orderId, groupId } = await placeOrder(1);
+      const shipment = await carrierSays(await ship(groupId, 1), 1, 'delivered');
+      const rmaId = await returnGoods(web, orderId, 'defective', InspectionResult.RESTOCK, true);
+      const slip = (await app.get(ReturnsController).get(rmaId, owner)) as { cost: { totalVnd: number; returnShipping: { amountVnd: number; source: string } } };
+      expect(slip.cost.returnShipping).toMatchObject({ amountVnd: feeOf(shipment), source: 'outbound' });
+      const { current } = await summary();
+      expect(current.totals).toMatchObject({ revenue: 0, return_shipping: -feeOf(shipment), box_recovered: 5_000 });
+      expect(current.totals.remaining).toBe(current.totals.shipping_difference - slip.cost.totalVnd);
+      expect(current.returnLoss).toMatchObject({ totalVnd: slip.cost.totalVnd, count: 1, byReason: [{ reasonCode: 'defective' }] });
+      const byDay = await money().ordersByDay(undefined, new Date(Date.now() + 60_000).toISOString());
+      expect(byDay.returns).toEqual({ closed: 1, rate: 1, byType: [{ type: 'return_refund', count: 1 }] });
+      expect(byDay.total.unitsSold).toBe(1); // khách trả vẫn tính là đã bán
+
+      // Nhân viên kho không nhận được số tiền lỗ; danh sách của chủ shop có dòng tổng.
+      expect(await app.get(ReturnsController).get(rmaId, warehouse)).not.toHaveProperty('cost');
+      expect((await app.get(ReturnsController).list({}, owner)).totals).toMatchObject({ lossVnd: slip.cost.totalVnd, countedCount: 1, refundedVnd: PRICE });
+      expect(await app.get(ReturnsController).list({}, warehouse)).not.toHaveProperty('totals');
+
+      // Sửa phí thật → mọi nơi đổi theo; lịch sử chỉ chủ shop thấy.
+      await app.get(ReturnsController).setReturnFee(rmaId, { amount_vnd: 11_000, note: 'Theo hóa đơn GHN' }, owner);
+      expect((await summary()).current.totals.return_shipping).toBe(-11_000);
+      const seen = async (user: never): Promise<string[]> => (await app.get(HistoryService).list(user, {})).items.filter((i) => i.action === 'return.shipping_fee_updated').map((i) => i.summary);
+      expect(await seen(owner)).toEqual([expect.stringContaining('11.000 ₫')]);
+      expect(await seen(warehouse)).toEqual([]);
+    });
+
+    it('khách đổi ý, kho kiểm không đạt: không hoàn, doanh thu giữ nguyên, vẫn mất ship về và thùng', async () => {
+      const { web, orderId, groupId } = await placeOrder(1);
+      const shipment = await carrierSays(await ship(groupId, 1), 1, 'delivered');
+      await returnGoods(web, orderId, 'changed_mind', InspectionResult.DISCARD, false);
+      const { current, notCounted } = await summary();
+      expect(current.totals).toMatchObject({ revenue: PRICE, return_shipping: -feeOf(shipment), box_recovered: 0 });
+      expect(notCounted.damagedUnits).toBe(1);
+    });
+
+    it('đổi hàng do shop giao sai: chưa gửi hàng đổi thì chưa tính; gửi xong cộng ship về, ship gửi đổi và bao bì mới', async () => {
+      const { web, orderId, groupId } = await placeOrder(1);
+      const shipment = await carrierSays(await ship(groupId, 1), 1, 'delivered');
+      const normal = (await summary()).current.totals;
+      const rmaId = await returnGoods(web, orderId, 'wrong_item', InspectionResult.RESTOCK, false, 'exchange');
+      expect((await summary()).current.totals).toEqual(normal);
+      const slip = must(await col('return_requests').findOne({ _id: new Types.ObjectId(rmaId) }), 'phiếu');
+      const again = await carrierSays(await ship(String(slip.replacement_group_id), 1), 1, 'delivered');
+      const { current } = await summary();
+      expect(current.totals).toMatchObject({
+        revenue: PRICE,
+        shipping_difference: normal.shipping_difference, // ship gửi hàng đổi nằm ở dòng trả về và hàng đổi
+        return_shipping: -(feeOf(shipment) + feeOf(again)),
+        packaging: 2 * normal.packaging,
+      });
+      const cost = (await app.get(ReturnsController).get(rmaId, owner)) as { cost: { totalVnd: number } };
+      expect(cost.cost.totalVnd).toBe(feeOf(shipment) + feeOf(again) - 2 * normal.packaging);
+    });
+
+    it('kiện mất: trừ bao bì ngay; bồi thường nhập sau vẫn vào ngày xác nhận mất', async () => {
+      const { groupId } = await placeOrder(1);
+      let shipment = await ship(groupId, 1);
+      shipment = await carrierSays(shipment, 1, 'lost');
+      const id = shipment._id.toString();
+      await expect(lost.setCompensation(id, 1, 100_000, null, COORDINATOR)).rejects.toMatchObject({ errorCode: 'SHP_COMPENSATION_NOT_ALLOWED' });
+      await lost.confirm(id, 1, 'GHN xác nhận mất', COORDINATOR);
+      // Mất từ 3 ngày trước, hôm nay mới nhập tiền.
+      const lostAt = new Date(Date.now() - 3 * 86_400_000);
+      await col('shipments').updateOne({ _id: shipment._id }, { $set: { 'carrier_parcels.0.lost_confirmed_at': lostAt } });
+      const before = await summary();
+      expect(before.current.totals.remaining).toBe(before.current.totals.packaging);
+      expect(before.current.totals.packaging).toBeLessThan(0);
+      expect(before.notCounted.lostParcelsWithoutCompensation).toBe(1);
+
+      await app.get(ShipmentsController).setCompensation(id, 1, { amount_vnd: 200_000 }, owner);
+      const today = await money().summary(new Date(Date.now() - 86_400_000).toISOString(), new Date(Date.now() + 60_000).toISOString());
+      expect(today.current.totals.remaining).toBe(0);
+      const after = await summary();
+      expect(after.current.totals.remaining).toBe(200_000 + before.current.totals.packaging);
+      const list = (await app.get(ShipmentsController).lostList({})) as { items: { compensationHistory: unknown[]; losses: { state: string; items: { name: string }[] }[] }[]; totals: unknown };
+      expect(list.totals).toEqual({ parcels: 1, compensatedVnd: 200_000, withoutCompensation: 0 });
+      expect(list.items[0]).toMatchObject({ compensationVnd: 200_000, losses: [{ state: 'waiting', items: [{ name: 'Giày e2e' }] }] });
+      expect(list.items[0]?.compensationHistory).toHaveLength(1);
+      // Vận đơn trả cho Điều phối không có tiền bồi thường.
+      expect(JSON.stringify(await app.get(ShipmentsController).get(id))).not.toContain('compensation');
+    });
+
+    it('giao thất bại, kho kiểm xong: shop chịu ship đi + ship về bằng nhau, tính vào ngày kho nhận lại', async () => {
+      const { groupId } = await placeOrder(1);
+      let shipment = await ship(groupId, 1);
+      const fee = feeOf(shipment);
+      shipment = await carrierSays(shipment, 1, 'returned');
+      await shipments.receiveReturn(shipment._id.toString(), shipment.__v, { userId: STAFF, role: UserRole.WAREHOUSE_STAFF });
+      expect((await summary()).current.totals.remaining).toBe(0); // chưa kiểm: chưa tính
+      expect((await summary()).notCounted.returnsNotInspected).toBe(1);
+      const row = must(await col('return_requests').findOne({ type: 'failed_delivery' }), 'phiếu hoàn');
+      const bin = await shoeBin();
+      await returns.inspect(String(row._id), {
+        expected_version: Number(row.__v),
+        lines: [{ seller_sku: SKU, quantity: 1, result: InspectionResult.RESTOCK, warehouse_id: warehouseId.toString(), bin_location_id: bin }],
+        box_state: 'own_reusable',
+        packaging: [{ material_code: BOX, quantity: 1, grade: 'A', old_label_removed: true, warehouse_id: warehouseId.toString(), reuse_cycle_seen: 0 } as never],
+      }, STAFF);
+      const { current } = await summary();
+      expect(current.totals).toMatchObject({ revenue: 0, shipping_difference: -fee, return_shipping: -fee, box_recovered: -current.totals.packaging });
+      expect(current.totals.remaining).toBe(-2 * fee); // thùng nhập lại, bịch do nhân viên mở: không lỗ bao bì
+      expect(current.returnLoss.totalVnd).toBe(2 * fee);
+    });
+
+    it('2 đơn chung 1 thùng: khách trả ship 2 lần, hãng thu 1 lần → chênh lệch dương, bao bì tính 1 lần', async () => {
+      const first = await placeOrder(1, teeId, 'Nguyễn Lan');
+      const second = await placeOrder(1, teeId, 'nguyen lan');
+      expect(second.groupId).toBe(first.groupId);
+      const shipment = await carrierSays(await ship(first.groupId, 2, TEE), 1, 'delivered');
+      expect(shipment.status).toBe('delivered');
+      const paid = first.web.totalAmount + second.web.totalAmount;
+      const { current } = await summary();
+      expect(current.totals).toMatchObject({ revenue: 200_000, shipping_difference: paid - 200_000 - feeOf(shipment) });
+      const { items } = await money().entries('shipping_difference', {});
+      expect(items).toMatchObject([{ reason: 'merged', orders: [{}, {}] }]);
+    });
   });
 });

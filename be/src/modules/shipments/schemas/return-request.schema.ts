@@ -2,6 +2,7 @@ import { MarketplacePlatform } from '../../marketplace-integration/enums/platfor
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 import { InspectionResult, ReturnReason, ReturnStatus, ReturnType } from '../enums/return.enums';
+import { RETURN_BOX_STATES, type ReturnBoxState } from '../return-cost.util';
 
 @Schema({ _id: false })
 export class ReturnItem {
@@ -51,6 +52,29 @@ export class ReturnRefundItem {
 }
 export const ReturnRefundItemSchema = SchemaFactory.createForClass(ReturnRefundItem);
 
+/** 25/12/2026 — phí ship chuyến về đã biết chắc: hãng tính thật, hoặc Admin / Chủ cửa hàng nhập. */
+@Schema({ _id: false })
+export class ReturnShippingFee {
+  @Prop({ type: Number, required: true, min: 0 }) amount_vnd!: number;
+  @Prop({ type: String, enum: ['carrier', 'manual'], required: true }) source!: 'carrier' | 'manual';
+  @Prop({ type: Date, required: true }) at!: Date;
+  /** null = hệ thống lấy từ hãng. */
+  @Prop({ type: String, default: null }) by!: string | null;
+}
+const ReturnShippingFeeSchema = SchemaFactory.createForClass(ReturnShippingFee);
+
+/** Mỗi lần phí đổi giữ lại 1 dòng. null = quay về số ước tính. */
+@Schema({ _id: false })
+export class ReturnShippingFeeChange {
+  @Prop({ type: Number, default: null }) from_vnd!: number | null;
+  @Prop({ type: Number, default: null }) to_vnd!: number | null;
+  @Prop({ type: String, enum: ['carrier', 'manual'], required: true }) source!: 'carrier' | 'manual';
+  @Prop({ type: String, default: null }) note!: string | null;
+  @Prop({ type: String, default: null }) by!: string | null;
+  @Prop({ type: Date, required: true }) at!: Date;
+}
+const ReturnShippingFeeChangeSchema = SchemaFactory.createForClass(ReturnShippingFeeChange);
+
 @Schema({ collection: 'return_requests', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class ReturnRequest {
   @Prop({ required: true, unique: true }) rma_code!: string;
@@ -75,6 +99,11 @@ export class ReturnRequest {
   /** Số lượng được hoàn tiền của từng món, chốt lúc kho kiểm. null = hoàn theo số trả (phiếu cũ, phiếu không kiểm hàng). */
   @Prop({ type: [ReturnRefundItemSchema], default: null }) refund_items?: ReturnRefundItem[] | null;
   @Prop({ type: [PackagingInspectionRecordSchema], default: [] }) packaging_inspection!: PackagingInspectionRecord[]; // G4
+  /** 25/12/2026 — khách gửi hàng về bằng gì (kho ghi lúc kiểm). null = phiếu cũ, kho chưa ghi. */
+  @Prop({ type: String, enum: [...RETURN_BOX_STATES, null], default: null }) box_state?: ReturnBoxState | null;
+  /** 25/12/2026 — phí ship chuyến về đã biết chắc; null = tính theo ước tính (return-cost.util.ts). */
+  @Prop({ type: ReturnShippingFeeSchema, default: null }) return_shipping_fee?: ReturnShippingFee | null;
+  @Prop({ type: [ReturnShippingFeeChangeSchema], default: [] }) return_shipping_fee_history?: ReturnShippingFeeChange[];
   @Prop({ type: String, default: null }) customer_note!: string | null;
   @Prop({ type: String, default: null }) decision_note!: string | null;
   @Prop({ required: true }) created_by!: string;

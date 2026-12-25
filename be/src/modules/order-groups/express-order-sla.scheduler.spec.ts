@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
-import { ExpressOrderSlaScheduler, PRE_PACK_STATUSES } from './express-order-sla.scheduler';
+import { ExpressOrderSlaScheduler } from './express-order-sla.scheduler';
+import { PRE_PACK_STATUSES } from './utils/express-overdue.util';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
 

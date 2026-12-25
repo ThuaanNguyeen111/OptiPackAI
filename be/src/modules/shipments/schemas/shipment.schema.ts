@@ -72,6 +72,17 @@ export class CarrierParcel {
   @Prop({ type: String, default: null }) lost_confirmed_by?: string | null;
   @Prop({ type: String, default: null }) lost_note?: string | null;
   @Prop({ type: [ParcelLossSchema], default: [] }) losses?: ParcelLoss[];
+  /** 25/12/2026 — tiền hãng bồi thường THỰC NHẬN cho kiện mất / hỏng; null = chưa có. */
+  @Prop({ type: Number, default: null, min: 0 }) compensation_vnd?: number | null;
+  @Prop({ type: String, default: null }) compensation_note?: string | null;
+  @Prop({ type: String, default: null }) compensation_by?: string | null;
+  @Prop({ type: Date, default: null }) compensation_at?: Date | null;
+  /** Mỗi lần nhập / sửa tiền bồi thường giữ lại 1 dòng. */
+  @Prop({
+    type: [{ _id: false, from_vnd: { type: Number, default: null }, to_vnd: { type: Number, default: null }, note: { type: String, default: null }, by: { type: String, required: true }, at: { type: Date, required: true } }],
+    default: undefined,
+  })
+  compensation_history?: { from_vnd: number | null; to_vnd: number | null; note: string | null; by: string; at: Date }[];
 }
 export const CarrierParcelSchema = SchemaFactory.createForClass(CarrierParcel);
 

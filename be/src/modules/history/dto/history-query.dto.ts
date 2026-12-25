@@ -39,4 +39,7 @@ export class HistoryQueryDto {
 
   @ApiPropertyOptional({ description: 'Mã đơn trên sàn (Lazada/AURELLE) → tra ra nhóm đơn' })
   @IsOptional() @IsString() @MaxLength(60) order_code?: string;
+
+  @ApiPropertyOptional({ description: 'Một ô tìm chung: đúng mã đơn, mã nhóm (NG-…) hoặc mã phiếu trả (RMA-…) → mọi thao tác của nhóm đơn đó; không khớp mã nào → tìm theo SKU' })
+  @IsOptional() @IsString() @MaxLength(100) q?: string;
 }

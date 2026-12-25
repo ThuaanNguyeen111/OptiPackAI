@@ -10,7 +10,7 @@ import { useCart } from '@/components/cart/cart-provider'
 import { ApiError, checkout, getCurrentCustomer, getDeliveryOptions, getNextOrderSequence, isCustomerSignedIn } from '@optipack/storefront-core/api-client'
 import { DEMO_PROVINCE_NAME, DEMO_WARD_NAME, demoCheckoutPrefill } from '@optipack/storefront-core/demo-checkout'
 import { normalizeText } from '@optipack/storefront-core/product-pricing'
-import { FREE_SHIPPING_THRESHOLD, getShippingFee, type DeliveryOption } from '@optipack/storefront-core/order-pricing'
+import { getShippingFee, type DeliveryOption } from '@optipack/storefront-core/order-pricing'
 import type { DeliveryOptionView } from '@optipack/storefront-core/types'
 import { getAllProvince, getDistrictsByProvinceId } from 'vietnam-divisions-js/provinces'
 import { getCommunesByDistrictId } from 'vietnam-divisions-js/districts'
@@ -174,8 +174,10 @@ export default function CheckoutPage() {
     if (ward) setAddress((current) => (current.ward ? current : { ...current, ward: ward.idCommune }))
   }, [newCommunes, address.ward])
 
-  const provinceName = newProvinces.find((province) => province.idProvince === address.province)?.name ?? ''
-  const wardName = newCommunes.find((commune) => commune.idCommune === address.ward)?.name ?? ''
+  // Gửi đúng tên tỉnh, phường sẽ nằm trong đơn, để phí hiện ở đây bằng phí BE tính lúc đặt.
+  const provinceName = (addressMode === 'pre-merger' ? oldProvinces : newProvinces).find((province) => province.idProvince === address.province)?.name ?? ''
+  const wardName = (addressMode === 'pre-merger' ? oldCommunes : newCommunes).find((commune) => commune.idCommune === address.ward)?.name ?? ''
+  const cartKey = items.map((item) => `${item.variant.id}:${String(item.quantity)}`).join(',')
   // 01/12/2026 — phí hỏa tốc Ahamove theo quãng đường: gửi cả số nhà, chờ khách gõ xong (0,8 giây) mới hỏi lại.
   const [street, setStreet] = useState('')
   useEffect(() => {
@@ -185,11 +187,18 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     let current = true
-    getDeliveryOptions({ province: provinceName || undefined, ward: wardName || undefined, street: street || undefined, subtotal: total })
-      .then((result) => { if (current) setDeliveryOptions(result.options) })
+    getDeliveryOptions({ province: provinceName || undefined, ward: wardName || undefined, street: street || undefined, subtotal: total, items: items.map((item) => ({ variantId: item.variant.id, quantity: item.quantity })) })
+      .then((result) => {
+        if (!current) return
+        // Hỏa tốc xét theo tên phường mới: chọn địa chỉ cũ thì chưa giao hỏa tốc được, như trước.
+        setDeliveryOptions(addressMode === 'pre-merger'
+          ? result.options.map((option) => (option.code === 'express' ? { ...option, available: false, unavailableText: 'Chọn tỉnh/thành và phường/xã để xem có giao hỏa tốc không.', promisedDeliveryAt: null } : option))
+          : result.options)
+      })
       .catch(() => { if (current) setDeliveryOptions([]) })
     return () => { current = false }
-  }, [provinceName, wardName, street, total, optionsTick])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- cartKey đại diện cho items
+  }, [provinceName, wardName, street, total, cartKey, addressMode, optionsTick])
 
   // Khung giờ hỏa tốc đóng lúc 14:00 — tải lại mỗi phút để nút không còn chọn được khi hết giờ.
   useEffect(() => {
@@ -201,6 +210,8 @@ export default function CheckoutPage() {
   useEffect(() => {
     if (deliveryOption === 'express' && expressView && !expressView.available) setDeliveryOption('standard')
   }, [deliveryOption, expressView])
+
+  const shippingFee = deliveryOptions.find((option) => option.code === deliveryOption)?.feeVnd ?? getShippingFee(deliveryOption)
 
   function changeAddress(field: keyof ShippingAddress, value: string) {
     setAddress((current) => {
@@ -255,6 +266,7 @@ export default function CheckoutPage() {
         paymentMethod,
         clientOrderId,
         deliveryOption,
+        quotedShippingFee: shippingFee,
       })
       clear()
       setDone(`Đặt hàng thành công: ${order.orderNumber}`)
@@ -266,7 +278,7 @@ export default function CheckoutPage() {
         router.push('/auth/login?returnTo=/checkout')
         return
       }
-      if (deliveryOption === 'express') setOptionsTick((tick) => tick + 1) // hỏa tốc vừa đóng (quá 14:00...) → tải lại lựa chọn
+      setOptionsTick((tick) => tick + 1) // hãng vừa đổi giá, hoặc hỏa tốc vừa đóng (quá 14:00...) → tải lại lựa chọn
       setError(err instanceof Error ? err.message : 'Không thể tạo đơn hàng')
     }
   }
@@ -275,9 +287,7 @@ export default function CheckoutPage() {
   if (!items.length) return <><Header /><main className="page-shell"><div className="empty">Giỏ hàng đang trống. <Link href="/shop">Quay lại cửa hàng →</Link></div></main><Footer /></>
 
   const provinces = addressMode === 'pre-merger' ? oldProvinces : newProvinces
-  const shippingFee = deliveryOptions.find((option) => option.code === deliveryOption)?.feeVnd ?? getShippingFee(total, deliveryOption)
   const grandTotal = total + shippingFee
-  const freeShippingRemaining = FREE_SHIPPING_THRESHOLD - total
 
   return <>
     <Header />
@@ -348,7 +358,7 @@ export default function CheckoutPage() {
           <h3>Cách giao hàng</h3>
           <div className="radio-list delivery-options">
             {(deliveryOptions.length ? deliveryOptions : [
-              { code: 'standard', label: 'Giao tiêu chuẩn', feeVnd: getShippingFee(total), listFeeVnd: getShippingFee(0), available: true, unavailableReason: null, unavailableText: null, promise: '', promisedDeliveryAt: null } satisfies DeliveryOptionView,
+              { code: 'standard', label: 'Giao tiêu chuẩn', feeVnd: getShippingFee(), listFeeVnd: getShippingFee(), available: true, unavailableReason: null, unavailableText: null, promise: '', promisedDeliveryAt: null } satisfies DeliveryOptionView,
             ]).map((option) => <label key={option.code} className={option.available ? 'delivery-option' : 'delivery-option disabled'}>
               <input
                 type="radio"
@@ -360,7 +370,7 @@ export default function CheckoutPage() {
               />
               <span>
                 <strong>{option.label}</strong>{' — '}
-                {option.feeVnd ? formatVnd(option.feeVnd) : <>Miễn phí <s>{formatVnd(option.listFeeVnd)}</s></>}
+                {formatVnd(option.feeVnd)}
                 {option.promise && <small className="delivery-option-note">{option.promise}</small>}
                 {option.available && option.promisedDeliveryAt && <small className="delivery-option-note">Đặt ngay: dự kiến giao trước {formatClock(option.promisedDeliveryAt)} hôm nay.</small>}
                 {!option.available && option.unavailableText && <small className="delivery-option-note">{option.unavailableText}</small>}
@@ -396,12 +406,7 @@ export default function CheckoutPage() {
           })}
         </div>
         <div className="checkout-summary-line"><span>Tạm tính</span><strong>{formatVnd(total)}</strong></div>
-        <div className="checkout-summary-line"><span>Vận chuyển{deliveryOption === 'express' ? ' (hỏa tốc 3 giờ)' : ''}</span><strong>{shippingFee ? formatVnd(shippingFee) : 'Miễn phí'}</strong></div>
-        <p className="checkout-shipping-note">
-          {shippingFee
-            ? `Mua thêm ${formatVnd(freeShippingRemaining)} để được miễn phí vận chuyển.`
-            : 'Bạn được miễn phí vận chuyển cho đơn hàng này.'}
-        </p>
+        <div className="checkout-summary-line"><span>Vận chuyển{deliveryOption === 'express' ? ' (hỏa tốc 3 giờ)' : ''}</span><strong>{formatVnd(shippingFee)}</strong></div>
         <div className="checkout-summary-total"><span>Tổng thanh toán</span><strong>{formatVnd(grandTotal)}</strong></div>
         <Link className="checkout-cart-link" href="/cart">← Chỉnh sửa giỏ hàng</Link>
       </aside>

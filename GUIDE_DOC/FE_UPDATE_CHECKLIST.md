@@ -26,8 +26,58 @@
 | 19 | 🆕 11/11 **Đăng nhập Google trên app mobile** (nhóm mobile làm, web không đổi): nối nút "Tiếp tục với Google" bằng `google_sign_in` → `POST /auth/google/mobile { id_token }`; đăng xuất gửi thêm `push_token` | 16 | Vừa | 🟡 Rà 16/12: app đã nối (`auth_repository.dart` gọi `POST /auth/google/mobile`, `google_sign_in` trong `pubspec.yaml`). Chỉ còn Thuận thêm SHA-1 từng máy vào Google Cloud |
 | 44 | 🆕 17/12 **Trang Nhóm đơn rõ vai trò "điều phối kho"** (chỉ sửa trang Nhóm đơn): thẻ tóm tắt việc kẹt, gom 13 tab thành 5 chặng, danh sách đơn + món trong khung chi tiết, người lấy / người đóng + nút giao việc (Admin), nút "Bước tiếp theo", dọn cột Kênh + 6 hàm API cũ | 43 | ~1 – 1,5 ngày | ✅ 17/12 43.1 – 43.6 xong trên web (thẻ tóm tắt, đơn + món trong nhóm, cột Người làm + hộp giao người, 5 chặng, nút Bước tiếp theo, dọn 6 hàm API). Chưa bấm thử trên dữ liệu thật phần giao người thật và các thẻ khi có nhóm hỏa tốc trễ |
 | 45 | 🆕 20/12 **Thay thế SKU nội bộ bị siết** (BE AOFP-649, `API_LIST.md` mục 46): chỉ đổi danh mục / số mẫu khi SKU chưa nối sàn; mọi nút ở khung chi tiết SKU có kiểm và ghi lý do khi bị khoá | — | — | ✅ 20/12 web đã làm (AOFP-650): form Thay thế mới (danh mục + số mẫu, màu/size chỉ đọc, gọi `replace-check`, hộp xác nhận), khoá Tắt / Xoá hẳn khi còn nối sàn, nút Bật lại, Lưu kiểm tên 2–150 và không đổi thì khoá, Bỏ nối có hộp xác nhận, Nối khoá khi SKU tắt, form Tạo SKU liệt kê còn thiếu gì. Chưa bấm thử trên dữ liệu thật |
+| 46 | 🆕 25/12 **Tiền của đơn** (BE `API_LIST.md` mục 55): khung tiền ở Tổng quan, tiền lỗ và sửa phí ship ở Trả hàng, tab "Kiện mất, hỏng", 3 lựa chọn thùng khi kiểm hàng, khách trả ship ở Vận chuyển, tiền ở chi tiết đơn | 46 | Lớn | Chờ duyệt bản nháp giao diện |
+| 47 | 🆕 25/12 **Tổng quan thành bảng kinh doanh** (issue #650, BE `API_LIST.md` mục 56): 4 ô đầu trang, tỷ lệ giữa các bước, chi phí mỗi đơn, 10 sản phẩm bán chạy, đưa Việc theo bước xuống cuối | 47 | Vừa | BE và app xong. Web chờ duyệt nháp |
+| 48 | 🆕 25/12 **Nối Trả hàng và Lịch sử vào web** (BE `API_LIST.md` mục 55, 57): tab và ô tìm do BE, ngăn chi tiết có chi phí và dòng thời gian, lựa chọn thùng hoàn về lúc kiểm hàng, Lịch sử có mã nhóm và nội dung phiếu | 48 | Lớn | BE xong. Web đang làm |
 
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
+
+---
+
+## 46. 🆕 25/12/2026 — Tiền của đơn (dòng 46)
+
+API ở `API_LIST.md` mục 55. Chi phí trả về là số âm; số `null` nghĩa là "Chưa tính", không hiện 0 đ.
+
+- [x] **Tổng quan:** khung tiền `GET /dashboard/money`, bấm từng dòng gọi `/dashboard/money/entries?line=`. Biểu đồ đơn theo ngày và tỷ lệ trả hàng lấy từ `/dashboard/orders-by-day`. "7 ngày" gửi `from` = 0 giờ của 6 ngày trước (giờ VN), trước đây ra 8 ngày. ✅ 25/12 `DashboardPage.tsx`, `components/dashboard/`.
+- [x] **Tổng quan, khung riêng Lazada và Tiki:** `/dashboard/orders-by-day` → `total.byPlatform[]` (`platform` = `lazada`, `tiki`): `ordersDelivered` và `revenueNetVnd`. Chỉ cộng tiền đơn đã giao, không có ship, bao bì, trả hàng, lời lỗ. Khung tiền AURELLE, Chợ Phiên ghi rõ "Chỉ tính đơn AURELLE và Chợ Phiên".
+- [x] **Tổng quan, tab Đơn hàng, bảng theo sàn:** cột Đơn hủy lấy `byPlatform[].ordersCanceled` của `/dashboard/orders-by-day`, có ở cả `total` và từng `days[]`. Không cần nút "Xem" nữa. Sàn không có đơn trong ngày thì không có dòng, hiện 0.
+- [ ] **Trả hàng (Admin, Chủ cửa hàng):** cột Tổng lỗ (`cost.totalVnd`), bảng chi phí, nút sửa phí ship `PUT /returns/:id/return-shipping-fee`, xếp theo `sort`, dòng tổng `totals`.
+- [ ] **Trả hàng, tab "Kiện mất, hỏng":** `GET /shipments/lost-parcels`, nhập tiền `PUT /shipments/:id/parcels/:parcelNo/compensation`.
+- [ ] **Kho, kiểm hàng trả (`WarehouseReturnsPanel.tsx`):** gửi `box_state`; chọn "Thùng của shop, dùng lại được" thì bắt buộc kèm `packaging`. Không chọn sẵn kết quả kiểm.
+- [ ] **Vận chuyển:** hiện `customerShippingVnd` cạnh giá hãng báo. Không hiện tiền bồi thường ở trang này.
+- [ ] **Chi tiết đơn:** `GET /dashboard/money/order-groups/:groupId`, chỉ Admin và Chủ cửa hàng.
+- [ ] **Lịch sử:** 2 loại dòng mới tự có, câu mô tả đã kèm số cũ → số mới.
+
+---
+
+## 47. 🆕 25/12/2026 — Tổng quan thành bảng kinh doanh (dòng 47, issue #650)
+
+API ở `API_LIST.md` mục 56. Dùng `salesTiles`, `orderSteps`, `operatingCosts` của `@optipack/ops-core/dashboard-money`, không tính lại trong component. App (`mobile-rn/src/features/overview/`) đã làm xong, web phải cùng tên, cùng số, cùng thứ tự.
+
+- [ ] 4 ô đầu trang, tính cả 4 sàn, ghi riêng phần AURELLE và Chợ Phiên, phần Lazada và Tiki; so với kỳ trước.
+- [ ] Cần xử lý ngay thành dải mảnh, chỉ hiện khi có việc. Việc theo bước xuống cuối trang, thu gọn được.
+- [ ] Đơn nhận trong kỳ đã đi tới đâu (`progress`). Giữ 4 số việc làm trong kỳ, ghi rõ là cách đếm khác.
+- [ ] Rê chuột vào ngày: đơn nhận, đã giao, hai số doanh thu, đơn hủy.
+- [ ] Chi phí vận hành mỗi đơn, có kỳ trước. 10 sản phẩm bán chạy.
+- [ ] Tab Đơn hàng, bảng theo sàn: tỷ lệ hủy, số món đã bán.
+- [ ] Bấm việc ở Tổng quan mở đúng danh sách đã lọc ở Vận chuyển, Trả hàng, Đóng gói, Đơn hàng. "Chờ xác nhận hủy" mở `/app/orders?need_cancel_confirm=true`, gọi `GET /orders?need_cancel_confirm=true`.
+- [ ] Hai chỗ chữ: thùng carton tách "Kỳ trước …" và "Kỳ này giảm …"; báo cáo đóng gói tải lỗi thì ghi "Chưa tải được số kiện".
+- [x] Ba dòng loại phiếu trả đếm đúng kỳ (`returns.byType`), bỏ ghi chú "đếm mọi phiếu từ trước đến nay".
+
+---
+
+## 48. 🆕 25/12/2026 — Nối Trả hàng và Lịch sử vào web (dòng 48)
+
+API ở `API_LIST.md` mục 55 và 57. Kiểu và hàm đọc phiếu trả có sẵn trong `packages/ops-core/src/returns.ts` (`mapReturnRequest`, `mapReturnListExtras`).
+
+- [ ] Trả hàng: tab, số trên tab, tìm, lọc, xếp, phân trang đều lấy từ `GET /returns`, bỏ cách tải 100 phiếu rồi lọc trên máy.
+- [ ] Ngăn chi tiết: chi phí, sửa phí, dòng thời gian, tên người, mã ô. `totalVnd: null` ghi "Chưa tính", không ghi 0 ₫.
+- [ ] Tab Kiện mất, hỏng và nhập tiền bồi thường (Store Owner, Admin).
+- [ ] Vai trò không xem tiền: không hiện cột, ô, tab nào về tiền lỗ.
+- [ ] Trang Kho, kiểm hàng trả: gửi `box_state` (chỉ thêm lựa chọn trong khối Thùng / vật tư hoàn, không làm lại trang Kho).
+- [ ] Tổng quan: Hỏa tốc sắp hạn mở Nhóm đơn với `?express=1&due_soon=1`, gửi `is_due_soon=true&hide_demo=true`.
+- [ ] Lịch sử: một ô tìm `q`, mã nhóm, nội dung phiếu trả, số tiền cũ và mới.
+- [ ] Lịch sử: lọc ngày theo giờ Việt Nam (đang tính theo UTC, lệch 7 tiếng).
 
 ---
 

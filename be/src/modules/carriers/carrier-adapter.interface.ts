@@ -4,6 +4,7 @@ import {
   CarrierCode,
   CarrierFeeBreakdown,
   CarrierLabel,
+  CarrierOrderCharges,
   CarrierOrderDetail,
   CarrierPickShift,
   CarrierService,
@@ -34,6 +35,8 @@ export interface CarrierAdapter {
     clientOrderCode: string,
   ): Promise<CarrierOrderDetail | null>;
   createLabel(carrierOrderCodes: string[]): Promise<CarrierLabel>;
+  /** 25/12/2026 — phí hãng đã tính thật của vận đơn; hãng không cho tra thì không cài. */
+  getOrderCharges?(carrierOrderCode: string): Promise<CarrierOrderCharges>;
   /** AOFP-771 — ca lấy hàng; hãng không có khái niệm ca (Ahamove gọi xe ngay) thì không cài. */
   listPickShifts?(): Promise<CarrierPickShift[]>;
   /** AOFP-771 — đổi ca của đơn đã đặt, giữ nguyên mã vận đơn. */

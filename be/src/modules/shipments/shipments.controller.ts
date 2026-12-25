@@ -1,19 +1,20 @@
 import type { RecipientProducts } from '../orders/utils/products-by-recipient.util';
-import { ListShipmentsQueryDto } from './dto/list-query.dto';
-import { Body, Controller, Get, HttpStatus, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { ListShipmentsQueryDto, LostParcelsQueryDto } from './dto/list-query.dto';
+import { Body, Controller, Get, HttpStatus, NotFoundException, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { PickupScheduleService, type PickupSchedule } from './pickup-schedule.service';
 import { ShipmentsService, ShipmentActor, type CarrierChoice, type ShipmentBatchResult, type ShipmentRecipient } from './shipments.service';
 import { CreateShipmentBatchDto } from './dto/create-shipment-batch.dto';
 import { AppException } from '../../common/exceptions/app-exception';
 import { SHIPMENT_ERROR_CODES } from './shipments.errors';
-import { ShipmentDocument } from './schemas/shipment.schema';
+import { CarrierParcel, ShipmentDocument } from './schemas/shipment.schema';
 import { ShipmentEventDocument } from './schemas/shipment-event.schema';
 import { ShipmentStatus } from './enums/shipment-status.enum';
 import { DELIVERY_FAILURE_REASON_LABELS, DeliveryFailureReason } from './enums/delivery-failure-reason.enum';
 import {
   AnswerLostDto,
   ConfirmLostDto,
+  SetCompensationDto,
   BookCarrierDto,
   ChangePickupShiftDto,
   HandoverDto,
@@ -33,7 +34,7 @@ import type { ToLocationDto } from '../shipping/dto/shipping.dto';
 import type { ToLocationInput } from '../shipping/live-carrier.service';
 import { GHN_STATUS_LABELS, carrierParcelOrderIds } from './carrier-status.util';
 import { canConfirmLost } from './lost-parcel.util';
-import { CUSTOMER_ACTOR, LostParcelsService } from './lost-parcels.service';
+import { CUSTOMER_ACTOR, LostParcelsService, type LostParcelContext } from './lost-parcels.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -246,6 +247,44 @@ export function toShipmentResponse(doc: ShipmentDocument, recipient?: ShipmentRe
   };
 }
 
+/** 25/12/2026 — 1 kiện mất / hỏng cho màn của Admin và Chủ cửa hàng (có tiền bồi thường). */
+function toLostParcelResponse(shipment: ShipmentDocument, p: CarrierParcel, context: LostParcelContext, groupCode: string | null): Record<string, unknown> {
+  const orders = carrierParcelOrderIds(p).flatMap((id) => {
+    const order = context.orders.get(id.toString());
+    return order ? [order] : [];
+  });
+  return {
+    shipmentId: shipment._id.toString(),
+    shipmentCode: shipment.shipment_code,
+    orderGroupId: shipment.order_group_id.toString(),
+    orderGroupCode: groupCode,
+    parcelNo: p.parcel_no,
+    orders,
+    carrierName: shipment.carrier_name ?? null,
+    carrierOrderCode: p.carrier_order_code ?? null,
+    carrierStatusLabel: p.carrier_status ? (GHN_STATUS_LABELS[p.carrier_status] ?? p.carrier_status) : null,
+    lostConfirmedAt: p.lost_confirmed_at ?? null,
+    lostConfirmedBy: context.names.get(p.lost_confirmed_by ?? '') ?? null,
+    lostNote: p.lost_note ?? null,
+    losses: (p.losses ?? []).map((l) => ({
+      orderId: l.order_id.toString(),
+      items: l.items.map((i) => ({ sku: i.sku, name: context.itemNames.get(`${l.order_id.toString()}|${i.sku}`) ?? null, quantity: i.quantity })),
+      amountVnd: l.amount,
+      state: l.state,
+      byCustomer: l.decided_by === CUSTOMER_ACTOR.userId,
+      decidedAt: l.decided_at,
+      resendOrderCode: l.resend_order_code,
+      resendGroupId: l.resend_group_id?.toString() ?? null,
+    })),
+    compensationVnd: p.compensation_vnd ?? null,
+    compensationNote: p.compensation_note ?? null,
+    compensationAt: p.compensation_at ?? null,
+    compensationBy: context.names.get(p.compensation_by ?? '') ?? null,
+    compensationHistory: (p.compensation_history ?? []).map((h) => ({ fromVnd: h.from_vnd, toVnd: h.to_vnd, note: h.note, by: context.names.get(h.by) ?? null, at: h.at })),
+    packagingVnd: context.packaging.get(`${shipment.order_group_id.toString()}:${String(p.parcel_no)}`) ?? null,
+  };
+}
+
 /** `carrier_incident` lưu dạng "<mã GHN>: <lý do>" → đổi mã sang nhãn tiếng Việt. */
 function incidentLabel(incident: string | null): string | null {
   if (!incident) return null;
@@ -454,6 +493,28 @@ export class ShipmentsController {
     return this.response(doc, recipients.get(doc.order_group_id.toString()));
   }
 
+  @Get('lost-parcels')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiOperation({ summary: '[Admin, Chủ cửa hàng] Mọi kiện đã xác nhận mất / hỏng: hàng mất, khách chọn gì, đơn gửi lại, tiền hãng bồi thường kèm lịch sử sửa. `totals` tính trên mọi kiện.' })
+  async lostList(@Query() q: LostParcelsQueryDto): Promise<Record<string, unknown>> {
+    const page = q.page ?? 1;
+    const limit = q.limit ?? 20;
+    const res = await this.lostParcels.listLost({ page, limit });
+    const [context, codes] = await Promise.all([
+      this.lostParcels.contextOf(res.rows),
+      this.groups.getGroupCodes(res.rows.map((r) => r.shipment.order_group_id)),
+    ]);
+    return {
+      items: res.rows.map(({ shipment, parcel }) => toLostParcelResponse(shipment, parcel, context, codes.get(String(shipment.order_group_id)) ?? null)),
+      total: res.total,
+      page,
+      limit,
+      totals: { parcels: res.total, compensatedVnd: res.compensatedVnd, withoutCompensation: res.waiting },
+    };
+  }
+
   @Get(':id')
   @Roles(UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({ summary: 'Chi tiết vận đơn.' })
@@ -522,6 +583,19 @@ export class ShipmentsController {
   @ApiOperation({ summary: 'AOFP-771 — đổi ca hãng tới lấy cho mọi kiện đã đặt (giữ mã vận đơn). Chỉ khi vận đơn còn chờ hãng lấy.' })
   async changePickupShift(@Param('id') id: string, @Body() dto: ChangePickupShiftDto, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse> {
     return toShipmentResponse(await this.shipmentsService.changePickupShift(id, dto.pickup_shift_id, actorOf(user)));
+  }
+
+  @Put(':id/parcels/:parcelNo/compensation')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: '[Admin, Chủ cửa hàng] Ghi tiền hãng bồi thường thực nhận cho kiện đã xác nhận mất / hỏng; `amount_vnd: null` = bỏ số đã nhập. Tính vào ngày xác nhận mất.' })
+  async setCompensation(
+    @Param('id') id: string, @Param('parcelNo', ParseIntPipe) parcelNo: number, @Body() dto: SetCompensationDto, @CurrentUser() user: AuthenticatedUser,
+  ): Promise<Record<string, unknown>> {
+    const shipment = await this.lostParcels.setCompensation(id, parcelNo, dto.amount_vnd, dto.note?.trim() ? dto.note.trim() : null, actorOf(user));
+    const parcel = (shipment.carrier_parcels ?? []).find((p) => p.parcel_no === parcelNo);
+    if (!parcel) throw new NotFoundException('Không tìm thấy kiện.');
+    const [context, codes] = await Promise.all([this.lostParcels.contextOf([{ shipment, parcel }]), this.groups.getGroupCodes([shipment.order_group_id])]);
+    return toLostParcelResponse(shipment, parcel, context, codes.get(String(shipment.order_group_id)) ?? null);
   }
 
   @Post(':id/parcels/:parcelNo/confirm-lost')

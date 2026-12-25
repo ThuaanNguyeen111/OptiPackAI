@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDateString, IsEnum, IsInt, IsMongoId, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsDateString, IsEnum, IsIn, IsInt, IsMongoId, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { OrderStatus } from '../enums/order-status.enum';
 import { GroupFulfillmentStatus } from '../../order-groups/enums/group-fulfillment-status.enum';
 
@@ -23,6 +23,14 @@ export class ListOrdersQueryDto {
   @IsOptional()
   @IsEnum(GroupFulfillmentStatus)
   progress?: GroupFulfillmentStatus;
+
+  @ApiPropertyOptional({
+    enum: ['true'],
+    description: '25/12/2026 — chỉ đơn đang chờ xác nhận hủy, đúng số "Chờ xác nhận hủy" ở Tổng quan. Dùng chung được với q, before, limit.',
+  })
+  @IsOptional()
+  @IsIn(['true'], { message: 'need_cancel_confirm chỉ nhận true' })
+  need_cancel_confirm?: 'true';
 
   @ApiPropertyOptional({
     description:

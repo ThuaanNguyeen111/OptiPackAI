@@ -2,7 +2,7 @@ import { api } from '@/features/auth/auth-store';
 import { ApiError } from '@/lib/api/api-error';
 import type { GroupStageId } from '@optipack/ops-core/group-stages';
 import { mapOrderGroup, mapStaffSearchItem, type OrderGroup, type StaffSearchItem } from '@optipack/ops-core/order-groups';
-import { mergeStage, readTimeline, statusesOf, type TimelineEntry } from './order-groups-model';
+import { mergeStage, readTimeline, statusesOf, type GroupsFilter, type TimelineEntry } from './order-groups-model';
 
 const path = (id: string, action = '') => `/order-groups/${encodeURIComponent(id)}${action}`;
 
@@ -23,6 +23,18 @@ export const orderGroups = {
       statusesOf(stage).map(async (status) => readGroups(await api.get('/order-groups', { query: { fulfillment_status: status, q: q.trim() || undefined, mine: mine ? 'true' : undefined } }))),
     );
     return mergeStage(lists);
+  },
+  /** Thiếu hàng = thiếu tồn hoặc đang chờ duyệt vì báo thiếu lúc lấy (như web), BE không lọc được cả hai nên gọi 2 lần rồi gộp. */
+  async filtered(filter: GroupsFilter, q: string): Promise<OrderGroup[]> {
+    const ask = async (query: Record<string, string>) => readGroups(await api.get('/order-groups', { query: { ...query, q: q.trim() || undefined } }));
+    if (filter === 'express') return ask({ order_priority: 'express' });
+    // Bỏ nhóm mẫu để danh sách đúng bằng số ở Tổng quan.
+    if (filter === 'overdue') return ask({ order_priority: 'express', is_overdue: 'true', hide_demo: 'true' });
+    if (filter === 'dueSoon') return ask({ order_priority: 'express', is_due_soon: 'true', hide_demo: 'true' });
+    const review = await ask({ fulfillment_status: 'partial_needs_review' });
+    if (filter === 'review') return review;
+    const seen = new Set(review.map((group) => group.id));
+    return [...review, ...(await ask({ stock_shortage: 'true' })).filter((group) => !seen.has(group.id))];
   },
   /** `mine`: nhân viên chỉ mở được nhóm giao cho mình (BE trả 403 nếu không phải). */
   async get(id: string, mine = false): Promise<OrderGroup> {

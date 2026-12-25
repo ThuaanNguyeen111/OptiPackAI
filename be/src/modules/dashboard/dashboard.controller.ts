@@ -1,9 +1,11 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../../common/enums/user-role.enum';
+import { MoneyEntriesQueryDto } from './money/money-query.dto';
+import { MoneyService, type MoneySummary } from './money/money.service';
 import { DashboardService, type DashboardSummary } from './dashboard.service';
 import { Features } from '../role-permissions/feature-scope';
 
@@ -14,13 +16,16 @@ import { Features } from '../role-permissions/feature-scope';
 @Controller('dashboard')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class DashboardController {
-  constructor(private readonly dashboard: DashboardService) {}
+  constructor(
+    private readonly dashboard: DashboardService,
+    private readonly moneyService: MoneyService,
+  ) {}
 
   @Get('summary')
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'Bảng điều khiển: việc cần xử lý ngay, doanh thu (đặt hàng + đã giao, so kỳ trước, theo sàn, theo ngày giờ VN), giao hàng, chi phí ship + bao bì, trả hàng, đơn hỏa tốc đúng hạn, kho thiếu/hết hàng, vật tư dưới mức đặt lại. ?from&to ISO (mặc định 30 ngày, tối đa 366), ?platform (lazada | aurelle | …). Kết quả được lưu tạm 5 giây theo bộ tham số (xem range.generatedAt).',
+      'Bảng điều khiển: việc cần xử lý ngay, doanh thu (đặt hàng + đã giao, so kỳ trước, theo sàn, theo ngày giờ VN), số món đã bán, 10 sản phẩm bán chạy, giao hàng, chi phí ship + bao bì (kèm kỳ trước ở `costs.previous`), trả hàng của đơn giao trong kỳ, đơn hỏa tốc đúng hạn, kho thiếu/hết hàng, vật tư dưới mức đặt lại. ?from&to ISO (mặc định 30 ngày, tối đa 366), ?platform (lazada | aurelle | …). Kết quả được lưu tạm 5 giây theo bộ tham số (xem range.generatedAt).',
   })
   async summary(
     @Query('from') from?: string,
@@ -28,5 +33,35 @@ export class DashboardController {
     @Query('platform') platform?: string,
   ): Promise<{ summary: DashboardSummary }> {
     return { summary: await this.dashboard.cachedSummary(from, to, platform) };
+  }
+
+  @Get('money')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Khung tiền trong kỳ của AURELLE và Chợ Phiên: doanh thu sau hoàn trả, chênh lệch ship (khách trả − hãng thu), ship hàng trả về và hàng đổi, thùng và vật tư, thùng thu hồi, hãng bồi thường, còn lại; kèm kỳ trước và lỗ do trả hàng. Chi phí mang dấu âm. Chưa trừ giá nhập hàng nên không phải lợi nhuận.',
+  })
+  async money(@Query('from') from?: string, @Query('to') to?: string, @Query('platform') platform?: string): Promise<{ money: MoneySummary }> {
+    return { money: await this.moneyService.summary(from, to, platform) };
+  }
+
+  @Get('money/entries')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Từng dòng làm nên 1 khoản của khung tiền (`line`), mới trước, có phân trang; `totalVnd` bằng đúng số của khoản đó.' })
+  moneyEntries(@Query() q: MoneyEntriesQueryDto) {
+    return this.moneyService.entries(q.line, q);
+  }
+
+  @Get('money/order-groups/:groupId')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Tiền của 1 nhóm đơn cho màn chi tiết đơn, cùng cách tính với khung tiền. `applicable: false` với Lazada, Tiki.' })
+  groupMoney(@Param('groupId') groupId: string) {
+    return this.moneyService.group(groupId);
+  }
+
+  @Get('orders-by-day')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Đơn nhận và đơn đã giao theo ngày (giờ VN) và cả kỳ: số đơn, tiền hàng, tiền hoàn, theo sàn, đơn đang ở đâu, đơn nhận từ mấy ngày trước, số món đã bán; `previous` là kỳ trước, `topProducts` là 10 sản phẩm bán chạy, `returns.rate` = số đơn có phiếu trả / đơn giao trong đúng kỳ (không vượt 100%).' })
+  ordersByDay(@Query('from') from?: string, @Query('to') to?: string, @Query('platform') platform?: string) {
+    return this.moneyService.ordersByDay(from, to, platform);
   }
 }

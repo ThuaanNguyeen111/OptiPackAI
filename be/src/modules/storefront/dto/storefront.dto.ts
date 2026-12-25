@@ -56,6 +56,8 @@ export class CheckoutDto {
   @IsOptional() @IsString() @IsNotEmpty() client_order_id?: string;
   /** 29/10/2026 — `standard` (mặc định) | `express` (giao hỏa tốc, chỉ khi đủ điều kiện — xem GET /storefront/delivery-options). */
   @IsOptional() @IsIn(['standard', 'express']) delivery_option?: 'standard' | 'express';
+  /** 25/12/2026 — phí ship khách đang thấy; khác giá hãng vừa báo → 409 để khách xem lại. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) quoted_shipping_fee?: number;
 }
 
 /** 29/10/2026 — hỏi các cách giao + phí cho địa chỉ + giá trị giỏ hiện tại. */
@@ -65,6 +67,8 @@ export class DeliveryOptionsQueryDto {
   /** 01/12/2026 — số nhà, tên đường: Ahamove tính phí hỏa tốc theo quãng đường. */
   @IsOptional() @IsString() @MaxLength(255) street?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) subtotal?: number;
+  /** 25/12/2026 — giỏ hàng "variantId:số lượng,…" để GHN tính theo cân nặng, kích thước. */
+  @IsOptional() @IsString() @MaxLength(4000) items?: string;
 }
 
 /** 29/10/2026 — Admin AURELLE lưu danh sách phường được giao hỏa tốc (tên phường kiểu mới, TP.HCM). */

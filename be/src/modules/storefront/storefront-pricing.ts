@@ -1,29 +1,12 @@
-export const EXPRESS_SHIPPING_FEE = 45_000; // 29/10/2026 — giao hỏa tốc 3 giờ; 01/12/2026 chỉ còn là mức dự phòng khi Ahamove không báo giá được
+/** Mức dự phòng khi Ahamove không báo giá được (lỗi mạng, chưa cấu hình). Bình thường khách trả đúng giá Ahamove báo. */
+export const EXPRESS_SHIPPING_FEE = 45_000;
+/** Mức dự phòng khi GHN không báo giá được. Bình thường khách trả đúng giá GHN báo. */
 export const STANDARD_SHIPPING_FEE = 30_000;
-export const FREE_SHIPPING_THRESHOLD = 1_000_000;
-
-export function calculateShippingFee(subtotal: number): number {
-  return subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : STANDARD_SHIPPING_FEE;
-}
 
 /**
- * 🔄 29/10/2026 — thêm `deliveryOption`: hỏa tốc 45.000đ (express-delivery.policy.ts); đơn từ
- * 1 triệu miễn phí cả hai cách giao. Không truyền = giao tiêu chuẩn như trước.
+ * 25/12/2026 — mọi đơn đều trả ship (đã bỏ miễn ship từ 1 triệu). `shippingFee` là giá hãng báo lúc đặt và
+ * được khóa theo đơn: đóng gói xong hãng tính khác thì khách vẫn trả đúng số này.
  */
-export function calculateOrderTotal(
-  subtotal: number,
-  discountAmount = 0,
-  deliveryOption: 'standard' | 'express' = 'standard',
-  expressFee = EXPRESS_SHIPPING_FEE, // 01/12/2026 — phí hỏa tốc theo cước Ahamove (express-delivery.policy.ts)
-): {
-  shippingFee: number;
-  total: number;
-} {
-  const shippingFee = deliveryOption === 'express'
-    ? (subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : expressFee)
-    : calculateShippingFee(subtotal);
-  return {
-    shippingFee,
-    total: Math.max(0, subtotal - discountAmount) + shippingFee,
-  };
+export function calculateOrderTotal(subtotal: number, discountAmount: number, shippingFee: number): { shippingFee: number; total: number } {
+  return { shippingFee, total: Math.max(0, subtotal - discountAmount) + shippingFee };
 }

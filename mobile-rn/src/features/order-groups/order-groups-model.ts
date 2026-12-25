@@ -101,3 +101,27 @@ export function splitNoteError(note: string): string | null {
   if (length > 300) return 'Tối đa 300 ký tự.';
   return null;
 }
+
+/** Bộ lọc Tổng quan gửi sang, cùng tên tham số với web: `?status=picking`, `?express=1`, `?express=1&overdue=1`, `?express=1&due_soon=1`, `?shortage=1`. */
+export type GroupsLink = { stage: GroupStageId } | { filter: GroupsFilter };
+export type GroupsFilter = 'express' | 'overdue' | 'dueSoon' | 'shortage' | 'review';
+
+export const GROUPS_FILTER_LABELS: Record<GroupsFilter, string> = {
+  express: 'Đơn hỏa tốc',
+  overdue: 'Hỏa tốc quá hạn',
+  dueSoon: 'Hỏa tốc sắp hạn',
+  shortage: 'Nhóm thiếu hàng',
+  review: 'Thiếu hàng cần duyệt',
+};
+
+export function readGroupsLink(params: { status?: string | string[]; express?: string | string[]; overdue?: string | string[]; due_soon?: string | string[]; shortage?: string | string[] }): GroupsLink | null {
+  const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+  if (one(params.overdue) === '1') return { filter: 'overdue' };
+  if (one(params.due_soon) === '1') return { filter: 'dueSoon' };
+  if (one(params.express) === '1') return { filter: 'express' };
+  if (one(params.shortage) === '1') return { filter: 'shortage' };
+  const status = one(params.status);
+  if (status === 'partial_needs_review') return { filter: 'review' };
+  const stage = GROUP_STAGES.find((item) => item.statuses.some((row) => row.status === status));
+  return stage ? { stage: stage.id } : null;
+}

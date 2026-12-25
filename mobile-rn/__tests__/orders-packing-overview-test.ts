@@ -4,7 +4,7 @@ import { UserRole } from '@/features/auth/auth-models';
 import { nativeRouteFor } from '@/features/notifications/notification-nav';
 import { canReassignPicker, canSplitOrder, groupPlatforms, mergeStage, nextStepRoute, ownWorkRoute, readTimeline, splitNoteError } from '@/features/order-groups/order-groups-model';
 import { canCancelOrder, orderPlatformsLabel, readOrder, readOrderList } from '@/features/orders/orders-model';
-import { changeRate, chartMax, percent, rangeFor, readPackingReport } from '@/features/overview/overview-model';
+import { readPackingReport } from '@/features/overview/overview-model';
 import {
   canApprove,
   canDecidePartial,
@@ -121,23 +121,6 @@ describe('Nhóm đơn', () => {
 });
 
 describe('Tổng quan', () => {
-  it('Hôm nay bắt đầu từ 0 giờ giờ Việt Nam; 7/30 ngày lùi đủ N×24 giờ', () => {
-    const now = Date.parse('2026-12-17T03:30:00Z'); // 10:30 giờ VN
-    expect(rangeFor('today', now)).toEqual({ from: '2026-12-16T17:00:00.000Z', to: '2026-12-17T03:30:00.000Z' });
-    expect(rangeFor('7d', now).from).toBe('2026-12-10T03:30:00.000Z');
-    // 23:30 giờ VN vẫn là cùng ngày VN.
-    expect(rangeFor('today', Date.parse('2026-12-17T16:30:00Z')).from).toBe('2026-12-16T17:00:00.000Z');
-  });
-
-  it('trục biểu đồ ≥2, số chẵn; tỉ lệ đổi null khi kỳ trước = 0; phần trăm kiểu Việt', () => {
-    expect(chartMax([])).toBe(2);
-    expect(chartMax([{ date: '2026-12-01', ordersReceived: 7, ordersDelivered: 3, revenuePlacedVnd: 0, revenueDeliveredVnd: 0 }])).toBe(8);
-    expect(changeRate(5, 0)).toBeNull();
-    expect(changeRate(15, 10)).toBe(0.5);
-    expect(percent(0.1234)).toBe('12,3%');
-    expect(percent(null)).toBe('—');
-  });
-
   it('báo cáo đóng gói: cộng 3 loại sự cố; thiếu report → null', () => {
     expect(readPackingReport({ report: { parcels: 9, groups: 4, issues: { damaged: 1, missing: 2, wrongItem: 0 } } })).toEqual({ parcels: 9, groups: 4, issues: 3 });
     expect(readPackingReport({})).toBeNull();

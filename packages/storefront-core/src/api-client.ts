@@ -142,17 +142,21 @@ export function changeCustomerPassword(currentPassword: string, newPassword: str
   return request<{ message: string }>('/customer-auth/change-password', { method: 'POST', body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }) })
 }
 
-export async function checkout(input: { items: { variant_id: string; quantity: number }[]; shippingAddress: Record<string, string>; paymentMethod: 'cod'; customerNote?: string; clientOrderId?: string; deliveryOption?: 'standard' | 'express' }) {
-  return request<StorefrontOrder>('/storefront/orders/checkout', { method: 'POST', body: JSON.stringify({ items: input.items, shipping_address: input.shippingAddress, payment_method: input.paymentMethod, customer_note: input.customerNote, client_order_id: input.clientOrderId, delivery_option: input.deliveryOption }) })
+export async function checkout(input: { items: { variant_id: string; quantity: number }[]; shippingAddress: Record<string, string>; paymentMethod: 'cod'; customerNote?: string; clientOrderId?: string; deliveryOption?: 'standard' | 'express'; quotedShippingFee?: number }) {
+  return request<StorefrontOrder>('/storefront/orders/checkout', { method: 'POST', body: JSON.stringify({ items: input.items, shipping_address: input.shippingAddress, payment_method: input.paymentMethod, customer_note: input.customerNote, client_order_id: input.clientOrderId, delivery_option: input.deliveryOption, quoted_shipping_fee: input.quotedShippingFee }) })
 }
 
-/** 29/10/2026 — cách giao + phí cho địa chỉ (tên tỉnh, tên phường) và tạm tính. 01/12/2026: thêm số nhà — phí hỏa tốc Ahamove theo quãng đường. */
-export function getDeliveryOptions(input: { province?: string; ward?: string; street?: string; subtotal: number }) {
+/**
+ * 29/10/2026 — cách giao + phí cho địa chỉ (tên tỉnh, tên phường) và tạm tính. 01/12/2026: thêm số nhà — phí hỏa tốc Ahamove theo quãng đường.
+ * 25/12/2026: thêm món trong giỏ — GHN tính phí theo cân nặng, kích thước.
+ */
+export function getDeliveryOptions(input: { province?: string; ward?: string; street?: string; subtotal: number; items?: { variantId: string; quantity: number }[] }) {
   const query = new URLSearchParams({ subtotal: String(input.subtotal) })
   if (input.province) query.set('province', input.province)
   if (input.ward) query.set('ward', input.ward)
   if (input.street) query.set('street', input.street)
-  return request<{ options: DeliveryOptionView[]; freeShippingThreshold: number }>(`/storefront/delivery-options?${query.toString()}`)
+  if (input.items?.length) query.set('items', input.items.map((item) => `${item.variantId}:${String(item.quantity)}`).join(','))
+  return request<{ options: DeliveryOptionView[] }>(`/storefront/delivery-options?${query.toString()}`)
 }
 
 /** 29/10/2026 — Admin: phường giao hỏa tốc + đơn hỏa tốc. */

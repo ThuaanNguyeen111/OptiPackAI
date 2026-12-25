@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { OrderGroup, OrderGroupDocument } from './schemas/order-group.schema';
+import { PRE_PACK_STATUSES } from './utils/express-overdue.util';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-plan.schema';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -18,15 +19,6 @@ const EXPRESS_WARN_BEFORE_MS = 15 * MINUTE_MS;
 /** Đơn Lazada đánh dấu hỏa tốc tay (chỉ có hạn đóng gói 4 giờ làm việc): giữ báo trước 1 giờ như cũ. */
 const MANUAL_WARN_BEFORE_MS = 60 * MINUTE_MS;
 
-/** Chưa đóng gói xong — hạn đóng gói còn tính. */
-export const PRE_PACK_STATUSES: GroupFulfillmentStatus[] = [
-  GroupFulfillmentStatus.AWAITING_PACKAGING,
-  GroupFulfillmentStatus.PENDING_APPROVAL,
-  GroupFulfillmentStatus.APPROVED_FOR_PACKING,
-  GroupFulfillmentStatus.PICKING,
-  GroupFulfillmentStatus.PICKED,
-  GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW,
-];
 /** Đã kết thúc với khách — hạn giao không còn tính. */
 const DELIVERY_DONE_STATUSES: GroupFulfillmentStatus[] = [
   GroupFulfillmentStatus.DELIVERED,

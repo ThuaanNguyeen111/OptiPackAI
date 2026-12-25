@@ -1,14 +1,14 @@
-import { EXPRESS_SHIPPING_FEE, FREE_SHIPPING_THRESHOLD, STANDARD_SHIPPING_FEE } from './storefront-pricing';
+import { EXPRESS_SHIPPING_FEE, STANDARD_SHIPPING_FEE } from './storefront-pricing';
 
 /**
  * ===================================================================
  * 29/10/2026 — GIAO HỎA TỐC trên website AURELLE (Thuận chốt)
  * ===================================================================
- * - 2 lựa chọn: Tiêu chuẩn 30.000đ (GHN) | Hỏa tốc (Ahamove). Đơn từ 1 triệu miễn phí CẢ HAI.
- * - 🔄 01/12/2026 — bỏ shop tự giao: hỏa tốc giao qua Ahamove. Phí hỏa tốc = cước Ahamove ước tính
- *   (kho → địa chỉ khách) + phí xử lý 10.000đ, làm tròn lên bội 5.000đ, tối đa 100.000đ (phần vượt
- *   shop chịu). Ahamove không báo giá được (lỗi mạng / chưa cấu hình) → dùng mức cố định 45.000đ.
- *   Thời gian Ahamove ước tính + 1 giờ đóng gói vượt 3 giờ → không cho chọn hỏa tốc.
+ * - 2 lựa chọn: Tiêu chuẩn (GHN) | Hỏa tốc (Ahamove, 01/12/2026 bỏ shop tự giao).
+ * - 🔄 25/12/2026 — khách trả ĐÚNG giá hãng báo cho cả hai cách, khóa giá lúc đặt. Đã bỏ: miễn ship từ
+ *   1 triệu, phí xử lý hỏa tốc 10.000đ, làm tròn 5.000đ, trần 100.000đ. Hãng không báo giá được (lỗi
+ *   mạng / chưa cấu hình) → mức dự phòng: tiêu chuẩn 30.000đ, hỏa tốc 45.000đ.
+ * - Thời gian Ahamove ước tính + 1 giờ đóng gói vượt 3 giờ → không cho chọn hỏa tốc.
  * - Hỏa tốc chỉ khi phường giao thuộc danh sách (`express-delivery-wards.ts`, Admin sửa được)
  *   VÀ đặt trong 8:00–14:00, thứ 2 – thứ 7 (giờ Việt Nam).
  * - Hẹn khách: giao trước giờ đặt + 3 giờ. Phía kho: đóng gói xong trước giờ đặt + 1 giờ.
@@ -19,11 +19,6 @@ export type DeliveryOption = 'standard' | 'express';
 export const DELIVERY_OPTIONS: readonly DeliveryOption[] = ['standard', 'express'];
 
 export { EXPRESS_SHIPPING_FEE };
-/** 01/12/2026 — phí xử lý cộng vào cước Ahamove (đóng gói gấp, gọi xe). */
-export const EXPRESS_HANDLING_FEE = 10_000;
-/** 01/12/2026 — trần phí hỏa tốc thu khách; cước Ahamove cao hơn thì shop chịu phần vượt. */
-export const EXPRESS_FEE_CAP = 100_000;
-const EXPRESS_FEE_STEP = 5_000;
 /** Hẹn khách: giao trước giờ đặt + 3 giờ. */
 export const EXPRESS_PROMISE_HOURS = 3;
 /** Mốc kho: đóng gói xong trước giờ đặt + 1 giờ (còn 2 giờ cho tài xế Ahamove). */
@@ -90,17 +85,6 @@ export function packingDeadlineFor(placedAt: Date): Date {
   return new Date(placedAt.getTime() + EXPRESS_PACK_HOURS * HOUR_MS);
 }
 
-export function shippingFeeFor(option: DeliveryOption, subtotal: number, expressFee = EXPRESS_SHIPPING_FEE): number {
-  if (subtotal >= FREE_SHIPPING_THRESHOLD) return 0;
-  return option === 'express' ? expressFee : STANDARD_SHIPPING_FEE;
-}
-
-/** 01/12/2026 — phí hỏa tốc niêm yết từ cước Ahamove: + phí xử lý, làm tròn lên 5.000đ, tối đa EXPRESS_FEE_CAP. */
-export function expressFeeFromCarrier(carrierFeeVnd: number): number {
-  const raw = Math.max(0, carrierFeeVnd) + EXPRESS_HANDLING_FEE;
-  return Math.min(EXPRESS_FEE_CAP, Math.ceil(raw / EXPRESS_FEE_STEP) * EXPRESS_FEE_STEP);
-}
-
 /** 01/12/2026 — Ahamove giao kịp hẹn 3 giờ không: thời gian chạy ước tính + 1 giờ đóng gói ≤ 3 giờ. */
 export function fitsExpressPromise(carrierDurationMs: number | null): boolean {
   if (carrierDurationMs === null) return true;
@@ -132,9 +116,12 @@ export function expressUnavailableReason(
 export interface DeliveryOptionView {
   code: DeliveryOption;
   label: string;
+  /** Phí khách trả = giá hãng báo cho địa chỉ và giỏ hàng này. */
   feeVnd: number;
-  /** Phí niêm yết (trước miễn phí) — để hiện "Miễn phí (45.000đ)". */
+  /** Bằng `feeVnd` từ khi bỏ miễn ship; giữ lại cho website bản cũ. */
   listFeeVnd: number;
+  /** false = hãng chưa báo giá được, đang dùng mức dự phòng. */
+  quotedByCarrier: boolean;
   available: boolean;
   unavailableReason: ExpressUnavailableReason | null;
   unavailableText: string | null;
@@ -147,22 +134,24 @@ export interface DeliveryOptionView {
 export function deliveryOptionsFor(input: {
   province?: string;
   ward?: string;
-  subtotal: number;
   at: Date;
   wards: readonly string[];
-  /** 01/12/2026 — kết quả báo giá Ahamove (đã tính ở service); không có → mức cố định 45.000đ. */
-  express?: { listFeeVnd: number; reason: ExpressUnavailableReason | null };
-}): { options: DeliveryOptionView[]; freeShippingThreshold: number } {
+  /** Giá GHN đã hỏi ở service; null / không có → mức dự phòng 30.000đ. */
+  standardFeeVnd?: number | null;
+  /** 01/12/2026 — kết quả báo giá Ahamove (đã tính ở service); không có → mức dự phòng 45.000đ. */
+  express?: { listFeeVnd: number; reason: ExpressUnavailableReason | null; carrierFeeVnd?: number | null };
+}): { options: DeliveryOptionView[] } {
   const reason = expressUnavailableReason(input.province, input.ward, input.at, input.wards) ?? input.express?.reason ?? null;
+  const standardFee = input.standardFeeVnd ?? STANDARD_SHIPPING_FEE;
   const expressListFee = input.express?.listFeeVnd ?? EXPRESS_SHIPPING_FEE;
   return {
-    freeShippingThreshold: FREE_SHIPPING_THRESHOLD,
     options: [
       {
         code: 'standard',
         label: 'Giao tiêu chuẩn',
-        feeVnd: shippingFeeFor('standard', input.subtotal),
-        listFeeVnd: STANDARD_SHIPPING_FEE,
+        feeVnd: standardFee,
+        listFeeVnd: standardFee,
+        quotedByCarrier: (input.standardFeeVnd ?? null) !== null,
         available: true,
         unavailableReason: null,
         unavailableText: null,
@@ -172,8 +161,9 @@ export function deliveryOptionsFor(input: {
       {
         code: 'express',
         label: 'Giao hỏa tốc',
-        feeVnd: shippingFeeFor('express', input.subtotal, expressListFee),
+        feeVnd: expressListFee,
         listFeeVnd: expressListFee,
+        quotedByCarrier: (input.express?.carrierFeeVnd ?? null) !== null,
         available: reason === null,
         unavailableReason: reason,
         unavailableText: reason ? EXPRESS_UNAVAILABLE_TEXT[reason] : null,

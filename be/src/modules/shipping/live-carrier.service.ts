@@ -7,6 +7,7 @@ import { mapWithConcurrency } from '../../common/utils/concurrency.util';
 import { CARRIER_ADAPTER } from '../carriers/carrier-adapter.interface';
 import type { CarrierAdapter } from '../carriers/carrier-adapter.interface';
 import type {
+  CarrierOrderCharges,
   CarrierParcel,
   CarrierPickShift,
   CarrierRecipient,
@@ -18,6 +19,7 @@ import { CARRIER_ERROR_CODES } from '../carriers/carriers.errors';
 import type { DemoRecipientValue } from '../carriers/utils/demo-recipient.util';
 import { DemoRecipientService } from '../carriers/demo-recipient.service';
 import { CarrierRegistry } from '../carriers/carrier-registry';
+import { isStorefrontPlatform } from '../marketplace-integration/enums/platform.enum';
 import { isMaskedValue } from '../orders/utils/vn-administrative-area.util';
 import { notPackableStatuses } from '../orders/order-sync-policy';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
@@ -199,6 +201,14 @@ export class LiveCarrierService {
         ],
       };
     }
+  }
+
+  /** 25/12/2026 — tiền ship khách trả của các đơn website: tổng đơn trừ tiền hàng. null = có đơn sàn khác. */
+  async customerShippingOf(orderIds: readonly string[]): Promise<number | null> {
+    const ids = [...new Set(orderIds)].filter((id) => Types.ObjectId.isValid(id));
+    const orders = await this.orderModel.find({ _id: { $in: ids } }).select('platform total_amount items.unit_price items.quantity').lean();
+    if (orders.length === 0 || orders.some((o) => !isStorefrontPlatform(o.platform))) return null;
+    return orders.reduce((sum, o) => sum + Math.max(0, o.total_amount - o.items.reduce((goods, i) => goods + i.unit_price * i.quantity, 0)), 0);
   }
 
   async loadOrder(orderId: string): Promise<OrderDocument> {
@@ -472,6 +482,12 @@ export class LiveCarrierService {
     const adapter = this.adapterFor(carrierCode);
     if (typeof adapter.listPickShifts !== 'function') return [];
     return openPickShifts(await adapter.listPickShifts(), new Date());
+  }
+
+  /** 25/12/2026 — phí hãng đã tính cho 1 vận đơn; null = hãng không cho tra. */
+  async orderCharges(carrierCode: string, carrierOrderCode: string): Promise<CarrierOrderCharges | null> {
+    const adapter = this.adapterFor(carrierCode);
+    return typeof adapter.getOrderCharges === 'function' ? adapter.getOrderCharges(carrierOrderCode) : null;
   }
 
   async bookParcel(input: ParcelBookingInput): Promise<ParcelBookingResult> {

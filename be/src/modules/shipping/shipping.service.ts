@@ -91,6 +91,8 @@ export interface PackagingOptionsResult {
 }
 
 export interface GroupQuote {
+  /** 25/12/2026 — tổng tiền ship khách đã trả theo giá báo lúc đặt (AURELLE, Chợ Phiên); null = sàn khác. */
+  customerShippingVnd: number | null;
   groupId: string;
   parcelCount: number;
   strategy: ShippingStrategy;
@@ -431,6 +433,7 @@ export class ShippingService {
     return {
       groupId,
       parcelCount: parcels.length,
+      customerShippingVnd: (await this.liveCarrier?.customerShippingOf(parcels.flatMap((x) => x.orderIds ?? []))) ?? null,
       strategy: settings.strategy,
       quotes,
       recommended: recommended

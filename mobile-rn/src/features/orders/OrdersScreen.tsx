@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ChevronRight, PackageX, Search } from 'lucide-react-native';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
@@ -23,6 +23,7 @@ export function OrdersScreen(): React.JSX.Element {
   const { hex } = useTheme();
   const [query, setQuery] = useState('');
   const [submitted, setSubmitted] = useState('');
+  const [awaitingCancel, setAwaitingCancel] = useState(false);
   const [rows, setRows] = useState<MarketplaceOrderListItem[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -35,7 +36,7 @@ export function OrdersScreen(): React.JSX.Element {
     setLoading(true);
     setError('');
     try {
-      const page = await orders.list(submitted, null);
+      const page = await orders.list(submitted, null, awaitingCancel);
       if (request !== loadId.current) return;
       setRows(page.orders);
       setCursor(page.nextCursor);
@@ -44,7 +45,24 @@ export function OrdersScreen(): React.JSX.Element {
     } finally {
       if (request === loadId.current) setLoading(false);
     }
-  }, [submitted]);
+  }, [submitted, awaitingCancel]);
+
+  // Mở từ Tổng quan: áp dụng bộ lọc một lần rồi xóa khỏi địa chỉ, để lần sau vào tab không bị lọc nữa.
+  const params = useLocalSearchParams<{ need_cancel_confirm?: string }>();
+  const wanted = params.need_cancel_confirm === 'true';
+  const [applied, setApplied] = useState(false);
+  if (wanted !== applied) {
+    setApplied(wanted);
+    if (wanted) {
+      setAwaitingCancel(true);
+      setRows(null);
+      setQuery('');
+      setSubmitted('');
+    }
+  }
+  useEffect(() => {
+    if (wanted) router.setParams({ need_cancel_confirm: undefined });
+  }, [wanted]);
 
   useFocusEffect(useCallback(() => {
     void load();
@@ -61,7 +79,7 @@ export function OrdersScreen(): React.JSX.Element {
     if (!cursor || more || loading) return;
     setMore(true);
     try {
-      const page = await orders.list(submitted, cursor);
+      const page = await orders.list(submitted, cursor, awaitingCancel);
       setRows((current) => [...(current ?? []), ...page.orders.filter((row) => !current?.some((old) => old.id === row.id))]);
       setCursor(page.nextCursor);
     } catch (err) {
@@ -73,7 +91,13 @@ export function OrdersScreen(): React.JSX.Element {
 
   return (
     <View className="flex-1">
-      <View className="px-4 pb-1 pt-4">
+      <View className="gap-3 px-4 pb-1 pt-4">
+        {awaitingCancel ? (
+          <View className="flex-row items-center justify-between gap-3">
+            <Text className="min-w-0 flex-1 font-medium">Đang lọc: Chờ xác nhận hủy</Text>
+            <Button variant="secondary" size="sm" onPress={() => { setAwaitingCancel(false); setRows(null); }}>Bỏ lọc</Button>
+          </View>
+        ) : null}
         <Input
           accessibilityLabel="Tìm đơn"
           placeholder="Mã đơn, mã nhóm, tên hoặc SĐT người nhận"
@@ -98,7 +122,7 @@ export function OrdersScreen(): React.JSX.Element {
           <View className="items-center gap-3 px-8 py-14">
             <PackageX size={40} color={hex['ui-ink-tertiary']} strokeWidth={1.75} />
             <Text className="text-center text-base text-ink-muted">
-              {error ? 'Kéo xuống để tải lại.' : submitted ? 'Không thấy đơn khớp.' : 'Chưa có đơn nào.'}
+              {error ? 'Kéo xuống để tải lại.' : submitted ? 'Không thấy đơn khớp.' : awaitingCancel ? 'Không có đơn nào chờ xác nhận hủy.' : 'Chưa có đơn nào.'}
             </Text>
           </View>
         )}

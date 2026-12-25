@@ -60,7 +60,8 @@
   "jest": {
     "preset": "jest-expo",
     "moduleNameMapper": {
-      "^@optipack/ops-core/(.*)$": "<rootDir>/../packages/ops-core/src/$1"
+      "^@optipack/ops-core/(.*)$": "<rootDir>/../packages/ops-core/src/$1",
+      "^@babel/runtime/(.*)$": "<rootDir>/node_modules/@babel/runtime/$1"
     }
   }
 }

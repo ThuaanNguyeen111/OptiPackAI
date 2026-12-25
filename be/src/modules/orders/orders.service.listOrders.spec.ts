@@ -74,4 +74,11 @@ describe('OrdersService.listOrders — tìm theo q', () => {
     const [canceled] = lastQuery.$and as { $or: Record<string, unknown>[] }[];
     expect(canceled?.$or).toContainEqual({ status: OrderStatus.CANCELED });
   });
+
+  it('AOFP-810: lọc đơn chờ xác nhận hủy, bỏ đơn mẫu; không lọc thì không thêm điều kiện', async () => {
+    await service.listOrders({ needCancelConfirm: true, limit: 20 });
+    expect(lastQuery).toMatchObject({ is_active: true, need_cancel_confirm: true, is_demo: { $ne: true } });
+    await service.listOrders({ needCancelConfirm: false, limit: 20 });
+    expect(lastQuery).toEqual({ is_active: true });
+  });
 });

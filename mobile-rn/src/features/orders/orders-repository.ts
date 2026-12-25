@@ -3,9 +3,9 @@ import type { MarketplaceOrderDetail, MarketplaceOrderListItem } from '@optipack
 import { readOrder, readOrderList } from './orders-model';
 
 export const orders = {
-  /** `q`: mã đơn, mã nhóm, tên/SĐT người nhận (BE AOFP-302). `before`: con trỏ trang sau. */
-  async list(q: string, before: string | null): Promise<{ orders: MarketplaceOrderListItem[]; nextCursor: string | null }> {
-    return readOrderList(await api.get('/orders', { query: { q: q.trim() || undefined, before: before ?? undefined, limit: 50 } }));
+  /** `q`: mã đơn, mã nhóm, tên/SĐT người nhận (BE AOFP-302). `before`: con trỏ trang sau. `awaitingCancel`: chỉ đơn chờ xác nhận hủy. */
+  async list(q: string, before: string | null, awaitingCancel = false): Promise<{ orders: MarketplaceOrderListItem[]; nextCursor: string | null }> {
+    return readOrderList(await api.get('/orders', { query: { q: q.trim() || undefined, before: before ?? undefined, need_cancel_confirm: awaitingCancel ? 'true' : undefined, limit: 50 } }));
   },
   async get(id: string): Promise<MarketplaceOrderDetail> {
     return readOrder(await api.get(`/orders/${encodeURIComponent(id)}`));

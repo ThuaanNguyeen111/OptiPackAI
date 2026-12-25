@@ -16,5 +16,7 @@ export const RETURN_ERROR_CODES = {
   NOT_EXCHANGE: 'RMA_NOT_EXCHANGE', // tạo đơn thay thế cho phiếu không phải đổi hàng / chưa kiểm hàng xong
   REPLACEMENT_EXISTS: 'RMA_REPLACEMENT_EXISTS', // đã tạo đơn thay thế rồi
   MARKETPLACE_MANAGED: 'RMA_MARKETPLACE_MANAGED', // 21/10/2026 — đơn AURELLE: khách tự yêu cầu trên website, không giả lập
+  COST_NOT_APPLICABLE: 'RMA_COST_NOT_APPLICABLE', // 25/12/2026 — phiếu không có chuyến về phải trả phí (sàn khác, hoàn tiền không trả hàng, đã từ chối / hủy)
+  BOX_STATE_MISMATCH: 'RMA_BOX_STATE_MISMATCH', // 25/12/2026 — chọn "thùng còn tốt" mà không nhập lại thùng, hoặc ngược lại
   SIMULATION_DISABLED: 'RMA_SIMULATION_DISABLED', // 22/10/2026 — 410: bỏ giả lập trả hàng cho MỌI sàn, chỉ nhận phiếu khách gửi trên AURELLE
 } as const;

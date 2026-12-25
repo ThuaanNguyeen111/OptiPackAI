@@ -1,31 +1,15 @@
-import {
-  calculateOrderTotal,
-  calculateShippingFee,
-  FREE_SHIPPING_THRESHOLD,
-  STANDARD_SHIPPING_FEE,
-} from './storefront-pricing';
+import { calculateOrderTotal } from './storefront-pricing';
 
 describe('storefront pricing', () => {
-  it('charges the standard shipping fee below the free-shipping threshold', () => {
-    expect(calculateShippingFee(690_000)).toBe(STANDARD_SHIPPING_FEE);
-    expect(calculateOrderTotal(690_000)).toEqual({
-      shippingFee: 30_000,
-      total: 720_000,
-    });
+  it('cộng đúng giá ship hãng báo', () => {
+    expect(calculateOrderTotal(690_000, 0, 28_000)).toEqual({ shippingFee: 28_000, total: 718_000 });
   });
 
-  it('waives shipping at the threshold', () => {
-    expect(calculateShippingFee(FREE_SHIPPING_THRESHOLD)).toBe(0);
-    expect(calculateOrderTotal(FREE_SHIPPING_THRESHOLD)).toEqual({
-      shippingFee: 0,
-      total: FREE_SHIPPING_THRESHOLD,
-    });
+  it('đơn từ 1 triệu vẫn trả ship', () => {
+    expect(calculateOrderTotal(1_200_000, 0, 25_000)).toEqual({ shippingFee: 25_000, total: 1_225_000 });
   });
 
-  it('applies discounts before adding shipping', () => {
-    expect(calculateOrderTotal(1_050_000, 100_000)).toEqual({
-      shippingFee: 0,
-      total: 950_000,
-    });
+  it('trừ giảm giá trước khi cộng ship', () => {
+    expect(calculateOrderTotal(1_050_000, 100_000, 30_000)).toEqual({ shippingFee: 30_000, total: 980_000 });
   });
 });

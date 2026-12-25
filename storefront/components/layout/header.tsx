@@ -31,7 +31,6 @@ export function Header({ cartCount: fallbackCount = 0 }: { cartCount?: number })
     return () => window.clearTimeout(timer)
   }, [cartCount])
   return <>
-    <div className="announcement">Miễn phí vận chuyển cho đơn từ 1.000.000₫</div>
     <header className="site-header">
       <Link className="brand" href="/" aria-label={siteConfig.name}>{siteConfig.name}</Link>
       <button className="mobile-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label="Mở menu">
