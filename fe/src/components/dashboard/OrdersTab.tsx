@@ -56,7 +56,7 @@ function platformRows(bucket: OrdersBucket, only: DashboardPlatform | ''): Platf
   return [...known, ...extra].map(
     (platform) =>
       bucket.byPlatform.find((row) => row.platform === platform) ?? {
-        platform, ordersReceived: 0, ordersCanceled: 0, ordersDelivered: 0, revenueNetVnd: 0,
+        platform, ordersReceived: 0, ordersCanceled: 0, ordersCounted: 0, receivedVnd: 0, unitsSold: 0, ordersDelivered: 0, revenueNetVnd: 0,
       },
   )
 }

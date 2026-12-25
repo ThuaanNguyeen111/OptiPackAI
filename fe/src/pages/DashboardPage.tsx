@@ -215,7 +215,7 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                   />
                   <div className="ov-bottom">
                     <MarketplaceSection {...{ vi, orders, platform }} />
-                    <ReturnsSection {...{ vi, orders, money }} summary={data} />
+                    <ReturnsSection {...{ vi, orders, money }} />
                     <StockSection vi={vi} warehouse={data.warehouse} />
                   </div>
                 </>

@@ -154,10 +154,9 @@ export function MarketplaceSection({ vi, orders, platform }: { vi: boolean; orde
 
 /** Trả hàng và lỗ do trả hàng. Số phiếu là của các đơn giao trong kỳ. */
 export function ReturnsSection({
-  vi, summary, orders, money: loadedMoney,
+  vi, orders, money: loadedMoney,
 }: {
   vi: boolean
-  summary: DashboardSummary
   orders: Loaded<OrdersByDay>
   money: Loaded<DashboardMoney>
 }) {
@@ -185,11 +184,10 @@ export function ReturnsSection({
             {Object.entries(RETURN_TYPES).map(([type, name]) => (
               <div key={type}>
                 <dt>{vi ? name.vi : name.en}</dt>
-                <dd>{num(summary.returns.byType.find((row) => row.type === type)?.count ?? 0)}</dd>
+                <dd>{num(closed?.byType.find((row) => row.type === type)?.count ?? 0)}</dd>
               </div>
             ))}
           </dl>
-          <p className="ov-note">{t('Ba dòng trên đếm mọi phiếu đã đóng từ trước đến nay', 'The three lines above count every slip closed so far')}</p>
         </div>
         {loss ? (
           <div className="ov-loss">

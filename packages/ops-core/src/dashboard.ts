@@ -10,6 +10,18 @@ export type SalesTotals = {
   cancelRate: number | null
 }
 
+export type SalesPeriod = SalesTotals & { unitsSold: number }
+
+export type OperatingCosts = {
+  shippingCostVnd: number
+  ordersShipped: number
+  shippingCostPerOrderVnd: number | null
+  packagingCostVnd: number
+  ordersPacked: number
+  packagingCostPerOrderVnd: number | null
+  fulfillmentCostRate: number | null
+}
+
 export type DashboardActionQueue = {
   expressDueSoon: number
   expressOverdue: number
@@ -43,8 +55,8 @@ export type DashboardSummary = {
   }
   actionQueue: DashboardActionQueue
   sales: {
-    current: SalesTotals
-    previous: SalesTotals
+    current: SalesPeriod
+    previous: SalesPeriod
     change: {
       ordersReceived: number | null
       revenuePlacedVnd: number | null
@@ -74,17 +86,10 @@ export type DashboardSummary = {
     avgDeliveryHours: number | null
     returnedToWarehouse: number
   }
-  costs: {
-    shippingCostVnd: number
-    ordersShipped: number
-    shippingCostPerOrderVnd: number | null
-    packagingCostVnd: number
-    ordersPacked: number
-    packagingCostPerOrderVnd: number | null
-    fulfillmentCostRate: number | null
-  }
+  /** `previous`: kỳ trước cùng độ dài. */
+  costs: OperatingCosts & { previous: OperatingCosts }
   returns: {
-    /** Mọi phiếu khách đã đóng (`closed`), không lọc ngày. Tên field giữ nguyên contract BE. */
+    /** Phiếu khách trả đã đóng của các đơn giao trong kỳ. Tên field giữ nguyên contract BE. */
     customerRequests: number
     byType: { type: string; count: number }[]
     returnRate: number | null
@@ -135,6 +140,21 @@ function salesTotals(value: unknown): SalesTotals {
     revenueDeliveredVnd: num(row.revenueDeliveredVnd ?? row.revenue_delivered_vnd),
     avgOrderValueVnd: numOrNull(row.avgOrderValueVnd ?? row.avg_order_value_vnd),
     cancelRate: numOrNull(row.cancelRate ?? row.cancel_rate),
+  }
+}
+
+const salesPeriod = (value: unknown): SalesPeriod => ({ ...salesTotals(value), unitsSold: num(asRecord(value)?.unitsSold) })
+
+function operatingCosts(value: unknown): OperatingCosts {
+  const costs = asRecord(value) ?? {}
+  return {
+    shippingCostVnd: num(costs.shippingCostVnd ?? costs.shipping_cost_vnd),
+    ordersShipped: num(costs.ordersShipped ?? costs.orders_shipped),
+    shippingCostPerOrderVnd: numOrNull(costs.shippingCostPerOrderVnd ?? costs.shipping_cost_per_order_vnd),
+    packagingCostVnd: num(costs.packagingCostVnd ?? costs.packaging_cost_vnd),
+    ordersPacked: num(costs.ordersPacked ?? costs.orders_packed),
+    packagingCostPerOrderVnd: numOrNull(costs.packagingCostPerOrderVnd ?? costs.packaging_cost_per_order_vnd),
+    fulfillmentCostRate: numOrNull(costs.fulfillmentCostRate ?? costs.fulfillment_cost_rate),
   }
 }
 
@@ -214,8 +234,8 @@ export function mapDashboardSummary(value: unknown): DashboardSummary {
     },
     actionQueue: actionQueue(row.actionQueue ?? row.action_queue),
     sales: {
-      current: salesTotals(sales.current),
-      previous: salesTotals(sales.previous),
+      current: salesPeriod(sales.current),
+      previous: salesPeriod(sales.previous),
       change: {
         ordersReceived: numOrNull(change.ordersReceived ?? change.orders_received),
         revenuePlacedVnd: numOrNull(change.revenuePlacedVnd ?? change.revenue_placed_vnd),
@@ -253,19 +273,7 @@ export function mapDashboardSummary(value: unknown): DashboardSummary {
       avgDeliveryHours: numOrNull(delivery.avgDeliveryHours ?? delivery.avg_delivery_hours),
       returnedToWarehouse: num(delivery.returnedToWarehouse ?? delivery.returned_to_warehouse),
     },
-    costs: {
-      shippingCostVnd: num(costs.shippingCostVnd ?? costs.shipping_cost_vnd),
-      ordersShipped: num(costs.ordersShipped ?? costs.orders_shipped),
-      shippingCostPerOrderVnd: numOrNull(
-        costs.shippingCostPerOrderVnd ?? costs.shipping_cost_per_order_vnd,
-      ),
-      packagingCostVnd: num(costs.packagingCostVnd ?? costs.packaging_cost_vnd),
-      ordersPacked: num(costs.ordersPacked ?? costs.orders_packed),
-      packagingCostPerOrderVnd: numOrNull(
-        costs.packagingCostPerOrderVnd ?? costs.packaging_cost_per_order_vnd,
-      ),
-      fulfillmentCostRate: numOrNull(costs.fulfillmentCostRate ?? costs.fulfillment_cost_rate),
-    },
+    costs: { ...operatingCosts(costs), previous: operatingCosts(costs.previous) },
     returns: {
       customerRequests: num(returns.customerRequests ?? returns.customer_requests),
       byType: byType.map((item) => {
