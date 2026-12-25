@@ -23,6 +23,7 @@ import {
   RETURN_TYPE_LABELS, ROLE_HISTORY_CATEGORIES, ROLE_LABELS, SHIPMENT_STATUS_LABELS,
 } from './history.labels';
 import { formatKg } from '../../common/utils/measure-format.util';
+import { RETURN_REASON_LABELS } from '../shipments/enums/return.enums';
 import { canSeeMoney } from '../../common/utils/money-visibility.util';
 import { PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
 
@@ -50,6 +51,23 @@ export interface HistoryItem {
   /** (21/12/2026) Câu chính không kèm danh sách hàng + hàng đã gộp mã trùng, để FE in mỗi mã 1 dòng. Chỉ mốc đơn về hệ thống. */
   headline?: string;
   lines?: { sku: string; quantity: number }[];
+  /** (25/12/2026) Mã nhóm đơn (NG-…) để hiện và bấm sang dòng thời gian. */
+  orderGroupCode?: string | null;
+  /** (25/12/2026) Nội dung phiếu trả hàng của mốc này; mốc khác thì vắng. Không có số tiền. */
+  returnInfo?: HistoryReturnInfo;
+}
+
+export interface HistoryReturnInfo {
+  rmaCode: string;
+  type: string;
+  typeLabel: string;
+  platform: string;
+  orderCodes: string[];
+  items: { sku: string; name: string | null; variation: string | null; quantity: number; reasonLabel: string }[];
+  /** Kết quả kiểm: chỉ mốc kho kiểm xong. */
+  inspection: { sku: string; quantity: number; result: string }[] | null;
+  /** Khách gửi về bằng gì: chỉ mốc kho kiểm xong; null = phiếu cũ, kho chưa ghi. */
+  boxState: string | null;
 }
 
 export interface HistoryListResult {
@@ -231,6 +249,14 @@ export class HistoryService {
       const ids = orders.flatMap((o) => (o.consolidated_group_id ? [o.consolidated_group_id] : []));
       groupIds = groupIds ? groupIds.filter((g) => ids.some((i) => i.equals(g))) : ids;
     }
+    let sku = query.sku?.trim() ?? '';
+    const search = query.q?.trim() ?? '';
+    if (search) {
+      const found = await this.groupsByCode(search);
+      if (found.length > 0) groupIds = groupIds ? groupIds.filter((g) => found.some((i) => i.equals(g))) : found;
+      else if (sku && sku.toLowerCase() !== search.toLowerCase()) groupIds = []; // 2 SKU khác nhau: không dòng nào khớp cả hai
+      else sku = search;
+    }
     const returnIds = groupIds
       ? (await this.returnModel.find({ order_group_id: { $in: groupIds } }).select('_id').lean()).map((r) => r._id)
       : [];
@@ -240,7 +266,7 @@ export class HistoryService {
       limit,
       categories,
       actorId: query.mine === 'true' ? user.userId : (query.actor_id ?? null),
-      sku: query.sku?.trim() ? new RegExp(`^${escapeRegex(query.sku.trim())}$`, 'i') : null,
+      sku: sku ? new RegExp(`^${escapeRegex(sku)}$`, 'i') : null,
       actions: query.action ? query.action.split(',') : null,
       groupIds,
       returnIds,
@@ -292,7 +318,7 @@ export class HistoryService {
       // Cùng thời điểm thì xếp theo id để ranh giới trang ổn định giữa các lần gọi.
       .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || a.id.localeCompare(b.id))
       .slice(skip, ctx.limit);
-    return this.resolveActors(merged);
+    return this.withGroupsAndReturns(await this.resolveActors(merged));
   }
 
   /** Tổng số dòng khớp bộ lọc, cộng từ mọi nguồn. */
@@ -815,6 +841,82 @@ export class HistoryService {
   }
 
   // ------------------------------------------------------------ tra cứu phụ
+
+  /** Nhóm đơn có đúng mã đơn, mã nhóm hoặc mã phiếu trả này (không phân biệt hoa thường). */
+  private async groupsByCode(search: string): Promise<Types.ObjectId[]> {
+    const groupCode = parseGroupCode(search);
+    if (groupCode) {
+      const group = await this.groupModel.findOne({ group_code: groupCode }).select('_id').lean();
+      return group ? [group._id] : [];
+    }
+    const codes = [...new Set([search, search.toUpperCase()])];
+    const [orders, returns] = await Promise.all([
+      this.orderModel.find({ $or: [{ platform_order_id: { $in: codes } }, { platform_order_number: { $in: codes } }] }).select('consolidated_group_id').lean(),
+      this.returnModel.find({ rma_code: { $in: codes } }).select('order_group_id').lean(),
+    ]);
+    return [...orders.flatMap((o) => (o.consolidated_group_id ? [o.consolidated_group_id] : [])), ...returns.map((r) => r.order_group_id)];
+  }
+
+  /** Thêm mã nhóm và nội dung phiếu trả cho các dòng ĐANG HIỆN; tra lỗi thì bỏ phần thêm, dòng vẫn đủ như cũ. */
+  private async withGroupsAndReturns(items: HistoryItem[]): Promise<HistoryItem[]> {
+    const ids = (values: (string | null | undefined)[]): Types.ObjectId[] =>
+      [...new Set(values)].flatMap((id) => (id && Types.ObjectId.isValid(id) ? [new Types.ObjectId(id)] : []));
+    const slipIds = ids(items.map((i) => (i.entity?.type === 'return_request' ? i.entity.id : null)));
+    const [codes, slips] = await Promise.all([
+      this.safe('mã nhóm đơn', () => this.groupCodes(ids(items.map((i) => i.orderGroupId))), new Map<string, string>()),
+      this.safe('nội dung phiếu trả', () => this.returnInfos(slipIds), new Map<string, HistoryReturnInfo>()),
+    ]);
+    return items.map((item) => {
+      const info = item.entity?.type === 'return_request' ? slips.get(item.entity.id ?? '') : undefined;
+      const inspected = item.action === 'return.closed';
+      return {
+        ...item,
+        orderGroupCode: codes.get(item.orderGroupId ?? '') ?? null,
+        ...(info ? { returnInfo: inspected ? info : { ...info, inspection: null, boxState: null } } : {}),
+      };
+    });
+  }
+
+  private async groupCodes(ids: Types.ObjectId[]): Promise<Map<string, string>> {
+    if (ids.length === 0) return new Map();
+    const groups = await this.groupModel.find({ _id: { $in: ids } }).select('group_code').lean();
+    return new Map(groups.flatMap((g): [string, string][] => (g.group_code ? [[String(g._id), g.group_code]] : [])));
+  }
+
+  private async returnInfos(ids: Types.ObjectId[]): Promise<Map<string, HistoryReturnInfo>> {
+    if (ids.length === 0) return new Map();
+    const slips = await this.returnModel
+      .find({ _id: { $in: ids } })
+      .select('rma_code type platform items inspection box_state order_group_id source_order_id')
+      .lean();
+    const orders = await this.orderModel
+      .find({
+        $or: [
+          { _id: { $in: slips.flatMap((r) => (r.source_order_id ? [r.source_order_id] : [])) } },
+          { consolidated_group_id: { $in: slips.flatMap((r) => (r.source_order_id ? [] : [r.order_group_id])) } },
+        ],
+      })
+      .select('platform_order_id platform_order_number consolidated_group_id items.sku items.name items.variation')
+      .lean();
+    return new Map(slips.map((r) => {
+      const own = orders.filter((o) => (r.source_order_id ? String(o._id) === String(r.source_order_id) : String(o.consolidated_group_id) === String(r.order_group_id)));
+      const goods = own.flatMap((o) => arr(o.items));
+      const inspection = arr(r.inspection);
+      return [String(r._id), {
+        rmaCode: r.rma_code,
+        type: r.type,
+        typeLabel: RETURN_TYPE_LABELS[r.type] ?? r.type,
+        platform: r.platform,
+        orderCodes: own.map((o) => o.platform_order_number ?? o.platform_order_id),
+        items: arr(r.items).map((i) => {
+          const good = goods.find((g) => g.sku === i.seller_sku);
+          return { sku: i.seller_sku, name: good?.name ?? null, variation: good?.variation ?? null, quantity: i.quantity, reasonLabel: RETURN_REASON_LABELS[i.reason_code] };
+        }),
+        inspection: inspection.length > 0 ? inspection.map((l) => ({ sku: l.seller_sku, quantity: l.quantity, result: l.result })) : null,
+        boxState: r.box_state ?? null,
+      }];
+    }));
+  }
 
   private async binCodes(ids: Types.ObjectId[]): Promise<Map<string, string>> {
     const unique = [...new Set(ids.map(String))].map((id) => new Types.ObjectId(id));
