@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Pencil,
   PlugZap,
   XCircle,
 } from 'lucide-react'
@@ -73,6 +74,8 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
   const [saved, setSaved] = useState<AiSettings | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [showKey, setShowKey] = useState(false)
+  /** AOFP-790 — đã có key thì thẻ mở ở dạng tóm tắt; bấm Sửa mới hiện form. */
+  const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [justSaved, setJustSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -86,6 +89,7 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
         if (!alive) return
         setSaved(s)
         setDraft(toDraft(s))
+        setEditing(s.source === 'none')
       })
       .catch((err: unknown) => alive && setError(formatApiError(err)))
     return () => {
@@ -154,6 +158,7 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
       setSaved(next)
       setDraft(toDraft(next))
       setShowKey(false)
+      setEditing(next.source === 'none')
       setJustSaved(true)
     } catch (err: unknown) {
       setError(formatApiError(err))
@@ -161,6 +166,21 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
       setSaving(false)
     }
   }
+
+  function cancelEdit() {
+    if (!saved) return
+    setDraft(toDraft(saved))
+    setShowKey(false)
+    setError(null)
+    setEditing(false)
+  }
+
+  const testButton = draft ? (
+    <Button variant="secondary" onClick={() => void runTest()} disabled={testing || (!draft.apiKey.trim() && !saved?.hasApiKey)}>
+      {testing ? <Spinner label="" /> : <PlugZap className="h-4 w-4" aria-hidden />}
+      {vi ? 'Kiểm tra kết nối' : 'Test connection'}
+    </Button>
+  ) : null
 
   const keyPlaceholder =
     saved?.source === 'db' && saved.apiKeyLast4
@@ -185,25 +205,37 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
       }
       aside={saved ? <SourceBadge settings={saved} vi={vi} /> : null}
       footer={
-        <SaveBar
-          vi={vi}
-          state={state}
-          error={error}
-          label={vi ? 'Lưu kết nối' : 'Save connection'}
-          onSave={() => void save()}
-          extra={
-            draft ? (
-              <Button
-                variant="secondary"
-                onClick={() => void runTest()}
-                disabled={testing || (!draft.apiKey.trim() && !saved?.hasApiKey)}
-              >
-                {testing ? <Spinner label="" /> : <PlugZap className="h-4 w-4" aria-hidden />}
-                {vi ? 'Kiểm tra kết nối' : 'Test connection'}
+        editing || !saved ? (
+          <SaveBar
+            vi={vi}
+            state={state}
+            error={error}
+            label={vi ? 'Lưu kết nối' : 'Save connection'}
+            onSave={() => void save()}
+            extra={
+              <>
+                {saved && saved.source !== 'none' ? (
+                  <Button variant="ghost" onClick={cancelEdit}>
+                    {vi ? 'Huỷ' : 'Cancel'}
+                  </Button>
+                ) : null}
+                {testButton}
+              </>
+            }
+          />
+        ) : (
+          <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
+            <p role="status" aria-live="polite" className="min-h-5 text-xs">
+              {justSaved ? <span className="text-success">{vi ? 'Đã lưu' : 'Saved'}</span> : null}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              {testButton}
+              <Button variant="secondary" icon={<Pencil aria-hidden />} onClick={() => setEditing(true)}>
+                {vi ? 'Sửa' : 'Edit'}
               </Button>
-            ) : null
-          }
-        />
+            </div>
+          </footer>
+        )
       }
     >
       {!draft || !saved ? (
@@ -212,6 +244,11 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
         ) : (
           <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={4} className="py-6" />
         )
+      ) : !editing ? (
+        <div className="space-y-3 py-5">
+          <ConnectionSummary saved={saved} vi={vi} />
+          <TestResult test={test} model={draft.model.trim()} visionModel={draft.visionModel.trim()} vi={vi} />
+        </div>
       ) : (
         <>
           <SettingsRow
@@ -332,24 +369,26 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
                 <option key={m} value={m} />
               ))}
             </datalist>
-            <div className="max-w-[12rem]">
-              <FieldLabel
-                label={vi ? 'Chờ tối đa (giây)' : 'Timeout (seconds)'}
-                htmlFor="ai-timeout"
-                hint={vi ? 'Hết giờ thì dùng câu mẫu hoặc nhập tay.' : 'On timeout, templates or manual entry are used.'}
-              >
-                <Input
-                  id="ai-timeout"
-                  type="number"
-                  min={3}
-                  max={120}
-                  inputMode="numeric"
-                  value={draft.timeoutSec}
-                  onChange={(e) => patch({ timeoutSec: Number(e.target.value) })}
-                />
-              </FieldLabel>
-            </div>
             <TestResult test={test} model={draft.model.trim()} visionModel={draft.visionModel.trim()} vi={vi} />
+          </SettingsRow>
+
+          <SettingsRow
+            title={vi ? 'Chờ tối đa' : 'Timeout'}
+            hint={vi ? 'Hết giờ thì dùng câu mẫu hoặc nhập tay, công việc không bị chặn.' : 'On timeout, templates or manual entry are used; work is never blocked.'}
+          >
+            <div className="max-w-[12rem]">
+              <Input
+                id="ai-timeout"
+                aria-label={vi ? 'Chờ tối đa (giây)' : 'Timeout (seconds)'}
+                type="number"
+                min={3}
+                max={120}
+                inputMode="numeric"
+                suffix={vi ? 'giây' : 's'}
+                value={draft.timeoutSec}
+                onChange={(e) => patch({ timeoutSec: Number(e.target.value) })}
+              />
+            </div>
           </SettingsRow>
 
           <SettingsRow
@@ -368,6 +407,39 @@ export function AiConnectionCard({ vi }: { vi: boolean }) {
         </>
       )}
     </SettingsCard>
+  )
+}
+
+/** Dạng tóm tắt của thẻ khi đã có key: đọc lướt là biết AI đang chạy bằng gì. */
+function ConnectionSummary({ saved, vi }: { saved: AiSettings; vi: boolean }) {
+  const preset = saved.presets.find((p) => p.key === saved.provider)
+  const rows: [string, string, boolean][] = [
+    [vi ? 'Nhà cung cấp' : 'Provider', saved.provider === 'custom' ? saved.baseUrl : (preset?.label ?? saved.provider), saved.provider === 'custom'],
+    [vi ? 'Model viết chữ' : 'Text model', saved.model, true],
+    [vi ? 'Model đọc ảnh phiếu' : 'Image model', saved.visionModel ?? (vi ? 'Dùng model viết chữ' : 'Same as text model'), saved.visionModel !== null],
+    [
+      'API key',
+      saved.source === 'env'
+        ? vi ? 'Trong .env của server' : 'From the server .env'
+        : `••••${saved.apiKeyLast4 ?? ''} · ${vi ? 'lưu trên web' : 'saved here'}`,
+      false,
+    ],
+    [vi ? 'Chờ tối đa' : 'Timeout', vi ? `${String(Math.round(saved.timeoutMs / 1000))} giây` : `${String(Math.round(saved.timeoutMs / 1000))} s`, false],
+    [
+      vi ? 'Bắt buộc thử đọc phiếu bằng AI' : 'Require an AI read attempt',
+      saved.requireReceiptOcr === true ? (vi ? 'Bật' : 'On') : vi ? 'Tắt' : 'Off',
+      false,
+    ],
+  ]
+  return (
+    <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+      {rows.map(([label, value, mono]) => (
+        <div key={label} className="min-w-0">
+          <dt className="text-xs font-medium text-ink-muted">{label}</dt>
+          <dd className={cn('mt-1 text-sm break-all text-ink', mono && 'font-mono')}>{value}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 

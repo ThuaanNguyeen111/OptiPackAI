@@ -1,5 +1,15 @@
-import { describe, expect, it } from 'vitest'
-import { prettyJson, rowError } from './ai-task-params'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AiTaskParamsCard } from './AiTaskParamsCard'
+import { prettyJson, rowError, tryView } from './ai-task-params'
+
+const get = vi.fn()
+const tryTask = vi.fn()
+vi.mock('../../api/ai-settings.api', () => ({
+  getAiSettings: () => get() as unknown,
+  tryAiTask: (...args: unknown[]) => tryTask(...args) as unknown,
+  updateAiSettings: vi.fn(),
+}))
 
 describe('rowError (AOFP-765)', () => {
   it('nhận temperature 0–1 và max tokens trống hoặc 200–8000', () => {
@@ -25,5 +35,113 @@ describe('prettyJson (AOFP-765)', () => {
   it('câu bị cắt giữa chừng hoặc không có nội dung → null', () => {
     expect(prettyJson('{"summary":"Dùng thùng M","steps":[{"st')).toBeNull()
     expect(prettyJson(null)).toBeNull()
+  })
+})
+
+const GUIDE = JSON.stringify({
+  summary: 'Dùng thùng CTN-015',
+  steps: [
+    { step: 1, instruction: 'Lót xốp hơi dưới đáy', tip: 'Phủ kín đáy' },
+    { step: 2, instruction: 'Đặt kính mát vào giữa', tip: '' },
+  ],
+})
+
+describe('tryView (AOFP-790)', () => {
+  it('hướng dẫn đóng gói → các bước có thứ tự, mẹo rỗng bị bỏ', () => {
+    expect(tryView('packing_guide', GUIDE, true)).toEqual({
+      summary: 'Dùng thùng CTN-015',
+      ordered: true,
+      items: [{ body: 'Lót xốp hơi dưới đáy', note: 'Phủ kín đáy' }, { body: 'Đặt kính mát vào giữa', note: undefined }],
+    })
+  })
+
+  it('vì sao chọn → kết luận + các ý', () => {
+    const view = tryView('choice_explanation', '{"summary":"CTN-015 nhẹ cước nhất","points":[{"title":"Cước","body":"0,8 kg"}]}', true)
+    expect(view).toEqual({ summary: 'CTN-015 nhẹ cước nhất', ordered: false, items: [{ title: 'Cước', body: '0,8 kg' }] })
+  })
+
+  it('quy tắc gộp đơn → tên, số điều kiện, khung giờ; không hỗ trợ thì ra lý do', () => {
+    const ok = tryView(
+      'consolidation_rule',
+      '{"supported":true,"name":"Cùng SĐT","fields":[{"field":"phone","match":"exact"}],"platforms":[],"max_window_hours":24,"unsupported_reasons":[]}',
+      true,
+    )
+    expect(ok?.summary).toContain('Cùng SĐT')
+    expect(ok?.items.map((i) => i.body)).toEqual(['1 điều kiện', '24 giờ'])
+    const no = tryView('consolidation_rule', '{"supported":false,"name":"","fields":[],"platforms":[],"max_window_hours":0,"unsupported_reasons":["Không có trường màu"]}', true)
+    expect(no?.items).toEqual([{ body: 'Không có trường màu' }])
+  })
+
+  it('khung 3D → số khung + lý do; 0 = không khung nào hợp', () => {
+    expect(tryView('model_prompt', '{"library_index":3,"reason":"Giống mũ"}', true)).toEqual({
+      summary: 'AI chọn khung số 3 trong thư viện.',
+      ordered: false,
+      items: [{ body: 'Giống mũ' }],
+    })
+    expect(tryView('model_prompt', '{"library_index":0,"reason":""}', true)?.summary).toMatch(/không khung nào/)
+  })
+
+  it('JSON bị cắt hoặc sai khung → null', () => {
+    expect(tryView('packing_guide', '{"summary":"Dùng thùng M","steps":[{"st', true)).toBeNull()
+    expect(tryView('packing_guide', '{"summary":"x","steps":[]}', true)).toBeNull()
+    expect(tryView('model_prompt', '{"reason":"x"}', true)).toBeNull()
+    expect(tryView('receipt_ocr', '{"items":[]}', true)).toBeNull()
+  })
+})
+
+const task = (key: string, temperature: number, locked: boolean) => ({
+  task: key,
+  temperature,
+  maxTokens: null,
+  locked,
+  defaultTemperature: temperature,
+  defaultMaxTokens: null,
+  customized: false,
+})
+
+const settings = (source: 'db' | 'none') => ({
+  source,
+  tasks: [task('packing_guide', 0.3, false), task('consolidation_rule', 0, true), task('receipt_ocr', 0, true)],
+})
+
+describe('AiTaskParamsCard (AOFP-790)', () => {
+  afterEach(cleanup)
+  beforeEach(() => {
+    get.mockReset()
+    tryTask.mockReset()
+  })
+
+  it('việc bị khoá không có ô temperature; đổi thanh kéo → Đã đổi + nút về mặc định', async () => {
+    get.mockResolvedValue(settings('db'))
+    render(<AiTaskParamsCard vi />)
+    const slider = await screen.findByRole('slider')
+    expect(screen.getAllByRole('slider')).toHaveLength(1)
+    expect(screen.getAllByText('· khoá')).toHaveLength(2)
+    expect(screen.queryByText('Đã đổi')).toBeNull()
+
+    fireEvent.change(slider, { target: { value: '0.7' } })
+    expect(screen.getByText('Đã đổi')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Về mặc định \(0,3/ }))
+    expect((screen.getByRole('slider') as HTMLInputElement).value).toBe('0.3')
+    expect(screen.queryByText('Đã đổi')).toBeNull()
+  })
+
+  it('Chạy thử hiện các bước thành lời, kèm token so với trần', async () => {
+    get.mockResolvedValue(settings('db'))
+    tryTask.mockResolvedValue({ ok: true, latencyMs: 2300, content: GUIDE, finishReason: 'stop', promptTokens: 1370, completionTokens: 1266, error: null })
+    render(<AiTaskParamsCard vi />)
+    fireEvent.change(await screen.findByLabelText('Độ dài tối đa (max tokens)', { selector: '#ai-task-packing_guide-m' }), { target: { value: '2000' } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Chạy thử' })[0])
+    await waitFor(() => expect(screen.getByText('Lót xốp hơi dưới đáy')).toBeTruthy())
+    expect(tryTask).toHaveBeenCalledWith('packing_guide', { temperature: 0.3, max_tokens: 2000 })
+    expect(screen.getByText(/2,3 giây · 1\.370 token vào · 1\.266 \/ 2\.000 token ra/)).toBeTruthy()
+    expect(screen.getByText('Xem dữ liệu gốc (JSON)')).toBeTruthy()
+  })
+
+  it('chưa có API key → nút Chạy thử tắt và có dòng báo', async () => {
+    get.mockResolvedValue(settings('none'))
+    render(<AiTaskParamsCard vi />)
+    expect(await screen.findByText(/AI đang tắt/)).toBeTruthy()
+    for (const button of screen.getAllByRole('button', { name: 'Chạy thử' })) expect((button as HTMLButtonElement).disabled).toBe(true)
   })
 })
