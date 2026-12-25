@@ -115,6 +115,15 @@ describe('PackingGuideAiService.writeGuide', () => {
     expect(result).toMatchObject({ source: 'template', fallback_reason: 'ai_invalid_output' });
   });
 
+  it('AOFP-765 — max_tokens quá thấp làm JSON bị cắt giữa chừng -> câu mẫu, không ném lỗi', async () => {
+    mockedAxios.post.mockResolvedValueOnce({
+      data: { choices: [{ message: { content: '{"summary":"Dùng thùng M cho 2 món","steps":[{"step":1,"instruc' }, finish_reason: 'length' }] },
+    });
+    const result = await makeService(groq).writeGuide(input);
+    expect(result).toMatchObject({ source: 'template', fallback_reason: 'ai_invalid_output' });
+    expect(result.steps).toHaveLength(2);
+  });
+
   it('05/11/2026 — ví dụ mẫu đã được nhân viên chấm tốt gửi kèm dạng few-shot TRƯỚC dữ liệu kiện thật', async () => {
     mockedAxios.post.mockResolvedValueOnce(reply(validAiGuide));
     const example = {

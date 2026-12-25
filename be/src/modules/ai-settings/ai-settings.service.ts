@@ -67,7 +67,7 @@ export interface AiTaskTryResult {
   latencyMs: number;
   /** Câu trả lời của AI (cắt tối đa TRY_MAX_CHARS ký tự). */
   content: string | null;
-  /** "stop" = trả lời xong · "length" = bị cắt vì max_tokens. */
+  /** "stop" = trả lời xong · "length" = bị cắt vì max_tokens · "invalid_json" = nhà cung cấp từ chối vì JSON dở dang (thường cũng do max_tokens). */
   finishReason: string | null;
   promptTokens: number | null;
   completionTokens: number | null;
@@ -95,16 +95,16 @@ interface Resolved {
   visionModel: string;
 }
 
-/** Ca mẫu cho nút Chạy thử: câu ngắn giống việc thật, không chứa dữ liệu khách. */
-// shortcut: câu mẫu chứ không phải prompt thật của từng service — đủ để thấy tác dụng của temperature/max_tokens; cần y hệt thì gọi thẳng service của việc đó.
-const TRY_SAMPLES: Record<Exclude<AiTaskKey, 'receipt_ocr'>, string> = {
-  packing_guide: 'Viết 3 bước ngắn hướng dẫn nhân viên kho đóng 2 áo thun đã gập và 1 hộp kính mát vào thùng carton 30×20×10 cm.',
-  choice_explanation:
-    'Giải thích trong 2 câu cho nhân viên kho vì sao chọn thùng 30×20×10 cm thay vì 40×30×20 cm cho 2 áo thun: thùng nhỏ đầy 82%, cân tính cước 0,5 kg so với 1,2 kg.',
-  consolidation_rule: 'Dịch câu sau thành quy tắc gộp đơn, trả JSON {"fields":[...],"max_window_hours":số}: "Gộp các đơn cùng số điện thoại người nhận trong 24 giờ".',
-  model_prompt: 'Chọn 1 khung 3D giống "mũ len" nhất trong danh sách: áo, quần, hộp, túi xách, mũ. Trả lời 1 từ kèm 1 câu lý do.',
-};
-const TRY_MAX_CHARS = 2000;
+/**
+ * Ca mẫu cho nút Chạy thử: đúng prompt + khung JSON của việc thật, dữ liệu đầu vào là ca mẫu cố định (không có dữ liệu khách).
+ * Service của từng việc tự đăng ký qua `registerTry` — module này không import ngược các service đó (tránh vòng lặp).
+ */
+export interface AiTryRequest {
+  messages: { role: string; content: string }[];
+  schemaName: string;
+  schema: object;
+}
+const TRY_MAX_CHARS = 4000;
 
 // shortcut: cache riêng từng pod, pod khác thấy cấu hình mới chậm tối đa 30s; nhiều pod cần tức thì thì chuyển sang Redis pub/sub.
 const CACHE_TTL_MS = 30_000;
@@ -153,6 +153,13 @@ export class AiSettingsService {
     @InjectModel(ActivityLog.name) private readonly activityModel: Model<ActivityLogDocument>,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
   ) {}
+
+  private readonly tryBuilders = new Map<AiTaskKey, () => Promise<AiTryRequest>>();
+
+  /** AOFP-765 — service của một việc đăng ký ca mẫu (prompt thật) cho nút Chạy thử. */
+  registerTry(task: AiTaskKey, build: () => Promise<AiTryRequest>): void {
+    this.tryBuilders.set(task, build);
+  }
 
   /** Nhà cung cấp AI đang dùng; null = AI tắt (dịch vụ dùng câu mẫu / bắt nhập tay). */
   async getProvider(): Promise<AiProviderConfig | null> {
@@ -360,28 +367,39 @@ export class AiSettingsService {
    * Không ném lỗi nhà cung cấp — trả ok:false kèm lý do.
    */
   async tryTask(task: AiTaskKey, dto: AiTaskParamsDto): Promise<AiTaskTryResult> {
-    if (task === 'receipt_ocr') {
+    assertUnlocked(task, dto.temperature);
+    const build = this.tryBuilders.get(task);
+    if (!build) {
+      // Đọc phiếu không đăng ký ca mẫu: cần ảnh thật.
       throw new AppException('AI_TASK_TRY_UNSUPPORTED', 'Đọc phiếu cần ảnh thật — hãy thử ở màn nhập kho.', HttpStatus.BAD_REQUEST);
     }
-    assertUnlocked(task, dto.temperature);
     const provider = await this.getProvider();
     if (!provider) {
       throw new AppException('AI_KEY_MISSING', 'Chưa có API key để chạy thử.', HttpStatus.BAD_REQUEST);
     }
     const started = Date.now();
     try {
-      const res = await axios.post<unknown>(
-        `${provider.baseUrl}/chat/completions`,
-        {
-          model: provider.model,
-          ...samplingBody({ temperature: dto.temperature, maxTokens: dto.max_tokens ?? null }),
-          messages: [{ role: 'user', content: TRY_SAMPLES[task] }],
-        },
-        { headers: { Authorization: `Bearer ${provider.apiKey}` }, timeout: provider.timeoutMs },
-      );
+      const { messages, schemaName, schema } = await build();
+      const body = { model: provider.model, ...samplingBody({ temperature: dto.temperature, maxTokens: dto.max_tokens ?? null }), messages };
+      const post = (responseFormat: object): Promise<{ data: unknown }> =>
+        axios.post<unknown>(
+          `${provider.baseUrl}/chat/completions`,
+          { ...body, response_format: responseFormat },
+          { headers: { Authorization: `Bearer ${provider.apiKey}` }, timeout: provider.timeoutMs },
+        );
+      const res = await post({ type: 'json_schema', json_schema: { name: schemaName, strict: true, schema } }).catch((error: unknown) => {
+        // Model không nhận json_schema (HTTP 400) → JSON thường, đúng như lượt gọi thật.
+        if (axios.isAxiosError(error) && error.response?.status === 400 && rejectedJson(error) === undefined) return post({ type: 'json_object' });
+        throw error;
+      });
       return { ok: true, latencyMs: Date.now() - started, ...parseTryResponse(res.data), error: null };
     } catch (error: unknown) {
       this.logger.warn(`Chạy thử AI (${task}) thất bại: ${describeError(error)}`);
+      const rejected = rejectedJson(error);
+      if (rejected !== undefined) {
+        // Không phải lỗi kết nối: AI có trả lời nhưng câu dở dang — báo như một câu bị bỏ để Admin biết cần nới max tokens.
+        return { ok: true, latencyMs: Date.now() - started, content: rejected, finishReason: 'invalid_json', promptTokens: null, completionTokens: null, error: null };
+      }
       return {
         ok: false,
         latencyMs: Date.now() - started,
@@ -511,6 +529,18 @@ export function mergeTasks(stored: AiTaskSettings[], incoming: AiTaskSettingsDto
     else byTask.set(t.task, { task: t.task, temperature: t.temperature, max_tokens: maxTokens });
   }
   return AI_TASK_DEFAULTS.flatMap((d) => byTask.get(d.task) ?? []);
+}
+
+/**
+ * Groq trả HTTP 400 `json_validate_failed` khi câu trả lời không khớp khung JSON — đo thật 25/12: max_tokens 200 cho hướng dẫn đóng gói
+ * ra lỗi này chứ không phải finish_reason "length". Trả phần AI đã viết (null nếu không kèm); undefined = lỗi khác.
+ */
+// shortcut: chỉ nhận mã lỗi của Groq; nhà cung cấp khác báo kiểu khác thì vẫn hiện "HTTP 400" — gặp thì thêm mã vào đây.
+export function rejectedJson(error: unknown): string | null | undefined {
+  if (!axios.isAxiosError(error)) return undefined;
+  const body = (error.response?.data as { error?: { code?: unknown; failed_generation?: unknown } } | undefined)?.error;
+  if (body?.code !== 'json_validate_failed') return undefined;
+  return typeof body.failed_generation === 'string' ? body.failed_generation.slice(0, TRY_MAX_CHARS) : null;
 }
 
 function numberOrNull(value: unknown): number | null {

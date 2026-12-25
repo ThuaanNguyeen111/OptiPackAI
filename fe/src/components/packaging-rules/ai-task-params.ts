@@ -3,6 +3,16 @@ export const MAX_TOKENS_MIN = 200
 export const MAX_TOKENS_MAX = 8000
 
 export type Row = { temperature: string; maxTokens: string }
+/** JSON của câu trả lời in thụt dòng; null = không đọc được (bị cắt giữa chừng hoặc sai khung). Chịu được khối ```json bao quanh như BE. */
+export function prettyJson(content: string | null): string | null {
+  if (content === null) return null
+  try {
+    return JSON.stringify(JSON.parse(/```(?:json)?\s*([\s\S]*?)```/.exec(content)?.[1] ?? content), null, 2)
+  } catch {
+    return null
+  }
+}
+
 /** Lỗi nhập của 1 dòng; null = hợp lệ. */
 export function rowError(row: Row, vi: boolean): string | null {
   const t = Number(row.temperature)

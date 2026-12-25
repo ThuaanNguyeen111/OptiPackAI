@@ -224,17 +224,52 @@ describe('AiSettingsService — tham số theo từng việc (AOFP-765)', () => 
     expect(stored).toBeNull();
   });
 
-  it('chạy thử gửi đúng tham số đang nhập, không lưu gì, đọc được bị cắt + số token', async () => {
+  it('chạy thử gửi prompt thật của việc đã đăng ký + khung JSON + tham số đang nhập, không lưu gì, đọc được bị cắt + số token', async () => {
     const service = make();
+    const messages = [{ role: 'system', content: 'prompt thật' }, { role: 'user', content: 'ca mẫu' }];
+    service.registerTry('packing_guide', () => Promise.resolve({ messages, schemaName: 'packing_guide', schema: { type: 'object' } }));
     const post = jest.spyOn(axios, 'post').mockResolvedValueOnce({
       data: { choices: [{ message: { content: 'Bước 1…' }, finish_reason: 'length' }], usage: { prompt_tokens: 40, completion_tokens: 200 } },
     });
     const result = await service.tryTask('packing_guide', { temperature: 0.9, max_tokens: 200 });
-    expect(post.mock.calls[0]?.[1]).toMatchObject({ model: 'env-model', temperature: 0.9, max_tokens: 200 });
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      model: 'env-model',
+      temperature: 0.9,
+      max_tokens: 200,
+      messages,
+      response_format: { type: 'json_schema', json_schema: { name: 'packing_guide', strict: true, schema: { type: 'object' } } },
+    });
     expect(result).toMatchObject({ ok: true, content: 'Bước 1…', finishReason: 'length', promptTokens: 40, completionTokens: 200, error: null });
     expect(stored).toBeNull();
     await expect(service.tryTask('receipt_ocr', { temperature: 0 })).rejects.toMatchObject({
       response: expect.objectContaining({ error_code: 'AI_TASK_TRY_UNSUPPORTED' }) as unknown,
     });
+  });
+
+  it('chạy thử: model không nhận json_schema (HTTP 400) → gửi lại json_object, như lượt gọi thật', async () => {
+    const service = make();
+    service.registerTry('choice_explanation', () => Promise.resolve({ messages: [], schemaName: 'choice_explanation', schema: {} }));
+    const badRequest = Object.assign(new Error('400'), { isAxiosError: true, response: { status: 400 } });
+    const post = jest
+      .spyOn(axios, 'post')
+      .mockRejectedValueOnce(badRequest)
+      .mockResolvedValueOnce({ data: { choices: [{ message: { content: '{}' }, finish_reason: 'stop' }] } });
+    const result = await service.tryTask('choice_explanation', { temperature: 0.2 });
+    expect(post.mock.calls.at(-1)?.[1]).toMatchObject({ response_format: { type: 'json_object' } }); // spy dùng chung giữa các test
+    expect(result).toMatchObject({ ok: true, content: '{}', finishReason: 'stop' });
+  });
+
+  it('chạy thử: Groq từ chối JSON dở dang vì max_tokens thấp (400 json_validate_failed) → báo câu bị bỏ kèm phần đã viết, không gửi lại', async () => {
+    const service = make();
+    service.registerTry('packing_guide', () => Promise.resolve({ messages: [], schemaName: 'packing_guide', schema: {} }));
+    const rejected = Object.assign(new Error('400'), {
+      isAxiosError: true,
+      response: { status: 400, data: { error: { code: 'json_validate_failed', failed_generation: '{"summary":"Dùng thù' } } },
+    });
+    const post = jest.spyOn(axios, 'post').mockRejectedValueOnce(rejected);
+    const before = post.mock.calls.length;
+    const result = await service.tryTask('packing_guide', { temperature: 0.3, max_tokens: 200 });
+    expect(result).toMatchObject({ ok: true, content: '{"summary":"Dùng thù', finishReason: 'invalid_json', error: null });
+    expect(post.mock.calls.length - before).toBe(1);
   });
 });

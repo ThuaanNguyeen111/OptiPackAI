@@ -6,7 +6,7 @@ import { FieldLabel, type SaveState, SaveBar, SettingsCard, SettingsRow } from '
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 import { LoadingSkeleton, Spinner } from '../ui/Spinner'
-import { MAX_TOKENS_MAX, MAX_TOKENS_MIN, type Row, rowError } from './ai-task-params'
+import { MAX_TOKENS_MAX, MAX_TOKENS_MIN, prettyJson, type Row, rowError } from './ai-task-params'
 
 type Draft = Record<AiTaskKey, Row>
 
@@ -112,8 +112,8 @@ export function AiTaskParamsCard({ vi }: { vi: boolean }) {
       title={vi ? 'Tham số AI theo từng việc' : 'AI parameters per task'}
       description={
         vi
-          ? 'Mỗi việc gọi AI có tham số riêng. AI chỉ viết lời và đọc chữ; chọn thùng, xếp hàng và tính số do bộ giải làm, nên đổi tham số ở đây không đổi kết quả đóng gói.'
-          : 'Each AI task has its own parameters. AI only writes wording and reads text; box choice, placement and numbers come from the solver, so these settings never change packing results.'
+          ? 'Mỗi việc gọi AI có tham số riêng. AI chỉ viết lời và đọc chữ; chọn thùng, xếp hàng và tính số do bộ giải làm, nên đổi tham số ở đây không đổi kết quả đóng gói. Số mới áp dụng từ lượt gọi AI kế tiếp; hướng dẫn đã viết giữ nguyên tới khi bấm Tính lại.'
+          : 'Each AI task has its own parameters. AI only writes wording and reads text; box choice, placement and numbers come from the solver, so these settings never change packing results. New values apply from the next AI call; guides already written stay until you recompute.'
       }
       footer={
         <SaveBar
@@ -249,19 +249,21 @@ function TryResult({ result, vi }: { result: AiTaskTry | null; vi: boolean }) {
       : vi
         ? ` · ${String(result.promptTokens ?? '?')} token vào, ${String(result.completionTokens)} token ra`
         : ` · ${String(result.promptTokens ?? '?')} in, ${String(result.completionTokens)} out tokens`
+  const pretty = prettyJson(result.content)
+  const cut = result.finishReason === 'length'
   return (
     <div role="status" className="space-y-2 rounded-lg border border-line bg-surface-sunken px-3 py-2.5">
       <p className="text-xs text-ink-muted">
-        {vi ? 'Ca mẫu' : 'Sample'} · {String(result.latencyMs)} ms{tokens}
+        {vi ? 'Ca mẫu, đúng câu lệnh của việc thật' : 'Sample case, same prompt as the real task'} · {String(result.latencyMs)} ms{tokens}
       </p>
-      {result.finishReason === 'length' ? (
+      {cut || pretty === null ? (
         <p className="text-xs text-warning">
           {vi
-            ? 'Câu trả lời bị cắt vì chạm max tokens. Ở việc thật, câu bị cắt sẽ bị bỏ và hệ thống dùng câu mẫu.'
-            : 'The answer was cut off by max tokens. In real use a cut-off answer is dropped and the template is used.'}
+            ? `${cut ? 'Câu trả lời bị cắt vì chạm max tokens.' : 'Câu trả lời không đúng khung dữ liệu, thường do max tokens quá thấp nên bị cắt giữa chừng.'} Ở việc thật, câu này sẽ bị bỏ: hệ thống dùng câu mẫu hoặc báo làm bằng tay.`
+            : `${cut ? 'The answer was cut off by max tokens.' : 'The answer does not match the data shape, usually because max tokens is too low and it was cut off.'} In real use it is dropped: the template is used or you are asked to do it by hand.`}
         </p>
       ) : null}
-      <pre className="max-h-60 overflow-auto font-sans text-sm whitespace-pre-wrap text-ink">{result.content ?? ''}</pre>
+      <pre className="max-h-60 overflow-auto font-sans text-sm whitespace-pre-wrap text-ink">{pretty ?? result.content ?? ''}</pre>
     </div>
   )
 }

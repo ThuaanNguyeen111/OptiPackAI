@@ -33,7 +33,7 @@ export type AiTaskTry = {
   ok: boolean
   latencyMs: number
   content: string | null
-  /** "length" = bị cắt vì max_tokens. */
+  /** "length" = bị cắt vì max_tokens · "invalid_json" = nhà cung cấp từ chối vì JSON dở dang (thường cũng do max_tokens). */
   finishReason: string | null
   promptTokens: number | null
   completionTokens: number | null

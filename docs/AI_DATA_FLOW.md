@@ -41,6 +41,8 @@ Admin chỉnh ở **Cài đặt đóng gói & AI → Tham số AI theo từng vi
 - `response_format` luôn là JSON schema (lỗi 400 thì lùi về `json_object`), không chỉnh được.
 - `top_p`, `seed`, `penalty` không dùng: không phải nhà cung cấp nào cũng hỗ trợ, và `temperature` đã đủ.
 - Đổi các tham số này **không đổi kết quả đóng gói**, vì bộ giải không dùng LLM.
+- Nút **Chạy thử** (`POST /ai-settings/tasks/:task/try`) gửi đúng system prompt + khung JSON của việc thật với một ca dữ liệu mẫu cố định (mỗi service tự đăng ký ca mẫu qua `AiSettingsService.registerTry`); không lưu gì. Đọc phiếu không có Chạy thử vì cần ảnh thật.
+- Số mới áp dụng từ lượt gọi kế tiếp. Hướng dẫn đã viết nằm trong kế hoạch, giữ nguyên tới khi tính lại; lời "Vì sao chọn" lưu Redis theo cả tham số nên đổi tham số là viết lại.
 
 ## 1. Dữ liệu từ DB được đưa vào AI thế nào?
 
