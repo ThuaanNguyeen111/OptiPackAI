@@ -28,7 +28,7 @@
 | 45 | 🆕 20/12 **Thay thế SKU nội bộ bị siết** (BE AOFP-649, `API_LIST.md` mục 46): chỉ đổi danh mục / số mẫu khi SKU chưa nối sàn; mọi nút ở khung chi tiết SKU có kiểm và ghi lý do khi bị khoá | — | — | ✅ 20/12 web đã làm (AOFP-650): form Thay thế mới (danh mục + số mẫu, màu/size chỉ đọc, gọi `replace-check`, hộp xác nhận), khoá Tắt / Xoá hẳn khi còn nối sàn, nút Bật lại, Lưu kiểm tên 2–150 và không đổi thì khoá, Bỏ nối có hộp xác nhận, Nối khoá khi SKU tắt, form Tạo SKU liệt kê còn thiếu gì. Chưa bấm thử trên dữ liệu thật |
 | 46 | 🆕 25/12 **Tiền của đơn** (BE `API_LIST.md` mục 55): khung tiền ở Tổng quan, tiền lỗ và sửa phí ship ở Trả hàng, tab "Kiện mất, hỏng", 3 lựa chọn thùng khi kiểm hàng, khách trả ship ở Vận chuyển, tiền ở chi tiết đơn | 46 | Lớn | Chờ duyệt bản nháp giao diện |
 | 47 | 🆕 25/12 **Tổng quan thành bảng kinh doanh** (issue #650, BE `API_LIST.md` mục 56): 4 ô đầu trang, tỷ lệ giữa các bước, chi phí mỗi đơn, 10 sản phẩm bán chạy, đưa Việc theo bước xuống cuối | 47 | Vừa | BE và app xong. Web chờ duyệt nháp |
-| 48 | 🆕 25/12 **Nối Trả hàng và Lịch sử vào web** (BE `API_LIST.md` mục 55, 57): tab và ô tìm do BE, ngăn chi tiết có chi phí và dòng thời gian, bước Thùng hoàn về ở trang Kho, Lịch sử có mã nhóm và nội dung phiếu | 48 | Lớn | BE xong. Web đang làm |
+| 48 | 🆕 25/12 **Nối Trả hàng và Lịch sử vào web** (BE `API_LIST.md` mục 55, 57): tab và ô tìm do BE, ngăn chi tiết có chi phí và dòng thời gian, lựa chọn thùng hoàn về lúc kiểm hàng, Lịch sử có mã nhóm và nội dung phiếu | 48 | Lớn | BE xong. Web đang làm |
 
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
@@ -74,7 +74,8 @@ API ở `API_LIST.md` mục 55 và 57. Kiểu và hàm đọc phiếu trả có 
 - [ ] Ngăn chi tiết: chi phí, sửa phí, dòng thời gian, tên người, mã ô. `totalVnd: null` ghi "Chưa tính", không ghi 0 ₫.
 - [ ] Tab Kiện mất, hỏng và nhập tiền bồi thường (Store Owner, Admin).
 - [ ] Vai trò không xem tiền: không hiện cột, ô, tab nào về tiền lỗ.
-- [ ] Trang Kho, kiểm hàng trả: gửi `box_state`.
+- [ ] Trang Kho, kiểm hàng trả: gửi `box_state` (chỉ thêm lựa chọn trong khối Thùng / vật tư hoàn, không làm lại trang Kho).
+- [ ] Tổng quan: Hỏa tốc sắp hạn mở Nhóm đơn với `?express=1&due_soon=1`, gửi `is_due_soon=true&hide_demo=true`.
 - [ ] Lịch sử: một ô tìm `q`, mã nhóm, nội dung phiếu trả, số tiền cũ và mới.
 - [ ] Lịch sử: lọc ngày theo giờ Việt Nam (đang tính theo UTC, lệch 7 tiếng).
 

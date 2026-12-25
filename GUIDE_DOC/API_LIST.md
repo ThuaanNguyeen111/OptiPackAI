@@ -187,6 +187,7 @@ Các response khác cũng trả mã nhóm để FE không phải cắt ID: đơn
 | `assigned_packer_id` | ObjectId | Nhóm giao cho người đóng trên kế hoạch `is_active: true`; lọc trước phân trang, kết hợp được với bộ lọc cũ (18/10/2026) |
 | `stock_shortage` | `true`/`false` | Chỉ nhóm đang thiếu hàng (K5) / không thiếu |
 | `is_overdue` | `true`/`false` | 🔄 25/12 `true` = hỏa tốc quá hạn đóng gói và chưa đóng xong, tính lúc gọi; thêm `hide_demo=true` thì đúng bằng `actionQueue.expressOverdue`. `false` = mọi nhóm còn lại. Trường `isOverdue` trong response có nghĩa rộng hơn, gồm cả nhóm từng trễ |
+| `is_due_soon` | `true`/`false` | 🆕 25/12 (AOFP-817) `true` = hỏa tốc chưa đóng xong, còn tối đa 60 phút tới hạn đóng gói, tính lúc gọi; thêm `hide_demo=true` thì đúng bằng `actionQueue.expressDueSoon`. `false` = mọi nhóm còn lại |
 | `before` | ISO date | Con trỏ trang kế: `createdAt` của dòng **cuối** trang trước |
 | `limit` | 1–200 | Mặc định 100 (trước đây cố định 100, không có trang kế) |
 
