@@ -17,6 +17,7 @@ describe('Danh sách hỏa tốc quá hạn khớp số ở Tổng quan (e2e)', 
 
   const HOUR = 3_600_000;
   const past = new Date(Date.now() - HOUR);
+  const soon = new Date(Date.now() + 40 * 60_000);
   const future = new Date(Date.now() + 5 * HOUR);
   const ids = new Map<string, Types.ObjectId>();
 
@@ -33,6 +34,9 @@ describe('Danh sách hỏa tốc quá hạn khớp số ở Tổng quan (e2e)', 
       ['từng trễ, đã hủy', { fulfillment_status: G.CANCELED, packaging_deadline: past, is_overdue: true }],
       ['đóng đúng hạn, giao trễ', { fulfillment_status: G.SHIPPED, packaging_deadline: future, is_overdue: true }],
       ['chưa tới hạn', { fulfillment_status: G.PICKING, packaging_deadline: future }],
+      ['sắp hạn', { fulfillment_status: G.PICKING, packaging_deadline: soon }],
+      ['sắp hạn, nhóm mẫu', { fulfillment_status: G.PICKING, packaging_deadline: soon, is_demo: true }],
+      ['sắp hạn nhưng đã đóng', { fulfillment_status: G.PACKED, packaging_deadline: soon }],
       ['nhóm thường', { order_priority: 'normal', fulfillment_status: G.PICKING, packaging_deadline: null }],
     ];
     await conn.collection('order_groups').insertMany(rows.map(([name, over], i) => {
@@ -62,6 +66,14 @@ describe('Danh sách hỏa tốc quá hạn khớp số ở Tổng quan (e2e)', 
     expect(await names({ isOverdue: false })).toEqual([...ids.keys()].filter((name) => !OVERDUE.includes(name)).sort());
   });
 
+  it('sắp hạn: còn tối đa 60 phút và chưa đóng xong, không lẫn nhóm quá hạn', async () => {
+    const list = ['sắp hạn', 'sắp hạn, nhóm mẫu'];
+    expect(await names({ isDueSoon: true })).toEqual(list);
+    expect(await names({ isDueSoon: false })).toEqual([...ids.keys()].filter((name) => !list.includes(name)).sort());
+    expect(await names({ isDueSoon: true, isOverdue: true })).toEqual([]);
+    expect(await names({ isDueSoon: true, isOverdue: false, orderPriority: 'express' })).toEqual(list);
+  });
+
   it('kèm bộ lọc khác thì phải thỏa cả hai', async () => {
     expect(await names({ isOverdue: true, fulfillmentStatus: G.DELIVERED })).toEqual([]);
     expect(await names({ isOverdue: true, orderPriority: 'normal' })).toEqual([]);
@@ -71,14 +83,16 @@ describe('Danh sách hỏa tốc quá hạn khớp số ở Tổng quan (e2e)', 
   });
 
   it('số nhóm bằng đúng số ở Tổng quan, cả khi lọc theo sàn', async () => {
-    const count = async (platform: string | null): Promise<number> => {
-      const queue = await (dashboard as unknown as { actionQueue: (now: Date, p: string | null, scope: object) => Promise<{ expressOverdue: number }> })
+    const count = async (platform: string | null, key: 'expressOverdue' | 'expressDueSoon' = 'expressOverdue'): Promise<number> => {
+      const queue = await (dashboard as unknown as { actionQueue: (now: Date, p: string | null, scope: object) => Promise<{ expressOverdue: number; expressDueSoon: number }> })
         .actionQueue(new Date(), platform, { $nin: [] });
-      return queue.expressOverdue;
+      return queue[key];
     };
     expect(await names({ isOverdue: true, hideDemo: true })).toHaveLength(await count(null));
     expect(await count(null)).toBe(3);
     expect(await names({ isOverdue: true, hideDemo: true, platform: 'aurelle' as never })).toHaveLength(await count('aurelle'));
     expect(await count('aurelle')).toBe(2);
+    expect(await names({ isDueSoon: true, hideDemo: true })).toHaveLength(await count(null, 'expressDueSoon'));
+    expect(await count(null, 'expressDueSoon')).toBe(1);
   });
 });

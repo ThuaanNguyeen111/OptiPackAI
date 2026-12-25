@@ -81,7 +81,7 @@ describe('Tổng quan mở đúng danh sách đã lọc', () => {
   it('không còn ô ghi ngược sàn lỗi', () => expect(route('marketplaceWritebackFailed')).toBeNull());
   it('hỏa tốc, thiếu hàng, trạng thái và phiếu trả giữ bộ lọc', () => {
     expect(route('expressOverdue')).toBe('/order-groups?express=1&overdue=1');
-    expect(route('expressDueSoon')).toBe('/order-groups?express=1');
+    expect(route('expressDueSoon')).toBe('/order-groups?express=1&due_soon=1');
     expect(route('stockShortageGroups')).toBe('/order-groups?shortage=1');
     expect(route('picking')).toBe('/order-groups?status=picking');
     expect(route('returnsToInspect')).toBe('/returns?status=received');
@@ -90,6 +90,7 @@ describe('Tổng quan mở đúng danh sách đã lọc', () => {
   });
   it('màn Nhóm đơn hiểu đúng bộ lọc', () => {
     expect(readGroupsLink({ express: '1' })).toEqual({ filter: 'express' });
+    expect(readGroupsLink({ express: '1', due_soon: '1' })).toEqual({ filter: 'dueSoon' });
     expect(readGroupsLink({ express: '1', overdue: '1' })).toEqual({ filter: 'overdue' });
     expect(readGroupsLink({ shortage: '1' })).toEqual({ filter: 'shortage' });
     expect(readGroupsLink({ status: 'partial_needs_review' })).toEqual({ filter: 'review' });

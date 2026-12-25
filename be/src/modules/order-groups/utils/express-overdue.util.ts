@@ -18,3 +18,15 @@ export const PRE_PACK_STATUSES: GroupFulfillmentStatus[] = [
 export function expressPackOverdue(now: Date): Record<string, unknown> {
   return { order_priority: 'express', fulfillment_status: { $in: PRE_PACK_STATUSES }, packaging_deadline: { $lt: now } };
 }
+
+/** Còn từ 60 phút trở xuống tới hạn đóng gói thì tính là sắp hạn. */
+const EXPRESS_DUE_SOON_MS = 60 * 60_000;
+
+/** 25/12/2026 — nhóm hỏa tốc chưa đóng xong, còn tối đa 60 phút tới hạn. Dùng chung cho số "Hỏa tốc sắp hạn" và bộ lọc `is_due_soon`. */
+export function expressPackDueSoon(now: Date): Record<string, unknown> {
+  return {
+    order_priority: 'express',
+    fulfillment_status: { $in: PRE_PACK_STATUSES },
+    packaging_deadline: { $gte: now, $lte: new Date(now.getTime() + EXPRESS_DUE_SOON_MS) },
+  };
+}

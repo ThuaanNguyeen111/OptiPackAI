@@ -77,6 +77,11 @@ export class ListOrderGroupsQueryDto {
   @IsIn(['true', 'false'], { message: 'is_overdue chỉ nhận true/false' })
   is_overdue?: 'true' | 'false';
 
+  @ApiPropertyOptional({ enum: ['true', 'false'], description: 'true = nhóm hỏa tốc chưa đóng xong, còn tối đa 60 phút tới hạn đóng gói, tính lúc gọi (khớp số "Hỏa tốc sắp hạn" ở Tổng quan). false = mọi nhóm còn lại.' })
+  @IsOptional()
+  @IsIn(['true', 'false'], { message: 'is_due_soon chỉ nhận true/false' })
+  is_due_soon?: 'true' | 'false';
+
   @ApiPropertyOptional({
     description: '(09/10/2026) Con trỏ trang kế: createdAt (ISO) của dòng CUỐI trang trước. Danh sách luôn mới nhất trước.',
   })

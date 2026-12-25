@@ -6,7 +6,7 @@ import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { OrderStatus } from '../orders/enums/order-status.enum';
 import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
-import { PRE_PACK_STATUSES, expressPackOverdue } from '../order-groups/utils/express-overdue.util';
+import { expressPackDueSoon, expressPackOverdue } from '../order-groups/utils/express-overdue.util';
 import { Shipment, ShipmentDocument } from '../shipments/schemas/shipment.schema';
 import { ShipmentStatus } from '../shipments/enums/shipment-status.enum';
 import { ReturnRequest, ReturnRequestDocument } from '../shipments/schemas/return-request.schema';
@@ -47,7 +47,6 @@ const HOUR_MS = 60 * 60 * 1000;
 export const DASHBOARD_CACHE_TTL_MS = 5_000;
 const DASHBOARD_CACHE_MAX_KEYS = 50;
 /** Đơn hỏa tốc "sắp quá hạn" khi còn ≤ chừng này (cùng mốc cảnh báo của cron SLA). */
-const EXPRESS_DUE_SOON_MS = HOUR_MS;
 /** Danh sách "top" trong khối kho (SKU thiếu, SKU hết, vật tư dưới mức đặt lại). */
 const TOP_LIMIT = 10;
 
@@ -348,7 +347,7 @@ export class DashboardService {
       shipmentsInFlight, deliveryFailed, returningToWarehouse, carrierBookingErrors,
       ordersAwaitingCancelConfirm, returnsToReview, returnsToReceive, returnsToInspect, marketplaceWritebackFailed,
     ] = await Promise.all([
-      groups({ ...g, order_priority: 'express', fulfillment_status: { $in: PRE_PACK_STATUSES }, packaging_deadline: { $gte: now, $lte: new Date(now.getTime() + EXPRESS_DUE_SOON_MS) } }),
+      groups({ ...g, ...expressPackDueSoon(now) }),
       groups({ ...g, ...expressPackOverdue(now) }),
       groups({ ...g, fulfillment_status: GroupFulfillmentStatus.AWAITING_PACKAGING }),
       groups({ ...g, fulfillment_status: GroupFulfillmentStatus.PICKING }),

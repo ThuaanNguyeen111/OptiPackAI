@@ -400,6 +400,7 @@ export class OrderGroupsController {
       assignedPackerId,
       stockShortage: query.stock_shortage === undefined ? undefined : query.stock_shortage === 'true',
       isOverdue: query.is_overdue === undefined ? undefined : query.is_overdue === 'true',
+      isDueSoon: query.is_due_soon === undefined ? undefined : query.is_due_soon === 'true',
       packingBlocked: query.packing_blocked === undefined ? undefined : query.packing_blocked === 'true',
       hideDemo: query.hide_demo === 'true',
       q: query.q,

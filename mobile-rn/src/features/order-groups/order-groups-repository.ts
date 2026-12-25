@@ -30,6 +30,7 @@ export const orderGroups = {
     if (filter === 'express') return ask({ order_priority: 'express' });
     // Bỏ nhóm mẫu để danh sách đúng bằng số ở Tổng quan.
     if (filter === 'overdue') return ask({ order_priority: 'express', is_overdue: 'true', hide_demo: 'true' });
+    if (filter === 'dueSoon') return ask({ order_priority: 'express', is_due_soon: 'true', hide_demo: 'true' });
     const review = await ask({ fulfillment_status: 'partial_needs_review' });
     if (filter === 'review') return review;
     const seen = new Set(review.map((group) => group.id));

@@ -42,7 +42,7 @@ export const URGENT_TILES: { danger: Tile[]; warning: Tile[] } = {
     { key: 'carrierBookingErrors', label: 'Lỗi đặt vận đơn', path: '/app/shipping?tab=awaiting_pickup&issue=booking' },
   ],
   warning: [
-    { key: 'expressDueSoon', label: 'Hỏa tốc sắp hạn', path: '/app/order-groups?express=1' },
+    { key: 'expressDueSoon', label: 'Hỏa tốc sắp hạn', path: '/app/order-groups?express=1&due_soon=1' },
     { key: 'partialNeedsReview', label: 'Thiếu hàng cần duyệt', path: '/app/order-groups?status=partial_needs_review' },
     { key: 'plansWithHeldParcels', label: 'Kiện lệch cân', path: '/app/packing' },
     { key: 'stockShortageGroups', label: 'Nhóm thiếu tồn', path: '/app/order-groups?shortage=1' },
