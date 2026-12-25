@@ -3,11 +3,13 @@ import { listShipments } from './shipments.api'
 import type {
   InspectReturnLineInput,
   ReturnActionInput,
+  ReturnBoxState,
   ReturnListResult,
   ReturnRequest,
+  ReturnTab,
 } from '../types/returns'
-import { mapReturnRequest } from '@optipack/ops-core/returns'
-import { asRecord, pickNumber } from '@optipack/ops-core/parse'
+import { mapReturnListExtras, mapReturnRequest } from '@optipack/ops-core/returns'
+import { asRecord, pickNumber, pickString } from '@optipack/ops-core/parse'
 
 function toQuery(params: Record<string, string | undefined>): string {
   const qs = new URLSearchParams()
@@ -25,15 +27,34 @@ function requireReturn(raw: unknown): ReturnRequest {
   return mapped
 }
 
-export async function listReturns(params: {
+export type ReturnSort = 'newest' | 'work_first' | 'loss_desc' | 'loss_asc'
+
+export type ListReturnsParams = {
   status?: string
   order_group_id?: string
+  tab?: ReturnTab
+  /** Mã phiếu, mã đơn, mã nhóm, SKU, tên hàng; không cần gõ dấu. */
+  q?: string
+  reason_code?: string
+  /** Ngày tạo phiếu: từ `from`, tới trước `to` (ISO). */
+  from?: string
+  to?: string
+  /** `loss_*` chỉ Admin và Chủ cửa hàng dùng được. */
+  sort?: ReturnSort
   page?: number
   limit?: number
-} = {}, opts: { signal?: AbortSignal } = {}): Promise<ReturnListResult> {
+}
+
+export async function listReturns(params: ListReturnsParams = {}, opts: { signal?: AbortSignal } = {}): Promise<ReturnListResult> {
   const query = toQuery({
     status: params.status,
     order_group_id: params.order_group_id,
+    tab: params.tab,
+    q: params.q,
+    reason_code: params.reason_code,
+    from: params.from,
+    to: params.to,
+    sort: params.sort,
     page: params.page != null ? String(params.page) : undefined,
     limit: params.limit != null ? String(params.limit) : undefined,
   })
@@ -52,6 +73,7 @@ export async function listReturns(params: {
     total: pickNumber(row?.total) || items.length,
     page: pickNumber(row?.page) || 1,
     limit: pickNumber(row?.limit) || items.length,
+    ...mapReturnListExtras(res),
   }
 }
 
@@ -70,6 +92,31 @@ export async function getReturnWorkCount(): Promise<number> {
     listShipments({ status: 'returning_to_warehouse', limit: 1 }).then((res) => res.total),
   ])
   return pending + carrier
+}
+
+export type ReturnReasonOption = { code: string; label: string }
+
+export async function listReturnReasons(): Promise<ReturnReasonOption[]> {
+  const res = await apiRequest<unknown>('/returns/reason-codes', { auth: true })
+  return (Array.isArray(res) ? res : []).flatMap((entry: unknown) => {
+    const row = asRecord(entry)
+    const code = pickString(row?.code)
+    return code ? [{ code, label: pickString(row?.label) || code }] : []
+  })
+}
+
+/** `amount_vnd` null = bỏ số đã nhập, quay về số ước tính. */
+export async function setReturnShippingFee(
+  id: string,
+  input: { amount_vnd: number | null; note?: string },
+): Promise<ReturnRequest> {
+  return requireReturn(
+    await apiRequest<unknown>(`/returns/${encodeURIComponent(id)}/return-shipping-fee`, {
+      method: 'PUT',
+      body: { amount_vnd: input.amount_vnd, ...(input.note ? { note: input.note } : {}) },
+      auth: true,
+    }),
+  )
 }
 
 export async function getReturn(id: string): Promise<ReturnRequest> {
@@ -128,6 +175,8 @@ export async function inspectReturn(
     expected_version: number
     lines: InspectReturnLineInput[]
     packaging?: PackagingInspectInput[]
+    /** Khách gửi về bằng gì; phải khớp dòng `packaging`. */
+    box_state?: ReturnBoxState
     /** (13/11/2026) Ảnh tình trạng hàng từ POST /proof-photos, không bắt buộc. */
     photo_urls?: string[]
   },
@@ -141,6 +190,7 @@ export async function inspectReturn(
         ...(input.packaging && input.packaging.length > 0
           ? { packaging: input.packaging }
           : {}),
+        ...(input.box_state ? { box_state: input.box_state } : {}),
         ...(input.photo_urls && input.photo_urls.length > 0 ? { photo_urls: input.photo_urls } : {}),
       },
       auth: true,

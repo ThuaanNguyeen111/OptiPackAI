@@ -58,6 +58,7 @@ afterEach(() => {
 describe('ReturnsPage theo vai trò', () => {
   it('WAREHOUSE_STAFF: chỉ đọc', async () => {
     renderAs(UserRole.WAREHOUSE_STAFF)
+    fireEvent.click(await screen.findByRole('button', { name: 'AO-1' }))
     await screen.findByText(/Chờ chủ shop duyệt/)
     expect(screen.queryByRole('button', { name: /^Duyệt$|^Approve$/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Từ chối$|^Reject$/ })).toBeNull()
@@ -65,11 +66,12 @@ describe('ReturnsPage theo vai trò', () => {
 
   it('STORE_OWNER: có Duyệt / Từ chối', async () => {
     renderAs(UserRole.STORE_OWNER)
+    fireEvent.click(await screen.findByRole('button', { name: 'AO-1' }))
     await screen.findByRole('button', { name: /Duyệt|Approve/ })
     expect(screen.queryByText(/Chờ chủ shop duyệt/)).toBeNull()
   })
 
-  it('Chờ duyệt rỗng: không cột chi tiết trống, có nút xem tất cả', async () => {
+  it('chưa có phiếu nào: không cột chi tiết trống, tab đầu là Tất cả', async () => {
     writeSession({
       accessToken: 't',
       refreshToken: 'r',
@@ -110,13 +112,12 @@ describe('ReturnsPage theo vai trò', () => {
         </MemoryRouter>
       </ThemeProvider>,
     )
-    expect(await screen.findByText('Không có phiếu chờ duyệt')).toBeTruthy()
+    expect(await screen.findByText('Chưa có phiếu trả hàng')).toBeTruthy()
     expect(screen.queryByText(/Chọn một phiếu để xem chi tiết/)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Xem tất cả phiếu' })).toBeTruthy()
     const tabs = screen.getAllByRole('tab')
     expect(tabs[0]?.textContent).toBe('Tất cả')
   })
-  it('Duyệt xong: nhảy sang tab Chờ hàng về kho và giữ phiếu đang chọn', async () => {
+  it('đang ở tab Cần xử lý, duyệt xong: sang tab Kho đang xử lý và giữ phiếu đang mở', async () => {
     writeSession({
       accessToken: 't',
       refreshToken: 'r',
@@ -134,11 +135,12 @@ describe('ReturnsPage theo vai trò', () => {
           )
         if (u.includes('/returns/r1/approve') && init?.method === 'POST') {
           approved = true
-          return json({ ...slip, status: 'awaiting_receipt', version: 1 })
+          return json({ ...slip, status: 'awaiting_receipt', tab: 'warehouse', version: 1 })
         }
         if (u.includes('/returns')) {
-          const wantsAwaiting = u.includes('status=awaiting_receipt')
-          const items = wantsAwaiting && approved ? [{ ...slip, status: 'awaiting_receipt', version: 1 }] : approved ? [] : [slip]
+          if (u.includes('/returns/r1')) return json(approved ? { ...slip, status: 'awaiting_receipt', tab: 'warehouse', version: 1 } : slip)
+          const wantsAwaiting = u.includes('tab=warehouse')
+          const items = wantsAwaiting && approved ? [{ ...slip, status: 'awaiting_receipt', tab: 'warehouse', version: 1 }] : approved ? [] : [slip]
           return json({ items, total: items.length, page: 1, limit: 100 })
         }
         return json({})
@@ -150,7 +152,7 @@ describe('ReturnsPage theo vai trò', () => {
     }))
     render(
       <ThemeProvider>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/app/returns?tab=need_action']}>
           <AuthProvider>
             <PortalProvider>
               <ToastProvider>
@@ -161,9 +163,11 @@ describe('ReturnsPage theo vai trò', () => {
         </MemoryRouter>
       </ThemeProvider>,
     )
-    fireEvent.click(await screen.findByRole('button', { name: /Duyệt|Approve/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'AO-1' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Duyệt' }))
     await waitFor(() => {
-      const tab = screen.getAllByRole('tab').find((t) => t.textContent?.includes('Chờ hàng về kho'))
+      // Ngăn chi tiết đang mở nên phần dưới bị ẩn với trình đọc màn hình.
+      const tab = screen.getAllByRole('tab', { hidden: true }).find((t) => t.textContent?.includes('Kho đang xử lý'))
       expect(tab?.getAttribute('aria-selected')).toBe('true')
     })
     expect((await screen.findAllByText('RMA-1')).length).toBeGreaterThan(0)
