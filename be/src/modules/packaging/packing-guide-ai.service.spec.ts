@@ -53,7 +53,7 @@ const groq: AiProviderConfig = {
 };
 
 function makeService(provider: AiProviderConfig | null): PackingGuideAiService {
-  return new PackingGuideAiService({ getProvider: () => Promise.resolve(provider) } as never);
+  return new PackingGuideAiService({ getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: () => Promise.resolve(provider) } as never);
 }
 
 function reply(content: unknown): { data: unknown } {
@@ -93,6 +93,16 @@ describe('PackingGuideAiService.writeGuide', () => {
     expect(call?.[2]).toMatchObject({ headers: { Authorization: 'Bearer gsk-test' } });
   });
 
+  it('AOFP-765 — gửi temperature / max_tokens Admin đặt cho việc viết hướng dẫn', async () => {
+    mockedAxios.post.mockResolvedValueOnce(reply(validAiGuide));
+    const svc = new PackingGuideAiService({
+      getTaskParams: () => Promise.resolve({ temperature: 0.7, maxTokens: 1000 }),
+      getProvider: () => Promise.resolve(groq),
+    } as never);
+    await svc.writeGuide(input);
+    expect(mockedAxios.post.mock.calls[0]?.[1]).toMatchObject({ temperature: 0.7, max_tokens: 1000 });
+  });
+
   it('lỗi mạng/timeout -> câu mẫu, không ném lỗi', async () => {
     mockedAxios.post.mockRejectedValueOnce(new Error('timeout of 1000ms exceeded'));
     const result = await makeService(groq).writeGuide(input);
@@ -103,6 +113,15 @@ describe('PackingGuideAiService.writeGuide', () => {
     mockedAxios.post.mockResolvedValueOnce(reply({ ...validAiGuide, steps: [aiStep1] }));
     const result = await makeService(groq).writeGuide(input);
     expect(result).toMatchObject({ source: 'template', fallback_reason: 'ai_invalid_output' });
+  });
+
+  it('AOFP-765 — max_tokens quá thấp làm JSON bị cắt giữa chừng -> câu mẫu, không ném lỗi', async () => {
+    mockedAxios.post.mockResolvedValueOnce({
+      data: { choices: [{ message: { content: '{"summary":"Dùng thùng M cho 2 món","steps":[{"step":1,"instruc' }, finish_reason: 'length' }] },
+    });
+    const result = await makeService(groq).writeGuide(input);
+    expect(result).toMatchObject({ source: 'template', fallback_reason: 'ai_invalid_output' });
+    expect(result.steps).toHaveLength(2);
   });
 
   it('05/11/2026 — ví dụ mẫu đã được nhân viên chấm tốt gửi kèm dạng few-shot TRƯỚC dữ liệu kiện thật', async () => {

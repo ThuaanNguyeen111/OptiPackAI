@@ -12,7 +12,7 @@ describe('ReceiptOcrService.scan', () => {
 
   function make(withProvider = true): ReceiptOcrService {
     const config = {
-      getProvider: jest.fn(() => Promise.resolve(withProvider ? provider : null)),
+      getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(() => Promise.resolve(withProvider ? provider : null)),
       getVisionModel: jest.fn(() => Promise.resolve('vision-model')),
     };
     create = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
@@ -49,7 +49,7 @@ describe('ReceiptOcrService.scan', () => {
   // R1 (AOFP-311): 0 dòng, hoặc không đọc được cả NCC lẫn ngày → 422, không lưu scan.
   it('10.4 — nhà cung cấp AI lỗi (503 FAILED) → ghi lần thử thất bại, lỗi trả kèm details.ocrAttemptId', async () => {
     const attemptCreate = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
-    const config = { getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('vision-model')) };
+    const config = { getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('vision-model')) };
     const service = new ReceiptOcrService(config as never, { create: jest.fn() } as never, undefined, undefined, undefined, { create: attemptCreate } as never);
     post.mockRejectedValue(new Error('timeout'));
     await expect(service.scan([photo], 'lan')).rejects.toMatchObject({
@@ -61,7 +61,7 @@ describe('ReceiptOcrService.scan', () => {
 
   it('10/12/2026 — chưa cấu hình AI (503) → KHÔNG ghi lần thử, không lưu phiếu được tới khi có API key', async () => {
     const attemptCreate = jest.fn();
-    const config = { getProvider: jest.fn(() => Promise.resolve(null)), getVisionModel: jest.fn() };
+    const config = { getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(() => Promise.resolve(null)), getVisionModel: jest.fn() };
     const service = new ReceiptOcrService(config as never, { create: jest.fn() } as never, undefined, undefined, undefined, { create: attemptCreate } as never);
     const err: unknown = await service.scan([photo], 'lan').catch((e: unknown) => e);
     expect(err).toMatchObject({ errorCode: E.OCR_UNAVAILABLE, status: 503 });
@@ -71,7 +71,7 @@ describe('ReceiptOcrService.scan', () => {
 
   it('09/12/2026 — AI phân loại ảnh: is_delivery_slip=false (VD ảnh selfie) → 422 NOT_A_SLIP, KHÔNG ghi lần thử (không lưu phiếu bằng ảnh đó được)', async () => {
     const attemptCreate = jest.fn();
-    const config = { getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('vision-model')) };
+    const config = { getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('vision-model')) };
     const service = new ReceiptOcrService(config as never, { create: jest.fn() } as never, undefined, undefined, undefined, { create: attemptCreate } as never);
     post.mockResolvedValue(reply({ is_delivery_slip: false, supplier: '', document_date: '', document_no: '', lines: [] }));
     await expect(service.scan([photo], 'lan')).rejects.toMatchObject({ errorCode: E.NOT_A_SLIP, status: 422 });
@@ -98,7 +98,7 @@ describe('ReceiptOcrService.scan', () => {
   it('11/12/2026 — ảnh đã dùng cho phiếu khác → 409 PHOTO_REUSED ngay lúc đọc, không gọi AI', async () => {
     const reused = Object.assign(new Error('reused'), { errorCode: E.PHOTO_REUSED });
     const proofPhotos = { checkReceiptPhotos: jest.fn().mockRejectedValue(reused) };
-    const config = { getProvider: jest.fn(), getVisionModel: jest.fn() };
+    const config = { getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(), getVisionModel: jest.fn() };
     const service = new ReceiptOcrService(config as never, { create: jest.fn() } as never, undefined, proofPhotos as never);
     await expect(service.scan([photo], 'u1')).rejects.toMatchObject({ errorCode: E.PHOTO_REUSED });
     expect(config.getProvider).not.toHaveBeenCalled();
@@ -111,7 +111,7 @@ describe('ReceiptOcrService.scan', () => {
       select: () => ({ lean: () => Promise.resolve({ receipt_code: 'PN-001', received_at: new Date('2026-12-01T03:00:00Z') }) }),
     }));
     const create = jest.fn();
-    const config = { getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('vision-model')) };
+    const config = { getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('vision-model')) };
     const service = new ReceiptOcrService(
       config as never,
       { create } as never,
@@ -162,7 +162,7 @@ describe('ReceiptOcrService.scan — 11/12/2026 điền sẵn SKU + mã lô', ()
     const create = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
     const match = { kind: 'master', masterSku: 'ATHUN-021-TRANG-M', sellerSku: null, platform: null, shopId: null, name: 'Áo thun', matchedBy: 'name', score: 0.8, bins: [] };
     const matchLines = jest.fn(() => Promise.resolve([match, null]));
-    const config = { getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('v')) };
+    const config = { getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('v')) };
     const service = new ReceiptOcrService(config as never, { create } as never, undefined, undefined, undefined, undefined, { matchLines } as never);
     const view = await service.scan([photo], 'u1', 'wh1');
     expect(matchLines).toHaveBeenCalledWith([expect.objectContaining({ text: 'Áo thun trắng M' }), expect.objectContaining({ text: 'Nón' })], 'wh1');
@@ -174,7 +174,7 @@ describe('ReceiptOcrService.scan — 11/12/2026 điền sẵn SKU + mã lô', ()
 
   it('không có dịch vụ dò SKU (spec cũ) → mọi dòng match null', async () => {
     spy.mockResolvedValue(reply({ is_delivery_slip: true, supplier: 'A', document_date: '', document_no: '', lot_code: '', lines: [{ text: 'Áo', code: '', quantity: 1, unit: '' }] }));
-    const config = { getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('v')) };
+    const config = { getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('v')) };
     const create = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
     const view = await new ReceiptOcrService(config as never, { create } as never).scan([photo], 'u1');
     expect(view.lotCode).toBeNull();
@@ -191,7 +191,7 @@ describe('ReceiptOcrService.scan — nhiều ảnh', () => {
   let create: jest.Mock;
   const make = (): ReceiptOcrService => {
     create = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
-    return new ReceiptOcrService({ getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('v')) } as never, { create } as never);
+    return new ReceiptOcrService({ getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(() => Promise.resolve(provider)), getVisionModel: jest.fn(() => Promise.resolve('v')) } as never, { create } as never);
   };
   afterEach(() => {
     post.mockRestore();
@@ -255,7 +255,7 @@ describe('ReceiptOcrService — Groq OTPM max_tokens, 429 retry & describeAiErro
     const create = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
 
     const groqCfg = {
-      getProvider: jest.fn(() => Promise.resolve({ name: 'groq', apiKey: 'k', baseUrl: 'https://api.groq.com/openai/v1', model: 'm', timeoutMs: 1000 })),
+      getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(() => Promise.resolve({ name: 'groq', apiKey: 'k', baseUrl: 'https://api.groq.com/openai/v1', model: 'm', timeoutMs: 1000 })),
       getVisionModel: jest.fn(() => Promise.resolve('qwen/qwen3.8-27b')),
     };
     await new ReceiptOcrService(groqCfg as never, { create } as never).scan([photo], 'u1');
@@ -264,7 +264,7 @@ describe('ReceiptOcrService — Groq OTPM max_tokens, 429 retry & describeAiErro
     expect(GROQ_VISION_MAX_TOKENS).toBeLessThan(1000);
 
     const geminiCfg = {
-      getProvider: jest.fn(() => Promise.resolve({ name: 'gemini', apiKey: 'k', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', timeoutMs: 1000 })),
+      getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(() => Promise.resolve({ name: 'gemini', apiKey: 'k', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash', timeoutMs: 1000 })),
       getVisionModel: jest.fn(() => Promise.resolve('gemini-2.5-flash')),
     };
     await new ReceiptOcrService(geminiCfg as never, { create } as never).scan([photo], 'u1');
@@ -280,7 +280,7 @@ describe('ReceiptOcrService — Groq OTPM max_tokens, 429 retry & describeAiErro
     const spy = jest.spyOn(axios, 'post').mockRejectedValueOnce(otpmErr).mockResolvedValueOnce(reply(okSlip));
     const create = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
     const customCfg = {
-      getProvider: jest.fn(() => Promise.resolve({ name: 'custom', apiKey: 'k', baseUrl: 'https://proxy.example.com/v1', model: 'qwen', timeoutMs: 1000 })),
+      getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(() => Promise.resolve({ name: 'custom', apiKey: 'k', baseUrl: 'https://proxy.example.com/v1', model: 'qwen', timeoutMs: 1000 })),
       getVisionModel: jest.fn(() => Promise.resolve('qwen')),
     };
 
@@ -292,7 +292,7 @@ describe('ReceiptOcrService — Groq OTPM max_tokens, 429 retry & describeAiErro
   it('429 chạm trần theo phút có retry-after ngắn (≤ 10s) → chờ rồi thử lại 1 lần; hết quota ngày hoặc x-should-retry=false → báo 503 ngay', async () => {
     const create = jest.fn((doc: Record<string, unknown>) => Promise.resolve({ _id: new Types.ObjectId(), ...doc }));
     const cfg = {
-      getProvider: jest.fn(() => Promise.resolve({ name: 'groq', apiKey: 'k', baseUrl: 'https://api.groq.com/openai/v1', model: 'm', timeoutMs: 1000 })),
+      getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: jest.fn(() => Promise.resolve({ name: 'groq', apiKey: 'k', baseUrl: 'https://api.groq.com/openai/v1', model: 'm', timeoutMs: 1000 })),
       getVisionModel: jest.fn(() => Promise.resolve('qwen/qwen3.8-27b')),
     };
     const service = new ReceiptOcrService(cfg as never, { create } as never);
