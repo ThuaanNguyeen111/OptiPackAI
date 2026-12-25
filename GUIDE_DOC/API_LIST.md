@@ -1509,3 +1509,16 @@ Chỉ tính cho AURELLE và Chợ Phiên. Số tính lúc gọi nên đơn cũ c
 | 🔄 GET | `/history` | như cũ | 2 loại dòng mới có số tiền: `return.shipping_fee_updated`, `shipment.compensation_updated` (`details.fromVnd`, `details.toVnd`). Chỉ Store Owner, Admin nhận được |
 | 🔄 GET | `/storefront/delivery-options` | Public | Thêm tham số `items=variantId:số lượng,…`; `feeVnd` = đúng giá GHN / Ahamove báo, `quotedByCarrier: false` khi hãng chưa báo được (dùng tạm 30.000 / 45.000). Bỏ `freeShippingThreshold` |
 | 🔄 POST | `/storefront/orders/checkout` | Khách | Thêm `quoted_shipping_fee?`: phí khách đang thấy. Khác giá vừa báo → 409 `SF_SHIPPING_FEE_CHANGED`. Phí khóa theo đơn. Bỏ miễn ship từ 1 triệu |
+
+## 56. 🆕 25/12/2026 — Tổng quan thành bảng kinh doanh (issue #650, AOFP-762)
+
+Chỉ thêm trường, không bỏ trường cũ. Store Owner và Admin. Web và app dùng chung phép tính ở `packages/ops-core/src/dashboard-money.ts`.
+
+| Method | Route | Thêm |
+|---|---|---|
+| 🔄 GET | `/dashboard/orders-by-day?from&to&platform` | `total`, `days[]`: `unitsSold` (số món của `ordersCounted`, không trừ món khách trả), `progress { packed, shipped, delivered }` (trong chính các đơn nhận ở đó, bao nhiêu đơn đã qua từng bước, nên không vượt 100%). `byPlatform[]`: `ordersCounted`, `receivedVnd`, `unitsSold`; cộng các sàn bằng số chung. `previous`: kỳ trước cùng độ dài, cùng dạng với `total`. `topProducts[] { sku, name, variation, quantity, revenueVnd, orders }`: tối đa 10, xếp theo số món rồi tới tiền hàng. `returns.byType[]`. `range.previousFrom`, `range.previousTo` |
+| 🔄 GET | `/dashboard/summary?from&to&platform` | `sales.current.unitsSold`, `sales.previous.unitsSold`, `sales.topProducts[]` (cùng số với route trên), `costs.previous` (đủ trường như `costs`) |
+
+🔄 **Đổi cách tính `returns` của `/dashboard/summary`:** `customerRequests`, `byType` chỉ đếm phiếu khách trả đã đóng của các đơn **giao trong kỳ**; `returnRate` = số ĐƠN có phiếu / số đơn giao trong kỳ, nên không vượt 100% (1 đơn trả làm 2 phiếu vẫn là 1 đơn). Trước đây đếm mọi phiếu từ trước tới nay. Khác câu chữ của issue ("lọc theo closed_at trong kỳ"): lọc theo ngày đóng phiếu thì tháng ít đơn giao mà nhiều phiếu cũ vẫn ra trên 100%.
+
+`costs.fulfillmentCostRate` giữ cách tính cũ (chia cho tổng tiền đơn gồm cả ship). Màn hình dùng `operatingCosts()` ở ops-core: chia cho `receivedVnd` đang hiện, để người xem tự chia lại được.
