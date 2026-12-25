@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import type { AiProviderConfig } from '../../config/ai.config';
 import { AiSettingsService } from '../ai-settings/ai-settings.service';
+import { samplingBody } from '../ai-settings/ai-settings.presets';
 import type { BoxSpec, GuideMaterial, GuideStepFacts, GuideText } from './engine';
 import { buildTemplateGuide, cutBoxNote } from './engine';
 
@@ -149,6 +150,96 @@ function payloadOf(
   return JSON.stringify({ box, fill_ratio: fillRatio, materials, steps: facts });
 }
 
+/** Prompt của 1 kiện — lượt viết thật và nút Chạy thử (AOFP-765) dùng chung. */
+function guidePrompt(input: PackingGuideInput): {
+  systemPrompt: string;
+  userPayload: string;
+  examples: GuideExample[];
+  messages: { role: string; content: string }[];
+} {
+  const examples = (input.examples ?? []).slice(0, MAX_GUIDE_EXAMPLES);
+  const systemPrompt = buildGuideSystemPrompt(input.style_prompt, input.staff_notes);
+  const userPayload = payloadOf(
+    { code: input.box.code, name: input.box.name, inner_mm: input.box.inner },
+    input.fill_ratio,
+    input.materials,
+    input.facts,
+  );
+  // Few-shot: mỗi ví dụ = 1 cặp (dữ kiện → hướng dẫn đã được chấm tốt), đặt TRƯỚC kiện thật.
+  const shots = examples.flatMap((e) => [
+    { role: 'user', content: e.user_payload },
+    { role: 'assistant', content: JSON.stringify(e.guide) },
+  ]);
+  return { systemPrompt, userPayload, examples, messages: [{ role: 'system', content: systemPrompt }, ...shots, { role: 'user', content: userPayload }] };
+}
+
+const TRY_ORIENTATION = 'để nguyên chiều như trên kệ, mặt trên hướng lên';
+const TRY_ZIP_BAG = { code: 'ZIP-M', name: 'Túi zip M', folded: false };
+/** AOFP-765 — kiện mẫu cho nút Chạy thử ở trang Cài đặt AI: 1 hộp kính dễ vỡ + 2 áo thun gập đôi trong túi zip. */
+export const TRY_SAMPLE_GUIDE_INPUT: PackingGuideInput = {
+  box: {
+    code: 'CTN-015',
+    name: 'Thùng 25×20×10',
+    inner: { length_mm: 250, width_mm: 200, height_mm: 100 },
+    outer: { length_mm: 256, width_mm: 206, height_mm: 106 },
+    tare_g: 120,
+    max_load_g: 5000,
+    price_vnd: null,
+  },
+  fill_ratio: 0.82,
+  materials: [{ name: 'Xốp hơi', quantity: 1, unit: 'tấm' }],
+  facts: [
+    {
+      step: 1,
+      item_key: 'KINH-001#1',
+      sku: 'KINH-001',
+      product_type: 'kính mát',
+      zip_bag: null,
+      folded_in_half: false,
+      folded_in_quarter: false,
+      is_fragile: true,
+      no_stack_on_top: false,
+      position: 'góc trái – phía trước',
+      orientation_hint: TRY_ORIENTATION,
+      rests_on: [],
+      layer: 1,
+      size_mm: { dx: 160, dy: 70, dz: 60 },
+    },
+    {
+      step: 2,
+      item_key: 'ATHUN-021-TRANG-M#1',
+      sku: 'ATHUN-021-TRANG-M',
+      product_type: 'áo thun',
+      zip_bag: TRY_ZIP_BAG,
+      folded_in_half: true,
+      folded_in_quarter: false,
+      is_fragile: false,
+      no_stack_on_top: false,
+      position: 'bên phải – phía sau',
+      orientation_hint: TRY_ORIENTATION,
+      rests_on: [],
+      layer: 1,
+      size_mm: { dx: 180, dy: 120, dz: 40 },
+    },
+    {
+      step: 3,
+      item_key: 'ATHUN-021-DEN-M#1',
+      sku: 'ATHUN-021-DEN-M',
+      product_type: 'áo thun',
+      zip_bag: TRY_ZIP_BAG,
+      folded_in_half: true,
+      folded_in_quarter: false,
+      is_fragile: false,
+      no_stack_on_top: false,
+      position: 'bên phải – phía sau',
+      orientation_hint: TRY_ORIENTATION,
+      rests_on: ['ATHUN-021-TRANG-M#1'],
+      layer: 2,
+      size_mm: { dx: 180, dy: 120, dz: 40 },
+    },
+  ],
+};
+
 /**
  * ===================================================================
  * PackingGuideAiService — viết lời hướng dẫn đóng gói bằng mô hình ngôn ngữ
@@ -168,16 +259,21 @@ export class PackingGuideAiService {
 
   constructor(private readonly aiSettings: AiSettingsService) {}
 
+  /**
+   * AOFP-765 — đăng ký ca mẫu cho nút Chạy thử. PackingPlanService gọi và đưa `extras` (văn phong Admin đặt + lưu ý đã duyệt),
+   * vì service này không đọc được packing_settings.
+   */
+  registerTry(extras: () => Promise<Pick<PackingGuideInput, 'style_prompt' | 'staff_notes'>>): void {
+    this.aiSettings.registerTry('packing_guide', async () => ({
+      messages: guidePrompt({ ...TRY_SAMPLE_GUIDE_INPUT, ...(await extras()) }).messages,
+      schemaName: 'packing_guide',
+      schema: RESPONSE_SCHEMA,
+    }));
+  }
+
   async writeGuide(input: PackingGuideInput): Promise<PackingGuideResult> {
     const started = Date.now();
-    const examples = (input.examples ?? []).slice(0, MAX_GUIDE_EXAMPLES);
-    const systemPrompt = buildGuideSystemPrompt(input.style_prompt, input.staff_notes);
-    const userPayload = payloadOf(
-      { code: input.box.code, name: input.box.name, inner_mm: input.box.inner },
-      input.fill_ratio,
-      input.materials,
-      input.facts,
-    );
+    const { systemPrompt, userPayload, examples, messages } = guidePrompt(input);
     const trace = (raw: string | null, used: number): GuideTrace => ({
       system_prompt: systemPrompt,
       user_payload: userPayload,
@@ -194,7 +290,7 @@ export class PackingGuideAiService {
       return { ...template, source: 'template', model: null, fallback_reason: 'no_api_key', trace: trace(null, 0) };
     }
 
-    const attempt = await this.tryProvider(provider, input, systemPrompt, userPayload, examples);
+    const attempt = await this.tryProvider(provider, input, messages);
     if (attempt.ok) {
       return {
         ...attempt.guide,
@@ -211,13 +307,11 @@ export class PackingGuideAiService {
   private async tryProvider(
     provider: AiProviderConfig,
     input: PackingGuideInput,
-    systemPrompt: string,
-    userPayload: string,
-    examples: GuideExample[],
+    messages: { role: string; content: string }[],
   ): Promise<Attempt> {
     let raw: string;
     try {
-      raw = await this.callProvider(provider, systemPrompt, userPayload, examples);
+      raw = await this.callProvider(provider, messages);
     } catch (error: unknown) {
       this.logger.warn(`AI "${provider.name}" lỗi khi viết hướng dẫn đóng gói: ${describeError(error)}`);
       return { ok: false, reason: 'ai_error', raw: null };
@@ -237,21 +331,11 @@ export class PackingGuideAiService {
   }
 
   /** Gọi model, trả NỘI DUNG THÔ (chuỗi) để vừa kiểm tra vừa lưu truy vết. */
-  private async callProvider(
-    provider: AiProviderConfig,
-    systemPrompt: string,
-    userPayload: string,
-    examples: GuideExample[],
-  ): Promise<string> {
-    // Few-shot: mỗi ví dụ = 1 cặp (dữ kiện → hướng dẫn đã được chấm tốt), đặt TRƯỚC kiện thật.
-    const shots = examples.flatMap((e) => [
-      { role: 'user', content: e.user_payload },
-      { role: 'assistant', content: JSON.stringify(e.guide) },
-    ]);
+  private async callProvider(provider: AiProviderConfig, messages: { role: string; content: string }[]): Promise<string> {
     const body = {
       model: provider.model,
-      temperature: 0.3,
-      messages: [{ role: 'system', content: systemPrompt }, ...shots, { role: 'user', content: userPayload }],
+      ...samplingBody(await this.aiSettings.getTaskParams('packing_guide')), // AOFP-765
+      messages,
     };
     const post = async (responseFormat: object): Promise<string> => {
       const response = await axios.post<unknown>(

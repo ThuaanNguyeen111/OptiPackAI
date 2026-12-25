@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import axios from 'axios';
 import { RedisCacheService } from '../../common/redis/redis-cache.service';
 import { AiSettingsService } from '../ai-settings/ai-settings.service';
+import { samplingBody } from '../ai-settings/ai-settings.presets';
 import type { AiProviderConfig } from '../../config/ai.config';
 import { extractRawContent, parseContent } from '../packaging/packing-guide-ai.service';
 import type { PackingPlanDocument } from './schemas/packing-plan.schema';
@@ -47,18 +48,42 @@ const RESPONSE_SCHEMA = {
   },
 };
 
+/**
+ * AOFP-765 — dữ kiện mẫu cho nút Chạy thử ở trang Cài đặt AI: `choiceFacts()` của một kiện 3 món, 3 loại thùng, vét cạn.
+ * shortcut: chép cứng nên không tự đổi theo câu chữ của choiceFacts; lệch nhiều thì sinh lại từ một kế hoạch mẫu.
+ */
+const TRY_SAMPLE_FACTS = [
+  'Chế độ tối ưu: Ít kiện nhất. Hai phương án được so theo thứ tự tiêu chí số kiện → số kiện lấp đầy dưới 80% → cân tính cước → số món phải gập; chỉ xét tiêu chí sau khi mọi tiêu chí trước hòa nhau.',
+  'Kiện 1 trên tổng 1 kiện dùng thùng CTN-015 (Thùng 25×20×10).',
+  'Phương pháp: vét cạn (thử lần lượt từng tổ hợp, không bỏ sót, rồi chọn cái tốt nhất) — đơn chỉ tối đa 3 món nên thử hết 46 cách xếp (mọi thứ tự đặt × hướng đặt, cách gập × loại thùng), không bỏ sót tổ hợp nào trong lưới thử.',
+  'Kết quả: bỏ 6 cách còn sót món; còn 40 cách xếp đủ hàng và đều cần 1 kiện.',
+  'Danh mục có 3 loại thùng/túi: 1 loại không vừa hàng hoặc quá tải, còn 2 loại dùng được.',
+  'Các loại dùng được đều hòa ở: số kiện 1 kiện.',
+  'Bước 1 — xét cân tính cước trong 2 loại còn lại: tốt nhất 0,8 kg; loại 1 loại kém hơn (vd CTN-020 1,6 kg); còn 1 loại cùng 0,8 kg là CTN-015.',
+  'Tiêu chí quyết định cuối cùng: cân tính cước.',
+  'Cận dưới: theo thể tích, cân nặng và kích thước món, cả đơn cần ít nhất 1 kiện; kế hoạch dùng 1 kiện, không thể ít hơn.',
+  'Không tổ hợp thùng/túi nào có thể tốt hơn.',
+  'Kết luận: chắc chắn tốt nhất (tối ưu toàn cục) — không thùng/túi nào khác có thể ít kiện hơn hay nhẹ cước hơn.',
+].join('\n');
+
 /** Bản AI lưu 7 ngày theo phiên bản kế hoạch (tính lại = version mới = viết lại); bản dự phòng 10 phút để thử lại AI sau. */
 const AI_TTL_S = 7 * 24 * 3600;
 const FALLBACK_TTL_S = 600;
 
 @Injectable()
-export class ChoiceExplanationService {
+export class ChoiceExplanationService implements OnModuleInit {
   private readonly logger = new Logger(ChoiceExplanationService.name);
 
   constructor(
     private readonly aiSettings: AiSettingsService,
     private readonly cache: RedisCacheService,
   ) {}
+
+  onModuleInit(): void {
+    this.aiSettings.registerTry('choice_explanation', () =>
+      Promise.resolve({ messages: messagesOf(TRY_SAMPLE_FACTS), schemaName: 'choice_explanation', schema: RESPONSE_SCHEMA }),
+    );
+  }
 
   async explain(plan: PackingPlanDocument, parcelNo: number, options: ChoiceOptions = {}): Promise<ChoiceExplanationResult | null> {
     const facts = choiceFacts(plan, parcelNo, options);
@@ -70,7 +95,9 @@ export class ChoiceExplanationService {
     // CP-SAT chạy nền có thể ghi kết quả mà không tăng version → khoá kèm trạng thái chứng minh, kẻo giữ lời giải thích cũ 7 ngày.
     const proofState = plan.orders.map((o) => `${o.cp_sat}.${o.proof}`).join(',');
     const recomputeFlag = options.canRecompute ? 'r1' : 'r0';
-    const key = `choice-explain:v8:${plan._id.toString()}:${String(plan.version)}:${plan.status}:${recomputeFlag}:${proofState}:${String(parcelNo)}`;
+    // AOFP-765: khoá kèm tham số AI, kẻo Admin đổi temperature xong vẫn thấy lời giải thích cũ 7 ngày.
+    const params = await this.aiSettings.getTaskParams('choice_explanation');
+    const key = `choice-explain:v8:${plan._id.toString()}:${String(plan.version)}:${plan.status}:${recomputeFlag}:${proofState}:${String(parcelNo)}:t${String(params.temperature)}:m${String(params.maxTokens ?? '-')}`;
     const hit = await this.cache.getTemp(key).catch((): null => null);
     if (hit) return JSON.parse(hit) as ChoiceExplanationResult;
 
@@ -109,11 +136,8 @@ export class ChoiceExplanationService {
   private async call(provider: AiProviderConfig, facts: string): Promise<string> {
     const body = {
       model: provider.model,
-      temperature: 0.2,
-      messages: [
-        { role: 'system', content: CHOICE_EXPLANATION_SYSTEM_PROMPT },
-        { role: 'user', content: `Dữ kiện:\n${facts}` },
-      ],
+      ...samplingBody(await this.aiSettings.getTaskParams('choice_explanation')), // AOFP-765
+      messages: messagesOf(facts),
     };
     const post = async (responseFormat: object): Promise<string> => {
       const response = await axios.post<unknown>(`${provider.baseUrl}/chat/completions`, { ...body, response_format: responseFormat }, {
@@ -130,4 +154,12 @@ export class ChoiceExplanationService {
       throw error;
     }
   }
+}
+
+/** Tin nhắn gửi AI — lượt thật và lượt chạy thử dùng chung. */
+function messagesOf(facts: string): { role: string; content: string }[] {
+  return [
+    { role: 'system', content: CHOICE_EXPLANATION_SYSTEM_PROMPT },
+    { role: 'user', content: `Dữ kiện:\n${facts}` },
+  ];
 }

@@ -1,13 +1,58 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUrl, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUrl,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+import {
+  AI_MAX_TOKENS_MAX,
+  AI_MAX_TOKENS_MIN,
   AI_PROVIDER_VALUES,
+  AI_TASK_VALUES,
+  AI_TEMPERATURE_MAX,
   AI_TIMEOUT_MAX_MS,
   AI_TIMEOUT_MIN_MS,
   type AiProviderKey,
+  type AiTaskKey,
 } from '../ai-settings.presets';
 
 const URL_OPTS = { require_tld: false, require_protocol: true, protocols: ['http', 'https'] };
+
+/** 22/12/2026 (AOFP-765) — temperature / max_tokens của 1 việc. */
+export class AiTaskParamsDto {
+  @ApiProperty({ minimum: 0, maximum: AI_TEMPERATURE_MAX })
+  @IsNumber({ maxDecimalPlaces: 2 }, { message: 'temperature phải là số' })
+  @Min(0)
+  @Max(AI_TEMPERATURE_MAX)
+  temperature!: number;
+
+  @ApiPropertyOptional({ minimum: AI_MAX_TOKENS_MIN, maximum: AI_MAX_TOKENS_MAX, description: 'null = không gửi max_tokens.' })
+  @IsOptional()
+  @ValidateIf((o: AiTaskParamsDto) => o.max_tokens !== null)
+  @IsInt({ message: 'max_tokens phải là số nguyên' })
+  @Min(AI_MAX_TOKENS_MIN)
+  @Max(AI_MAX_TOKENS_MAX)
+  max_tokens?: number | null;
+}
+
+export class AiTaskSettingsDto extends AiTaskParamsDto {
+  @ApiProperty({ enum: AI_TASK_VALUES })
+  @IsIn(AI_TASK_VALUES, { message: 'Việc AI không hợp lệ' })
+  task!: AiTaskKey;
+}
 
 /** Lưu cấu hình AI. Trường không gửi giữ nguyên. */
 export class UpdateAiSettingsDto {
@@ -53,6 +98,14 @@ export class UpdateAiSettingsDto {
   @IsOptional()
   @IsBoolean()
   require_receipt_ocr?: boolean;
+
+  @ApiPropertyOptional({ type: [AiTaskSettingsDto], description: 'AOFP-765 — chỉ các việc gửi lên bị thay; việc không gửi giữ nguyên.' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(AI_TASK_VALUES.length)
+  @ValidateNested({ each: true })
+  @Type(() => AiTaskSettingsDto)
+  tasks?: AiTaskSettingsDto[];
 }
 
 /** Thử kết nối với giá trị đang nhập (chưa lưu). api_key bỏ trống = dùng key đã lưu. */

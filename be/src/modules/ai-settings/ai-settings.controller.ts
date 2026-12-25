@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseEnumPipe, Post, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { UserRole } from '../../common/enums/user-role.enum';
@@ -11,9 +11,11 @@ import {
   type AiConnectionTestResult,
   AiSettingsService,
   type AiSettingsView,
+  type AiTaskTryResult,
   type RevealedAiKey,
 } from './ai-settings.service';
-import { RevealAiKeyDto, TestAiSettingsDto, UpdateAiSettingsDto } from './dto/ai-settings.dto';
+import { AiTaskParamsDto, RevealAiKeyDto, TestAiSettingsDto, UpdateAiSettingsDto } from './dto/ai-settings.dto';
+import { AI_TASK_VALUES, type AiTaskKey } from './ai-settings.presets';
 import { NoFeatureGate } from '../role-permissions/feature-scope';
 
 @ApiTags('AI settings')
@@ -45,6 +47,17 @@ export class AiSettingsController {
   @ApiOperation({ summary: 'Thử kết nối bằng giá trị đang nhập (chưa lưu) và lấy danh sách model của nhà cung cấp.' })
   async test(@Body() dto: TestAiSettingsDto): Promise<{ result: AiConnectionTestResult }> {
     return { result: await this.service.test(dto) };
+  }
+
+  @Post('tasks/:task/try')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({ summary: 'AOFP-765 — chạy 1 ca mẫu của việc AI với temperature / max_tokens đang nhập (chưa lưu). Không áp cho receipt_ocr.' })
+  async tryTask(
+    @Param('task', new ParseEnumPipe(Object.fromEntries(AI_TASK_VALUES.map((t) => [t, t])))) task: AiTaskKey,
+    @Body() dto: AiTaskParamsDto,
+  ): Promise<{ result: AiTaskTryResult }> {
+    return { result: await this.service.tryTask(task, dto) };
   }
 
   @Post('reveal-key')

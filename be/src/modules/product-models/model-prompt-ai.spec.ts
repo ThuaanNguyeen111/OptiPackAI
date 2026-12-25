@@ -65,7 +65,7 @@ describe('ModelPromptAiService.draft', () => {
 
   function make(answer: unknown): { svc: ModelPromptAiService; find: jest.Mock } {
     const find = jest.fn(() => ({ sort: () => ({ limit: () => ({ lean: () => ({ exec: () => Promise.resolve([...docs]) }) }) }) }));
-    const svc = new ModelPromptAiService({ getProvider: () => Promise.resolve({ name: 'ai', model: 'm' }) } as never, { find } as never);
+    const svc = new ModelPromptAiService({ getTaskParams: () => Promise.resolve({ temperature: 0, maxTokens: null }), getProvider: () => Promise.resolve({ name: 'ai', model: 'm' }) } as never, { find } as never);
     jest.spyOn(svc as unknown as { callProvider: () => Promise<unknown> }, 'callProvider').mockResolvedValue(answer);
     return { svc, find };
   }

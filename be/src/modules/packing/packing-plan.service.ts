@@ -1,6 +1,6 @@
 import { PackagingStockAlertService } from '../packaging-materials/packaging-stock-alert.service';
 import type { WasteResult } from '../packaging-materials/packaging-materials.service';
-import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
 import { ProductMaster, ProductMasterDocument } from '../product-master/schemas/product-master.schema';
 import { ShippingCarrier, ShippingCarrierDocument } from '../shipping/schemas/shipping-carrier.schema';
 import { ShippingSettings, ShippingSettingsDocument } from '../shipping/schemas/shipping-settings.schema';
@@ -23,7 +23,7 @@ import { PackagingMaterialService } from '../packaging/packaging-material.servic
 import { PackagingBagService } from '../packaging/packaging-bag.service';
 import { toItemProfiles } from './utils/item-profiles.util';
 import { ProductModelsService } from '../product-models/product-models.service';
-import { PackingGuideAiService } from '../packaging/packing-guide-ai.service';
+import { PackingGuideAiService, TRY_SAMPLE_GUIDE_INPUT } from '../packaging/packing-guide-ai.service';
 import {
   ALL_ORIENTATIONS,
   DEFAULT_FRAGILE_CUSHION_MM,
@@ -448,8 +448,16 @@ function storedBoxOf(parcel: PlanParcel): BoxSpec {
  * ===================================================================
  */
 @Injectable()
-export class PackingPlanService {
+export class PackingPlanService implements OnModuleInit {
   private readonly logger = new Logger(PackingPlanService.name);
+
+  /** AOFP-765 — nút Chạy thử ở trang Cài đặt AI dùng đúng văn phong + lưu ý đã duyệt như lượt viết hướng dẫn thật. */
+  onModuleInit(): void {
+    this.guideAi.registerTry(async () => ({
+      style_prompt: (await this.settingsService.get()).guideStylePrompt,
+      staff_notes: (await this.guideMemory?.pickGuideNotes(TRY_SAMPLE_GUIDE_INPUT.facts.flatMap((f) => f.product_type ?? []))) ?? [],
+    }));
+  }
 
   constructor(
     @InjectModel(PackingPlan.name) private readonly planModel: Model<PackingPlanDocument>,

@@ -1,12 +1,13 @@
 import { accessoryFrameFor } from './accessory-frames';
 import { ProductCategory } from '../../common/enums/product-category.enum';
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import axios from 'axios';
 import { Model } from 'mongoose';
 import type { AiProviderConfig } from '../../config/ai.config';
 import { AppException } from '../../common/exceptions/app-exception';
 import { AiSettingsService } from '../ai-settings/ai-settings.service';
+import { samplingBody } from '../ai-settings/ai-settings.presets';
 import { extractJsonContent } from '../orders/consolidation-rule-ai.service';
 import { PRODUCT_MODEL_ERROR_CODES as E } from './product-models.errors';
 import { toModelResponse, type ProductModelLean } from './product-models.service';
@@ -91,7 +92,7 @@ export function parseModelPromptDraft(raw: unknown, candidateCount: number): { i
  * AI không tạo bản ghi — FE cho Admin xem trước rồi mới gắn bằng các API sẵn có.
  */
 @Injectable()
-export class ModelPromptAiService {
+export class ModelPromptAiService implements OnModuleInit {
   private readonly logger = new Logger(ModelPromptAiService.name);
 
   constructor(
@@ -99,16 +100,28 @@ export class ModelPromptAiService {
     @InjectModel(ProductModel.name) private readonly modelModel: Model<ProductModel>,
   ) {}
 
-  async draft(prompt: string): Promise<ModelPromptDraft> {
-    const provider = await this.aiSettings.getProvider();
-    if (!provider) throw unavailable('Chưa cấu hình AI — hãy chọn khung trong thư viện hoặc tải file GLB.');
+  /** AOFP-765 — ca mẫu cho nút Chạy thử: thư viện khung thật + câu mô tả mẫu. */
+  onModuleInit(): void {
+    this.aiSettings.registerTry('model_prompt', async () => ({
+      messages: messagesOf(systemPrompt((await this.library()).candidates), 'mũ len'),
+      schemaName: 'model_frame',
+      schema: RESPONSE_SCHEMA,
+    }));
+  }
 
+  private async library(): Promise<{ docs: ProductModelLean[]; candidates: LibraryCandidate[] }> {
     // Khung theo loại trước (dáng chuẩn, có bước gập), rồi file tải lên.
     const order: Record<string, number> = { category: 0, upload: 1 };
     // Hình đại diện và mô hình vật tư (thùng, túi, chống sốc) không phải dáng sản phẩm.
     const docs = (await this.modelModel.find({ status: 'active', source: { $ne: 'primitive' }, used_for: { $ne: 'material' } }).sort({ updated_at: -1 }).limit(MAX_CANDIDATES).lean<ProductModelLean[]>().exec())
       .sort((a, b) => (order[a.source] ?? 3) - (order[b.source] ?? 3));
-    const candidates: LibraryCandidate[] = docs.map((d) => ({ name: d.name, kind: d.kind, category_key: d.category_key ?? null }));
+    return { docs, candidates: docs.map((d) => ({ name: d.name, kind: d.kind, category_key: d.category_key ?? null })) };
+  }
+
+  async draft(prompt: string): Promise<ModelPromptDraft> {
+    const provider = await this.aiSettings.getProvider();
+    if (!provider) throw unavailable('Chưa cấu hình AI — hãy chọn khung trong thư viện hoặc tải file GLB.');
+    const { docs, candidates } = await this.library();
 
     let raw: unknown;
     try {
@@ -140,11 +153,8 @@ export class ModelPromptAiService {
   private async callProvider(provider: AiProviderConfig, system: string, text: string): Promise<unknown> {
     const body = {
       model: provider.model,
-      temperature: 0,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: text },
-      ],
+      ...samplingBody(await this.aiSettings.getTaskParams('model_prompt')), // AOFP-765
+      messages: messagesOf(system, text),
     };
     const post = async (responseFormat: object): Promise<unknown> => {
       const response = await axios.post<unknown>(
@@ -161,6 +171,14 @@ export class ModelPromptAiService {
       throw error;
     }
   }
+}
+
+/** Tin nhắn gửi AI — lượt thật và lượt chạy thử dùng chung. */
+function messagesOf(system: string, text: string): { role: string; content: string }[] {
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: text },
+  ];
 }
 
 function unavailable(message: string): AppException {

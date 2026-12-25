@@ -1,7 +1,8 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import axios from 'axios';
 import type { AiProviderConfig } from '../../config/ai.config';
 import { AiSettingsService } from '../ai-settings/ai-settings.service';
+import { samplingBody } from '../ai-settings/ai-settings.presets';
 import { AppException } from '../../common/exceptions/app-exception';
 import { ORD_ERROR_CODES } from './orders.errors';
 import {
@@ -134,10 +135,17 @@ const GEO_FIELDS: readonly string[] = ['province_name', 'district_name', 'ward_n
  * ===================================================================
  */
 @Injectable()
-export class ConsolidationRuleAiService {
+export class ConsolidationRuleAiService implements OnModuleInit {
   private readonly logger = new Logger(ConsolidationRuleAiService.name);
 
   constructor(private readonly aiSettings: AiSettingsService) {}
+
+  // Chức năng: Đăng ký ca mẫu cho nút Chạy thử ở trang Cài đặt AI (AOFP-765) — đúng prompt + khung JSON của lượt dịch thật.
+  onModuleInit(): void {
+    this.aiSettings.registerTry('consolidation_rule', () =>
+      Promise.resolve({ messages: messagesOf('Gộp các đơn cùng số điện thoại người nhận trong 24 giờ'), schemaName: 'consolidation_rule', schema: RESPONSE_SCHEMA }),
+    );
+  }
 
   // Chức năng: AI dịch câu chữ của Admin thành quy tắc gộp đơn (chỉ gửi câu chữ, không gửi dữ liệu khách).
   async translate(text: string): Promise<ConsolidationRuleTranslation> {
@@ -164,11 +172,8 @@ export class ConsolidationRuleAiService {
   private async callProvider(provider: AiProviderConfig, text: string): Promise<unknown> {
     const body = {
       model: provider.model,
-      temperature: 0,
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: text },
-      ],
+      ...samplingBody(await this.aiSettings.getTaskParams('consolidation_rule')), // AOFP-765
+      messages: messagesOf(text),
     };
     const post = async (responseFormat: object): Promise<unknown> => {
       const response = await axios.post<unknown>(
@@ -187,6 +192,14 @@ export class ConsolidationRuleAiService {
       throw error;
     }
   }
+}
+
+// Chức năng: Dựng tin nhắn gửi AI — lượt dịch thật và lượt chạy thử dùng chung.
+function messagesOf(text: string): { role: string; content: string }[] {
+  return [
+    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'user', content: text },
+  ];
 }
 
 // Chức năng: Tạo lỗi 503 «AI chưa cấu hình / tạm không dịch được», kèm gợi ý dùng form.

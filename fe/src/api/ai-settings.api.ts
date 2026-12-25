@@ -14,6 +14,32 @@ export type AiProviderPreset = {
 /** db = nhập trên web · env = biến AI_* của server · none = chưa có key, AI tắt. */
 export type AiSettingsSource = 'db' | 'env' | 'none'
 
+/** AOFP-765 — các việc gọi AI, mỗi việc có tham số riêng. */
+export type AiTaskKey = 'packing_guide' | 'choice_explanation' | 'consolidation_rule' | 'model_prompt' | 'receipt_ocr'
+
+export type AiTaskSettings = {
+  task: AiTaskKey
+  temperature: number
+  /** null = không gửi max_tokens. */
+  maxTokens: number | null
+  /** true = temperature khoá ở 0. */
+  locked: boolean
+  defaultTemperature: number
+  defaultMaxTokens: number | null
+  customized: boolean
+}
+
+export type AiTaskTry = {
+  ok: boolean
+  latencyMs: number
+  content: string | null
+  /** "length" = bị cắt vì max_tokens · "invalid_json" = nhà cung cấp từ chối vì JSON dở dang (thường cũng do max_tokens). */
+  finishReason: string | null
+  promptTokens: number | null
+  completionTokens: number | null
+  error: string | null
+}
+
 export type AiSettings = {
   provider: AiProviderKey
   baseUrl: string
@@ -26,6 +52,7 @@ export type AiSettings = {
   presets: AiProviderPreset[]
   /** Bắt buộc thử đọc phiếu bằng AI khi nhập kho. */
   requireReceiptOcr?: boolean
+  tasks: AiTaskSettings[]
   updatedAt: string | null
 }
 
@@ -46,6 +73,7 @@ export type AiSettingsInput = {
   api_key?: string | null
   timeout_ms?: number
   require_receipt_ocr?: boolean
+  tasks?: { task: AiTaskKey; temperature: number; max_tokens: number | null }[]
 }
 
 export async function getAiSettings(): Promise<AiSettings> {
@@ -83,4 +111,14 @@ export async function revealAiKey(password: string): Promise<RevealedAiKey> {
     body: { password },
   })
   return res.key
+}
+
+/** Chạy 1 ca mẫu của việc AI với tham số đang nhập (chưa lưu). */
+export async function tryAiTask(task: AiTaskKey, body: { temperature: number; max_tokens: number | null }): Promise<AiTaskTry> {
+  const res = await apiRequest<{ result: AiTaskTry }>(`/ai-settings/tasks/${task}/try`, {
+    method: 'POST',
+    auth: true,
+    body,
+  })
+  return res.result
 }

@@ -28,7 +28,7 @@ const plan = {
 const provider = { name: 'groq', model: 'llama', baseUrl: 'https://ai.test', apiKey: 'k', timeoutMs: 1000 };
 const reply = (content: object) => ({ data: { choices: [{ message: { content: JSON.stringify(content) } }] } });
 
-function setup(withKey = true) {
+function setup(withKey = true, params = { temperature: 0, maxTokens: null as number | null }) {
   const store = new Map<string, string>();
   const keys: string[] = [];
   const cache = {
@@ -39,7 +39,7 @@ function setup(withKey = true) {
       return Promise.resolve();
     }),
   } as unknown as RedisCacheService;
-  const ai = { getProvider: jest.fn(() => Promise.resolve(withKey ? provider : null)) } as unknown as AiSettingsService;
+  const ai = { getTaskParams: () => Promise.resolve(params), getProvider: jest.fn(() => Promise.resolve(withKey ? provider : null)) } as unknown as AiSettingsService;
   return { svc: new ChoiceExplanationService(ai, cache), keys };
 }
 
@@ -67,12 +67,25 @@ describe('ChoiceExplanationService — AOFP-597', () => {
     const { svc, keys } = setup();
     const first = await svc.explain(plan, 1);
     expect(first).toMatchObject({ source: 'ai', model: 'groq/llama', fallback_reason: null });
-    expect(keys[0]).toBe(`choice-explain:v8:${plan._id.toString()}:3:ready:r0:skipped.optimal_global:1`);
+    expect(keys[0]).toBe(`choice-explain:v8:${plan._id.toString()}:3:ready:r0:skipped.optimal_global:1:t0:m-`);
     await svc.explain(plan, 1);
     expect(post).toHaveBeenCalledTimes(1);
     // Khi canRecompute khác nhau → cache key khác nhau.
     await svc.explain(plan, 1, { canRecompute: true });
-    expect(keys[1]).toBe(`choice-explain:v8:${plan._id.toString()}:3:ready:r1:skipped.optimal_global:1`);
+    expect(keys[1]).toBe(`choice-explain:v8:${plan._id.toString()}:3:ready:r1:skipped.optimal_global:1:t0:m-`);
+  });
+
+  it('AOFP-765 — Admin đổi tham số AI → khoá cache khác, lời giải thích được viết lại chứ không giữ bản cũ 7 ngày', async () => {
+    const answer = reply({ summary: 'Thùng CTN-007 được chọn.', points: [{ title: 'Vì sao', body: 'Đơn cần ít nhất 1 kiện.' }] });
+    const post = jest.spyOn(axios, 'post').mockResolvedValue(answer);
+    const params = { temperature: 0.2, maxTokens: null as number | null };
+    const { svc, keys } = setup(true, params);
+    await svc.explain(plan, 1);
+    params.temperature = 0.7;
+    params.maxTokens = 800;
+    await svc.explain(plan, 1);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(keys.map((k) => k.split(':').slice(-2).join(':'))).toEqual(['t0.2:m-', 't0.7:m800']);
   });
 
   it('kế hoạch đóng tay (source: manual) → trả thẳng bản mẫu, không gọi AI', async () => {
