@@ -107,7 +107,7 @@ export interface OrdersBucket {
   revenueNetVnd: number;
   whereNow: Record<OrderPlace, number>;
   receivedAgo: { sameDay: number; oneDay: number; twoDays: number; threePlusDays: number };
-  byPlatform: { platform: string; ordersReceived: number; ordersDelivered: number; revenueNetVnd: number }[];
+  byPlatform: { platform: string; ordersReceived: number; ordersCanceled: number; ordersDelivered: number; revenueNetVnd: number }[];
 }
 
 /**
@@ -373,7 +373,9 @@ export class MoneyService {
           b.ordersCounted += 1;
           b.receivedVnd += amount;
         }
-        platformRow(b, o.platform).ordersReceived += 1;
+        const row = platformRow(b, o.platform);
+        row.ordersReceived += 1;
+        if (place === 'canceled') row.ordersCanceled += 1;
       });
     }
     const deliver = (o: OrderLean | undefined, orderId: string, platformOf: string, at: Date, goods: number, refunded: number): void => {
@@ -585,7 +587,7 @@ function emptyBucket(): OrdersBucket {
 function platformRow(bucket: OrdersBucket, platform: string): OrdersBucket['byPlatform'][number] {
   const found = bucket.byPlatform.find((row) => row.platform === platform);
   if (found) return found;
-  const row = { platform, ordersReceived: 0, ordersDelivered: 0, revenueNetVnd: 0 };
+  const row = { platform, ordersReceived: 0, ordersCanceled: 0, ordersDelivered: 0, revenueNetVnd: 0 };
   bucket.byPlatform.push(row);
   return row;
 }

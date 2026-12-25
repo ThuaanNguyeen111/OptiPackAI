@@ -484,6 +484,15 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
       expect(byDay.total).toMatchObject({ ordersReceived: 1, receivedVnd: PRICE, ordersDelivered: 1, revenueNetVnd: PRICE, whereNow: { delivered: 1 } });
     });
 
+    it('đơn hủy: đếm riêng theo sàn, không tính vào tiền', async () => {
+      const { orderId } = await placeOrder(1);
+      await col('orders').updateOne({ _id: orderId }, { $set: { status: 'canceled' } });
+      const { total, days } = await money().ordersByDay(undefined, new Date(Date.now() + 60_000).toISOString());
+      expect(total).toMatchObject({ ordersReceived: 1, ordersCounted: 0, receivedVnd: 0, whereNow: { canceled: 1 } });
+      expect(total.byPlatform).toEqual([{ platform: PLATFORM, ordersReceived: 1, ordersCanceled: 1, ordersDelivered: 0, revenueNetVnd: 0 }]);
+      expect(days.at(-1)?.byPlatform).toEqual(total.byPlatform);
+    });
+
     it('trả hoàn tiền, thùng còn tốt: lỗ = ship về (bằng ship đi) + vật tư; khung tiền ra đúng số lỗ', async () => {
       const { web, orderId, groupId } = await placeOrder(1);
       const shipment = await carrierSays(await ship(groupId, 1), 1, 'delivered');
