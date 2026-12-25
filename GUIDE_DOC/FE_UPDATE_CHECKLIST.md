@@ -36,8 +36,9 @@
 
 API ở `API_LIST.md` mục 55. Chi phí trả về là số âm; số `null` nghĩa là "Chưa tính", không hiện 0 đ.
 
-- [ ] **Tổng quan:** khung tiền `GET /dashboard/money`, bấm từng dòng gọi `/dashboard/money/entries?line=`. Biểu đồ đơn theo ngày và tỷ lệ trả hàng lấy từ `/dashboard/orders-by-day`. "7 ngày" gửi `from` = 0 giờ của 6 ngày trước (giờ VN), hiện đang ra 8 ngày.
-- [ ] **Tổng quan, khung riêng Lazada và Tiki:** `/dashboard/orders-by-day` → `total.byPlatform[]` (`platform` = `lazada`, `tiki`): `ordersDelivered` và `revenueNetVnd`. Chỉ cộng tiền đơn đã giao, không có ship, bao bì, trả hàng, lời lỗ. Khung tiền AURELLE, Chợ Phiên ghi rõ "Chỉ tính đơn AURELLE và Chợ Phiên".
+- [x] **Tổng quan:** khung tiền `GET /dashboard/money`, bấm từng dòng gọi `/dashboard/money/entries?line=`. Biểu đồ đơn theo ngày và tỷ lệ trả hàng lấy từ `/dashboard/orders-by-day`. "7 ngày" gửi `from` = 0 giờ của 6 ngày trước (giờ VN), trước đây ra 8 ngày. ✅ 25/12 `DashboardPage.tsx`, `components/dashboard/`.
+- [x] **Tổng quan, khung riêng Lazada và Tiki:** `/dashboard/orders-by-day` → `total.byPlatform[]` (`platform` = `lazada`, `tiki`): `ordersDelivered` và `revenueNetVnd`. Chỉ cộng tiền đơn đã giao, không có ship, bao bì, trả hàng, lời lỗ. Khung tiền AURELLE, Chợ Phiên ghi rõ "Chỉ tính đơn AURELLE và Chợ Phiên".
+- [x] **Tổng quan, tab Đơn hàng, bảng theo sàn:** cột Đơn hủy lấy `byPlatform[].ordersCanceled` của `/dashboard/orders-by-day`, có ở cả `total` và từng `days[]`. Không cần nút "Xem" nữa. Sàn không có đơn trong ngày thì không có dòng, hiện 0.
 - [ ] **Trả hàng (Admin, Chủ cửa hàng):** cột Tổng lỗ (`cost.totalVnd`), bảng chi phí, nút sửa phí ship `PUT /returns/:id/return-shipping-fee`, xếp theo `sort`, dòng tổng `totals`.
 - [ ] **Trả hàng, tab "Kiện mất, hỏng":** `GET /shipments/lost-parcels`, nhập tiền `PUT /shipments/:id/parcels/:parcelNo/compensation`.
 - [ ] **Kho, kiểm hàng trả (`WarehouseReturnsPanel.tsx`):** gửi `box_state`; chọn "Thùng của shop, dùng lại được" thì bắt buộc kèm `packaging`. Không chọn sẵn kết quả kiểm.
