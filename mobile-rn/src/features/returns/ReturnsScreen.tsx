@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ChevronRight, PackageX, Search } from 'lucide-react-native';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
@@ -61,6 +61,22 @@ export function ReturnsScreen(): React.JSX.Element {
       if (request === loadId.current) setLoading(false);
     }
   }, [tab]);
+
+  // Mở từ Tổng quan (`?status=received`): vào thẳng tab đó, dùng một lần rồi xóa khỏi địa chỉ.
+  const params = useLocalSearchParams<{ status?: string }>();
+  const wanted = RETURN_TABS.find((option) => option.value === params.status)?.value ?? null;
+  const [applied, setApplied] = useState<ReturnTab | null>(null);
+  if (wanted !== applied) {
+    setApplied(wanted);
+    if (wanted) {
+      setTab(wanted);
+      setItems(null);
+      setQuery('');
+    }
+  }
+  useEffect(() => {
+    if (wanted) router.setParams({ status: undefined });
+  }, [wanted]);
 
   useFocusEffect(useCallback(() => {
     // Vừa duyệt/từ chối/hủy ở màn chi tiết: sang tab trạng thái mới (đổi tab tự tải lại).
