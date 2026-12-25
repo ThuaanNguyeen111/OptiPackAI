@@ -13,7 +13,7 @@ import { MAX_TOKENS_MAX, MAX_TOKENS_MIN, prettyJson, type Row, rowError, tryView
 type Draft = Record<AiTaskKey, Row>
 
 /** Một dòng việc: tên · temperature · max tokens · nút. Tiêu đề cột dùng cùng lưới để thẳng hàng. */
-const GRID = 'grid items-center gap-x-4 gap-y-2 md:grid-cols-[minmax(0,1fr)_14rem_9rem_9.5rem]'
+const GRID = 'grid items-center gap-x-4 gap-y-2 md:grid-cols-[minmax(0,1fr)_13rem_11rem_9.5rem]'
 
 /**
  * `sample` là mô tả ca mẫu của nút Chạy thử.

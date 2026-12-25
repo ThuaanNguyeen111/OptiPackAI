@@ -432,7 +432,7 @@ function ConnectionSummary({ saved, vi }: { saved: AiSettings; vi: boolean }) {
     ],
   ]
   return (
-    <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 lg:grid-cols-3">
       {rows.map(([label, value, mono]) => (
         <div key={label} className="min-w-0">
           <dt className="text-xs font-medium text-ink-muted">{label}</dt>
