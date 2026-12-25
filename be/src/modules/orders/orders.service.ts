@@ -54,6 +54,8 @@ const SYNC_MAX_RERUNS = 3;
 export interface ListOrdersFilter {
   shopId?: string;
   status?: OrderStatus;
+  /** Chỉ đơn chờ xác nhận hủy; bỏ đơn mẫu để khớp số ở Tổng quan. */
+  needCancelConfirm?: boolean;
   consolidatedGroupId?: string; // xem giải thích ở listOrders() — bổ sung để FE xem được "các đơn trong 1 gói hàng"
   before?: Date; // cursor phân trang — xem giải thích ở listOrders()
   q?: string;
@@ -815,6 +817,10 @@ export class OrdersService {
     }
     if (filter.status) {
       query.status = filter.status;
+    }
+    if (filter.needCancelConfirm) {
+      query.need_cancel_confirm = true;
+      query.is_demo = { $ne: true };
     }
     // Index thường (d) `{ consolidated_group_id: 1 }` ở order.schema.ts. KHÔNG lọc thêm
     // is_consolidated: nhóm 1 đơn có consolidated_group_id nhưng is_consolidated=false,

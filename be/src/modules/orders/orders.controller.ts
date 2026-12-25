@@ -165,6 +165,7 @@ export class OrdersController {
     const { orders, nextCursor } = await this.ordersService.listOrders({
       shopId: query.shop_id,
       status: query.status,
+      needCancelConfirm: query.need_cancel_confirm === 'true',
       consolidatedGroupId: groupId ?? undefined,
       before: query.before ? new Date(query.before) : undefined,
       q: query.q,

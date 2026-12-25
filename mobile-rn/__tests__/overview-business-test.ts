@@ -84,6 +84,8 @@ describe('Tổng quan mở đúng danh sách đã lọc', () => {
     expect(route('stockShortageGroups')).toBe('/order-groups?shortage=1');
     expect(route('picking')).toBe('/order-groups?status=picking');
     expect(route('returnsToInspect')).toBe('/returns?status=received');
+    expect(route('ordersAwaitingCancelConfirm')).toBe('/orders?need_cancel_confirm=true');
+    expect(nativeRouteFor('/app/orders')).toBe('/orders');
   });
   it('màn Nhóm đơn hiểu đúng bộ lọc', () => {
     expect(readGroupsLink({ express: '1' })).toEqual({ filter: 'express' });

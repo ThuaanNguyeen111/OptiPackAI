@@ -65,7 +65,7 @@ export const STAGE_CARDS: { title: string; tone: 'pick' | 'pack' | 'ship' | 'ret
   ] },
   { title: 'Hoàn và hủy', tone: 'return', rows: [
     { key: 'returningToWarehouse', label: 'Đang hoàn kho', path: '/app/shipping?tab=returning_to_warehouse' },
-    { key: 'ordersAwaitingCancelConfirm', label: 'Chờ xác nhận hủy', path: '/app/orders' },
+    { key: 'ordersAwaitingCancelConfirm', label: 'Chờ xác nhận hủy', path: '/app/orders?need_cancel_confirm=true' },
     { key: 'returnsToReview', label: 'Phiếu trả chờ duyệt', path: '/app/returns?status=requested' },
     { key: 'returnsToReceive', label: 'Phiếu trả chờ nhận', path: '/app/returns?status=awaiting_receipt' },
     { key: 'returnsToInspect', label: 'Phiếu trả chờ kiểm', path: '/app/returns?status=received' },

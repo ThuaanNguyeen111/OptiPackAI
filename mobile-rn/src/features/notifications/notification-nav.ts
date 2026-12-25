@@ -187,7 +187,7 @@ export function nativeRouteFor(path: string): string | null {
   if (pathname === '/app/warehouse' && new URLSearchParams(search).get('tab') === 'returns') return '/warehouse-returns';
   const order = /^\/app\/(?:admin\/)?orders\/([^/]+)$/.exec(pathname);
   if (order) return `/order/${order[1]}`;
-  if (pathname === '/app/orders' || pathname === '/app/admin/orders') return '/orders';
+  if (pathname === '/app/orders' || pathname === '/app/admin/orders') return `/orders${keepParams(search, ['need_cancel_confirm'])}`;
   if (pathname === '/app/order-groups') return groupId ? `/order-group/${encodeURIComponent(groupId)}` : `/order-groups${keepParams(search, ['status', 'express', 'shortage'])}`;
   if (pathname === '/app/packing') return groupId ? `/packing-group/${encodeURIComponent(groupId)}` : '/packing';
   if (pathname === '/app' || pathname === '/app/dashboard') return '/overview';
