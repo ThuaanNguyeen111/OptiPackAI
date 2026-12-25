@@ -77,7 +77,6 @@ function isOpenReturnDuplicate(error: unknown): boolean {
 
 
 export interface ReturnListFilter {
-  status?: ReturnStatus;
   orderGroupId?: string;
   reasonCode?: ReturnReason;
   from?: Date;
@@ -149,10 +148,9 @@ export class ReturnsService {
     );
   }
 
-  /** 25/12/2026 — bộ lọc của danh sách phiếu, dùng chung cho 1 trang và cho dòng tổng. */
+  /** 25/12/2026 — bộ lọc của danh sách phiếu. Trạng thái và tab do controller lọc sau khi đếm. */
   private listFilter(params: ReturnListFilter): Record<string, unknown> {
     const filter: Record<string, unknown> = {};
-    if (params.status) filter.status = params.status;
     if (params.reasonCode) filter['items.reason_code'] = params.reasonCode;
     if (params.from || params.to) {
       filter.created_at = { ...(params.from ? { $gte: params.from } : {}), ...(params.to ? { $lt: params.to } : {}) };
@@ -161,18 +159,9 @@ export class ReturnsService {
     return filter;
   }
 
-  /** Mọi phiếu khớp bộ lọc (để cộng tổng, xếp theo tiền lỗ). */
+  /** Mọi phiếu khớp bộ lọc, mới cập nhật trước. */
   listAll(params: ReturnListFilter): Promise<ReturnRequestDocument[]> {
     return this.returnModel.find(this.listFilter(params)).sort({ updated_at: -1 }).exec();
-  }
-
-  async list(params: ReturnListFilter & { page: number; limit: number }): Promise<{ items: ReturnRequestDocument[]; total: number }> {
-    const filter = this.listFilter(params);
-    const [items, total] = await Promise.all([
-      this.returnModel.find(filter).sort({ updated_at: -1 }).skip((params.page - 1) * params.limit).limit(params.limit),
-      this.returnModel.countDocuments(filter),
-    ]);
-    return { items, total };
   }
 
   /**

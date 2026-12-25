@@ -1,8 +1,9 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsEnum, IsIn, IsInt, IsISO8601, IsMongoId, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsEnum, IsIn, IsInt, IsISO8601, IsMongoId, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { ShipmentStatus } from '../enums/shipment-status.enum';
 import { ReturnReason, ReturnStatus } from '../enums/return.enums';
+import { RETURN_TABS, type ReturnTab } from '../return-list.util';
 
 /** (09/10/2026) Phân trang chung — trước đây đọc chuỗi trần, id sai định dạng lọt thành 500. */
 class PageQueryDto {
@@ -85,8 +86,22 @@ export class ListReturnsQueryDto extends PageQueryDto {
   @IsISO8601({}, { message: 'to phải là thời điểm ISO' })
   to?: string;
 
-  @ApiPropertyOptional({ enum: ['loss_desc', 'loss_asc'], description: 'Xếp theo tiền lỗ — chỉ Admin, Chủ cửa hàng' })
+  @ApiPropertyOptional({
+    enum: ['loss_desc', 'loss_asc', 'newest', 'work_first'],
+    description: 'loss_* = theo tiền lỗ (chỉ Admin, Chủ cửa hàng); newest = mới tạo trước; work_first = Cần xử lý, Kho đang xử lý, Đã xong. Không truyền = mới cập nhật trước.',
+  })
   @IsOptional()
-  @IsIn(['loss_desc', 'loss_asc'], { message: 'sort chỉ nhận loss_desc / loss_asc' })
-  sort?: 'loss_desc' | 'loss_asc';
+  @IsIn(['loss_desc', 'loss_asc', 'newest', 'work_first'], { message: 'sort chỉ nhận loss_desc / loss_asc / newest / work_first' })
+  sort?: 'loss_desc' | 'loss_asc' | 'newest' | 'work_first';
+
+  @ApiPropertyOptional({ enum: RETURN_TABS, description: 'need_action = chờ duyệt hoặc chưa tạo được đơn thay thế; warehouse = chờ hàng về, kho đã nhận; done = còn lại' })
+  @IsOptional()
+  @IsIn(RETURN_TABS, { message: 'tab chỉ nhận need_action / warehouse / done' })
+  tab?: ReturnTab;
+
+  @ApiPropertyOptional({ description: 'Tìm trong mã phiếu, mã đơn, mã nhóm, SKU, tên hàng; không cần gõ dấu' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  q?: string;
 }

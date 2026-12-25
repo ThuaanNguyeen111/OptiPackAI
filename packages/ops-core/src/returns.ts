@@ -46,6 +46,48 @@ export type ReturnInspectionLine = {
   result: string
   disposition: string | null
   note: string | null
+  /** Mã ô nhập lại, chỉ có khi mở 1 phiếu. */
+  binCode?: string | null
+}
+
+/** Nhóm việc của phiếu (BE tính): cần xử lý, kho đang xử lý, đã xong. */
+export type ReturnTab = 'need_action' | 'warehouse' | 'done'
+
+export type ReturnStep = 'created' | 'approved' | 'rejected' | 'canceled' | 'received' | 'inspected' | 'replacement_shipped'
+
+export type ReturnTimelineEntry = {
+  step: ReturnStep
+  /** null = phiếu cũ không ghi giờ. */
+  at: string | null
+  byName: string | null
+}
+
+export type ReturnBoxState = 'own_reusable' | 'own_damaged' | 'other_packaging'
+
+/** Nguồn của phí ship: hãng tính, nhập tay, bằng phí chuyến đi, mức tạm tính. */
+export type ReturnShippingLine = { amountVnd: number | null; source: string | null; estimated: boolean }
+
+export type ReturnFeeEdit = {
+  fromVnd: number | null
+  toVnd: number | null
+  source: string
+  note: string | null
+  byName: string | null
+  at: string | null
+}
+
+/** Chi phí shop mất cho 1 phiếu. BE chỉ gửi cho Admin và Chủ cửa hàng. */
+export type ReturnCost = {
+  status: 'ready' | 'pending' | 'missing_fee' | 'not_applicable' | 'no_cost'
+  outboundShipping: ReturnShippingLine
+  returnShipping: ReturnShippingLine & { edits: ReturnFeeEdit[] }
+  exchangeShipping: ReturnShippingLine
+  box: { state: string; costVnd: number; recoveredVnd: number }
+  materials: { costVnd: number; recoveredVnd: number }
+  exchangePackagingVnd: number | null
+  /** null = chưa tính được, không hiện 0 ₫. */
+  totalVnd: number | null
+  estimated: boolean
 }
 
 export type ReturnRequest = {
@@ -80,6 +122,13 @@ export type ReturnRequest = {
   /** 23/12/2026 — tiền hoàn cho khách, không gồm phí vận chuyển; null = không hoàn hoặc không tính được. */
   refundAmount?: number | null
   refundState?: ReturnRefundState
+  /** 25/12/2026 — mã đơn khách trả; phiếu không gắn 1 đơn thì là mọi đơn của nhóm. */
+  orderCodes?: string[]
+  tab?: ReturnTab | null
+  boxState?: ReturnBoxState | null
+  cost?: ReturnCost | null
+  /** Chỉ có khi mở 1 phiếu; trong danh sách là mảng rỗng. */
+  timeline?: ReturnTimelineEntry[]
 }
 
 export type ReturnRefundState = 'expected' | 'refunded' | 'none'
@@ -106,6 +155,10 @@ export type ReturnListResult = {
   total: number
   page: number
   limit: number
+  /** Số phiếu từng tab theo bộ lọc và ô tìm, không đổi theo tab đang mở. */
+  counts?: { all: number; byTab: Record<ReturnTab, number>; byStatus: Record<string, number> } | null
+  /** Dòng tổng của mọi phiếu khớp bộ lọc; chỉ Admin và Chủ cửa hàng có. */
+  totals?: { lossVnd: number; countedCount: number; notCountedCount: number; notApplicableCount: number; refundedVnd: number } | null
 }
 
 export type ReturnActionInput = {
@@ -167,6 +220,7 @@ function mapInspection(raw: unknown): ReturnInspectionLine | null {
     quantity: pickNumber(row.quantity) || 1,
     result: pickString(row.result),
     disposition: pickString(row.disposition) || null,
+    binCode: pickString(row.binCode) || null,
     note: pickString(row.note) || null,
   }
 }
@@ -193,6 +247,83 @@ function mapItem(raw: unknown): ReturnItem | null {
   }
 }
 
+
+const RETURN_TABS: readonly string[] = ['need_action', 'warehouse', 'done']
+const BOX_STATES: readonly string[] = ['own_reusable', 'own_damaged', 'other_packaging']
+const COST_STATUSES: readonly string[] = ['ready', 'pending', 'missing_fee', 'not_applicable', 'no_cost']
+
+function mapShippingLine(raw: unknown): ReturnShippingLine {
+  const row = asRecord(raw)
+  return { amountVnd: amountOrNull(row?.amountVnd), source: pickString(row?.source) || null, estimated: row?.estimated === true }
+}
+
+function mapCost(raw: unknown): ReturnCost | null {
+  const row = asRecord(raw)
+  if (!row || !COST_STATUSES.includes(pickString(row.status))) return null
+  const box = asRecord(row.box)
+  const materials = asRecord(row.materials)
+  const edits = asRecord(row.returnShipping)?.edits
+  return {
+    status: pickString(row.status) as ReturnCost['status'],
+    outboundShipping: mapShippingLine(row.outboundShipping),
+    returnShipping: {
+      ...mapShippingLine(row.returnShipping),
+      edits: (Array.isArray(edits) ? edits : []).flatMap((entry: unknown) => {
+        const edit = asRecord(entry)
+        if (!edit) return []
+        return [{
+          fromVnd: amountOrNull(edit.fromVnd),
+          toVnd: amountOrNull(edit.toVnd),
+          source: pickString(edit.source),
+          note: pickString(edit.note) || null,
+          byName: pickString(edit.byName) || null,
+          at: toIso(edit.at),
+        }]
+      }),
+    },
+    exchangeShipping: mapShippingLine(row.exchangeShipping),
+    box: { state: pickString(box?.state), costVnd: pickNumber(box?.costVnd), recoveredVnd: pickNumber(box?.recoveredVnd) },
+    materials: { costVnd: pickNumber(materials?.costVnd), recoveredVnd: pickNumber(materials?.recoveredVnd) },
+    exchangePackagingVnd: amountOrNull(row.exchangePackagingVnd),
+    totalVnd: amountOrNull(row.totalVnd),
+    estimated: row.estimated === true,
+  }
+}
+
+function mapTimeline(raw: unknown): ReturnTimelineEntry[] {
+  return (Array.isArray(raw) ? raw : []).flatMap((entry: unknown) => {
+    const row = asRecord(entry)
+    const step = pickString(row?.step)
+    return row && step ? [{ step: step as ReturnStep, at: toIso(row.at), byName: pickString(row.byName) || null }] : []
+  })
+}
+
+/** `counts` và `totals` của GET /returns. */
+export function mapReturnListExtras(raw: unknown): Pick<ReturnListResult, 'counts' | 'totals'> {
+  const row = asRecord(raw)
+  const counts = asRecord(row?.counts)
+  const byTab = asRecord(counts?.byTab)
+  const byStatus = asRecord(counts?.byStatus)
+  const totals = asRecord(row?.totals)
+  return {
+    counts: counts
+      ? {
+          all: pickNumber(counts.all),
+          byTab: { need_action: pickNumber(byTab?.need_action), warehouse: pickNumber(byTab?.warehouse), done: pickNumber(byTab?.done) },
+          byStatus: Object.fromEntries(Object.entries(byStatus ?? {}).map(([key, value]) => [key, pickNumber(value)])),
+        }
+      : null,
+    totals: totals
+      ? {
+          lossVnd: pickNumber(totals.lossVnd),
+          countedCount: pickNumber(totals.countedCount),
+          notCountedCount: pickNumber(totals.notCountedCount),
+          notApplicableCount: pickNumber(totals.notApplicableCount),
+          refundedVnd: pickNumber(totals.refundedVnd),
+        }
+      : null,
+  }
+}
 
 export function mapReturnRequest(raw: unknown): ReturnRequest | null {
   const row = asRecord(raw)
@@ -244,6 +375,11 @@ export function mapReturnRequest(raw: unknown): ReturnRequest | null {
     updatedAt: toIso(row.updatedAt) ?? toIso(row.updated_at),
     refundAmount: amountOrNull(row.refundAmount),
     refundState: row.refundState === 'expected' || row.refundState === 'refunded' ? row.refundState : 'none',
+    orderCodes: (Array.isArray(row.orderCodes) ? row.orderCodes : []).filter((code): code is string => typeof code === 'string'),
+    tab: RETURN_TABS.includes(pickString(row.tab)) ? (pickString(row.tab) as ReturnTab) : null,
+    boxState: BOX_STATES.includes(pickString(row.boxState)) ? (pickString(row.boxState) as ReturnBoxState) : null,
+    cost: mapCost(row.cost),
+    timeline: mapTimeline(row.timeline),
   }
 }
 

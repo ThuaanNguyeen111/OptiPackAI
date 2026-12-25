@@ -33,6 +33,8 @@ import { User, UserSchema } from '../users/schemas/user.schema';
 import { PickupScheduleService } from './pickup-schedule.service';
 import { LostParcelsService } from './lost-parcels.service';
 import { ReturnCostService } from './return-cost.service';
+import { ReturnDetailService } from './return-detail.service';
+import { BinLocation, BinLocationSchema } from '../warehouse/schemas/bin-location.schema';
 
 // G1 (27/09/2026). Phụ thuộc 1 chiều: shipments -> order-groups. OrderGroupsModule
 // KHÔNG import module này (tránh vòng).
@@ -52,6 +54,7 @@ import { ReturnCostService } from './return-cost.service';
       { name: ActivityLog.name, schema: ActivityLogSchema }, // 23/10/2026 — sổ hoạt động (lịch sử phiếu trả hàng)
       { name: PackingPlan.name, schema: PackingPlanSchema }, // AOFP-771 — cân kiện chưa có vận đơn
       { name: User.name, schema: UserSchema }, // AOFP-771 — tên người bàn giao
+      { name: BinLocation.name, schema: BinLocationSchema }, // mã ô nhập lại trên chi tiết phiếu trả
     ]),
     OrderGroupsModule,
     WarehouseModule, // G3 — nhập lại hàng trả qua sổ cái (restockReturnedItem)
@@ -61,7 +64,7 @@ import { ReturnCostService } from './return-cost.service';
     MarketplaceIntegrationModule, // 20/10/2026 — kéo yêu cầu trả hàng của khách từ sàn (AURELLE)
   ],
   controllers: [ShipmentsController, LegacyFulfillmentController, ReturnsController, CarrierWebhookController],
-  providers: [ShipmentsService, LostParcelsService, PickupScheduleService, ReturnsService, ReturnCostService, ReturnsMarketplaceSyncService, ShipmentSlaScheduler],
+  providers: [ShipmentsService, LostParcelsService, PickupScheduleService, ReturnsService, ReturnCostService, ReturnDetailService, ReturnsMarketplaceSyncService, ShipmentSlaScheduler],
   exports: [ShipmentsService, ReturnsMarketplaceSyncService, ReturnCostService],
 })
 export class ShipmentsModule {}

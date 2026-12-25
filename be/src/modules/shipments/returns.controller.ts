@@ -1,7 +1,9 @@
 import { ListReturnsQueryDto } from './dto/list-query.dto';
 import { Body, Controller, ForbiddenException, Get, HttpStatus, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { ReturnsService, type ReturnListFilter } from './returns.service';
+import { ReturnsService } from './returns.service';
+import { ReturnDetailService, type ReturnDetail } from './return-detail.service';
+import { countReturns, returnMatches, returnTabOf, sortReturns, type ReturnCounts } from './return-list.util';
 import { ReturnRequestDocument } from './schemas/return-request.schema';
 import { InspectionResult, isShopFaultReason, RETURN_REASON_LABELS, ReturnReason, ReturnStatus, ReturnType } from './enums/return.enums';
 import { InspectReturnDto, ReturnActionDto, SetReturnFeeDto } from './dto/return.dto';
@@ -30,13 +32,13 @@ export interface ReturnListTotals {
 }
 
 /** 25/12/2026 — chi phí của phiếu cho màn Trả hàng của Admin và Chủ cửa hàng. `totalVnd` null = chưa tính được. */
-function toCostResponse(d: ReturnRequestDocument, cost: ReturnCost): Record<string, unknown> {
+function toCostResponse(d: ReturnRequestDocument, cost: ReturnCost, nameOf: (id: string | null) => string | null): Record<string, unknown> {
   return {
     status: cost.status,
     outboundShipping: cost.outboundShipping,
     returnShipping: {
       ...cost.returnShipping,
-      edits: (d.return_shipping_fee_history ?? []).map((h) => ({ fromVnd: h.from_vnd, toVnd: h.to_vnd, source: h.source, note: h.note, by: h.by, at: h.at })),
+      edits: (d.return_shipping_fee_history ?? []).map((h) => ({ fromVnd: h.from_vnd, toVnd: h.to_vnd, source: h.source, note: h.note, by: h.by, byName: nameOf(h.by), at: h.at })),
     },
     exchangeShipping: cost.exchangeShipping,
     box: cost.box,
@@ -47,7 +49,8 @@ function toCostResponse(d: ReturnRequestDocument, cost: ReturnCost): Record<stri
   };
 }
 
-function toReturnResponse(d: ReturnRequestDocument, codes?: ReadonlyMap<string, string>, refund?: ReturnRefundQuote, cost?: ReturnCost): Record<string, unknown> {
+function toReturnResponse(d: ReturnRequestDocument, codes?: ReadonlyMap<string, string>, refund?: ReturnRefundQuote, cost?: ReturnCost, orderCodes?: string[], detail?: ReturnDetail): Record<string, unknown> {
+  const nameOf = (id: string | null | undefined): string | null => (id ? (detail?.names[id] ?? null) : null);
   return {
     id: d._id.toString(),
     rmaCode: d.rma_code,
@@ -59,6 +62,9 @@ function toReturnResponse(d: ReturnRequestDocument, codes?: ReadonlyMap<string, 
     platform: d.platform,
     externalRef: d.external_ref ?? null, // 21/10/2026 — id yêu cầu trả bên sàn (AURELLE) khi source = marketplace
     sourceOrderId: d.source_order_id?.toString() ?? null,
+    // 25/12/2026 — mã đơn khách trả; phiếu không gắn 1 đơn thì là mọi đơn của nhóm.
+    orderCodes: orderCodes ?? [],
+    tab: returnTabOf(d),
     status: d.status,
     items: d.items.map((i, index) => ({
       sellerSku: i.seller_sku, quantity: i.quantity, reasonCode: i.reason_code, reasonLabel: RETURN_REASON_LABELS[i.reason_code],
@@ -72,7 +78,8 @@ function toReturnResponse(d: ReturnRequestDocument, codes?: ReadonlyMap<string, 
     refundState: refund?.state ?? 'none',
     inspection: d.inspection.map((l) => ({
       sellerSku: l.seller_sku, quantity: l.quantity, result: l.result,
-      warehouseId: l.warehouse_id?.toString() ?? null, binLocationId: l.bin_location_id?.toString() ?? null, note: l.note,
+      warehouseId: l.warehouse_id?.toString() ?? null, binLocationId: l.bin_location_id?.toString() ?? null,
+      binCode: detail?.bins[l.bin_location_id?.toString() ?? ''] ?? null, note: l.note,
       disposition: l.result === InspectionResult.QUARANTINE ? (l.disposition ?? 'pending') : null,
       disposedAt: l.disposed_at ?? null, disposedBy: l.disposed_by ?? null, dispositionNote: l.disposition_note ?? null,
     })),
@@ -89,13 +96,23 @@ function toReturnResponse(d: ReturnRequestDocument, codes?: ReadonlyMap<string, 
     // 25/12/2026 — khách gửi về bằng gì: own_reusable | own_damaged | other_packaging; null = phiếu cũ, kho chưa ghi.
     boxState: d.box_state ?? null,
     // 25/12/2026 — tiền shop mất cho phiếu này. Chỉ có trong câu trả lời cho Admin và Chủ cửa hàng.
-    ...(cost ? { cost: toCostResponse(d, cost) } : {}),
+    ...(cost ? { cost: toCostResponse(d, cost, nameOf) } : {}),
     customerNote: d.customer_note,
     decisionNote: d.decision_note,
     createdBy: d.created_by,
     decidedBy: d.decided_by,
     receivedBy: d.received_by,
     inspectedBy: d.inspected_by,
+    // 25/12/2026 — chỉ có khi mở 1 phiếu (GET /returns/:id và các thao tác), danh sách không kèm.
+    ...(detail
+      ? {
+          createdByName: nameOf(d.created_by),
+          decidedByName: nameOf(d.decided_by),
+          receivedByName: nameOf(d.received_by),
+          inspectedByName: nameOf(d.inspected_by),
+          timeline: detail.timeline,
+        }
+      : {}),
     // 10/11/2026 — ảnh hàng hoàn lúc kiểm (phiếu cũ: []).
     inspectionPhotoUrls: d.inspection_photo_urls ?? [],
     closedAt: d.closed_at,
@@ -121,16 +138,21 @@ export class ReturnsController {
     private readonly returnsService: ReturnsService,
     private readonly groups: OrderGroupsService,
     private readonly costs: ReturnCostService,
+    private readonly details: ReturnDetailService,
   ) {}
 
   private async response(doc: ReturnRequestDocument, user: AuthenticatedUser): Promise<Record<string, unknown>> {
     // Thông tin phụ: tra lỗi thì để trống, không làm hỏng kết quả của thao tác đã ghi xong.
-    const [codes, refunds, costs] = await Promise.all([
+    const money = canSeeMoney(user.role);
+    const [codes, refunds, costs, orderCodes, detail] = await Promise.all([
       this.groups.getGroupCodes([doc.order_group_id, doc.replacement_group_id]).catch(() => new Map<string, string>()),
       this.returnsService.refundQuotes([doc]).catch(() => new Map<string, ReturnRefundQuote>()),
-      canSeeMoney(user.role) ? this.costs.costsFor([doc]) : new Map<string, ReturnCost>(),
+      money ? this.costs.costsFor([doc]) : new Map<string, ReturnCost>(),
+      this.details.orderCodes([doc]).catch(() => new Map<string, string[]>()),
+      this.details.detailOf(doc, money).catch(() => undefined),
     ]);
-    return toReturnResponse(doc, codes, refunds.get(doc._id.toString()), costs.get(doc._id.toString()));
+    const id = doc._id.toString();
+    return toReturnResponse(doc, codes, refunds.get(id), costs.get(id), orderCodes.get(id), detail);
   }
 
   @Get('reason-codes')
@@ -149,38 +171,31 @@ export class ReturnsController {
   async list(
     @Query() q: ListReturnsQueryDto,
     @CurrentUser() user: AuthenticatedUser,
-  ): Promise<{ items: Record<string, unknown>[]; total: number; page: number; limit: number; totals?: ReturnListTotals }> {
-    const p = q.page ?? 1;
-    const l = q.limit ?? 20;
-    const filter = {
-      status: q.status,
+  ): Promise<{ items: Record<string, unknown>[]; total: number; page: number; limit: number; counts: ReturnCounts; totals?: ReturnListTotals }> {
+    const page = q.page ?? 1;
+    const limit = q.limit ?? 20;
+    const money = canSeeMoney(user.role);
+    const byLoss = q.sort === 'loss_desc' || q.sort === 'loss_asc' ? q.sort : undefined;
+    if (byLoss && !money) throw new ForbiddenException('Chỉ Admin và Chủ cửa hàng xếp được theo tiền lỗ.');
+    const search = q.q?.trim() ?? '';
+
+    // Số phiếu của từng tab phải theo các bộ lọc còn lại, nên trạng thái và tab lọc sau cùng.
+    let pool = await this.returnsService.listAll({
       orderGroupId: q.order_group_id,
       reasonCode: q.reason_code,
       from: q.from ? new Date(q.from) : undefined,
       to: q.to ? new Date(q.to) : undefined,
-    };
-    if (canSeeMoney(user.role)) return this.listWithCosts(filter, p, l, q.sort);
-    if (q.sort) throw new ForbiddenException('Chỉ Admin và Chủ cửa hàng xếp được theo tiền lỗ.');
-    const { items, total } = await this.returnsService.list({ ...filter, page: p, limit: l });
-    const [codes, refunds] = await Promise.all([
-      this.groups.getGroupCodes(items.flatMap((row) => [row.order_group_id, row.replacement_group_id])),
-      this.returnsService.refundQuotes(items),
-    ]);
-    return { items: items.map((row) => toReturnResponse(row, codes, refunds.get(row._id.toString()))), total, page: p, limit: l };
-  }
+    });
+    if (search) pool = await this.search(pool, search);
+    const counts = countReturns(pool);
+    const all = pool.filter((row) => (!q.status || row.status === q.status) && (!q.tab || returnTabOf(row) === q.tab));
+    if (q.sort === 'newest' || q.sort === 'work_first') sortReturns(all, q.sort);
 
-  /** Admin, Chủ cửa hàng: kèm tiền lỗ từng phiếu và dòng tổng của MỌI phiếu khớp bộ lọc. */
-  private async listWithCosts(
-    filter: ReturnListFilter,
-    page: number,
-    limit: number,
-    sort: 'loss_desc' | 'loss_asc' | undefined,
-  ): Promise<{ items: Record<string, unknown>[]; total: number; page: number; limit: number; totals: ReturnListTotals }> {
-    const all = await this.returnsService.listAll(filter);
-    const [costs, refunds] = await Promise.all([this.costs.costsFor(all), this.returnsService.refundQuotes(all)]);
+    // Dòng tổng tính trên MỌI phiếu khớp bộ lọc; người không xem tiền chỉ cần dữ liệu của trang đang xem.
+    const costs = money ? await this.costs.costsFor(all) : new Map<string, ReturnCost>();
     const lossOf = (row: ReturnRequestDocument): number | null => costs.get(row._id.toString())?.totalVnd ?? null;
-    if (sort) {
-      const sign = sort === 'loss_desc' ? -1 : 1;
+    if (byLoss) {
+      const sign = byLoss === 'loss_desc' ? -1 : 1;
       // Phiếu chưa tính được luôn nằm cuối, dù xếp chiều nào.
       all.sort((a, b) => {
         const [x, y] = [lossOf(a), lossOf(b)];
@@ -189,21 +204,45 @@ export class ReturnsController {
       });
     }
     const rows = all.slice((page - 1) * limit, page * limit);
-    const codes = await this.groups.getGroupCodes(rows.flatMap((row) => [row.order_group_id, row.replacement_group_id]));
+    const [refunds, codes, orderCodes] = await Promise.all([
+      this.returnsService.refundQuotes(money ? all : rows),
+      this.groups.getGroupCodes(rows.flatMap((row) => [row.order_group_id, row.replacement_group_id])),
+      this.details.orderCodes(rows),
+    ]);
     const count = (status: ReturnCost['status'][]): number => [...costs.values()].filter((c) => status.includes(c.status)).length;
     return {
-      items: rows.map((row) => toReturnResponse(row, codes, refunds.get(row._id.toString()), costs.get(row._id.toString()))),
+      items: rows.map((row) => {
+        const id = row._id.toString();
+        return toReturnResponse(row, codes, refunds.get(id), costs.get(id), orderCodes.get(id));
+      }),
       total: all.length,
       page,
       limit,
-      totals: {
-        lossVnd: all.reduce((sum, row) => sum + (lossOf(row) ?? 0), 0),
-        countedCount: count(['ready', 'no_cost']),
-        notCountedCount: count(['pending', 'missing_fee']),
-        notApplicableCount: count(['not_applicable']),
-        refundedVnd: [...refunds.values()].reduce((sum, r) => sum + (r.state === 'refunded' ? (r.amount ?? 0) : 0), 0),
-      },
+      counts,
+      ...(money
+        ? {
+            totals: {
+              lossVnd: all.reduce((sum, row) => sum + (lossOf(row) ?? 0), 0),
+              countedCount: count(['ready', 'no_cost']),
+              notCountedCount: count(['pending', 'missing_fee']),
+              notApplicableCount: count(['not_applicable']),
+              refundedVnd: [...refunds.values()].reduce((sum, r) => sum + (r.state === 'refunded' ? (r.amount ?? 0) : 0), 0),
+            },
+          }
+        : {}),
     };
+  }
+
+  private async search(rows: ReturnRequestDocument[], text: string): Promise<ReturnRequestDocument[]> {
+    const [refunds, codes, orderCodes] = await Promise.all([
+      this.returnsService.refundQuotes(rows),
+      this.groups.getGroupCodes(rows.map((row) => row.order_group_id)),
+      this.details.orderCodes(rows),
+    ]);
+    return rows.filter((row) => {
+      const id = row._id.toString();
+      return returnMatches(row, text, { orderCodes: orderCodes.get(id) ?? [], groupCode: codes.get(String(row.order_group_id)) ?? null, refund: refunds.get(id) });
+    });
   }
 
   @Put(':id/return-shipping-fee')
