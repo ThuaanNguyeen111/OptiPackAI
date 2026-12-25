@@ -1,0 +1,73 @@
+/* Lịch sử thao tác: danh sách bên trái, chi tiết bên phải. Màu lấy từ tokens.css. */
+.his-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.his-filters > :first-child { flex: 1 1 230px; min-width: 210px; }
+.his-filters > .his-pick { width: 146px; }
+.his-dates { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.his-dates > :is(div, label) { width: 140px; }
+
+.his-split { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 24px; align-items: start; }
+.his-day h2 { border-bottom: 1.5px solid var(--ui-line-strong); padding: 16px 0 6px; font-size: 15px; font-weight: 700; }
+.his-day li + li { border-top: 1px solid var(--ui-line); }
+.his-row { display: grid; grid-template-columns: 42px 142px minmax(0, 1fr) auto; align-items: start; gap: 2px 12px; width: 100%; height: auto; padding: 9px 10px; border-radius: 4px; text-align: left; font-weight: 400; line-height: 1.45; white-space: normal; }
+.his-row:hover { background: var(--ui-surface-alt); }
+.his-row[aria-current] { background: var(--ui-primary-soft); box-shadow: inset 0 0 0 1.5px var(--ui-frame); }
+.his-row[aria-current] :is(.his-time, .his-sub, s) { color: var(--ui-ink); }
+.his-time { color: var(--ui-ink-subtle); font-variant-numeric: tabular-nums; }
+.his-kind { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; white-space: nowrap; color: color-mix(in srgb, var(--kind, var(--ui-ink-subtle)) 72%, var(--tone-text-mix)); }
+.his-kind:is([data-kind='picking'], [data-kind='orders']) { --kind: var(--stage-pick); }
+.his-kind:is([data-kind='packing'], [data-kind='packaging_materials']) { --kind: var(--stage-pack); }
+.his-kind[data-kind='shipping'] { --kind: var(--stage-ship); }
+.his-kind[data-kind='returns'] { --kind: var(--stage-return); }
+.his-main { min-width: 0; }
+.his-main b { display: block; color: var(--ui-ink); font-weight: 500; overflow-wrap: anywhere; }
+.his-row:has(.his-money) .his-main b { font-weight: 700; }
+.his-sub { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; color: var(--ui-ink-muted); overflow-wrap: anywhere; }
+.his-sub .font-mono { font-size: 12px; line-height: 19px; }
+.his-money { display: grid; justify-items: end; gap: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.his-money > :first-child { border-radius: 3px; background: var(--ui-ink); padding: 1px 7px; font-size: 12px; font-weight: 600; color: var(--ui-surface); }
+.his-money b { font-size: 17px; letter-spacing: -0.01em; }
+.his-money s { font-size: 13px; color: var(--ui-ink-subtle); }
+
+/* Dòng thời gian của một nhóm: chấm nối theo thứ tự. */
+.his-line li + li { border-top: 0; }
+.his-line ul { position: relative; }
+.his-line ul::before { content: ''; position: absolute; left: 16px; top: 18px; bottom: 34px; width: 1px; background: var(--ui-line-strong); }
+.his-line .his-row { position: relative; padding-left: 34px; }
+.his-line .his-row::before { content: ''; position: absolute; left: 12px; top: 15px; width: 9px; height: 9px; border-radius: 50%; background: var(--ui-ink); }
+
+.his-aside { position: sticky; top: 0; max-height: calc(100svh - 120px); overflow: auto; border: 1.5px solid var(--ui-frame); border-radius: 6px; background: var(--ui-surface); padding: 16px 18px; margin-top: 16px; }
+.his-aside h2 { margin: 4px 0 10px; border-bottom: 1.5px solid var(--ui-line-strong); padding-bottom: 12px; font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.his-facts > div { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 12px; border-top: 1px solid var(--ui-line); padding: 7px 0; font-size: 13px; }
+.his-facts > div:first-child { border-top: 0; }
+.his-facts dt, .his-change dt { color: var(--ui-ink-subtle); }
+.his-facts dd { font-weight: 500; overflow-wrap: anywhere; }
+.his-change { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 32px; margin-bottom: 6px; border-radius: 4px; background: var(--ui-surface-alt); padding: 10px 12px; }
+.his-change dt { font-size: 12px; }
+.his-change dd { font-size: 16px; line-height: 30px; font-variant-numeric: tabular-nums; }
+.his-change div:first-child dd { color: var(--ui-ink-muted); }
+.his-change div:last-child dd { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .his-aside > div { animation: his-fresh 180ms ease-out; }
+  @keyframes his-fresh { from { opacity: 0.3; } }
+}
+
+@media (max-width: 1199px) {
+  .his-split { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 699px) {
+  .his-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .his-filters > :is(:first-child, .his-dates) { grid-column: 1 / -1; min-width: 0; }
+  .his-filters > .his-pick { width: auto; }
+  .his-dates > :is(div, label) { flex: 1; width: auto; min-width: 0; }
+  .his-row { grid-template-columns: 44px minmax(0, 1fr); padding: 10px 4px; }
+  .his-row > :is(.his-main, .his-money) { grid-column: 2; }
+  .his-money { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 3px; }
+  .his-line .his-row { padding-left: 26px; }
+  .his-line .his-row::before { left: 4px; top: 16px; }
+  .his-line ul::before { left: 8px; }
+}
+@media (max-width: 359px) {
+  .his-dates { flex-wrap: wrap; }
+  .his-dates > :is(div, label) { flex: 1 1 100%; }
+}
