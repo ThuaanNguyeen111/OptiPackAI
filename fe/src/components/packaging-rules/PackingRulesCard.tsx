@@ -185,6 +185,7 @@ export function PackingRulesCard({
       ) : (
         <>
           <SettingsRow
+            id="rules-box"
             title={vi ? 'Chọn thùng' : 'Box choice'}
             hint={
               <>
@@ -261,6 +262,7 @@ export function PackingRulesCard({
           </SettingsRow>
 
           <SettingsRow
+            id="rules-checks"
             title={vi ? 'Kiểm tra khi đóng' : 'Checks while packing'}
             hint={vi ? 'Kiện cân ra ngoài sai số cho phép sẽ bị giữ lại chờ xem.' : 'Parcels outside the accepted difference are held for review.'}
           >
@@ -292,6 +294,7 @@ export function PackingRulesCard({
           </SettingsRow>
 
           <SettingsRow
+            id="rules-mailer"
             title={vi ? 'Túi niêm phong' : 'Mailers'}
             hint={vi ? 'Hàng mềm có thể đi túi thay vì thùng khi rẻ hơn.' : 'Soft goods may ship in a mailer when cheaper.'}
           >
@@ -378,6 +381,7 @@ function GuideStyleRow({
   const isDefault = value === null
   return (
     <SettingsRow
+      id="rules-guide-style"
       title={vi ? 'Văn phong hướng dẫn AI' : 'AI guide style'}
       hint={
         vi
@@ -402,7 +406,7 @@ function GuideStyleRow({
         </div>
         <Textarea
           id="guide-style"
-          rows={10}
+          rows={6}
           disabled={!canEdit}
           maxLength={GUIDE_STYLE_PROMPT_MAX_LENGTH}
           value={text}
