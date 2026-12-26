@@ -22,6 +22,7 @@ import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
 import { MoneyService } from './money/money.service';
 import { OperationsService } from './operations/operations.service';
+import { ReportExportService } from './report/report-export.service';
 import { ShipmentsModule } from '../shipments/shipments.module';
 
 /**
@@ -51,6 +52,6 @@ import { ShipmentsModule } from '../shipments/shipments.module';
     ShipmentsModule, // 25/12/2026 — ReturnCostService: tiền lỗ từng phiếu trả
   ],
   controllers: [DashboardController],
-  providers: [DashboardService, MoneyService, OperationsService],
+  providers: [DashboardService, MoneyService, OperationsService, ReportExportService],
 })
 export class DashboardModule {}

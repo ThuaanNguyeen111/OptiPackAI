@@ -1,8 +1,11 @@
+import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import mongoose, { Types } from 'mongoose';
 import { ActivityLog, ActivityLogSchema } from '../src/modules/activity-log/schemas/activity-log.schema';
 import { DashboardService } from '../src/modules/dashboard/dashboard.service';
 import { MoneyService } from '../src/modules/dashboard/money/money.service';
 import { OperationsService } from '../src/modules/dashboard/operations/operations.service';
+import { ReportExportService } from '../src/modules/dashboard/report/report-export.service';
 import { MarketplaceStatusOutbox, MarketplaceStatusOutboxSchema } from '../src/modules/marketplace-writeback/schemas/status-outbox.schema';
 import { OrderGroup, OrderGroupSchema } from '../src/modules/order-groups/schemas/order-group.schema';
 import { Order, OrderSchema } from '../src/modules/orders/schemas/order.schema';
@@ -43,6 +46,7 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
     m(SkuBinAssignment.name, SkuBinAssignmentSchema), material, report, money,
   );
 
+  const files = new ReportExportService(dashboard, money, ops);
 
   const FROM = '2026-12-19T17:00:00.000Z'; // 20/12, 0 giờ VN
   const TO = '2026-12-26T17:00:00.000Z';
@@ -164,6 +168,54 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
       expect(r.pickMinutes).toBe(10);
       expect(r.staff.reduce((sum, s) => sum + s.parcels, 0)).toBe(r.packing.parcels);
       expect(r.packing).toMatchObject({ parcels: 3, groups: 3, orders: 3, plans: 3, followed: 2, adjusted: 0, rejected: 1 });
+    });
+
+    describe('xuất file', () => {
+      const sheetCells = async (body: Buffer, name: string): Promise<unknown[][]> => {
+        const book = new ExcelJS.Workbook();
+        await book.xlsx.load(body as never);
+        const rows: unknown[][] = [];
+        book.getWorksheet(name)?.eachRow((r) => rows.push((r.values as unknown[]).slice(1)));
+        return rows;
+      };
+
+      it('Excel: đủ 5 trang tính, ô tiền là số và khớp số trên màn hình', async () => {
+        const [file, orders, s, r] = await Promise.all([
+          files.export({ from: FROM, to: TO, format: 'xlsx' }, NOW), money.ordersByDay(FROM, TO, undefined, NOW), dashboard.summary(FROM, TO, undefined, NOW), ops.report(FROM, TO, undefined, NOW),
+        ]);
+        expect(file.filename).toBe('bao-cao_2026-12-20_2026-12-26.xlsx');
+        const book = new ExcelJS.Workbook();
+        await book.xlsx.load(file.body as never);
+        expect(book.worksheets.map((w) => w.name)).toEqual(['Kênh bán', 'Hiệu suất xử lý đơn', 'Vận chuyển', 'Chi phí bao bì', 'Hiệu quả kho']);
+        const channels = await sheetCells(file.body, 'Kênh bán');
+        const total = channels.find((x) => x[0] === 'Tất cả sàn') ?? [];
+        expect([total[1], total[4], total[6], total[7]]).toEqual([orders.total.ordersReceived, orders.total.ordersDelivered, orders.total.receivedVnd, orders.total.revenueNetVnd]);
+        const packs = await sheetCells(file.body, 'Chi phí bao bì');
+        expect(packs.find((x) => x[0] === 'Tổng tiền bao bì (₫)')?.[1]).toBe(Math.round(s.costs.packagingCostVnd));
+        expect(packs.find((x) => x[0] === 'ZIP-S')?.[6]).toBe('Chưa tính');
+        const people = await sheetCells(file.body, 'Hiệu quả kho');
+        expect(people.find((x) => x[0] === 'Tất cả nhân viên')?.[4]).toBe(r.packing.parcels);
+      });
+
+      it('CSV: một bảng ra một file có BOM, nhiều bảng ra zip; tên file có sàn khi lọc', async () => {
+        const one = await files.export({ from: FROM, to: TO, platform: 'aurelle', sections: 'channels', format: 'csv' }, NOW);
+        expect(one.filename).toBe('bao-cao_2026-12-20_2026-12-26_aurelle.csv');
+        expect([...one.body.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+        expect(one.body.toString('utf8').trim().split('\r\n')).toHaveLength(2);
+        const many = await files.export({ from: FROM, to: TO, sections: 'warehouse,channels', format: 'csv' }, NOW);
+        expect(many.filename).toBe('bao-cao_2026-12-20_2026-12-26.zip');
+        expect(Object.keys((await JSZip.loadAsync(many.body)).files)).toEqual([
+          '01-kenh-ban_ket-qua.csv', '05-hieu-qua-kho_nhan-vien.csv', '05-hieu-qua-kho_ket-qua-dong-goi.csv', '05-hieu-qua-kho_lam-theo-goi-y.csv', '05-hieu-qua-kho_su-co.csv',
+        ]);
+      });
+
+      it('PDF tải được; tham số lạ 400, khoảng không có đơn 409', async () => {
+        const pdf = await files.export({ from: FROM, to: TO, format: 'pdf' }, NOW);
+        expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
+        await expect(files.export({ from: FROM, to: TO, format: 'doc' }, NOW)).rejects.toMatchObject({ errorCode: 'DASH_INVALID_REPORT_OPTION' });
+        await expect(files.export({ from: FROM, to: TO, format: 'pdf', sections: 'channels,abc' }, NOW)).rejects.toMatchObject({ errorCode: 'DASH_INVALID_REPORT_OPTION' });
+        await expect(files.export({ from: '2026-10-01T00:00:00Z', to: '2026-10-05T00:00:00Z', format: 'pdf' }, NOW)).rejects.toMatchObject({ errorCode: 'DASH_REPORT_EMPTY' });
+      });
     });
 
     it('khoảng dài hơn 366 ngày và hơn 5.000 kế hoạch vẫn đủ số', async () => {

@@ -15,7 +15,7 @@ describe('quyền của /dashboard', () => {
     return guard.canActivate(context as unknown as ExecutionContext).catch(() => false);
   };
 
-  it.each(['bounds', 'operations', 'summary', 'ordersByDay'])('%s: chỉ có trang Báo cáo vẫn đọc được, nhân viên kho thì không', async (method) => {
+  it.each(['bounds', 'operations', 'summary', 'ordersByDay', 'exportReport'])('%s: chỉ có trang Báo cáo vẫn đọc được, nhân viên kho thì không', async (method) => {
     expect(await allowed(method, UserRole.STORE_OWNER, ['analytics'])).toBe(true);
     expect(await allowed(method, UserRole.STORE_OWNER, ['dashboard'])).toBe(true);
     expect(await allowed(method, UserRole.STORE_OWNER, ['history'])).toBe(false);

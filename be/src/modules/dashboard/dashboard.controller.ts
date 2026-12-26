@@ -1,5 +1,6 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -8,6 +9,7 @@ import { MoneyEntriesQueryDto } from './money/money-query.dto';
 import { MoneyService, type MoneySummary } from './money/money.service';
 import { DashboardService, type DashboardSummary } from './dashboard.service';
 import { OperationsService, type OperationsReport } from './operations/operations.service';
+import { ReportExportService } from './report/report-export.service';
 import { Features } from '../role-permissions/feature-scope';
 
 /** 28/10/2026 — Số liệu Bảng điều khiển (chỉ đọc). FE tự chọn cách hiển thị. */
@@ -21,6 +23,7 @@ export class DashboardController {
     private readonly dashboard: DashboardService,
     private readonly moneyService: MoneyService,
     private readonly operationsService: OperationsService,
+    private readonly reportExport: ReportExportService,
   ) {}
 
   @Get('bounds')
@@ -44,6 +47,31 @@ export class DashboardController {
     @Query('platform') platform?: string,
   ): Promise<{ operations: OperationsReport }> {
     return { operations: await this.operationsService.cachedReport(from, to, platform) };
+  }
+
+  @Get('report/export')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Features('analytics', 'dashboard')
+  @ApiOperation({
+    summary:
+      'Tải trang Báo cáo. ?format=xlsx|pdf|csv (bắt buộc); ?sections=channels,handling,shipping,packaging,warehouse (bỏ trống = cả 5); ?from&to&platform như summary. CSV: mỗi bảng một file, nhiều bảng thì nén zip. Khoảng không có đơn → 409 DASH_REPORT_EMPTY.',
+  })
+  async exportReport(
+    @Res() res: Response,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('platform') platform?: string,
+    @Query('sections') sections?: string,
+    @Query('format') format?: string,
+  ): Promise<void> {
+    const file = await this.reportExport.export({ from, to, platform, sections, format });
+    res.set({
+      'Content-Type': file.contentType,
+      'Content-Disposition': `attachment; filename="${file.filename}"`,
+      'Content-Length': String(file.body.length),
+      'Access-Control-Expose-Headers': 'Content-Disposition', // web đọc tên file
+    });
+    res.end(file.body);
   }
 
   @Get('summary')
