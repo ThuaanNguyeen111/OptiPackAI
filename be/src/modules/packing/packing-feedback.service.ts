@@ -4,6 +4,7 @@ import { Model } from 'mongoose';
 import { AppException } from '../../common/exceptions/app-exception';
 import { PackingPlan, PackingPlanDocument, type PlanBoxSourceOverride } from './schemas/packing-plan.schema';
 import { PACKING_ERROR_CODES } from './packing.errors';
+import type { GroupScope } from './packing-report.service';
 
 /**
  * ===================================================================
@@ -337,14 +338,13 @@ export function buildFeedback(
 }
 
 const DAY = 24 * 60 * 60_000;
-/** Báo cáo đọc tối đa ngần này kế hoạch (quy mô đồ án); vượt thì thu hẹp khoảng ngày. */
-const MAX_PLANS = 5_000;
 
 @Injectable()
 export class PackingFeedbackService {
   constructor(@InjectModel(PackingPlan.name) private readonly planModel: Model<PackingPlanDocument>) {}
 
-  async report(fromIso?: string, toIso?: string, minCount = 3): Promise<FeedbackReport> {
+  /** @param groupScope điều kiện nhóm (trang Báo cáo lọc theo sàn, bỏ nhóm mẫu). Không truyền = mọi nhóm. */
+  async report(fromIso?: string, toIso?: string, minCount = 3, groupScope?: GroupScope): Promise<FeedbackReport> {
     const to = toIso ? new Date(toIso) : new Date();
     const from = fromIso ? new Date(fromIso) : new Date(to.getTime() - 30 * DAY);
     if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from >= to) {
@@ -357,6 +357,7 @@ export class PackingFeedbackService {
     }
     const plans = await this.planModel
       .find({
+        ...(groupScope ? { order_group_id: groupScope } : {}),
         $or: [
           { created_at: { $gte: from, $lt: to } },
           { 'adjustments.at': { $gte: from, $lt: to } },
@@ -368,7 +369,6 @@ export class PackingFeedbackService {
       .select(
         'adjustments parcels.reviews parcels.placements.sku parcels.box.code parcels.box_source_override status created_at rejected_at rejection_reason_code rejection_due_at rejection_resolution',
       )
-      .limit(MAX_PLANS)
       .lean();
     return buildFeedback(plans, { from, to }, Math.max(1, Math.floor(minCount)));
   }

@@ -6,8 +6,8 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Ngày trên biểu đồ tính theo giờ Việt Nam (UTC+7), không theo giờ máy chủ. */
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
-/** Khoảng tối đa 1 lần xem — quy mô đồ án đọc trong bộ nhớ, rộng hơn thì chia nhỏ. */
-export const MAX_RANGE_DAYS = 366;
+/** Khoảng tối đa 1 lần xem: 5 năm, đủ cho nút "Tất cả" (từ đơn đầu tiên tới nay). */
+export const MAX_RANGE_DAYS = 1830;
 export const DEFAULT_RANGE_DAYS = 30;
 
 export interface DashboardRange {
