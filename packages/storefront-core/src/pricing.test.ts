@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { getShippingFee, STANDARD_SHIPPING_FEE, EXPRESS_SHIPPING_FEE } from './order-pricing'
-import { formatThousands, formatVnd, maxDiscountPercent, normalizeText, priceRange, totalAvailable } from './product-pricing'
+import { formatThousands, formatVnd, maxDiscountPercent, normalizeText, priceRange, suggestedPrice, totalAvailable } from './product-pricing'
 import { demoCheckoutPrefill } from './demo-checkout'
 import { getOrderStatusLabel } from './order-labels'
 import type { Product, ProductVariant } from './types'
@@ -25,6 +25,12 @@ describe('product-pricing', () => {
 
   it('giảm giá lớn nhất chỉ tính khi giá gốc cao hơn', () => {
     expect(maxDiscountPercent(product([variant({ price: 75, compareAtPrice: 100 }), variant({ price: 100, compareAtPrice: 90 })]))).toBe(25)
+  })
+
+  it('giá bán gợi ý: cùng kết quả với máy chủ', () => {
+    expect([[200_000, 50], [200_000, 15], [90_500, 50], [180_000, 12.5]].map(([cost, percent]) => suggestedPrice(cost ?? null, percent ?? null))).toEqual([300_000, 230_000, 136_000, 203_000])
+    expect(suggestedPrice(null, 50)).toBeNull()
+    expect(suggestedPrice(200_000, null)).toBeNull()
   })
 
   it('tìm không dấu', () => {

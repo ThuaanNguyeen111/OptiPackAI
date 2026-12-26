@@ -24,6 +24,8 @@ import {
   seedLinesFromScan,
   unmatchedWarehouseNotice,
   type ReceiptHeader,
+  savedCostDiffers,
+  withUnitCost,
   type ReceiptLine,
 } from './receipt-form'
 
@@ -49,6 +51,7 @@ const line = (patch: Partial<ReceiptLine>): ReceiptLine => ({
   onHand: 0,
   capacity: 20,
   quantity: 10,
+  unitCost: 90000,
   slipIndex: 0,
   reason: EMPTY_REASON,
   ...patch,
@@ -202,6 +205,11 @@ describe('phiếu nhập nhiều dòng', () => {
         capacity: 40,
       },
     ]
+    const priced = { ...scan, lines: scan.lines.map((l) => ({ ...l, unitPriceVnd: l.index === 0 ? 90_000 : null })) }
+    expect(seedLinesFromScan(priced, bins).lines.map((l) => l.unitCost)).toEqual([90_000, undefined])
+    const typed = seedLinesFromScan(priced, bins).lines.map((l) => ({ ...l, slipIndex: null, unitCost: undefined as number | undefined }))
+    expect(autoLinkSlip(typed, priced)[0].unitCost).toBe(90_000)
+    expect(autoLinkSlip([{ ...typed[0], unitCost: 85_000 }], priced)[0].unitCost).toBe(85_000)
     const seeded = seedLinesFromScan(scan, bins)
     expect(seeded.lines).toHaveLength(2)
     expect(seeded.lines[0]).toMatchObject({ sellerSku: 'ATHUN-021-TRANG-M', quantity: 37, slipIndex: 0, binCode: 'KA-1' })
@@ -538,5 +546,29 @@ describe('phiếu nhập nhiều dòng', () => {
     const seeded = seedLinesFromScan(scan, [row('a1', 'KA-1'), row('a2', 'KA-2')])
     expect(seeded.unmatched).toHaveLength(0)
     expect(seeded.lines[0]).toMatchObject({ assignmentId: 'a2', binCode: 'KA-2', matchedBy: 'name', quantity: 5 })
+  })
+})
+
+describe('giá nhập theo dòng', () => {
+  it('thiếu giá, giá 0 hoặc quá trần thì chưa lưu được', () => {
+    for (const unitCost of [undefined, 0, 50_000_001]) {
+      expect(receiptProblems(scanned, header, [line({ unitCost })], staff)).toEqual(['giá nhập của mọi mã'])
+    }
+  })
+
+  it('gửi unit_cost_vnd cho từng dòng', () => {
+    expect(buildReceiptInput(scanned, header, [line({ unitCost: 85000 })], 'e').lines[0]?.unit_cost_vnd).toBe(85000)
+  })
+
+  it('một mã nằm nhiều ô dùng chung một giá, mã khác giữ nguyên', () => {
+    const lines = [line({}), line({ key: 'b', binLocationId: 'b2' }), line({ key: 'c', sellerSku: 'QUAN' })]
+    expect(withUnitCost(lines, lineSku(lines[0]!), 70000).map((l) => l.unitCost)).toEqual([70000, 70000, 90000])
+  })
+
+  it('nhận ra phiếu đã lưu với giá cũ; không được xem giá thì bỏ qua', () => {
+    const saved = { platform: 'lazada', shopId: 's', sellerSku: 'AO', masterSku: null }
+    expect(savedCostDiffers([line({})], [{ ...saved, unitCostVnd: 80000 }])).toBe(true)
+    expect(savedCostDiffers([line({})], [{ ...saved, unitCostVnd: 90000 }])).toBe(false)
+    expect(savedCostDiffers([line({})], [saved])).toBe(false)
   })
 })

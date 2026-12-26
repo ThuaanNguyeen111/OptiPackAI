@@ -1,4 +1,5 @@
 import type { OcrStatus } from '../api/receipt-evidence.api'
+import type { UnitCostView } from '../lib/unit-cost'
 /** Khớp response camelCase từ `warehouse.controller.ts`. */
 
 export type WarehouseRecord = {
@@ -218,6 +219,8 @@ export type AssignSkuInput = {
   seller_sku: string
   bin_location_id: string
   initial_quantity?: number
+  /** Bắt buộc khi `initial_quantity` > 0. */
+  unit_cost_vnd?: number
   force?: boolean
   /** Xác nhận SKU đã nằm ở ô khác trong cùng kho (WH_SKU_IN_OTHER_BIN). */
   confirm_other_bin?: boolean
@@ -277,7 +280,7 @@ export type PurgeRackQuery = {
   bay?: number
 }
 
-export type StockMovementLot = {
+export type StockMovementLot = UnitCostView & {
   lotId: string
   lotCode: string
   receivedAt: string
@@ -300,7 +303,7 @@ export type InventoryMovementRecord = {
   lots: StockMovementLot[]
 }
 
-export type StockLotRecord = {
+export type StockLotRecord = UnitCostView & {
   id: string
   assignmentId: string
   binLocationId: string
@@ -316,7 +319,7 @@ export type StockLotRecord = {
   receiptId: string | null
 }
 
-export type StockReceiptLine = {
+export type StockReceiptLine = UnitCostView & {
   assignmentId: string
   binLocationId: string
   lotId: string
@@ -408,6 +411,8 @@ export type CreateStockReceiptInput = ReceiptEvidenceHeader & {
     shop_id?: string
     seller_sku?: string
     quantity: number
+    /** Giá nhập 1 cái (đồng), BE bắt buộc. Cùng một mã trên phiếu chỉ có một giá. */
+    unit_cost_vnd: number
     ocr_line_index?: number
     keep_extra_in_bin?: boolean
     assign_if_missing?: boolean

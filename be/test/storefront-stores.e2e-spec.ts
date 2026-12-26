@@ -122,6 +122,47 @@ describe('Storefront nhiều shop (e2e)', () => {
   });
 
   // Chạy cuối: gỡ sản phẩm. Transaction phải ghi vào collection của shop.
+  it('gợi ý giá bán: giá nhập lô mới nhất cộng % lời; chỉ Admin thấy, giá bán không tự đổi, mỗi shop một mức', async () => {
+    const login = await http('chophien').post('/storefront/admin/auth/login').set('Origin', 'http://localhost:3002').send({ email: 'admin@e2e.invalid', password: 'admin-password' });
+    const cookie = cookieOf(login);
+    const admin = (method: 'get' | 'put' | 'patch', url: string): request.Test =>
+      request(app.getHttpServer())[method](url).set('x-store-code', 'chophien').set('Cookie', cookie).set('Origin', 'http://localhost:3002');
+    const lot = { warehouse_id: new Types.ObjectId(), assignment_id: new Types.ObjectId(), bin_location_id: new Types.ObjectId(), platform: 'lazada', shop_id: 'e2e', seller_sku: 'KHO-01', master_sku: 'E2E-MASTER', quantity_received: 5, quantity_remaining: 0, unit_cost_source: 'receipt' };
+    await storeDb(db, 'chophien').collection('storefront_settings').deleteMany({});
+    await db.collection('stock_lots').deleteMany({ master_sku: 'E2E-MASTER' });
+    await db.collection('stock_lots').insertMany([
+      { ...lot, lot_code: 'CU', source: 'receipt', received_at: new Date('2026-11-01'), unit_cost_vnd: 90_000 },
+      { ...lot, lot_code: 'MOI', source: 'receipt', received_at: new Date('2026-12-01'), unit_cost_vnd: 200_000 },
+      { ...lot, lot_code: 'HOAN', source: 'return', received_at: new Date('2026-12-20'), unit_cost_vnd: 90_000 },
+    ]);
+    await db.collection('marketplace_sku_mappings').deleteMany({ seller_sku_normalized: SKU });
+    await db.collection('marketplace_sku_mappings').insertOne({ platform: 'chophien', shop_id: 'e2e', seller_sku: SKU, seller_sku_normalized: SKU, master_sku: 'E2E-MASTER', created_by: 'e2e' });
+
+    interface Row { id: string; name: string; description?: string; variants: { id: string; price: number; importCostVnd: number | null; suggestedPrice: number | null; quantityOnHand: number }[] }
+    const first = async (): Promise<Row> => {
+      const [row] = (await admin('get', '/storefront/admin/products').expect(200)).body as Row[];
+      if (!row) throw new Error('thiếu sản phẩm');
+      return row;
+    };
+    // Chưa đặt % thì chưa gợi ý, vẫn thấy giá nhập.
+    expect((await first()).variants[0]).toMatchObject({ price: 200_000, importCostVnd: 200_000, suggestedPrice: null });
+    await admin('put', '/storefront/admin/sale-price').send({ markupPercent: 50 }).expect(200);
+    const product = await first();
+    expect(product.variants[0]).toMatchObject({ price: 200_000, suggestedPrice: 300_000 });
+
+    // % riêng của SKU thắng % chung; lưu % không đổi giá bán.
+    const save = { name: product.name, description: '', thumbnailUrl: '/kaira-assets/images/a.jpg', galleryImages: [], status: 'active', isFeatured: false, variants: [{ id: product.variants[0]?.id, price: 200_000, quantityOnHand: 0, markupPercent: 15 }] };
+    const saved = (await admin('patch', `/storefront/admin/products/${product.id}`).send(save).expect(200)).body as Row;
+    expect(saved.variants[0]).toMatchObject({ price: 200_000, markupPercent: 15, suggestedPrice: 230_000 });
+    await admin('put', '/storefront/admin/sale-price').send({ markupPercent: 5000 }).expect(400);
+
+    // Khách xem hàng không thấy giá nhập, % lời; người chưa đăng nhập quản trị không gọi được.
+    const customer = JSON.stringify((await http('chophien').get('/storefront/products').expect(200)).body);
+    expect(customer).not.toMatch(/importCost|markup|suggestedPrice|cost_price/i);
+    await http('chophien').get('/storefront/admin/sale-price').expect(401);
+    expect(await db.collection('storefront_settings').findOne({ _id: 'sale_price' as never })).toBeNull(); // AURELLE chưa đặt
+  });
+
   it('admin Chợ Phiên gỡ sản phẩm: chỉ dữ liệu Chợ Phiên đổi', async () => {
     const origin = 'http://localhost:3002';
     const login = await http('chophien').post('/storefront/admin/auth/login').set('Origin', origin)

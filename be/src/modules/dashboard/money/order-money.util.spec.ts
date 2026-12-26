@@ -1,4 +1,4 @@
-import { groupMoney, totalsOf, type GroupMoneyInput, type MoneyOrder, type MoneyParcel, type MoneyReturn } from './order-money.util';
+import { groupMoney, hasQuotedShipping, operatingCostOf, totalsOf, type GroupMoneyInput, type MoneyOrder, type MoneyParcel, type MoneyReturn } from './order-money.util';
 
 const DELIVERED = new Date('2026-12-20T05:00:00Z');
 const BACK = new Date('2026-12-22T05:00:00Z');
@@ -100,4 +100,30 @@ describe('groupMoney — kiện lẻ', () => {
     expect(t).toMatchObject({ revenue: 300_000, shipping_difference: 0 });
   });
   it('đơn hàng đổi: ship đi và bao bì không tính lại', () => { expect(groupMoney(input({ exchangeOrder: true })).entries).toEqual([]); });
+});
+
+describe('phí ship ước tính và chi phí vận hành mỗi đơn', () => {
+  const shipLine = (over: Partial<GroupMoneyInput>) => groupMoney(input(over)).entries.find((e) => e.line === 'shipping_difference');
+
+  it('kiện chưa có phí hãng thật thì dòng ship ghi là ước tính, số tiền không đổi', () => {
+    expect(shipLine({})?.estimated).toBe(false);
+    expect(shipLine({ parcels: [parcel(['A'], { feeEstimated: true })] })).toMatchObject({ estimated: true, amountVnd: 0 });
+  });
+
+  it('phí giao đi là số thật thì không báo ước tính, dù ship trả về là ước tính', () => {
+    const flag = (over: Partial<GroupMoneyInput>) => hasQuotedShipping(groupMoney(input(over)).entries);
+    expect(flag({ returns: [rma({ refundedVnd: 300_000 })] })).toBe(false);
+    expect(flag({ parcels: [parcel(['A'], { feeEstimated: true })] })).toBe(true);
+  });
+
+  it('cộng phí hãng thu, ship trả về và bao bì đã trừ phần thu hồi, chia cho đơn đã giao', () => {
+    const { entries } = groupMoney(input({ parcels: [parcel(['A', 'B'])], orders: [order('A'), order('B')], returns: [rma({ refundedVnd: 300_000, recoveredVnd: 5_000 })] }));
+    expect(operatingCostOf(entries, totalsOf(entries), 2)).toEqual({
+      deliveredOrders: 2, shippingVnd: 60_000, packagingVnd: 2_000, shippingPerOrderVnd: 30_000, packagingPerOrderVnd: 1_000, perOrderVnd: 31_000, rate: 62_000 / 300_000,
+    });
+  });
+
+  it('chưa giao đơn nào thì để trống, không chia cho 0', () => {
+    expect(operatingCostOf([], totalsOf([]), 0)).toEqual({ deliveredOrders: 0, shippingVnd: 0, packagingVnd: 0, shippingPerOrderVnd: null, packagingPerOrderVnd: null, perOrderVnd: null, rate: null });
+  });
 });

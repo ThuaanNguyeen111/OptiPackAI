@@ -159,6 +159,12 @@ export function getDeliveryOptions(input: { province?: string; ward?: string; st
   return request<{ options: DeliveryOptionView[] }>(`/storefront/delivery-options?${query.toString()}`)
 }
 
+/** Admin: % lời chung để gợi ý giá bán (null = chưa đặt). */
+export function getAdminSalePrice() { return request<{ markupPercent: number | null }>('/storefront/admin/sale-price') }
+export function saveAdminSalePrice(markupPercent: number | null) {
+  return request<{ markupPercent: number | null }>('/storefront/admin/sale-price', { method: 'PUT', body: JSON.stringify({ markupPercent }) })
+}
+
 /** 29/10/2026 — Admin: phường giao hỏa tốc + đơn hỏa tốc. */
 export function getAdminExpressWards() { return request<{ wards: string[]; isDefault: boolean }>('/storefront/admin/express/wards') }
 export function saveAdminExpressWards(wards: string[]) {

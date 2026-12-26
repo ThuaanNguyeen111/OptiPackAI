@@ -2,7 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsReceiptPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import { IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { BACKDATE_REASONS, NO_PHOTO_REASONS, OtherNeedsMeaningfulNote, type BackdateReasonCode, type NoPhotoReasonCode } from '../../../common/reasons/reason-codes';
-import { MAX_RECEIPT_LINE_QUANTITY } from './stock-receipt.dto';
+import { MAX_RECEIPT_LINE_QUANTITY, MAX_UNIT_COST_VND, UNIT_COST_REQUIRED_MESSAGE } from './stock-receipt.dto';
 
 export class RestockSkuDto {
   @ApiProperty({ description: 'Số lượng NHẬP THÊM (cộng dồn, không phải set lại toàn bộ). 06/12/2026 — tối đa 10.000.', example: 50 })
@@ -10,6 +10,12 @@ export class RestockSkuDto {
   @Min(1)
   @Max(MAX_RECEIPT_LINE_QUANTITY, { message: `Mỗi lần nhập tối đa ${String(MAX_RECEIPT_LINE_QUANTITY)}` })
   quantity!: number;
+
+  @ApiProperty({ example: 90000, description: 'BẮT BUỘC — giá nhập 1 cái (đồng). Thiếu hoặc bằng 0 → 400, không nhập kho được.' })
+  @IsInt({ message: UNIT_COST_REQUIRED_MESSAGE })
+  @Min(1, { message: UNIT_COST_REQUIRED_MESSAGE })
+  @Max(MAX_UNIT_COST_VND, { message: `Giá nhập tối đa ${String(MAX_UNIT_COST_VND)} đ mỗi cái` })
+  unit_cost_vnd!: number;
 
   // K2 — vượt sức chứa ô thì bị chặn 409 WH_BIN_OVER_CAPACITY; gửi force=true
   // để xác nhận vẫn nhập (VD hàng về gấp, xếp tạm chồng lên).

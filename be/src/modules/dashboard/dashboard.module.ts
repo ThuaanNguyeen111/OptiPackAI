@@ -20,7 +20,11 @@ import { User, UserSchema } from '../users/schemas/user.schema';
 import { PackingModule } from '../packing/packing.module';
 import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
+import { GoodsCostService } from './money/goods-cost.service';
 import { MoneyService } from './money/money.service';
+import { PickEvent, PickEventSchema } from '../order-groups/schemas/pick-event.schema';
+import { StockLot, StockLotSchema } from '../warehouse/schemas/stock-lot.schema';
+import { MarketplaceSkuMapping, MarketplaceSkuMappingSchema } from '../master-skus/schemas/marketplace-sku-mapping.schema';
 import { OperationsService } from './operations/operations.service';
 import { ReportExportService } from './report/report-export.service';
 import { ShipmentsModule } from '../shipments/shipments.module';
@@ -40,10 +44,13 @@ import { ShipmentsModule } from '../shipments/shipments.module';
       { name: MarketplaceStatusOutbox.name, schema: MarketplaceStatusOutboxSchema },
       { name: SkuBinAssignment.name, schema: SkuBinAssignmentSchema },
       { name: PackagingMaterial.name, schema: PackagingMaterialSchema },
+      { name: PickEvent.name, schema: PickEventSchema }, // giá vốn: hàng đã lấy, hàng hỏng
+      { name: InventoryMovement.name, schema: InventoryMovementSchema },
+      { name: StockLot.name, schema: StockLotSchema },
+      { name: MarketplaceSkuMapping.name, schema: MarketplaceSkuMappingSchema }, // giá vốn ước tính của đơn chưa lấy hàng
       // 26/12/2026 — số vận hành của trang Báo cáo (OperationsService)
       { name: PackagingMovement.name, schema: PackagingMovementSchema },
       { name: PackagingBag.name, schema: PackagingBagSchema },
-      { name: InventoryMovement.name, schema: InventoryMovementSchema },
       { name: ActivityLog.name, schema: ActivityLogSchema },
       { name: StorefrontOrder.name, schema: StorefrontOrderSchema },
       { name: User.name, schema: UserSchema },
@@ -52,6 +59,6 @@ import { ShipmentsModule } from '../shipments/shipments.module';
     ShipmentsModule, // 25/12/2026 — ReturnCostService: tiền lỗ từng phiếu trả
   ],
   controllers: [DashboardController],
-  providers: [DashboardService, MoneyService, OperationsService, ReportExportService],
+  providers: [DashboardService, MoneyService, GoodsCostService, OperationsService, ReportExportService],
 })
 export class DashboardModule {}

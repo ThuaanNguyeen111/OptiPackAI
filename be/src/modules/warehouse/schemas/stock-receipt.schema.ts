@@ -19,6 +19,8 @@ export class StockReceiptLine {
   @Prop({ type: String, required: true }) seller_sku!: string;
   @Prop({ type: String, default: null }) master_sku!: string | null;
   @Prop({ type: Number, required: true, min: 1 }) quantity!: number;
+  /** Giá nhập 1 cái ghi lúc lập phiếu. Phiếu cũ không có. Chỉ Admin, Chủ cửa hàng được xem. */
+  @Prop({ type: Number, default: null, min: 1 }) unit_cost_vnd?: number | null;
 }
 export const StockReceiptLineSchema = SchemaFactory.createForClass(StockReceiptLine);
 

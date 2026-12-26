@@ -21,7 +21,7 @@ describe('ReturnsService — G3', () => {
 
   let returnModel: { findById: jest.Mock; exists: jest.Mock; create: jest.Mock; findOneAndUpdate: jest.Mock; findByIdAndUpdate: jest.Mock; find: jest.Mock };
   let shipmentModel: { findOne: jest.Mock };
-  let orderGroupsService: { findOrderGroupById: jest.Mock; getPackableItemsForGroup: jest.Mock; transitionFulfillmentStatus: jest.Mock; getOrCreateGroupForOrder: jest.Mock; getPickedQuantitiesForGroup: jest.Mock; getOrderedQuantitiesForGroup: jest.Mock; scheduleShortageRecheck: jest.Mock };
+  let orderGroupsService: { findOrderGroupById: jest.Mock; getPackableItemsForGroup: jest.Mock; transitionFulfillmentStatus: jest.Mock; getOrCreateGroupForOrder: jest.Mock; getPickedQuantitiesForGroup: jest.Mock; getOrderedQuantitiesForGroup: jest.Mock; getPickedLots: jest.Mock; scheduleShortageRecheck: jest.Mock };
   let warehouseService: { restockReturnedItem: jest.Mock };
   let packagingMaterialsService: { recoverFromReturn: jest.Mock };
   let orderModel: { findOne: jest.Mock; create: jest.Mock; find: jest.Mock };
@@ -45,6 +45,7 @@ describe('ReturnsService — G3', () => {
       getOrCreateGroupForOrder: jest.fn().mockResolvedValue({ _id: new Types.ObjectId() }),
       getPickedQuantitiesForGroup: jest.fn().mockResolvedValue(new Map()),
       getOrderedQuantitiesForGroup: jest.fn().mockResolvedValue(new Map([['A', 2]])),
+      getPickedLots: jest.fn().mockResolvedValue(new Map([['A', { cost: { unit_cost_vnd: 90_000, unit_cost_source: 'entered' }, lots: [] }]])),
       scheduleShortageRecheck: jest.fn(),
     };
     warehouseService = { restockReturnedItem: jest.fn().mockResolvedValue(undefined) };
@@ -183,6 +184,19 @@ describe('ReturnsService — G3', () => {
       expect((returnModel.findOneAndUpdate.mock.calls[0] as [unknown, { $set: { status: string } }])[1].$set.status).toBe(ReturnStatus.CLOSED);
       const saved = (returnModel.findOneAndUpdate.mock.calls[0] as [unknown, { $set: { refund_items?: { quantity: number }[] } }])[1].$set.refund_items;
       expect(saved?.map((i) => i.quantity)).toEqual([2]); // hàng lỗi do shop: hoàn đủ dù 1 cái bị loại bỏ
+    });
+
+    it('hàng nhập lại giữ giá nhập lúc xuất kho; không đọc được giá thì vẫn nhận hàng', async () => {
+      const dto = {
+        expected_version: 0,
+        lines: [{ seller_sku: 'A', quantity: 2, result: InspectionResult.RESTOCK, warehouse_id: whId, bin_location_id: binId }],
+      };
+      await service.inspect(rmaId.toString(), dto, 'wh-1');
+      expect(warehouseService.restockReturnedItem).toHaveBeenLastCalledWith(expect.objectContaining({ pickedLots: { cost: { unit_cost_vnd: 90_000, unit_cost_source: 'entered' }, lots: [] } }), expect.anything());
+
+      orderGroupsService.getPickedLots.mockRejectedValue(new Error('mất kết nối'));
+      await service.inspect(rmaId.toString(), dto, 'wh-1');
+      expect(warehouseService.restockReturnedItem).toHaveBeenLastCalledWith(expect.objectContaining({ quantity: 2, pickedLots: undefined }), expect.anything());
     });
 
     it('10/11/2026 — ảnh hàng hoàn lúc kiểm được lưu vào phiếu (không gửi → [])', async () => {

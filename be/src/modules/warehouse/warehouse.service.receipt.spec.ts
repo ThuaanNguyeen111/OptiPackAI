@@ -34,7 +34,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
   let rows: Record<string, unknown>[];
   let assignmentModel: { aggregate: jest.Mock; findOne: jest.Mock; findOneAndUpdate: jest.Mock; find: jest.Mock };
   let movementModel: { create: jest.Mock; countDocuments: jest.Mock };
-  let lotModel: { create: jest.Mock; aggregate: jest.Mock };
+  let lotModel: { create: jest.Mock; aggregate: jest.Mock; findOne: jest.Mock };
   let receiptModel: { create: jest.Mock; findOne: jest.Mock };
   let binModel: { find: jest.Mock };
   let service: WarehouseService;
@@ -93,6 +93,8 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
     lotModel = {
       create: jest.fn((docs: Record<string, unknown>[]) => Promise.resolve(docs.map((d) => ({ _id: new Types.ObjectId(), ...d })))),
       aggregate: jest.fn().mockReturnValue(aggregateResult),
+      // giá lô mới nhất cùng mã, cho lô tồn đầu kỳ (mặc định chưa có lô nào có giá)
+      findOne: jest.fn(() => ({ sort: () => ({ session: () => ({ lean: () => Promise.resolve(null) }) }) })),
     };
     receiptModel = {
       create: jest.fn((docs: Record<string, unknown>[]) => Promise.resolve(docs)),
@@ -170,6 +172,33 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       ['receive', 'stock_receipt'],
       ['receive', 'stock_receipt'],
     ]);
+  });
+
+  it('giá nhập trên từng dòng → lưu vào lô, vào sổ kho và vào phiếu', async () => {
+    const [a1, a2] = rows;
+    await service.createReceipt(
+      warehouseId.toString(),
+      { document_photo_urls, lines: [{ assignment_id: String(a1?._id), quantity: 30, unit_cost_vnd: 90_000 }, { assignment_id: String(a2?._id), quantity: 10, unit_cost_vnd: 200_000 }] },
+      actor,
+    );
+    const lots = lotModel.create.mock.calls.flatMap((c: Record<string, unknown>[][]) => c[0] ?? []).filter((l) => l.source === 'receipt');
+    expect(lots.map((l) => [l.seller_sku, l.unit_cost_vnd, l.unit_cost_source])).toEqual([['AO-1', 90_000, 'entered'], ['QUAN-2', 200_000, 'entered']]);
+    const [receipt] = (receiptModel.create.mock.calls[0] as { lines: { unit_cost_vnd: number }[] }[][])[0] ?? [];
+    expect(receipt?.lines.map((l) => l.unit_cost_vnd)).toEqual([90_000, 200_000]);
+    const movement = (movementModel.create.mock.calls[0] as { lot_allocations: { unit_cost_vnd: number }[] }[][])[0]?.[0];
+    expect(movement?.lot_allocations[0]?.unit_cost_vnd).toBe(90_000);
+  });
+
+  it('1 mã có 2 giá trên cùng phiếu → 400 WH_RECEIPT_PRICE_CONFLICT, không cộng tồn', async () => {
+    const id = String(rows[0]?._id);
+    await expect(
+      service.createReceipt(
+        warehouseId.toString(),
+        { document_photo_urls, lines: [{ assignment_id: id, quantity: 3, unit_cost_vnd: 90_000 }, { assignment_id: id, quantity: 2, unit_cost_vnd: 95_000 }] },
+        actor,
+      ),
+    ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.RECEIPT_PRICE_CONFLICT });
+    expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it('ngày nhập ở tương lai → WH_RECEIPT_DATE_IN_FUTURE, không ghi gì', async () => {

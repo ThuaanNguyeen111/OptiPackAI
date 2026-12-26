@@ -51,6 +51,8 @@ export interface MoneyParcel {
   outcome: ParcelOutcome;
   /** Hãng thu cho chuyến đi; null = không có số. */
   feeVnd: number | null;
+  /** Phí lấy từ giá báo lúc tạo vận đơn, chưa phải số hãng thu thật. */
+  feeEstimated?: boolean;
   packagingVnd: number;
   lostAt: Date | null;
   compensationVnd: number | null;
@@ -150,6 +152,7 @@ export function groupMoney(input: GroupMoneyInput): GroupMoney {
         orderIds,
         amountVnd: paidShipping - chargedVnd,
         parts: { customerPaidVnd: paidShipping, carrierChargedVnd: chargedVnd },
+        estimated: delivered.some((p) => p.feeEstimated === true),
       });
     }
     const packagingVnd = sum(delivered, (p) => p.packagingVnd);
@@ -163,7 +166,7 @@ export function groupMoney(input: GroupMoneyInput): GroupMoney {
   if (input.returnedAt && back.length > 0 && failedReady && !input.exchangeOrder) {
     const orderIds = ordersIn(back).map((o) => o.id);
     const chargedVnd = sum(back, (p) => p.feeVnd ?? 0);
-    add({ line: 'shipping_difference', at: input.returnedAt, reason: 'failed_delivery', orderIds, amountVnd: -chargedVnd, parts: { customerPaidVnd: 0, carrierChargedVnd: chargedVnd } });
+    add({ line: 'shipping_difference', at: input.returnedAt, reason: 'failed_delivery', orderIds, amountVnd: -chargedVnd, parts: { customerPaidVnd: 0, carrierChargedVnd: chargedVnd }, estimated: back.some((p) => p.feeEstimated === true) });
     const packagingVnd = sum(back, (p) => p.packagingVnd);
     add({ line: 'packaging', at: input.returnedAt, reason: 'failed_delivery', orderIds, amountVnd: -packagingVnd, parts: { packagingVnd } });
   }
@@ -205,6 +208,40 @@ export function groupMoney(input: GroupMoneyInput): GroupMoney {
     if (r.recoveredVnd > 0) add({ ...base, line: 'box_recovered', amountVnd: r.recoveredVnd, parts: { recoveredVnd: r.recoveredVnd } });
   }
   return { entries, missingFee };
+}
+
+/** Có chuyến giao nào đang lấy giá báo trước. Không xét ship trả về vì khoản đó luôn ước theo chuyến đi. */
+export function hasQuotedShipping(entries: readonly MoneyEntry[]): boolean {
+  return entries.some((e) => e.line === 'shipping_difference' && e.estimated);
+}
+
+export interface OperatingCost {
+  /** Đơn đã giao trong kỳ, cùng số ở khung tiền. */
+  deliveredOrders: number;
+  /** Tiền hãng thu cho mọi chuyến: giao đi, trả về, gửi hàng đổi. Chưa trừ phần khách trả. */
+  shippingVnd: number;
+  /** Bao bì đã dùng trừ phần thu hồi dùng lại được. */
+  packagingVnd: number;
+  /** null = kỳ này chưa giao đơn nào. */
+  shippingPerOrderVnd: number | null;
+  packagingPerOrderVnd: number | null;
+  perOrderVnd: number | null;
+  /** Chi phí ÷ doanh thu sau hoàn trả; null khi doanh thu bằng 0 hoặc âm. */
+  rate: number | null;
+}
+
+/** Chi phí vận hành của đúng các đơn trong khung tiền, nên cùng phạm vi với "Còn lại". */
+export function operatingCostOf(entries: readonly MoneyEntry[], totals: MoneyTotals, deliveredOrders: number): OperatingCost {
+  const outbound = sum(entries.filter((e) => e.line === 'shipping_difference'), (e) => e.parts.carrierChargedVnd ?? 0);
+  const plain = (vnd: number): number => (vnd === 0 ? 0 : vnd); // −0 thành 0
+  const shippingVnd = plain(outbound - totals.return_shipping);
+  const packagingVnd = plain(-totals.packaging - totals.box_recovered);
+  const perOrder = (vnd: number): number | null => (deliveredOrders === 0 ? null : Math.round(vnd / deliveredOrders));
+  return {
+    deliveredOrders, shippingVnd, packagingVnd,
+    shippingPerOrderVnd: perOrder(shippingVnd), packagingPerOrderVnd: perOrder(packagingVnd), perOrderVnd: perOrder(shippingVnd + packagingVnd),
+    rate: totals.revenue > 0 ? (shippingVnd + packagingVnd) / totals.revenue : null,
+  };
 }
 
 export type MoneyTotals = Record<MoneyLine, number> & { remaining: number };

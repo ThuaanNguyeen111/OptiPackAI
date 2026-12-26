@@ -50,7 +50,9 @@ export const WAREHOUSE_ERROR_CODES = {
   BACKDATE_REASON_REQUIRED: 'WH_BACKDATE_REASON_REQUIRED', // 07/12/2026 (10.3) — Admin chọn ngày cũ hơn 30 ngày mà không chọn lý do
   RECEIPT_LINE_INVALID: 'WH_RECEIPT_LINE_INVALID', // dòng thiếu assignment_id lẫn (ô + sàn + shop + SKU)
   RECEIPT_LINE_NOT_ASSIGNED: 'WH_RECEIPT_LINE_NOT_ASSIGNED', // SKU chưa được gán vào ô đó
+  RECEIPT_PRICE_CONFLICT: 'WH_RECEIPT_PRICE_CONFLICT', // 1 mã có 2 giá nhập khác nhau trên cùng 1 phiếu
   RECEIPT_NOT_FOUND: 'WH_RECEIPT_NOT_FOUND',
+  LOT_NOT_FOUND: 'WH_LOT_NOT_FOUND',
   // 22/10/2026 — mã đã nằm ở ô khác trong kho: phải xác nhận (confirm_other_bin=true) mới gán/nhập thêm ô mới
   SKU_IN_OTHER_BIN: 'WH_SKU_IN_OTHER_BIN', // 409
   // 08/11/2026 — client_event_id đã dùng cho 1 thao tác kho KHÁC (khác loại hoặc khác dòng tồn)

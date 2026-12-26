@@ -3,6 +3,10 @@ import JSZip from 'jszip';
 import mongoose, { Types } from 'mongoose';
 import { ActivityLog, ActivityLogSchema } from '../src/modules/activity-log/schemas/activity-log.schema';
 import { DashboardService } from '../src/modules/dashboard/dashboard.service';
+import { GoodsCostService } from '../src/modules/dashboard/money/goods-cost.service';
+import { MarketplaceSkuMapping, MarketplaceSkuMappingSchema } from '../src/modules/master-skus/schemas/marketplace-sku-mapping.schema';
+import { PickEvent, PickEventSchema } from '../src/modules/order-groups/schemas/pick-event.schema';
+import { StockLot, StockLotSchema } from '../src/modules/warehouse/schemas/stock-lot.schema';
 import { MoneyService } from '../src/modules/dashboard/money/money.service';
 import { OperationsService } from '../src/modules/dashboard/operations/operations.service';
 import { ReportExportService } from '../src/modules/dashboard/report/report-export.service';
@@ -35,10 +39,12 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
   const material = m(PackagingMaterial.name, PackagingMaterialSchema);
   const user = m(User.name, UserSchema);
   const report = new PackingReportService(plan, user, group);
-  const money = new MoneyService(order, group, shipment, rma, plan, new ReturnCostService(rma, shipment, plan, order, {} as never));
+  const stockMovement = m(InventoryMovement.name, InventoryMovementSchema);
+  const goods = new GoodsCostService(m(PickEvent.name, PickEventSchema), stockMovement, group, m(StockLot.name, StockLotSchema), m(MarketplaceSkuMapping.name, MarketplaceSkuMappingSchema));
+  const money = new MoneyService(order, group, shipment, rma, plan, new ReturnCostService(rma, shipment, plan, order, {} as never), goods);
   const ops = new OperationsService(
     order, group, plan, material, m(PackagingBag.name, PackagingBagSchema), m(PackagingMovement.name, PackagingMovementSchema),
-    m(InventoryMovement.name, InventoryMovementSchema), m(ActivityLog.name, ActivityLogSchema), m(StorefrontOrder.name, StorefrontOrderSchema),
+    stockMovement, m(ActivityLog.name, ActivityLogSchema), m(StorefrontOrder.name, StorefrontOrderSchema),
     user, report, new PackingFeedbackService(plan), money,
   );
   const dashboard = new DashboardService(
@@ -71,6 +77,8 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
       parcels: [{
         parcel_no: 1, order_id: orderId, order_ids: [orderId], status: 'sealed', sealed_by: binh, sealed_at: s.packed, box: { code: 'BOX-M', name: 'Thùng M', kind: 'box', price_vnd: s.box ?? 5_000, outer_mm: SIZE, inner_mm: SIZE, tare_g: 100, max_load_g: 5_000 },
         materials: [{ type: 'paper', code: 'GIAY', name: 'Giấy chèn', unit: 'm', quantity: 2, weight_g: 10, cost_vnd: 400.5 }], materials_cost_vnd: 400.5, placements: [{ item_key: 'AO#1', sku: 'AO' }], weighings: [], reviews: [], seal_photo_urls: ['x'],
+        // Kiện Lazada giữ dạng cũ: niêm phong trước khi ghi giá túi zip.
+        ...(s.platform === 'aurelle' ? { zip_bags: [{ code: 'ZIP-S', name: 'Túi zip S', quantity: 1, cost_vnd: 1_600 }] } : {}),
       }],
     });
     const move = { packing_plan_id: planId, parcel_no: 1, type: 'consume', ref_type: 'order_group', ref_id: String(groupId), actor_id: String(binh), created_at: s.packed };
@@ -159,6 +167,8 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
       const { materials } = await ops.report(FROM, TO, 'lazada', NOW);
       expect(materials.find((x) => x.code === 'BOX-M')).toEqual({ code: 'BOX-M', name: 'Thùng M', kind: 'box', used: 1, fresh: 0, reused: 1, costVnd: 5_000, savedVnd: 5_000 });
       expect(materials.find((x) => x.code === 'ZIP-S')).toMatchObject({ kind: 'bag', used: 1, costVnd: null });
+      const web = await ops.report(FROM, TO, 'aurelle', NOW);
+      expect(web.materials.find((x) => x.code === 'ZIP-S')).toMatchObject({ kind: 'bag', used: 1, costVnd: 1_600 });
     });
 
     it('năng suất: lượt bị hủy đếm một lần, thời gian từ lúc bấm bắt đầu, tổng kiện khớp', async () => {
@@ -192,7 +202,9 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
         expect([total[1], total[4], total[6], total[7]]).toEqual([orders.total.ordersReceived, orders.total.ordersDelivered, orders.total.receivedVnd, orders.total.revenueNetVnd]);
         const packs = await sheetCells(file.body, 'Chi phí bao bì');
         expect(packs.find((x) => x[0] === 'Tổng tiền bao bì (₫)')?.[1]).toBe(Math.round(s.costs.packagingCostVnd));
-        expect(packs.find((x) => x[0] === 'ZIP-S')?.[6]).toBe('Chưa tính');
+        expect(packs.find((x) => x[0] === 'ZIP-S')?.[6]).toBe(1_600);
+        const old = await files.export({ from: FROM, to: TO, platform: 'lazada', sections: 'packaging', format: 'xlsx' }, NOW);
+        expect((await sheetCells(old.body, 'Chi phí bao bì')).find((x) => x[0] === 'ZIP-S')?.[6]).toBe('Chưa tính');
         const people = await sheetCells(file.body, 'Hiệu quả kho');
         expect(people.find((x) => x[0] === 'Tất cả nhân viên')?.[4]).toBe(r.packing.parcels);
       });

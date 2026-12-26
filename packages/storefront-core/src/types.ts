@@ -78,7 +78,9 @@ export type AdminProduct = Omit<Product, 'variants'> & {
   skuModelNo?: number | null
   // stockSource 'optipack' (21/10/2026) = tồn do kho OptiPack đẩy sang, Admin chỉ xem.
   // colorCode (22/10/2026) = mã màu OptiPack của biến thể theo quy tắc; null = biến thể cũ.
-  variants: (ProductVariant & { quantityOnHand: number; reservedQuantity: number; stockSource?: 'storefront' | 'optipack'; stockSyncedAt?: string | null; colorCode?: string | null })[]
+  variants: (ProductVariant & { quantityOnHand: number; reservedQuantity: number; stockSource?: 'storefront' | 'optipack'; stockSyncedAt?: string | null; colorCode?: string | null
+    /** Giá nhập lô mới nhất bên kho (null = chưa có), % lời riêng của SKU (null = theo % chung), giá bán gợi ý. */
+    importCostVnd: number | null; importCostEstimated: boolean; markupPercent?: number | null; suggestedPrice: number | null })[]
 }
 
 /** 22/10/2026 — danh mục cấp 2 + màu của OptiPack để ghép SKU (`GET /storefront/admin/products/sku-options`). */
@@ -95,6 +97,8 @@ export type SaveAdminProduct = Pick<Product, 'name' | 'description' | 'thumbnail
   skuModelNo?: number
   variants: {
     id?: string; color: string; size: string; colorCode?: string; price: number; quantityOnHand: number
+    /** % lời riêng của SKU; null = theo % chung, bỏ trống = giữ nguyên. */
+    markupPercent?: number | null
     /** 22/10/2026 — kích thước kiện; null = xoá, bỏ trống = giữ nguyên. */
     weightKg?: number | null; lengthCm?: number | null; widthCm?: number | null; heightCm?: number | null
   }[]

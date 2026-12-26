@@ -10,6 +10,7 @@ import { AppException } from '../../common/exceptions/app-exception';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
 import { WarehouseService } from '../warehouse/warehouse.service';
+import type { PickedLots } from '../warehouse/schemas/stock-lot.schema';
 import { ReturnRequest, ReturnRequestDocument } from './schemas/return-request.schema';
 import { Shipment, ShipmentDocument } from './schemas/shipment.schema';
 import {
@@ -506,6 +507,20 @@ export class ReturnsService {
   }
 
   /**
+   * Lô và giá nhập của hàng đã xuất theo từng SKU, để hàng nhập lại giữ đúng giá và nhớ lô gốc. Không
+   * đọc được thì trả rỗng: hàng khách trả vẫn phải nhận, sổ lô tự lấy giá lô mới nhất cùng mã.
+   */
+  private async pickedLots(rma: ReturnRequestDocument, needed: boolean): Promise<Map<string, PickedLots>> {
+    if (!needed) return new Map();
+    try {
+      return await this.orderGroupsService.getPickedLots(rma.order_group_id.toString());
+    } catch (error: unknown) {
+      this.logger.warn(`Phiếu ${rma.rma_code}: không đọc được giá nhập của hàng đã xuất. ${error instanceof Error ? error.message : String(error)}`);
+      return new Map();
+    }
+  }
+
+  /**
    * [Warehouse] Kiểm hàng. Mỗi SKU: tổng các dòng PHẢI bằng số lượng trả (không
    * để "mất" hàng giữa chừng). restock -> nhập lại ô qua sổ cái, CÙNG transaction.
    */
@@ -540,6 +555,7 @@ export class ReturnsService {
       }
     }
 
+    const pickedLots = await this.pickedLots(rma, dto.lines.some((l) => l.result === InspectionResult.RESTOCK));
     const closed = await this.runTx(async (session) => {
       // G4 — thu hồi vật liệu đóng gói (hạng A đã gỡ nhãn -> kho tái sử dụng), cùng transaction.
       const packagingOutcomes = dto.packaging?.length
@@ -557,6 +573,7 @@ export class ReturnsService {
             returnRequestId: rma._id.toString(),
             actorId,
             confirmOtherBin: line.confirm_other_bin === true,
+            pickedLots: pickedLots.get(line.seller_sku),
           }, session);
         }
       }

@@ -30,6 +30,10 @@ import { StorefrontAdminGuard, StorefrontAdminOriginGuard } from './storefront-a
 import { StorefrontAdminService } from './storefront-admin.service';
 import { StorefrontImagesController } from './storefront-images.controller';
 import { Category, CategorySchema } from '../categories/schemas/category.schema';
+import { MarketplaceSkuMapping, MarketplaceSkuMappingSchema } from '../master-skus/schemas/marketplace-sku-mapping.schema';
+import { StockLot, StockLotSchema } from '../warehouse/schemas/stock-lot.schema';
+import { StorefrontAdminSalePriceController } from './storefront-admin-sale-price.controller';
+import { StorefrontSalePriceService } from './storefront-sale-price.service';
 import { Color, ColorSchema } from '../master-skus/schemas/color.schema';
 import { DEFAULT_STORE_CODE } from './store-context';
 import { StoreCollectionsInitializer, storeModel, storeProviders } from './store-collections';
@@ -40,9 +44,12 @@ import { StoreCollectionsInitializer, storeModel, storeProviders } from './store
     // OptiPack (bản demo chung DB; tách AURELLE riêng thì đổi thành gọi API danh mục).
     { name: Category.name, schema: CategorySchema },
     { name: Color.name, schema: ColorSchema },
+    // Giá nhập của lô mới nhất để gợi ý giá bán ở trang quản trị (chỉ đọc).
+    { name: StockLot.name, schema: StockLotSchema },
+    { name: MarketplaceSkuMapping.name, schema: MarketplaceSkuMappingSchema },
   ])],
-  controllers: [StorefrontController, CustomerAuthController, StorefrontAdminAuthController, StorefrontAdminController, StorefrontAdminCategoriesController, StorefrontImagesController, StorefrontAdminExpressController],
-  providers: [CatalogService, CustomerAuthService, CustomerJwtStrategy, StorefrontOrdersService, StorefrontReturnsService, StorefrontCartService, AurelleWebhookPublisher, StorefrontAdminAuthService, StorefrontAdminGuard, StorefrontAdminOriginGuard, StorefrontAdminService, StorefrontExpressService, StorefrontCustomerMailer,
+  controllers: [StorefrontController, CustomerAuthController, StorefrontAdminAuthController, StorefrontAdminController, StorefrontAdminCategoriesController, StorefrontImagesController, StorefrontAdminExpressController, StorefrontAdminSalePriceController],
+  providers: [CatalogService, CustomerAuthService, CustomerJwtStrategy, StorefrontOrdersService, StorefrontReturnsService, StorefrontCartService, AurelleWebhookPublisher, StorefrontAdminAuthService, StorefrontAdminGuard, StorefrontAdminOriginGuard, StorefrontAdminService, StorefrontSalePriceService, StorefrontExpressService, StorefrontCustomerMailer,
     ...storeProviders, StoreCollectionsInitializer,
     // Dữ liệu mẫu chỉ nạp cho AURELLE lúc khởi động (không có request) → nhận model của AURELLE.
     {

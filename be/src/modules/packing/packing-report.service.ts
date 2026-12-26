@@ -6,7 +6,7 @@ import { User, UserDocument } from '../users/schemas/user.schema';
 import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { PackingPlan, PackingPlanDocument } from './schemas/packing-plan.schema';
 import { PACKING_ERROR_CODES } from './packing.errors';
-import { isLiveParcel } from './utils/parcels.util';
+import { isLiveParcel, packagingCostOf } from './utils/parcels.util';
 import { orderIdsOf } from './utils/shared-parcel.util';
 
 export interface PackingStaffStats {
@@ -55,7 +55,7 @@ export type GroupScope = { $in: Types.ObjectId[] } | { $nin: Types.ObjectId[] };
 const PLAN_FIELDS = [
   'orders.order_id', 'orders.status', 'orders.lower_bound_parcels', 'adjustments.kind',
   'approved_at', 'packing_started_at', 'packed_at', 'packed_by', 'pack_mode',
-  'parcels.status', 'parcels.order_id', 'parcels.order_ids', 'parcels.box.price_vnd', 'parcels.materials_cost_vnd',
+  'parcels.status', 'parcels.order_id', 'parcels.order_ids', 'parcels.box.price_vnd', 'parcels.materials_cost_vnd', 'parcels.zip_bags',
   'parcels.seal_photo_urls', 'parcels.weighings.is_abnormal', 'parcels.is_abnormal', 'parcels.reviews.action',
 ].join(' ');
 
@@ -137,7 +137,7 @@ export class PackingReportService {
         if (p.seal_photo_urls?.length) withPhoto += 1;
         if (p.weighings.some((w) => w.is_abnormal) || p.is_abnormal) held += 1;
         if (p.reviews.some((r) => r.action === 'accept')) accepted += 1;
-        cost += (p.box.price_vnd ?? 0) + p.materials_cost_vnd;
+        cost += packagingCostOf(p);
       }
       heldEver += held;
       if (plan.adjustments.length === 0) intact += 1;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, useCallback } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, useCallback } from 'react'
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { MapPin, PackageSearch, Plus, RefreshCw, Search, X } from 'lucide-react'
 import {
@@ -55,6 +55,7 @@ import { describeBinPlacementBlock, overCapacityQuestion } from '../lib/bin-plac
 import { cn } from '../lib/cn'
 import { stockSkuLabel } from '../lib/stock-sku-label'
 import { formatApiError, getApiErrorCode } from '../lib/api'
+import { unitCostText } from '../lib/unit-cost'
 import { formatDateTime } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
 import { newClientEventId } from '../utils/client-event-id'
@@ -516,16 +517,19 @@ export function WarehouseInventoryPage() {
           ) : null}
 
           {activeWarehouseId && !loadError && !receiptDraft && !reservePage && stockView === 'receipts' ? (
-            <ReceiptCatalog
-              key={`${activeWarehouseId}:${params.get('flagged') ?? ''}:${params.get('receipt') ?? ''}`}
-              initialReceiptId={params.get('receipt') ?? ''}
-              canReview={isAdmin || session?.role === UserRole.STORE_OWNER}
-              canResubmit={canReceive}
-              initialFlagged={params.get('flagged') === 'true'}
-              warehouseId={activeWarehouseId}
-              vi={vi}
-              binCodeOf={readOnlyOwner ? undefined : (id) => binById.get(id)?.binCode ?? ''}
-            />
+            // Chia hai cột theo bề ngang thật của khung (menu bên mở hay thu gọn), không theo màn hình.
+            <div className="@container/receipts">
+              <ReceiptCatalog
+                key={`${activeWarehouseId}:${params.get('flagged') ?? ''}:${params.get('receipt') ?? ''}`}
+                initialReceiptId={params.get('receipt') ?? ''}
+                canReview={isAdmin || session?.role === UserRole.STORE_OWNER}
+                canResubmit={canReceive}
+                initialFlagged={params.get('flagged') === 'true'}
+                warehouseId={activeWarehouseId}
+                vi={vi}
+                binCodeOf={readOnlyOwner ? undefined : (id) => binById.get(id)?.binCode ?? ''}
+              />
+            </div>
           ) : null}
 
           {activeWarehouseId && !loadError && !receiptDraft && !reservePage && stockView === 'bins' ? (
@@ -856,7 +860,12 @@ function ActionPanel({
                           : `${lot.quantityRemaining} left of ${lot.quantityReceived}`}
                       </span>
                     </div>
-                    {lot.receivedAt ? <p className="text-ink-muted">{formatDateTime(lot.receivedAt)}</p> : null}
+                    <div className="flex flex-wrap justify-between gap-x-2 text-ink-muted">
+                      {lot.receivedAt ? <span>{formatDateTime(lot.receivedAt)}</span> : null}
+                      {unitCostText(lot, vi) ? (
+                        <span className="tabular-nums">{vi ? 'Giá nhập' : 'Cost'} {unitCostText(lot, vi)}</span>
+                      ) : null}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -1023,6 +1032,8 @@ function LotCatalog({
   }, [loaded, search])
 
   const paging = usePagedTable(rows ?? EMPTY_LOTS)
+  // Chỉ Admin, Chủ cửa hàng nhận field giá; vai trò khác không có cột này.
+  const showCost = (rows ?? []).some((lot) => lot.unitCostVnd !== undefined)
 
   return (
     <section className="rounded-md border border-line bg-surface">
@@ -1068,6 +1079,7 @@ function LotCatalog({
                 <TableHead>SKU</TableHead>
                 {binCodeOf ? <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead> : null}
                 <TableHead className="text-right">{vi ? 'Còn / nhập' : 'Left / in'}</TableHead>
+                {showCost ? <TableHead className="text-right">{vi ? 'Giá nhập 1 cái' : 'Unit cost'}</TableHead> : null}
                 <TableHead>{vi ? 'Nguồn' : 'Source'}</TableHead>
               </TableRow>
             </TableHeader>
@@ -1100,6 +1112,9 @@ function LotCatalog({
                     <TableCell className="text-right text-xs tabular-nums">
                       {lot.quantityRemaining}/{lot.quantityReceived}
                     </TableCell>
+                    {showCost ? (
+                      <TableCell className="text-right text-xs tabular-nums">{unitCostText(lot, vi) ?? '—'}</TableCell>
+                    ) : null}
                     <TableCell className="text-xs text-ink-muted">
                       {source ? (vi ? source[0] : source[1]) : lot.source}
                     </TableCell>
@@ -1208,6 +1223,13 @@ function ReceiptCatalog({
     }
   }, [warehouseId, initialReceiptId])
 
+  const detailRef = useRef<HTMLElement>(null)
+  const detailId = detail?.id
+  // Màn hẹp: chi tiết nằm trên danh sách, cuộn tới để thấy ngay phiếu vừa bấm.
+  useEffect(() => {
+    if (detailId) detailRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [detailId])
+
   const [search, setSearch] = useState('')
   const shownRows = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -1226,8 +1248,8 @@ function ReceiptCatalog({
   const paging = usePagedTable(shownRows ?? EMPTY_RECEIPTS)
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
-      <section className="flex max-h-[calc(100dvh-12rem)] min-h-0 flex-col overflow-hidden rounded-md border border-line bg-surface">
+    <div className={cn('grid grid-cols-[minmax(0,1fr)] items-start gap-4', detail && '@4xl/receipts:grid-cols-[minmax(0,1fr)_22rem]')}>
+      <section className="@container flex max-h-[calc(100dvh-12rem)] min-h-0 flex-col overflow-hidden rounded-md border border-line bg-surface">
         {error ? <ErrorBox message={error} /> : null}
         {notice ? (
           <Alert tone="success" onClose={() => setNotice(null)}>
@@ -1238,7 +1260,7 @@ function ReceiptCatalog({
           <Input
             aria-label={vi ? 'Tìm phiếu nhập' : 'Search receipts'}
             prefix={<Search />}
-            wrapperClassName="w-full sm:w-64"
+            className="w-full sm:w-80"
             value={search}
             placeholder={vi ? 'Tìm mã phiếu, nhà cung cấp, SKU…' : 'Search receipt, supplier, SKU…'}
             onChange={(e) => setSearch(e.target.value)}
@@ -1253,7 +1275,7 @@ function ReceiptCatalog({
             }}
           />
           <Checkbox
-            label={vi ? 'Chỉ phiếu lệch số với phiếu nhà cung cấp' : 'Only receipts that differ from the supplier slip'}
+            label={vi ? 'Lệch số với phiếu nhà cung cấp' : 'Differs from the supplier slip'}
             checked={onlyMismatch}
             onChange={(e) => {
               setRows(null)
@@ -1306,9 +1328,9 @@ function ReceiptCatalog({
                   ) : null}
                   <TableHead>{vi ? 'Phiếu' : 'Receipt'}</TableHead>
                   <TableHead>{vi ? 'Ngày nhập' : 'Received'}</TableHead>
-                  <TableHead>{vi ? 'Nhà cung cấp' : 'Supplier'}</TableHead>
+                  <TableHead className="@max-3xl:hidden">{vi ? 'Nhà cung cấp' : 'Supplier'}</TableHead>
+                  <TableHead numeric>{vi ? 'Số lượng' : 'Qty'}</TableHead>
                   <TableHead>{vi ? 'Đối chiếu phiếu' : 'Slip check'}</TableHead>
-                  <TableHead className="text-right">{vi ? 'Số lượng' : 'Qty'}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1335,23 +1357,33 @@ function ReceiptCatalog({
                         />
                       </TableCell>
                     ) : null}
-                    <TableCell className="font-mono text-xs">
-                      {receipt.receiptCode}
-                      {receipt.supplierDocumentNo ? (
-                        <span className="block text-ink-muted">{receipt.supplierDocumentNo}</span>
+                    <TableCell className="text-xs">
+                      <span className="block font-mono font-medium whitespace-nowrap text-ink">{receipt.receiptCode}</span>
+                      <span className="block text-ink-muted">
+                        {receipt.supplierDocumentNo ? (
+                          <span className="font-mono whitespace-nowrap">{receipt.supplierDocumentNo}</span>
+                        ) : (
+                          vi ? 'Không có số phiếu' : 'No slip number'
+                        )}
+                      </span>
+                      {/* Khung hẹp ẩn cột nhà cung cấp; điện thoại đã có ô riêng trong thẻ. */}
+                      {receipt.supplier ? (
+                        <span className="block text-ink-muted max-sm:hidden @3xl:hidden">{receipt.supplier}</span>
                       ) : null}
                     </TableCell>
-                    <TableCell className="text-xs">
+                    <TableCell className="text-xs whitespace-nowrap tabular-nums">
                       {receipt.receivedAt ? formatDateTime(receipt.receivedAt) : '—'}
                     </TableCell>
-                    <TableCell className="text-xs">{receipt.supplier || '—'}</TableCell>
-                    <TableCell>
-                      <OcrStatusBadge status={receipt.ocrStatus} vi={vi} />
-                      <PhotoSuspectBadge suspect={receipt.photoSuspect} vi={vi} />
-                      <ReceiptFlags receipt={receipt} vi={vi} />
+                    <TableCell className="text-xs @max-3xl:hidden">{receipt.supplier || '—'}</TableCell>
+                    <TableCell numeric className="text-xs font-medium">
+                      {receipt.totalQuantity.toLocaleString(vi ? 'vi-VN' : 'en-US')}
                     </TableCell>
-                    <TableCell className="text-right text-xs tabular-nums">
-                      {receipt.totalQuantity}
+                    <TableCell>
+                      <span className="flex flex-wrap gap-1">
+                        <OcrStatusBadge status={receipt.ocrStatus} vi={vi} />
+                        <PhotoSuspectBadge suspect={receipt.photoSuspect} vi={vi} />
+                        <ReceiptFlags receipt={receipt} vi={vi} inline />
+                      </span>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -1360,43 +1392,62 @@ function ReceiptCatalog({
         )}
         {rows !== null ? <StockPager vi={vi} paging={paging} className="shrink-0" /> : null}
       </section>
-      <aside className="max-h-[calc(100dvh-12rem)] overflow-y-auto overscroll-y-contain rounded-md border border-line bg-surface p-4 lg:sticky lg:top-4">
-        {detail ? (
-          <div className="space-y-3">
-            <div>
-              <p className="font-mono text-sm font-semibold text-ink">{detail.receiptCode}</p>
-              <p className="text-xs text-ink-muted">
-                {vi ? 'Lô' : 'Lot'} {detail.lotCode}
-                {detail.receivedAt ? ` · ${formatDateTime(detail.receivedAt)}` : ''}
-              </p>
-              {detail.supplierDocumentNo ? (
-                <p className="text-xs text-ink-muted">
-                  {vi ? 'Số phiếu NCC' : 'Supplier no.'} <span className="font-mono text-ink">{detail.supplierDocumentNo}</span>
-                </p>
-              ) : null}
-              {detail.note ? <p className="mt-1 text-xs text-ink">{detail.note}</p> : null}
-              {detail.noPhotoReason ? (
-                <p className="mt-1 text-xs text-warning">{vi ? 'Nhập không ảnh phiếu' : 'No slip photo'}: {detail.noPhotoReason}</p>
-              ) : null}
-              {detail.backdateReason ? (
-                <p className="mt-1 text-xs text-warning">{vi ? 'Lùi ngày nhập' : 'Backdated'}: {detail.backdateReason}</p>
-              ) : null}
-              <div className="mt-1">
+      {detail ? (
+        <aside
+          ref={detailRef}
+          aria-label={vi ? `Phiếu ${detail.receiptCode}` : `Receipt ${detail.receiptCode}`}
+          className="flex max-h-[calc(100dvh-12rem)] min-h-0 flex-col overflow-hidden rounded-md border border-line bg-surface @max-4xl/receipts:order-first @max-4xl/receipts:max-h-none @4xl/receipts:sticky @4xl/receipts:top-4"
+        >
+          <div className="flex shrink-0 items-start justify-between gap-2 border-b border-line p-4">
+            <div className="min-w-0">
+              <h2 className="font-mono text-sm font-semibold text-ink">{detail.receiptCode}</h2>
+              <p className="text-xs text-ink-muted">{detail.supplier || (vi ? 'Chưa ghi nhà cung cấp' : 'No supplier')}</p>
+            </div>
+            <Button variant="ghost" size="sm" iconOnly aria-label={vi ? 'Đóng phiếu' : 'Close receipt'} onClick={() => setDetail(null)}>
+              <X />
+            </Button>
+          </div>
+          <div className="min-h-0 space-y-4 overflow-y-auto overscroll-y-contain p-4">
+            <div className="space-y-2">
+              <span className="flex flex-wrap gap-1">
                 <OcrStatusBadge status={detail.ocrStatus} vi={vi} />
                 <PhotoSuspectBadge suspect={detail.photoSuspect} vi={vi} />
-                <ReceiptFlags receipt={detail} vi={vi} />
-              </div>
-              {detail.documentNoMismatchReason ? (
-                <p className="mt-1 text-xs text-warning">
-                  {vi ? 'Số phiếu khác ảnh' : 'Number differs'}: {detail.documentNoMismatchReason}
-                </p>
-              ) : null}
-              {detail.reviewedAt ? (
-                <p className="mt-1 text-xs text-ink-muted">
-                  {vi ? 'Đã kiểm lúc' : 'Reviewed'} {formatDateTime(detail.reviewedAt)}
-                </p>
-              ) : null}
+                <ReceiptFlags receipt={detail} vi={vi} inline />
+              </span>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
+                {(
+                  [
+                    [vi ? 'Số phiếu NCC' : 'Supplier no.', detail.supplierDocumentNo, true],
+                    [vi ? 'Ngày nhập' : 'Received', detail.receivedAt ? formatDateTime(detail.receivedAt) : null, false],
+                    [vi ? 'Mã lô' : 'Lot', detail.lotCode, true],
+                    [vi ? 'Đã kiểm lúc' : 'Reviewed', detail.reviewedAt ? formatDateTime(detail.reviewedAt) : null, false],
+                    [vi ? 'Ghi chú' : 'Note', detail.note, false],
+                  ] as const
+                ).map(([label, value, mono]) =>
+                  value ? (
+                    <Fragment key={label}>
+                      <dt className="text-ink-muted">{label}</dt>
+                      <dd className={cn('text-right break-words text-ink tabular-nums', mono && 'font-mono')}>{value}</dd>
+                    </Fragment>
+                  ) : null,
+                )}
+              </dl>
+              {(
+                [
+                  [vi ? 'Vượt sức chứa ô' : 'Over capacity', (detail.overCapacityBins ?? []).join(', ')],
+                  [vi ? 'Nhập không ảnh phiếu' : 'No slip photo', detail.noPhotoReason],
+                  [vi ? 'Lùi ngày nhập' : 'Backdated', detail.backdateReason],
+                  [vi ? 'Số phiếu khác ảnh' : 'Number differs', detail.documentNoMismatchReason],
+                ] as const
+              ).map(([label, value]) =>
+                value ? (
+                  <p key={label} className="text-xs text-warning">
+                    {label}: {value}
+                  </p>
+                ) : null,
+              )}
             </div>
+
             <ReceiptActionsPanel
               vi={vi}
               warehouseId={warehouseId}
@@ -1409,23 +1460,63 @@ function ReceiptCatalog({
                 setVersion((v) => v + 1)
               }}
             />
-            {detail.documentPhotoUrls.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {detail.documentPhotoUrls.map((url) => (
-                  <a key={url} href={url} target="_blank" rel="noreferrer">
-                    <img
-                      src={url}
-                      alt={vi ? 'Ảnh phiếu nhà cung cấp' : 'Supplier slip'}
-                      className="h-20 w-20 rounded border border-line object-cover"
-                    />
-                  </a>
+
+            <section className="space-y-1">
+              <h3 className="flex items-baseline justify-between gap-2 text-xs font-semibold text-ink">
+                {vi ? 'Hàng đã nhập' : 'Received items'}
+                <span className="font-normal text-ink-muted tabular-nums">
+                  {detail.totalQuantity.toLocaleString(vi ? 'vi-VN' : 'en-US')} {vi ? 'cái' : 'items'}
+                </span>
+              </h3>
+              <ul className="divide-y divide-line border-t border-line text-xs">
+                {detail.lines.map((line) => (
+                  <li key={line.lotId} className="flex items-start justify-between gap-3 py-2">
+                    <span className="min-w-0">
+                      <span className="block font-medium break-words text-ink">{line.masterSku || line.sellerSku}</span>
+                      {binCodeOf ? (
+                        <span className="block font-mono text-ink-muted">
+                          {displayRef(binDisplayCode(binCodeOf(line.binLocationId)), '—')}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="shrink-0 text-right tabular-nums text-ink">
+                      {line.quantity.toLocaleString(vi ? 'vi-VN' : 'en-US')}
+                      {unitCostText(line, vi) ? (
+                        <span className="block text-ink-muted">
+                          {vi ? 'Giá nhập' : 'Cost'} {unitCostText(line, vi)}
+                        </span>
+                      ) : null}
+                    </span>
+                  </li>
                 ))}
-              </div>
-            ) : (
-              <p className="text-xs text-ink-muted">{vi ? 'Không có ảnh phiếu (phiếu cũ / nhập nhanh).' : 'No slip photo.'}</p>
-            )}
-            {detail.ocrChecks.length > 0 ? (
-              <Table dense className="[&_td]:px-2 [&_th]:px-2">
+              </ul>
+            </section>
+
+            <section className="space-y-2">
+              <h3 className="text-xs font-semibold text-ink">{vi ? 'Ảnh phiếu nhà cung cấp' : 'Supplier slip'}</h3>
+              {detail.documentPhotoUrls.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {detail.documentPhotoUrls.map((url) => (
+                    <a key={url} href={url} target="_blank" rel="noreferrer">
+                      <img
+                        src={url}
+                        alt={vi ? 'Ảnh phiếu nhà cung cấp' : 'Supplier slip'}
+                        className="h-24 w-24 rounded border border-line object-cover"
+                      />
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-ink-muted">{vi ? 'Không có ảnh phiếu (phiếu cũ / nhập nhanh).' : 'No slip photo.'}</p>
+              )}
+              {detail.ocrChecks.length > 0 ? (
+                // Phiếu khớp thì bảng chỉ lặp lại số đã nhập: thu gọn, lệch mới mở sẵn.
+                <details open={detail.ocrStatus !== 'matched' || detail.ocrChecks.some((c) => c.codeMismatch)} key={detail.id}>
+                  <summary className="cursor-pointer rounded text-xs font-medium text-ink focus-visible:outline-2 focus-visible:outline-focus">
+                    {vi ? 'Đối chiếu từng dòng' : 'Line by line check'}
+                  </summary>
+                  <div className="mt-2">
+                    <Table dense className="[&_td]:px-2 [&_th]:px-2">
                 <TableHeader>
                   <TableRow>
                     <TableHead>{vi ? 'Hàng' : 'Item'}</TableHead>
@@ -1461,8 +1552,10 @@ function ReceiptCatalog({
                   ))}
                 </TableBody>
               </Table>
-            ) : null}
-            {detail.ocrPartialReason || (detail.ocrExtraLines ?? []).length > 0 ? (
+                  </div>
+                </details>
+              ) : null}
+              {detail.ocrPartialReason || (detail.ocrExtraLines ?? []).length > 0 ? (
               <div className="rounded-md bg-warning-soft px-3 py-2 text-xs text-warning">
                 <p className="font-semibold">{vi ? 'Khớp một phần' : 'Partial match'}{detail.ocrPartialReason ? `: ${detail.ocrPartialReason}` : ''}</p>
                 {(detail.ocrExtraLines ?? []).map((line, i) => (
@@ -1470,6 +1563,8 @@ function ReceiptCatalog({
                 ))}
               </div>
             ) : null}
+            </section>
+
             <Button
               variant="secondary"
               size="sm"
@@ -1481,28 +1576,9 @@ function ReceiptCatalog({
             >
               {vi ? 'In phiếu nhập' : 'Print receipt'}
             </Button>
-            <ul className="divide-y divide-line text-xs">
-              {detail.lines.map((line) => (
-                <li key={line.lotId} className="flex items-center justify-between py-2">
-                  <span>
-                    <span className="font-medium text-ink">{line.sellerSku}</span>
-                    {binCodeOf ? (
-                      <span className="block font-mono text-xs text-ink-muted">
-                        {displayRef(binDisplayCode(binCodeOf(line.binLocationId)), '—')}
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="tabular-nums text-ink">{line.quantity}</span>
-                </li>
-              ))}
-            </ul>
           </div>
-        ) : (
-          <p className="text-xs text-ink-muted">
-            {vi ? 'Chọn một phiếu để xem từng dòng, ảnh phiếu và đối chiếu.' : 'Select a receipt to see its lines, slip photo and check.'}
-          </p>
-        )}
-      </aside>
+        </aside>
+      ) : null}
     </div>
   )
 }

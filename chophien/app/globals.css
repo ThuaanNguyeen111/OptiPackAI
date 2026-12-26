@@ -422,6 +422,16 @@ strong, .summary-line, .checkout-summary-line, .order-cost-line, td, .ticket-lin
 
 /* ---------- Admin dùng chung với globals (danh mục, hoả tốc) ---------- */
 .admin-warning { margin: 4px 0 0; color: var(--red-deep); font-size: 13px; }
+.admin-price { display:grid; gap:6px; min-width:150px; }
+.admin-price small, .admin-price-off { display:block; color:var(--ink-2); font-size:12px; line-height:1.4; }
+.admin-markup { display:flex; align-items:center; gap:8px; font-size:12px; white-space:nowrap; }
+.admin-markup input { width:72px; min-width:0; }
+.admin-suggest { padding:6px 8px; border:1px solid currentColor; background:none; color:inherit; font-size:12px; line-height:1.4; text-align:left; cursor:pointer; }
+.admin-sale-price { display:flex; flex-wrap:wrap; align-items:end; gap:10px 14px; margin-bottom:18px; }
+.admin-sale-price .form-field { width:140px; margin:0; }
+.admin-sale-price .admin-hint { flex:1 1 320px; margin:0; }
+.admin-sale-price [role=status] { flex:0 0 auto; margin:0; }
+.admin-sale-price [role=status]:empty { display:none; }
 .admin-dim-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .admin-categories { margin-top: 32px; }
 .admin-express table { width: 100%; border-collapse: collapse; font-size: 14px; }

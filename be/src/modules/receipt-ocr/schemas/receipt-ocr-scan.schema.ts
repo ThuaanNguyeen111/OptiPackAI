@@ -7,7 +7,8 @@ export class ReceiptOcrLine {
   @Prop({ type: String, required: true }) text!: string; // tên hàng như in trên phiếu
   @Prop({ type: String, default: null }) code!: string | null; // mã hàng / SKU in trên phiếu (nếu có)
   @Prop({ type: Number, required: true, min: 0 }) quantity!: number;
-  @Prop({ type: String, default: null }) unit!: string | null;
+  @Prop({ type: String, default: null }) unit!: string | null; // từ AOFP-845 AI không còn đọc đơn vị tính
+  @Prop({ type: Number, default: null }) unit_price_vnd?: number | null; // AOFP-845 — đơn giá in trên phiếu; không trả ra ở chi tiết phiếu
 }
 export const ReceiptOcrLineSchema = SchemaFactory.createForClass(ReceiptOcrLine);
 

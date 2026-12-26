@@ -40,15 +40,32 @@ import { WAREHOUSE_ERROR_CODES } from './warehouse.errors';
 import { findProvince, listProvinces, type VnDistrict } from './vn-admin-units';
 import { CreateStockReceiptDto, ListStockLotsQueryDto, ListStockReceiptsQueryDto } from './dto/stock-receipt.dto';
 import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
-import { StockLotDocument } from './schemas/stock-lot.schema';
+import { StockLotDocument, type LotUnitCost, type UnitCostSource } from './schemas/stock-lot.schema';
+import { unitCostOf } from './stock-lot.ledger';
+import { LotCostService } from './lot-cost.service';
+import { UpdateLotCostDto } from './dto/update-lot-cost.dto';
+import { canSeeMoney } from '../../common/utils/money-visibility.util';
 import { StockReceiptDocument } from './schemas/stock-receipt.schema';
 import { Features } from '../role-permissions/feature-scope';
 import { BACKDATE_REASONS, NO_PHOTO_REASONS, reasonText } from '../../common/reasons/reason-codes';
 import { ReviewReceiptsDto } from './dto/review-receipts.dto';
 import { CancelReceiptDto, RejectStockReceiptDto, RequestReceiptRetakeDto, ResubmitReceiptPhotosDto } from './dto/receipt-actions.dto';
 
+/** Giá nhập: chỉ có trong response của Admin và Chủ cửa hàng, vai trò khác không nhận field này. */
+interface UnitCostView {
+  /** null = lô chưa có giá nhập. */
+  unitCostVnd?: number | null;
+  /** `estimated` = giá bổ sung sau hoặc suy từ lô khác, màn hình phải ghi là ước tính. */
+  unitCostSource?: UnitCostSource | null;
+}
+function unitCostView(x: Partial<LotUnitCost>, showCost: boolean): UnitCostView {
+  if (!showCost) return {};
+  const cost = unitCostOf(x);
+  return { unitCostVnd: cost.unit_cost_vnd, unitCostSource: cost.unit_cost_source };
+}
+
 // 15/10/2026 — lô hàng + phiếu nhập (FIFO theo ngày nhập kho).
-interface StockLotResponse {
+interface StockLotResponse extends UnitCostView {
   id: string;
   assignmentId: string;
   binLocationId: string;
@@ -62,8 +79,10 @@ interface StockLotResponse {
   quantityRemaining: number;
   source: string;
   receiptId: string | null;
+  /** Các lần sửa giá, cũ trước. Chỉ có khi người xem được phép xem giá. */
+  costHistory?: { fromVnd: number | null; toVnd: number | null; reason: string; followsSourceLot: boolean; by: string; at: Date }[];
 }
-function toLotResponse(doc: StockLotDocument): StockLotResponse {
+function toLotResponse(doc: StockLotDocument, showCost: boolean): StockLotResponse {
   return {
     id: doc._id.toString(),
     assignmentId: doc.assignment_id.toString(),
@@ -78,6 +97,10 @@ function toLotResponse(doc: StockLotDocument): StockLotResponse {
     quantityRemaining: doc.quantity_remaining,
     source: doc.source,
     receiptId: doc.receipt_id ? doc.receipt_id.toString() : null,
+    ...unitCostView(doc, showCost),
+    ...(showCost
+      ? { costHistory: (doc.cost_history ?? []).map((h) => ({ fromVnd: h.from_vnd, toVnd: h.to_vnd, reason: h.reason, followsSourceLot: h.auto, by: h.by, at: h.at })) }
+      : {}),
   };
 }
 
@@ -101,6 +124,8 @@ interface StockReceiptResponse {
     sellerSku: string;
     masterSku: string | null;
     quantity: number;
+    /** Giá nhập 1 cái ghi trên phiếu; chỉ Admin, Chủ cửa hàng nhận field này. Phiếu cũ: null. */
+    unitCostVnd?: number | null;
   }[];
   // 11/11/2026 — ảnh phiếu NCC + đối chiếu OCR
   documentPhotoUrls: string[];
@@ -162,7 +187,7 @@ function receiptWarnings(doc: StockReceiptDocument): string[] {
   if (doc.status === 'rejected') warnings.push('REJECTED'); // 11/12/2026
   return warnings;
 }
-function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
+function toReceiptResponse(doc: StockReceiptDocument, showCost: boolean): StockReceiptResponse {
   return {
     id: doc._id.toString(),
     receiptCode: doc.receipt_code,
@@ -183,6 +208,7 @@ function toReceiptResponse(doc: StockReceiptDocument): StockReceiptResponse {
       sellerSku: l.seller_sku,
       masterSku: l.master_sku,
       quantity: l.quantity,
+      ...(showCost ? { unitCostVnd: l.unit_cost_vnd ?? null } : {}),
     })),
     documentPhotoUrls: doc.document_photo_urls,
     photoSuspect: doc.photo_suspect,
@@ -418,7 +444,10 @@ interface BinByCodeResponse {
 @Controller('warehouse')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class WarehouseController {
-  constructor(private readonly warehouseService: WarehouseService) {}
+  constructor(
+    private readonly warehouseService: WarehouseService,
+    private readonly lotCosts: LotCostService,
+  ) {}
 
   @Post('warehouses')
   @Roles(UserRole.ADMIN)
@@ -624,6 +653,7 @@ export class WarehouseController {
         photoUrls: dto.document_photo_urls, noPhotoReason: reasonText(NO_PHOTO_REASONS, dto.no_photo_reason_code, dto.no_photo_reason_note) ?? undefined, isAdmin: user.role === UserRole.ADMIN, // AOFP-328
         backdateReason: reasonText(BACKDATE_REASONS, dto.backdate_reason_code, dto.backdate_reason_note) ?? undefined, // 07/12/2026 (10.3)
         supplier: dto.supplier, documentNo: dto.supplier_document_no, // 06/12/2026 — số phiếu NCC
+        unitCostVnd: dto.unit_cost_vnd,
         confirmNewStock: dto.confirm_new_stock, // 06/12/2026 — khu dự trữ còn cùng mã
       },
     );
@@ -1063,8 +1093,10 @@ export class WarehouseController {
   async listMovements(
     @Param('warehouseId') warehouseId: string,
     @Param('assignmentId') assignmentId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Query('limit') limit?: string,
   ): Promise<Record<string, unknown>[]> {
+    const showCost = canSeeMoney(user.role);
     const docs = await this.warehouseService.listMovements(
       warehouseId,
       assignmentId,
@@ -1087,6 +1119,7 @@ export class WarehouseController {
         lotCode: l.lot_code,
         receivedAt: l.received_at,
         quantity: l.quantity,
+        ...unitCostView(l, showCost),
       })),
       actorId: m.actor_id,
       createdAt: m.created_at,
@@ -1111,7 +1144,7 @@ export class WarehouseController {
     this.assertObjectId(warehouseId, 'warehouseId');
     const receipt = await this.warehouseService.createReceipt(warehouseId, dto, user.userId, { isAdmin: user.role === UserRole.ADMIN }); // 07/12/2026 (10.3)
     this.warehouseService.notifyStockIn('phiếu nhập kho'); // 22/10/2026
-    return toReceiptResponse(receipt);
+    return toReceiptResponse(receipt, canSeeMoney(user.role));
   }
 
   @Get('warehouses/:warehouseId/receipts')
@@ -1120,10 +1153,12 @@ export class WarehouseController {
   async listReceipts(
     @Param('warehouseId') warehouseId: string,
     @Query() query: ListStockReceiptsQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<StockReceiptResponse[]> {
     this.assertObjectId(warehouseId, 'warehouseId');
     const docs = await this.warehouseService.listReceipts(warehouseId, query.limit ?? 50, query.ocr_status, query.flagged === 'true');
-    return docs.map(toReceiptResponse);
+    const showCost = canSeeMoney(user.role);
+    return docs.map((doc) => toReceiptResponse(doc, showCost));
   }
 
   @Post('warehouses/:warehouseId/receipts/reject')
@@ -1140,7 +1175,7 @@ export class WarehouseController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<StockReceiptResponse> {
     this.assertObjectId(warehouseId, 'warehouseId');
-    return toReceiptResponse(await this.warehouseService.rejectReceipt(warehouseId, dto, user.userId));
+    return toReceiptResponse(await this.warehouseService.rejectReceipt(warehouseId, dto, user.userId), canSeeMoney(user.role));
   }
 
   @Post('warehouses/:warehouseId/receipts/review')
@@ -1164,9 +1199,10 @@ export class WarehouseController {
   async getReceipt(
     @Param('warehouseId') warehouseId: string,
     @Param('receiptId') receiptId: string,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<StockReceiptResponse> {
     this.assertObjectId(warehouseId, 'warehouseId');
-    return toReceiptResponse(await this.warehouseService.getReceipt(warehouseId, receiptId));
+    return toReceiptResponse(await this.warehouseService.getReceipt(warehouseId, receiptId), canSeeMoney(user.role));
   }
 
   // ===================================================================
@@ -1189,7 +1225,7 @@ export class WarehouseController {
   @ApiOperation({ summary: '09/12/2026 — Duyệt phiếu: bỏ cờ cần xem lại (Chưa xác minh ảnh / chờ ảnh mới).' })
   async approveReceipt(@Param('warehouseId') warehouseId: string, @Param('receiptId') receiptId: string, @CurrentUser() user: AuthenticatedUser): Promise<StockReceiptResponse> {
     this.assertObjectId(warehouseId, 'warehouseId');
-    return toReceiptResponse(await this.warehouseService.approveReceipt(warehouseId, receiptId, user.userId));
+    return toReceiptResponse(await this.warehouseService.approveReceipt(warehouseId, receiptId, user.userId), canSeeMoney(user.role));
   }
 
   @Post('warehouses/:warehouseId/receipts/:receiptId/request-retake')
@@ -1202,7 +1238,7 @@ export class WarehouseController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<StockReceiptResponse> {
     this.assertObjectId(warehouseId, 'warehouseId');
-    return toReceiptResponse(await this.warehouseService.requestReceiptRetake(warehouseId, receiptId, dto.note, user.userId));
+    return toReceiptResponse(await this.warehouseService.requestReceiptRetake(warehouseId, receiptId, dto.note, user.userId), canSeeMoney(user.role));
   }
 
   @Post('warehouses/:warehouseId/receipts/:receiptId/photos')
@@ -1218,7 +1254,7 @@ export class WarehouseController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<StockReceiptResponse> {
     this.assertObjectId(warehouseId, 'warehouseId');
-    return toReceiptResponse(await this.warehouseService.resubmitReceiptPhotos(warehouseId, receiptId, dto.document_photo_urls, user.userId));
+    return toReceiptResponse(await this.warehouseService.resubmitReceiptPhotos(warehouseId, receiptId, dto.document_photo_urls, user.userId), canSeeMoney(user.role));
   }
 
   @Post('warehouses/:warehouseId/receipts/:receiptId/cancel')
@@ -1235,7 +1271,7 @@ export class WarehouseController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<StockReceiptResponse> {
     this.assertObjectId(warehouseId, 'warehouseId');
-    return toReceiptResponse(await this.warehouseService.cancelReceipt(warehouseId, receiptId, dto.reason, user.userId));
+    return toReceiptResponse(await this.warehouseService.cancelReceipt(warehouseId, receiptId, dto.reason, user.userId), canSeeMoney(user.role));
   }
 
   @Get('warehouses/:warehouseId/lots')
@@ -1244,10 +1280,28 @@ export class WarehouseController {
   async listLots(
     @Param('warehouseId') warehouseId: string,
     @Query() query: ListStockLotsQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<StockLotResponse[]> {
     this.assertObjectId(warehouseId, 'warehouseId');
     const docs = await this.warehouseService.listLots(warehouseId, query);
-    return docs.map(toLotResponse);
+    const showCost = canSeeMoney(user.role);
+    return docs.map((doc) => toLotResponse(doc, showCost));
+  }
+
+  @Patch('warehouses/:warehouseId/lots/:lotId/unit-cost')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Sửa giá nhập 1 cái của lô, bắt buộc có lý do. Áp cho mọi bản ghi của cùng lần nhập (cất nhiều ô, đã chuyển ô) và lô hàng hoàn lấy giá từ đó. Tiền lời của ngày cũ đổi theo. Trả về các lô đã đổi.',
+  })
+  async updateLotCost(
+    @Param('warehouseId') warehouseId: string,
+    @Param('lotId') lotId: string,
+    @Body() dto: UpdateLotCostDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ lots: StockLotResponse[] }> {
+    const lots = await this.lotCosts.updateCost(warehouseId, lotId, dto.unit_cost_vnd, dto.reason, user.userId);
+    return { lots: lots.map((lot) => toLotResponse(lot, canSeeMoney(user.role))) };
   }
 
   @Get('warehouses/:warehouseId/sku-bin-assignments/:assignmentId/lots')
@@ -1256,10 +1310,12 @@ export class WarehouseController {
   async listLotsForAssignment(
     @Param('warehouseId') warehouseId: string,
     @Param('assignmentId') assignmentId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Query('include_empty') includeEmpty?: string,
   ): Promise<StockLotResponse[]> {
     const docs = await this.warehouseService.listLotsForAssignment(warehouseId, assignmentId, includeEmpty === 'true');
-    return docs.map(toLotResponse);
+    const showCost = canSeeMoney(user.role);
+    return docs.map((doc) => toLotResponse(doc, showCost));
   }
 
   private assertObjectId(value: string, name: string): void {

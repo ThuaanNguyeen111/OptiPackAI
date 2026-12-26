@@ -71,6 +71,7 @@ export class CatalogService {
           // (21/10/2026) 'optipack' = tồn do kho OptiPack quản lý, Admin chỉ xem.
           stockSource: variant.stock_source ?? 'storefront',
           colorCode: variant.sku_color_code ?? null, // 22/10/2026 — null = biến thể cũ
+          markupPercent: variant.markup_percent ?? null, // null = theo % chung của shop
           // 22/10/2026 — kích thước kiện (null = chưa nhập)
           weightKg: variant.weight_kg ?? null,
           lengthCm: variant.length_cm ?? null,

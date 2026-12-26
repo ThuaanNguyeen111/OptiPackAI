@@ -32,6 +32,15 @@ export function formatThousands(value: number): string {
   return value.toLocaleString('en-US', { maximumFractionDigits: 2 })
 }
 
+/**
+ * Giá bán gợi ý ở trang quản trị: giá nhập × (1 + % lời), làm tròn lên 1.000đ.
+ * Cùng công thức với `suggestedPrice` của máy chủ; tính lại ở đây để thấy ngay khi đang sửa %.
+ */
+export function suggestedPrice(importCostVnd: number | null, markupPercent: number | null): number | null {
+  if (importCostVnd === null || markupPercent === null) return null
+  return Math.ceil(Math.round(importCostVnd * (1000 + markupPercent * 10)) / 1000 / 1000) * 1000
+}
+
 /** Bỏ dấu + chữ thường để tìm "ao thun" vẫn ra "Áo thun". */
 export function normalizeText(value: string): string {
   return value.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().trim()

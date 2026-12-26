@@ -12,7 +12,7 @@ import { PackagingMovement, PackagingMovementDocument } from '../../packaging-ma
 import { PackingFeedbackService } from '../../packing/packing-feedback.service';
 import { NOT_DEMO, PackingReportService, type GroupScope, type PackingReport } from '../../packing/packing-report.service';
 import { PackingPlan, PackingPlanDocument, type PlanParcel } from '../../packing/schemas/packing-plan.schema';
-import { isLiveParcel } from '../../packing/utils/parcels.util';
+import { isLiveParcel, packagingCostOf } from '../../packing/utils/parcels.util';
 import { StorefrontOrder, StorefrontOrderDocument } from '../../storefront/schemas/storefront.schema';
 import { User, UserDocument } from '../../users/schemas/user.schema';
 import { InventoryMovement, InventoryMovementDocument } from '../../warehouse/schemas/inventory-movement.schema';
@@ -44,7 +44,7 @@ type PlanLean = Pick<PackingPlan, 'order_group_id' | 'packing_started_at' | 'pac
 
 const PLAN_FIELDS = [
   'order_group_id', 'packing_started_at', 'packed_at', 'packed_by', 'orders.status',
-  'parcels.parcel_no', 'parcels.status', 'parcels.sealed_by', 'parcels.sealed_at', 'parcels.materials', 'parcels.materials_cost_vnd',
+  'parcels.parcel_no', 'parcels.status', 'parcels.sealed_by', 'parcels.sealed_at', 'parcels.materials', 'parcels.materials_cost_vnd', 'parcels.zip_bags',
   'parcels.box.code', 'parcels.box.name', 'parcels.box.kind', 'parcels.box.price_vnd',
 ].join(' ');
 const PICK_STARTED = 'order_group.picking_started';
@@ -149,7 +149,7 @@ export class OperationsService {
       issues: packing.issues,
       trend: trendOf(vnDaysBetween(range.from, range.to), plans.map((p) => ({
         at: p.packed_at,
-        costVnd: p.parcels.filter(isLiveParcel).reduce((sum, parcel) => sum + (parcel.box.price_vnd ?? 0) + parcel.materials_cost_vnd, 0),
+        costVnd: p.parcels.filter(isLiveParcel).reduce((sum, parcel) => sum + packagingCostOf(parcel), 0),
         orders: p.orders.filter((o) => o.status !== 'canceled').length,
       }))),
     };
@@ -204,9 +204,11 @@ export class OperationsService {
     const parcels = plans.flatMap((plan) => plan.parcels.filter(isLiveParcel).map((p) => ({
       planId: String(plan._id),
       parcelNo: p.parcel_no,
-      box: { code: p.box.code, name: p.box.name, kind: p.box.kind === 'mailer' ? ('mailer' as const) : ('box' as const), priceVnd: p.box.price_vnd ?? 0 },
+      box: { code: p.box.code, name: p.box.name, kind: p.box.kind === 'mailer' ? ('mailer' as const) : ('box' as const), priceVnd: Math.round(p.box.price_vnd ?? 0) },
       materials: arr(p.materials).map((m) => ({ code: m.code, name: m.name, costVnd: m.cost_vnd })),
-      materialsCostVnd: p.materials_cost_vnd,
+      // Làm tròn từng khoản của kiện như `packagingCostOf`, để cộng lại đúng bằng `packagingCostVnd`.
+      materialsCostVnd: Math.round(p.materials_cost_vnd),
+      zipBags: arr(p.zip_bags).map((b) => ({ code: b.code, name: b.name, costVnd: Math.round(b.cost_vnd) })),
     })));
     const codes = [...new Set([
       ...movements.map((m) => m.material_code),

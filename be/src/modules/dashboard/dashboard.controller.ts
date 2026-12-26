@@ -5,7 +5,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../../common/enums/user-role.enum';
-import { MoneyEntriesQueryDto } from './money/money-query.dto';
+import { MoneyEntriesQueryDto, MoneyLossesQueryDto } from './money/money-query.dto';
 import { MoneyService, type MoneySummary } from './money/money.service';
 import { DashboardService, type DashboardSummary } from './dashboard.service';
 import { OperationsService, type OperationsReport } from './operations/operations.service';
@@ -92,7 +92,7 @@ export class DashboardController {
   @Get('money')
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
-    summary: 'Khung tiền trong kỳ của AURELLE và Chợ Phiên: doanh thu sau hoàn trả, chênh lệch ship (khách trả − hãng thu), ship hàng trả về và hàng đổi, thùng và vật tư, thùng thu hồi, hãng bồi thường, còn lại; kèm kỳ trước và lỗ do trả hàng. Chi phí mang dấu âm. Chưa trừ giá nhập hàng nên không phải lợi nhuận.',
+    summary: 'Khung tiền trong kỳ của AURELLE và Chợ Phiên: doanh thu sau hoàn trả, chênh lệch ship (khách trả − hãng thu), ship hàng trả về và hàng đổi, thùng và vật tư, thùng thu hồi, hãng bồi thường, còn lại; kèm kỳ trước và lỗ do trả hàng. Chi phí mang dấu âm. Số "còn lại" chưa trừ giá nhập hàng; khối `profit` trừ thêm giá vốn, cộng hàng nhập lại kho được và trừ hàng hỏng trong kho để ra tiền lời; `loss` gom các khoản mất chỉ để xem; `expected` là doanh thu và tiền lời nếu mọi đơn đặt trong kỳ đều giao xong.',
   })
   async money(@Query('from') from?: string, @Query('to') to?: string, @Query('platform') platform?: string): Promise<{ money: MoneySummary }> {
     return { money: await this.moneyService.summary(from, to, platform) };
@@ -100,9 +100,16 @@ export class DashboardController {
 
   @Get('money/entries')
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
-  @ApiOperation({ summary: 'Từng dòng làm nên 1 khoản của khung tiền (`line`), mới trước, có phân trang; `totalVnd` bằng đúng số của khoản đó.' })
+  @ApiOperation({ summary: 'Từng dòng làm nên 1 khoản của khung tiền hoặc của khối tiền lời (`line`), mới trước, có phân trang; `totalVnd` bằng đúng số của khoản đó.' })
   moneyEntries(@Query() q: MoneyEntriesQueryDto) {
     return this.moneyService.entries(q.line, q);
+  }
+
+  @Get('money/losses')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: 'Từng khoản làm nên ô lỗ, lọc được theo loại (`kind`), mới trước, có phân trang. Các khoản này đã nằm trong khung tiền và khối tiền lời.' })
+  moneyLosses(@Query() q: MoneyLossesQueryDto) {
+    return this.moneyService.lossList(q);
   }
 
   @Get('money/order-groups/:groupId')

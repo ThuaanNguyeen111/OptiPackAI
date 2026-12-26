@@ -27,6 +27,10 @@ import { BACKDATE_REASONS, DOCUMENT_NO_MISMATCH_REASONS, MISMATCH_REASONS, Other
 
 /** 06/12/2026 — số lượng tối đa của 1 dòng phiếu nhập / 1 lần nhập thêm. */
 export const MAX_RECEIPT_LINE_QUANTITY = 10_000;
+/** Giá nhập 1 cái tối đa — chặn gõ thừa số 0. */
+export const MAX_UNIT_COST_VND = 50_000_000;
+/** Không có giá nhập thì không cho nhập kho (0 đồng cũng coi là không có giá). */
+export const UNIT_COST_REQUIRED_MESSAGE = 'Nhập giá nhập của 1 cái (số nguyên, đơn vị đồng) — không có giá thì không nhập kho được';
 
 /**
  * 1 dòng phiếu nhập: chỉ định dòng tồn bằng `assignment_id`, HOẶC bằng
@@ -63,6 +67,18 @@ export class StockReceiptLineDto {
   @Min(1, { message: 'Số lượng tối thiểu là 1' })
   @Max(MAX_RECEIPT_LINE_QUANTITY, { message: `Mỗi dòng tối đa ${String(MAX_RECEIPT_LINE_QUANTITY)} — chia lô ra nhiều dòng / nhiều ô` })
   quantity!: number;
+
+  @ApiProperty({
+    example: 90000,
+    description:
+      'BẮT BUỘC — giá nhập 1 cái (đồng), theo phiếu của nhà cung cấp. Thiếu hoặc bằng 0 → 400, không nhập kho được. ' +
+      'Cùng 1 mã trên 1 phiếu chỉ có 1 giá, khác giá → 400 WH_RECEIPT_PRICE_CONFLICT.',
+  })
+  @IsInt({ message: UNIT_COST_REQUIRED_MESSAGE })
+  @Min(1, { message: UNIT_COST_REQUIRED_MESSAGE })
+  @Max(MAX_UNIT_COST_VND, { message: `Giá nhập tối đa ${String(MAX_UNIT_COST_VND)} đ mỗi cái` })
+  // Bắt buộc ở API. Kiểu TS để `?` như `supplier` bên dưới.
+  unit_cost_vnd?: number;
 
   @ApiPropertyOptional({ description: '11/11/2026 — dòng số mấy trên phiếu (`lines[].index` của POST /receipt-ocr). Cần `ocr_scan_id`.', example: 0 })
   @IsOptional()

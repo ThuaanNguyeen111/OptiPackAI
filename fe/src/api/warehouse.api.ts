@@ -1,4 +1,5 @@
 import { apiRequest, apiRequestBlob } from '../lib/api'
+import { mapUnitCost } from '../lib/unit-cost'
 import { sendToApp } from '../lib/embed-session'
 import { newClientEventId } from '../utils/client-event-id'
 import type {
@@ -627,6 +628,8 @@ export async function restockSkuAssignment(
   warehouseId: string,
   assignmentId: string,
   quantity: number,
+  /** Giá nhập 1 cái (đồng), BE bắt buộc. */
+  unitCostVnd: number,
   force = false,
   // AOFP-328 — BE bắt ảnh phiếu; chỉ ADMIN nhập không ảnh và phải gửi no_photo_reason_code.
   extra?: { received_at?: string; lot_code?: string; client_event_id?: string; no_photo_reason_code?: string; no_photo_reason_note?: string },
@@ -638,6 +641,7 @@ export async function restockSkuAssignment(
         method: 'POST',
         body: {
           quantity,
+          unit_cost_vnd: unitCostVnd,
           force,
           ...(extra?.received_at ? { received_at: extra.received_at } : {}),
           ...(extra?.lot_code ? { lot_code: extra.lot_code } : {}),
@@ -741,6 +745,7 @@ function mapMovement(raw: unknown): InventoryMovementRecord | null {
               lotCode,
               receivedAt: pickString(lot.receivedAt, lot.received_at),
               quantity: pickNumber(lot.quantity),
+              ...mapUnitCost(lot),
             },
           ]
         })
@@ -781,6 +786,7 @@ function mapStockLot(raw: unknown): StockLotRecord | null {
     quantityRemaining: pickNumber(row.quantityRemaining, row.quantity_remaining),
     source: pickString(row.source),
     receiptId: pickString(row.receiptId, row.receipt_id) || null,
+    ...mapUnitCost(row),
   }
 }
 
@@ -851,6 +857,7 @@ function mapStockReceipt(raw: unknown): StockReceiptRecord | null {
           sellerSku: pickString(line.sellerSku, line.seller_sku),
           masterSku: pickString(line.masterSku, line.master_sku) || null,
           quantity: pickNumber(line.quantity),
+          ...mapUnitCost(line),
         },
       ]
     }),

@@ -47,7 +47,8 @@ export interface ReceiptOcrScanView {
    * 11/12/2026 — `match`: SKU khớp nhất của dòng (dò mã, không có / không khớp mã thì dò tên) trên mọi SKU của hệ thống,
    * kèm ô đang chứa mã đó ở kho gửi lên. null = không tìm thấy, nhân viên tự chọn. Chỉ để điền sẵn, nhân viên xem lại và sửa.
    */
-  lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null; match: ReceiptLineSkuMatch | null }[];
+  /** AOFP-845 — `unitPriceVnd`: đơn giá in trên phiếu, null = phiếu không in hoặc đọc không rõ. Chỉ để điền sẵn ô giá nhập. */
+  lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null; unitPriceVnd: number | null; match: ReceiptLineSkuMatch | null }[];
 }
 
 export type { ResolvedOcrChecks } from './receipt-ocr.util';
@@ -68,7 +69,9 @@ const SYSTEM_PROMPT = [
   '"is_delivery_slip" = true nếu ảnh là phiếu giao hàng / phiếu xuất / phiếu nhập kho / hoá đơn giao hàng của nhà cung cấp (giấy in hoặc viết tay có danh sách hàng),',
   'false nếu là ảnh khác (người, selfie, phong cảnh, sản phẩm, ảnh chụp màn hình, giấy tờ không liên quan). Chữ mờ / đọc không hết vẫn là phiếu.',
   'Mỗi mặt hàng trên phiếu là 1 phần tử của "lines": "text" = tên hàng đúng như in, "code" = mã hàng / SKU in trên phiếu (không có thì ""),',
-  '"quantity" = số lượng THỰC GIAO dạng số nguyên (không phải đơn giá, không phải thành tiền), "unit" = đơn vị tính (không có thì "").',
+  '"quantity" = số lượng THỰC GIAO dạng số nguyên (không phải đơn giá, không phải thành tiền),',
+  // AOFP-845 — chuỗi đúng như in: để kiểu số thì "90.000" thành 90. Đơn vị tính không còn hỏi, vì phiếu dài sẽ vượt giới hạn trả lời.
+  '"unit_price" = ĐƠN GIÁ của 1 cái, là chuỗi đúng như in (VD "90.000"); phiếu không có cột đơn giá hoặc không đọc rõ thì "", không lấy thành tiền, không tự tính.',
   '"supplier" = tên nhà cung cấp, "document_date" = ngày trên phiếu dạng YYYY-MM-DD,',
   '"document_no" = số phiếu / số chứng từ / số hoá đơn in trên phiếu (VD "PX-0012", "No. 000123"); không đọc được thì "".',
   '"lot_code" = mã lô / số lô in trên phiếu (VD "Lô: LO-2611-A"), chỉ khi phiếu có ghi; không có thì "".',
@@ -94,8 +97,8 @@ const RESPONSE_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['text', 'code', 'quantity', 'unit'],
-        properties: { text: { type: 'string' }, code: { type: 'string' }, quantity: { type: 'integer' }, unit: { type: 'string' } },
+        required: ['text', 'code', 'quantity', 'unit_price'],
+        properties: { text: { type: 'string' }, code: { type: 'string' }, quantity: { type: 'integer' }, unit_price: { type: 'string' } },
       },
     },
   },
@@ -244,7 +247,7 @@ export class ReceiptOcrService {
       documentDate: doc.document_date,
       documentNo: doc.document_no ?? null,
       lotCode: parsed.lot_code,
-      lines: parsed.lines.map((l, index) => ({ index, text: l.text, code: l.code, quantity: l.quantity, unit: l.unit, match: matches[index] ?? null })),
+      lines: parsed.lines.map((l, index) => ({ index, text: l.text, code: l.code, quantity: l.quantity, unit: l.unit, unitPriceVnd: l.unit_price_vnd ?? null, match: matches[index] ?? null })),
     };
   }
 

@@ -8,7 +8,8 @@ import {
   stockReceiptDocumentPath,
 } from '../../api/warehouse.api'
 import { hardCategoryCodes, skuIsHardCategory } from '../../lib/bin-capacity'
-import { formatApiError, getApiErrorCode } from '../../lib/api'
+import { formatApiError, getApiErrorCode, getApiErrorDetailString } from '../../lib/api'
+import { MAX_UNIT_COST_VND, formatVnd } from '../../lib/unit-cost'
 import { binDisplayCode } from '../../lib/bin-occupancy'
 import { describeBinPlacementBlock, overCapacityQuestion } from '../../lib/bin-placement'
 import {
@@ -26,7 +27,7 @@ import { usePagedTable, type PagedTable } from '../../hooks/useLocalQueuePaginat
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { Checkbox, Switch } from '../ui/Choice'
-import { CountInput, Input } from '../ui/Input'
+import { CountInput, Input, MoneyInput } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { PageHeader } from '../ui/PageHeader'
 import { Pagination } from '../ui/Pagination'
@@ -64,11 +65,13 @@ import {
   receiptDraftKey,
   receiptDraftLabel,
   receiptProblems,
+  savedCostDiffers,
   seedLinesFromScan,
   slipGroup,
   slipQuantity,
   unmatchedScanLines,
   unmatchedWarehouseNotice,
+  withUnitCost,
   type ReceiptHeader,
   type ReceiptLine,
 } from './receipt-form'
@@ -216,6 +219,8 @@ export function NewReceiptForm({
   const lines = active.lines
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Mã bị BE báo có 2 giá trên cùng phiếu. */
+  const [conflictSku, setConflictSku] = useState<string | null>(null)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const [queueHint, setQueueHint] = useState<string | null>(null)
   const [hardCategories, setHardCategories] = useState<Set<string>>(() => new Set())
@@ -264,6 +269,7 @@ export function NewReceiptForm({
     Boolean(evidence.scan || evidence.ocrAttemptId) &&
     header.supplier.trim().length >= MIN_SUPPLIER_LENGTH &&
     header.documentNo.trim().length >= MIN_DOCUMENT_NO_LENGTH
+  const totalCost = lines.reduce((sum, line) => sum + line.quantity * (line.unitCost ?? 0), 0)
   const total = lines.reduce((sum, line) => sum + line.quantity, 0)
   const docDiffers = documentNoDiffers(header.documentNo, evidence.scan?.documentNo)
 
@@ -284,6 +290,7 @@ export function NewReceiptForm({
     [openSlips, liveLines],
   )
   const workPaging = usePagedTable(workItems, 5)
+  const slipPrice = (line: ReceiptLine) => evidence.scan?.lines.find((slip) => slip.index === line.slipIndex)?.unitPriceVnd
   const manyDocuments = extraDocumentCount(evidence.scan?.documentNo ?? header.documentNo) > 1
   function draftFromEvidence(next: ReceiptEvidenceState, keepLines: ReceiptLine[] = []): ReceiptDraft {
     const scan = next.scan
@@ -513,6 +520,7 @@ export function NewReceiptForm({
       const blocked = describeBinPlacementBlock(err, vi)
       if (blocked) throw new Error(blocked, { cause: err })
       const code = getApiErrorCode(err)
+      if (code === 'WH_RECEIPT_PRICE_CONFLICT') setConflictSku(getApiErrorDetailString(err, 'sku'))
       if (code === 'WH_BIN_OVER_CAPACITY' && !input.force) {
         const ok = await confirm({
           title: t('Ô vượt sức chứa', 'Bin over capacity'),
@@ -589,6 +597,7 @@ export function NewReceiptForm({
     if (problems.length > 0 || busy) return
     setBusy(true)
     setError(null)
+    setConflictSku(null)
     try {
       const receipt = await submit(
         buildReceiptInput(
@@ -607,6 +616,15 @@ export function NewReceiptForm({
           t(
             `Phiếu ${receipt.receiptCode} đã được lưu từ lần bấm trước với ${receipt.totalQuantity} cái. Số vừa sửa (${total} cái) CHƯA được ghi — về tồn kho, mở tab Phiếu nhập để kiểm tra.`,
             `Receipt ${receipt.receiptCode} was already saved with ${receipt.totalQuantity} items; your edit was not recorded.`,
+          ),
+        )
+        return
+      }
+      if (savedCostDiffers(lines, receipt.lines)) {
+        setError(
+          t(
+            `Phiếu ${receipt.receiptCode} đã được lưu từ lần bấm trước. Giá vừa sửa CHƯA được ghi — về tồn kho, mở tab Phiếu nhập để kiểm tra.`,
+            `Receipt ${receipt.receiptCode} was already saved; your price edit was not recorded.`,
           ),
         )
         return
@@ -844,7 +862,7 @@ export function NewReceiptForm({
                 const fill = projectBinFill({ ...line, hard })
                 return (
                   <li key={line.key} className="space-y-2 px-3 py-2.5">
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 @2xl:grid-cols-[minmax(0,1fr)_6.5rem_auto]">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 @2xl:grid-cols-[minmax(0,1fr)_6.5rem_9.5rem_auto]">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-ink">{displaySku(line)}</p>
                         <p className="text-xs text-ink-muted">
@@ -868,8 +886,8 @@ export function NewReceiptForm({
                       >
                         <Trash2 />
                       </Button>
+                      <div className="col-span-2 grid grid-cols-2 items-start gap-2 @2xl:contents">
                       <CountInput
-                        wrapperClassName="col-span-2 @2xl:col-span-1"
                         label={t('Số đếm', 'Counted')}
                         hint={line.suggested ? t(`Gợi ý: ${line.suggested}`, `Suggested: ${line.suggested}`) : undefined}
                         value={line.quantity || ''}
@@ -881,6 +899,26 @@ export function NewReceiptForm({
                           })
                         }
                       />
+                      <MoneyInput
+                        label={t('Giá nhập 1 cái', 'Unit cost')}
+                        placeholder={t('VD: 90.000', 'e.g. 90.000')}
+                        hint={slipPrice(line) ? t(`Phiếu ghi: ${formatVnd(slipPrice(line) ?? 0)}`, `On the slip: ${formatVnd(slipPrice(line) ?? 0)}`) : undefined}
+                        value={line.unitCost}
+                        error={
+                          line.unitCost !== undefined && line.unitCost < 1
+                            ? t('Phải lớn hơn 0', 'Must be above 0')
+                            : (line.unitCost ?? 0) > MAX_UNIT_COST_VND
+                              ? t(`Tối đa ${formatVnd(MAX_UNIT_COST_VND)}`, `Max ${formatVnd(MAX_UNIT_COST_VND)}`)
+                              : conflictSku !== null && lineCodes(line).includes(conflictSku)
+                                ? t('Mã này đang có 2 giá trên phiếu', 'This SKU has 2 prices')
+                                : undefined
+                        }
+                        onValueChange={(unitCost) => {
+                          setConflictSku(null)
+                          setLines((prev) => withUnitCost(prev, lineSku(line), unitCost))
+                        }}
+                      />
+                      </div>
                     </div>
                     {line.slipIndex === null && evidence.scan ? (
                       <Select
@@ -998,7 +1036,7 @@ export function NewReceiptForm({
                   {openSlips.length > 0 && lines.length === 0
                     ? t('Chưa lưu được', 'Cannot save yet')
                     : total > 0
-                      ? `${lines.length} ${t('dòng', 'lines')} · ${total} ${t('cái', 'items')}`
+                      ? `${lines.length} ${t('dòng', 'lines')} · ${total} ${t('cái', 'items')}${totalCost > 0 ? ` · ${formatVnd(totalCost)}` : ''}`
                       : t('Chưa đếm hàng', 'No count yet')}
                 </p>
                 {header.aiMisread && countIssue.total > 0 ? (

@@ -10,6 +10,8 @@ import { SkuBinAssignment, SkuBinAssignmentSchema } from './schemas/sku-bin-assi
 import { ProductMaster, ProductMasterSchema } from '../product-master/schemas/product-master.schema';
 import { StockLot, StockLotSchema } from './schemas/stock-lot.schema';
 import { StockReceipt, StockReceiptSchema } from './schemas/stock-receipt.schema';
+import { ActivityLog, ActivityLogSchema } from '../activity-log/schemas/activity-log.schema';
+import { LotCostService } from './lot-cost.service';
 import { WarehouseService } from './warehouse.service';
 import { WarehouseController } from './warehouse.controller';
 import { OrderGroupsModule } from '../order-groups/order-groups.module';
@@ -33,6 +35,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
       { name: ProductMaster.name, schema: ProductMasterSchema },
       { name: StockLot.name, schema: StockLotSchema }, // 15/10/2026 — lô hàng FIFO
       { name: StockReceipt.name, schema: StockReceiptSchema }, // 15/10/2026 — phiếu nhập
+      { name: ActivityLog.name, schema: ActivityLogSchema }, // sửa giá nhập ghi vào Lịch sử thao tác
     ]),
     CategoriesModule, // K2 — kiểm tra danh mục/size khi tạo kệ, đăng ký ô
     ReceiptOcrModule, // 11/11/2026 — ảnh phiếu NCC + OCR đối chiếu
@@ -41,7 +44,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
   ],
   controllers: [WarehouseController],
   // 10/11/2026 (BE-5) — bổ sung seller_sku_normalized lúc khởi động; 06/12/2026 — báo cần bổ sung hàng
-  providers: [WarehouseService, SkuNormalizedBackfillService, ReplenishmentScheduler, ReceiptReviewScheduler],
+  providers: [WarehouseService, LotCostService, SkuNormalizedBackfillService, ReplenishmentScheduler, ReceiptReviewScheduler],
   exports: [WarehouseService],
 })
 export class WarehouseModule {}

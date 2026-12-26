@@ -1,5 +1,6 @@
 import type { CreateStockReceiptInput, RejectStockReceiptInput } from '../../types/warehouse-admin'
 import { EMPTY_REASON, isReasonComplete, reasonNote, type ReasonValue } from '../../lib/reason-codes'
+import { isValidUnitCost } from '../../lib/unit-cost'
 import type { ReceiptScan, ReceiptScanLine } from '../../api/receipt-evidence.api'
 import { normalizeCode, type ReceiptEvidenceState } from './receipt-evidence'
 
@@ -72,6 +73,8 @@ export type ReceiptLine = {
   capacity: number | null
   inReserve?: boolean
   quantity: number
+  /** Giá nhập 1 cái (đồng). Mọi dòng cùng mã dùng chung một giá, xem `withUnitCost`. */
+  unitCost?: number
   /** Số hệ thống gợi ý khi chia ô — chỉ hiện làm gợi ý, người nhập tự đếm và gõ. */
   suggested?: number
   slipIndex: number | null
@@ -377,6 +380,7 @@ export function seedLinesFromScan(scan: ReceiptScan, rows: ScanStockRow[]): {
       capacity: hit.capacity,
       quantity,
       suggested: quantity || undefined,
+      unitCost: slip.unitPriceVnd ?? undefined,
       slipIndex: slip.index,
       reason: EMPTY_REASON,
       matchedBy: slip.match?.matchedBy,
@@ -499,11 +503,17 @@ export function autoLinkSlip(lines: ReceiptLine[], scan: ReceiptScan | null, onl
     owner.set(line.slipIndex, lineSku(line))
   }
   const oneSku = new Set(lines.map(lineSku)).size === 1
+  // Giá người nhập đã gõ luôn được giữ; chỉ điền khi ô giá còn trống.
+  const link = (line: ReceiptLine, slipIndex: number): ReceiptLine => ({
+    ...line,
+    slipIndex,
+    unitCost: line.unitCost ?? scan.lines.find((slip) => slip.index === slipIndex)?.unitPriceVnd ?? undefined,
+  })
   return lines.map((line) => {
     const key = lineSku(line)
     if (line.slipIndex !== null || (only !== undefined && key !== only)) return line
     const linked = bySku.get(key)
-    if (linked !== undefined) return { ...line, slipIndex: linked }
+    if (linked !== undefined) return link(line, linked)
     const unused = scan.lines.filter((slip) => !owner.has(slip.index))
     const codeHit = unused.find((slip) => {
       const printed = normalizeCode(slip.code)
@@ -517,7 +527,7 @@ export function autoLinkSlip(lines: ReceiptLine[], scan: ReceiptScan | null, onl
     if (!hit) return line
     bySku.set(key, hit.index)
     owner.set(hit.index, key)
-    return { ...line, slipIndex: hit.index }
+    return link(line, hit.index)
   })
 }
 
@@ -551,6 +561,23 @@ export function isBackdated(receivedAt: string, now: Date = new Date()): boolean
 export function slipQuantity(ev: ReceiptEvidenceState, index: number | null): number | null {
   if (index === null) return null
   return ev.scan?.lines.find((l) => l.index === index)?.quantity ?? null
+}
+
+/** Đặt giá cho mã này ở mọi ô: BE chỉ nhận một giá cho mỗi mã trên phiếu (WH_RECEIPT_PRICE_CONFLICT). */
+export function withUnitCost(lines: ReceiptLine[], sku: string, unitCost: number | undefined): ReceiptLine[] {
+  return lines.map((line) => (lineSku(line) === sku ? { ...line, unitCost } : line))
+}
+
+/** Phiếu máy chủ trả về có giá khác giá đang nhập (gửi lại mã thao tác cũ sau khi sửa giá). Không được xem giá thì bỏ qua. */
+export function savedCostDiffers(
+  lines: ReceiptLine[],
+  saved: (SkuIdentity & { unitCostVnd?: number | null })[],
+): boolean {
+  const typed = new Map(lines.map((line) => [lineSku(line), line.unitCost]))
+  return saved.some((line) => {
+    const cost = typed.get(lineSku(line))
+    return typeof line.unitCostVnd === 'number' && cost !== undefined && cost !== line.unitCostVnd
+  })
 }
 
 /** Các dòng nhập cùng gắn một dòng phiếu (dòng không gắn đứng một mình). */
@@ -623,6 +650,9 @@ export function receiptProblems(
   if (lines.length === 0) out.push(t('ít nhất 1 dòng hàng', 'at least one line'))
   if (lines.some((l) => l.quantity < 1 || l.quantity > MAX_LINE_QUANTITY)) {
     out.push(t('số đếm của mọi dòng', 'a count on every line'))
+  }
+  if (lines.some((l) => !isValidUnitCost(l.unitCost))) {
+    out.push(t('giá nhập của mọi mã', 'a unit cost on every SKU'))
   }
   // 11/12 (BE AOFP-553): số đếm phải khớp đúng số trên phiếu và phiếu phải đủ dòng; lệch thì
   // Từ chối lô hoặc chọn "AI đọc sai" (nhận theo số đếm tay).
@@ -704,6 +734,8 @@ export function buildReceiptInput(
               confirm_other_bin: true,
             }),
         quantity: line.quantity,
+        // `receiptProblems` chặn lưu khi thiếu giá; 0 để BE từ chối nếu lọt qua.
+        unit_cost_vnd: line.unitCost ?? 0,
         ocr_line_index: line.slipIndex ?? undefined,
         keep_extra_in_bin: line.keepExtra ? true : undefined,
       }

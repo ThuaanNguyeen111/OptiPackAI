@@ -58,7 +58,7 @@ describe('năng suất kho', () => {
 
 describe('vật liệu', () => {
   const parcel = (over: Partial<PackedParcel> = {}): PackedParcel => ({
-    planId: 'p1', parcelNo: 1, box: { code: 'BOX-M', name: 'Thùng M', kind: 'box', priceVnd: 5_000 }, materials: [], materialsCostVnd: 0, ...over,
+    planId: 'p1', parcelNo: 1, box: { code: 'BOX-M', name: 'Thùng M', kind: 'box', priceVnd: 5_000 }, materials: [], materialsCostVnd: 0, zipBags: [], ...over,
   });
   const used = (code: string, over: Partial<MaterialMovement> = {}): MaterialMovement => ({ code, planId: 'p1', parcelNo: 1, reused: false, units: 1, savedVnd: 0, ...over });
   const catalog = new Map([['BOX-M', { name: 'Thùng M', kind: 'box' as const }], ['ZIP-S', { name: 'Túi zip S', kind: 'bag' as const }], ['GIAY', { name: 'Giấy chèn', kind: 'cushioning' as const }]]);
@@ -68,7 +68,16 @@ describe('vật liệu', () => {
       { code: 'BOX-M', name: 'Thùng M', kind: 'box', used: 1, fresh: 0, reused: 1, costVnd: 5_000, savedVnd: 5_000 },
     ]);
   });
-  it('túi zip chưa tính vào tiền bao bì', () => {
+  it('kiện đã ghi giá túi zip: tiền túi vào tổng; cùng mã ở kiện cũ chỉ đếm số lượng', () => {
+    const rows = materialsOf([parcel({ zipBags: [{ code: 'ZIP-S', name: 'Túi zip S', costVnd: 1_600 }] }), parcel({ planId: 'p2' })], [used('ZIP-S', { units: 2 }), used('ZIP-S', { planId: 'p2' })], catalog);
+    expect(rows.find((r) => r.code === 'ZIP-S')).toMatchObject({ used: 3, costVnd: 1_600 });
+    expect(rows.reduce((sum, r) => sum + (r.costVnd ?? 0), 0)).toBe(11_600);
+  });
+  it('kiện làm tròn tiền vật tư: phần lẻ dồn vào vật tư cuối, không sinh dòng chưa rõ mã', () => {
+    const rows = materialsOf([parcel({ materials: [{ code: 'GIAY', name: 'Giấy', costVnd: 333.4 }], materialsCostVnd: 333 })], [], catalog);
+    expect(rows.map((r) => [r.code, r.costVnd])).toEqual([['BOX-M', 5_000], ['GIAY', 333]]);
+  });
+  it('túi zip của kiện chưa ghi giá túi thì không có tiền', () => {
     const rows = materialsOf([parcel()], [used('BOX-M'), used('ZIP-S', { units: 3 })], catalog);
     expect(rows[0]).toMatchObject({ code: 'ZIP-S', kind: 'bag', used: 3, costVnd: null });
   });

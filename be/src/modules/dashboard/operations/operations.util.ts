@@ -68,6 +68,8 @@ export interface PackedParcel {
   box: { code: string; name: string; kind: 'box' | 'mailer'; priceVnd: number };
   materials: { code: string | null; name: string; costVnd: number }[];
   materialsCostVnd: number;
+  /** Rỗng với kiện niêm phong trước 26/12/2026: túi vẫn đếm số lượng, không có tiền. */
+  zipBags: { code: string; name: string; costVnd: number }[];
 }
 
 export interface MaterialMovement {
@@ -87,7 +89,7 @@ export interface MaterialUsage {
   used: number;
   fresh: number;
   reused: number;
-  /** null: túi zip chưa nằm trong tiền bao bì. */
+  /** null: chỉ có túi zip của các kiện chưa ghi giá túi, không nằm trong tiền bao bì. */
   costVnd: number | null;
   savedVnd: number;
 }
@@ -114,17 +116,25 @@ export function materialsOf(
     return row;
   };
   const live = new Set<string>();
+  const pricedBags = new Set<string>();
   for (const p of parcels) {
     live.add(`${p.planId}:${String(p.parcelNo)}`);
     rowOf(p.box.code, p.box).cost += p.box.priceVnd;
     let named = 0;
+    let last: { cost: number } | null = null;
     for (const m of p.materials) {
       if (!m.code) continue;
-      rowOf(m.code, { name: m.name, kind: 'cushioning' }).cost += m.costVnd;
+      last = rowOf(m.code, { name: m.name, kind: 'cushioning' });
+      last.cost += m.costVnd;
       named += m.costVnd;
     }
     const rest = p.materialsCostVnd - named;
-    if (Math.abs(rest) >= 0.5) rowOf(UNKNOWN_MATERIAL.code, { name: UNKNOWN_MATERIAL.name, kind: 'cushioning' }).cost += rest;
+    if (last && Math.abs(rest) <= 0.5) last.cost += rest; // phần làm tròn của kiện
+    else if (Math.abs(rest) >= 0.5) rowOf(UNKNOWN_MATERIAL.code, { name: UNKNOWN_MATERIAL.name, kind: 'cushioning' }).cost += rest;
+    for (const bag of p.zipBags) {
+      rowOf(bag.code, { name: bag.name, kind: 'bag' }).cost += bag.costVnd;
+      pricedBags.add(bag.code);
+    }
   }
   for (const m of movements) {
     // Kiện đã tháo (đơn hủy) thì vật liệu được thu hồi, không tính là đã dùng.
@@ -139,7 +149,7 @@ export function materialsOf(
   return list
     .map((r, i): MaterialUsage => ({
       code: r.code, name: r.name, kind: r.kind, used: r.used, fresh: r.fresh, reused: r.reused,
-      costVnd: r.kind === 'bag' ? null : (costs[i] ?? 0), savedVnd: Math.round(r.savedVnd),
+      costVnd: r.kind === 'bag' && !pricedBags.has(r.code) ? null : (costs[i] ?? 0), savedVnd: Math.round(r.savedVnd),
     }))
     .sort((a, b) => b.used - a.used || (b.costVnd ?? 0) - (a.costVnd ?? 0) || a.code.localeCompare(b.code));
 }

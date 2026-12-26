@@ -7,7 +7,7 @@ import { ActivityLog, ActivityLogDocument } from '../activity-log/schemas/activi
 import { isStorefrontPlatform } from '../marketplace-integration/enums/platform.enum';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { PackingPlan, PackingPlanDocument, type PlanParcel } from '../packing/schemas/packing-plan.schema';
-import { isLiveParcel } from '../packing/utils/parcels.util';
+import { isLiveParcel, packagingCostOf } from '../packing/utils/parcels.util';
 import { orderIdsOf } from '../packing/utils/shared-parcel.util';
 import { LiveCarrierService } from '../shipping/live-carrier.service';
 import { mapGhnStatus } from './carrier-status.util';
@@ -30,11 +30,6 @@ export type RmaLean = Omit<ReturnRequest, 'packaging_inspection' | 'inspection'>
 const arr = <T>(value: T[] | null | undefined): T[] => value ?? [];
 /** Bản ghi cũ đọc thô từ DB có thể thiếu trường tiền → 0. */
 const vndOf = (value: number | null | undefined): number => Math.round(value ?? 0);
-
-/** Tiền bao bì của 1 kiện: thùng (hoặc bịch) + vật tư, theo giá chụp lại lúc đóng. */
-export function packagingCostOf(parcel: Pick<PlanParcel, 'box' | 'materials_cost_vnd'>): number {
-  return vndOf(parcel.box.price_vnd) + vndOf(parcel.materials_cost_vnd);
-}
 
 /**
  * 25/12/2026 — Chi phí shop mất cho từng phiếu trả: gom dữ liệu (kiện đã đóng, phí hãng, đơn thay thế)
@@ -153,7 +148,8 @@ export class ReturnCostService {
       packCode: p.box.code,
       packName: p.box.name,
       packPriceVnd: vndOf(p.box.price_vnd),
-      materials: arr(p.materials).map((m) => ({ code: m.code, name: m.name, quantity: m.quantity, costVnd: Math.round(m.cost_vnd) })),
+      // Túi zip theo món đi và về như vật tư: khách mở ra thì mất, kiện giao thất bại thì dùng lại.
+      materials: [...arr(p.materials), ...arr(p.zip_bags)].map((m) => ({ code: m.code, name: m.name, quantity: m.quantity, costVnd: Math.round(m.cost_vnd) })),
       feeTotalVnd: fee,
     };
   }
@@ -253,6 +249,11 @@ export class ReturnCostService {
 }
 
 /** Phí hãng của 1 kiện: phí từng kiện; vận đơn không có phí từng kiện thì chia đều báo giá của cả vận đơn. */
+/** Kiện chưa có phí hãng thật, đang lấy giá lúc báo giá vận đơn. */
+export function isQuotedFee(cp: Pick<CarrierParcel, 'fee' | 'carrier_status' | 'lost_confirmed_at'> | undefined): boolean {
+  return cp?.carrier_status !== 'cancel' && !cp?.lost_confirmed_at && !cp?.fee;
+}
+
 export function parcelFeeOf(
   cp: Pick<CarrierParcel, 'fee' | 'carrier_status' | 'lost_confirmed_at'> | undefined,
   shipment: Pick<Shipment, 'estimated_cost_vnd'> | undefined,
