@@ -1418,9 +1418,9 @@ Admin thêm tối đa **10 quy tắc** gộp đơn bên cạnh khoá gom cơ b�
 
 | Method | Route | Role | Mô tả |
 | ------ | ----- | ---- | ----- |
-| 🆕 GET | `/dashboard/summary?from&to&platform` | Store Owner, Admin | Trả `{ summary }` gồm 8 khối: `range`, `actionQueue` (việc chờ xử lý **ngay lúc gọi**), `sales` (kỳ này + kỳ trước + % thay đổi + theo sàn + theo ngày giờ VN), `delivery`, `costs`, `returns`, `express`, `warehouse`. `from`/`to` ISO, mặc định 30 ngày gần nhất, tối đa 366 ngày; 🔄 26/12 (AOFP-829) khoảng so sánh = lùi nguyên số ngày, cùng khung giờ: xem Hôm nay lúc 11:26 thì so với 0:00–11:26 hôm qua, `range.previousTo` = 11:26 hôm qua (trước đây = `from`). Áp cho cả `/dashboard/money` và `/dashboard/orders-by-day`. `platform` = 1 giá trị `MarketplacePlatform` (`lazada`, `aurelle`, …), bỏ trống = mọi sàn. Chỉ đọc. 🔄 10/11/2026: kết quả lưu tạm **5 giây** theo đúng bộ `from/to/platform` (gọi lại trong 5 giây nhận cùng số liệu, `range.generatedAt` không đổi) |
+| 🆕 GET | `/dashboard/summary?from&to&platform` | Store Owner, Admin | Trả `{ summary }` gồm 8 khối: `range`, `actionQueue` (việc chờ xử lý **ngay lúc gọi**), `sales` (kỳ này + kỳ trước + % thay đổi + theo sàn + theo ngày giờ VN), `delivery`, `costs`, `returns`, `express`, `warehouse`. `from`/`to` ISO, mặc định 30 ngày gần nhất, tối đa 1.830 ngày; 🔄 26/12 (AOFP-829) khoảng so sánh = lùi nguyên số ngày, cùng khung giờ: xem Hôm nay lúc 11:26 thì so với 0:00–11:26 hôm qua, `range.previousTo` = 11:26 hôm qua (trước đây = `from`). Áp cho cả `/dashboard/money` và `/dashboard/orders-by-day`. `platform` = 1 giá trị `MarketplacePlatform` (`lazada`, `aurelle`, …), bỏ trống = mọi sàn. Chỉ đọc. 🔄 10/11/2026: kết quả lưu tạm **5 giây** theo đúng bộ `from/to/platform` (gọi lại trong 5 giây nhận cùng số liệu, `range.generatedAt` không đổi) |
 
-- **Mã lỗi:** `DASH_INVALID_DATE_RANGE` (400 — sai ISO, `from >= to`, > 366 ngày), `DASH_INVALID_PLATFORM` (400).
+- **Mã lỗi:** `DASH_INVALID_DATE_RANGE` (400 — sai ISO, `from >= to`, > 1.830 ngày), `DASH_INVALID_PLATFORM` (400).
 - **Định nghĩa số** (đầy đủ ở `FE_UPDATE_CHECKLIST.md` mục 4): doanh thu đặt hàng = tổng `total_amount` đơn **nhận trong kỳ** (theo thời điểm OptiPack đồng bộ về), trừ đơn hủy; doanh thu đã giao = đơn trong nhóm có vận đơn **giao thành công trong kỳ** (theo vận đơn OptiPack, không theo trạng thái đơn Lazada); phí ship = phí thật từng kiện GHN, không có thì báo giá lúc tạo vận đơn; chi phí bao bì = cùng số `GET /packing/reports/summary`. Không gồm đơn thay thế khi đổi hàng.
 - Hiệu suất đóng gói, theo nhân viên đóng gói, AI đóng gói: vẫn dùng `GET /packing/reports/summary`, `/packing/reports/feedback`, `/packaging-materials/savings` (không lặp lại).
 - 🔄 `PackingReportService.summary` nhận thêm `groupIds` (nội bộ, để lọc theo sàn) — route `/packing/reports/summary` **không đổi**.
@@ -1540,3 +1540,24 @@ Chỉ thêm, không đổi trường hay tham số cũ. Không cần chạy lạ
 - `need_action`: phiếu chờ duyệt, hoặc phiếu đổi hàng chưa tạo được đơn thay thế. `warehouse`: chờ hàng về, kho đã nhận. `done`: còn lại. Mỗi phiếu nằm đúng một tab.
 - `timeline[].step`: `created`, `approved`, `rejected`, `canceled`, `received`, `inspected`, `replacement_shipped` (hãng lấy kiện hàng đổi). `at: null` = phiếu có trước sổ hoạt động (23/10/2026), biết ai làm nhưng không có giờ. Phiếu giao thất bại: giờ nhận = giờ tạo phiếu.
 - Vận đơn hãng đang hoàn chưa phải phiếu nên không nằm trong `counts`.
+
+## 58. 🆕 26/12/2026 — Số vận hành của Tổng quan và trang Báo cáo, xuất Excel, PDF, CSV (AOFP-838, AOFP-839)
+
+Chỉ đọc, không đổi trường cũ, không cần chạy lại dữ liệu. Store Owner, Admin. `from`, `to`, `platform` và mã lỗi giống `/dashboard/summary`.
+
+| Method | Route | Mô tả |
+|---|---|---|
+| 🆕 GET | `/dashboard/bounds` | `{ firstOrderDay: "2026-09-01" }`: ngày Việt Nam của đơn đầu tiên, bỏ đơn mẫu và đơn đổi hàng; `null` khi chưa có đơn. Dùng cho nút "Tất cả" |
+| 🆕 GET | `/dashboard/operations?from&to&platform` | `{ operations: { range, completion, materials[], staff[], pickMinutes, packMinutes, packing, issues, trend[] } }` |
+| 🆕 GET | `/dashboard/report/export?format&sections&from&to&platform` | Tải file. `format` = `xlsx`, `pdf`, `csv` (bắt buộc). `sections` = `channels,handling,shipping,packaging,warehouse`, bỏ trống là cả 5. Tên file ở header `Content-Disposition`, ví dụ `bao-cao_2026-12-20_2026-12-26_tiki.xlsx` |
+| 🔄 GET | `/dashboard/summary`, `/dashboard/orders-by-day` | Khoảng ngày tối đa 1.830 ngày (trước là 366). `/dashboard/money*` cũng vậy |
+
+- **Quyền:** `bounds`, `operations`, `report/export`, `summary`, `orders-by-day` mở được khi có trang Báo cáo (`analytics`) hoặc trang Tổng quan (`dashboard`). `/dashboard/money*` vẫn chỉ theo `dashboard`.
+- **`completion`** (`null` khi không có đơn đủ mốc): `orders`, `placedToPacked`, `packedToShipped`, `shippedToDelivered`, đơn vị phút. Ba chặng tính trên cùng những đơn giao xong nên cộng lại đúng bằng tổng thời gian. Đơn AURELLE, Chợ Phiên tính từ lúc khách đặt; đơn Lazada, Tiki tính từ lúc đơn về OptiPack. "Gửi" là lúc tạo vận đơn, chưa phải lúc hãng tới lấy.
+- **`materials[]`**: `code`, `name`, `kind` (`box`, `mailer`, `cushioning`, `bag`), `used` = `fresh` + `reused`, `costVnd`, `savedVnd`. Cộng `costVnd` mọi loại = `costs.packagingCostVnd` của `/dashboard/summary`. Thùng tái sử dụng tính đủ giá; `savedVnd` chỉ để xem. Túi zip `costVnd: null` vì chưa nằm trong tiền bao bì. Dòng `code: ''` là tiền vật tư của kế hoạch cũ không ghi mã.
+- **`staff[]`**: `units`, `pickGroups`, `pickMinutes`, `pickDays`, `parcels`, `packGroups`, `packMinutes`, `packDays`. Dòng `id: ''`, `name: null` là phần không rõ người, đứng cuối. Cộng `parcels` mọi dòng = `packing.parcels`. Lượt lấy đã hủy không đếm. Thời gian lấy tính từ lúc bấm "Bắt đầu lấy hàng" (hoặc lần lấy lại gần nhất) tới lần quét cuối; nhóm trước 10/12/2026 không có giờ bắt đầu nên tính từ lần quét đầu. Nhiều người lấy chung một nhóm thì thời gian tính cho người quét cuối.
+- **`packing`**: `parcels`, `groups`, `orders`, `scanRate`, `sealPhotoRate`, `plans` = `followed` + `adjusted` + `rejected` (mỗi kế hoạch vào đúng một ô), `suggestions[]` (tối đa 5 câu). **`trend[]`**: `date`, `costVnd`, `orders`, đủ mọi ngày.
+- **File xuất** gọi đúng các service trên nên số bằng số trên màn hình. Excel: mỗi mục một trang tính, tiền và số là ô số. CSV: mỗi bảng một file có BOM; nhiều bảng thì trả một file `.zip`. PDF: A4 đứng. Tiền bao bì gộp theo tuần khi quá 60 ngày, theo tháng khi quá 26 tuần, giống biểu đồ trên web. Số chưa có ghi "Chưa có".
+- **Mã lỗi mới:** `DASH_INVALID_REPORT_OPTION` (400, `format` hoặc `sections` lạ, `details.allowed`), `DASH_REPORT_EMPTY` (409, không có đơn nào trong khoảng ngày và sàn đã chọn).
+- 🔄 `/packing/reports/summary`, `/packing/reports/feedback`: đọc đủ mọi kế hoạch. Trước đây dừng ở 5.000 kế hoạch mà không báo.
+- Thư viện mới ở `be/`: `exceljs`, `jszip`.

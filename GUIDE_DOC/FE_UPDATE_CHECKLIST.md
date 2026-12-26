@@ -29,6 +29,7 @@
 | 46 | 🆕 25/12 **Tiền của đơn** (BE `API_LIST.md` mục 55): khung tiền ở Tổng quan, tiền lỗ và sửa phí ship ở Trả hàng, tab "Kiện mất, hỏng", 3 lựa chọn thùng khi kiểm hàng, khách trả ship ở Vận chuyển, tiền ở chi tiết đơn | 46 | Lớn | Còn Vận chuyển và Chi tiết đơn |
 | 47 | 🆕 25/12 **Tổng quan thành bảng kinh doanh** (issue #650, BE `API_LIST.md` mục 56): 4 ô đầu trang, tỷ lệ giữa các bước, chi phí mỗi đơn, 10 sản phẩm bán chạy, đưa Việc theo bước xuống cuối | 47 | Vừa | ✅ 26/12 (AOFP-822, 829) |
 | 48 | 🆕 25/12 **Nối Trả hàng và Lịch sử vào web** (BE `API_LIST.md` mục 55, 57): tab và ô tìm do BE, ngăn chi tiết có chi phí và dòng thời gian, lựa chọn thùng hoàn về lúc kiểm hàng, Lịch sử có mã nhóm và nội dung phiếu | 48 | Lớn | ✅ 26/12 (AOFP-819, 820, 822) |
+| 49 | 🆕 26/12 **Tổng quan thêm khối vận hành, trang Báo cáo mới, nút "Tất cả"** (BE `API_LIST.md` mục 58) | 49 | Lớn | BE xong, chờ nối vào web |
 
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
@@ -78,6 +79,18 @@ API ở `API_LIST.md` mục 55 và 57. Kiểu và hàm đọc phiếu trả có 
 - [x] Tổng quan: Hỏa tốc sắp hạn mở Nhóm đơn với `?express=1&due_soon=1`, gửi `is_due_soon=true&hide_demo=true`.
 - [x] Lịch sử: một ô tìm `q`, mã nhóm, nội dung phiếu trả, số tiền cũ và mới.
 - [x] Lịch sử: lọc ngày theo giờ Việt Nam (đang tính theo UTC, lệch 7 tiếng).
+
+---
+
+## 49. 🆕 26/12/2026 — Khối vận hành ở Tổng quan và trang Báo cáo (dòng 49)
+
+API ở `API_LIST.md` mục 58. Nháp giao diện: `_to_delete/xem-thu-bao-cao/`.
+
+- [ ] Bộ chọn ngày: nút "Tất cả" lấy `firstOrderDay` từ `GET /dashboard/bounds`; `null` thì chỉ hôm nay. Ẩn phần so sánh khi chọn "Tất cả".
+- [ ] Tổng quan: Tổng chi phí xử lý đơn (`summary.costs.shippingCostVnd + packagingCostVnd`), vật liệu, tỷ lệ hoàn tất, thời gian hoàn thành, năng suất kho lấy từ `GET /dashboard/operations`. Mọi thời gian là phút, web tự đổi ra giờ.
+- [ ] Trang Báo cáo: 5 mục, quyền `analytics`.
+- [ ] Số `null` ghi "Chưa có"; riêng túi zip `costVnd: null` ghi "Chưa tính". Dòng nhân viên `id: ''` ghi "Không rõ người".
+- [ ] Nút xuất: `apiRequestBlob('/dashboard/report/export?…')`, tên file đọc ở header `Content-Disposition`. CSV có thể trả về `.csv` hoặc `.zip`. Hiện `message` khi 409 `DASH_REPORT_EMPTY`.
 
 ---
 
