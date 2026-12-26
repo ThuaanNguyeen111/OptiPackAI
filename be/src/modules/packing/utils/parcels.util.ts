@@ -1,6 +1,7 @@
 import type { Types } from 'mongoose';
 import {
   INACTIVE_PARCEL_STATUSES,
+  type PackingPlan,
   type ParcelStatus,
   type PlanParcel,
 } from '../schemas/packing-plan.schema';
@@ -37,11 +38,42 @@ export interface ParcelContent {
   quantity: number;
 }
 
-/** Tiền bao bì của 1 kiện: thùng (hoặc bịch) + vật tư + túi zip, theo giá chụp lại. Mọi màn dùng chung hàm này. */
-export function packagingCostOf(parcel: Pick<PlanParcel, 'box' | 'materials_cost_vnd' | 'zip_bags'>): number {
+/** Hồ sơ SKU của kế hoạch, phần cần để tính túi zip. */
+export type ZipPricedProfile = Pick<PackingPlan['item_profiles'][number], 'sku' | 'zip_bag_code' | 'zip_bag_price_vnd'>;
+
+/** Túi zip một kiện SẼ dùng: mỗi món có túi = 1 túi (đúng cách trừ kho lúc niêm phong), giá theo hồ sơ SKU của kế hoạch. */
+export function expectedZipBags(
+  placements: readonly { sku: string }[],
+  profiles: readonly ZipPricedProfile[],
+): { code: string; quantity: number; cost_vnd: number }[] {
+  const bySku = new Map(profiles.map((p) => [p.sku, p]));
+  const rows = new Map<string, { code: string; quantity: number; cost_vnd: number }>();
+  for (const q of placements) {
+    const profile = bySku.get(q.sku);
+    if (!profile?.zip_bag_code) continue;
+    const row = rows.get(profile.zip_bag_code) ?? { code: profile.zip_bag_code, quantity: 0, cost_vnd: 0 };
+    row.quantity += 1;
+    row.cost_vnd += Math.round(profile.zip_bag_price_vnd ?? 0);
+    rows.set(profile.zip_bag_code, row);
+  }
+  return [...rows.values()];
+}
+
+/**
+ * Tiền bao bì của 1 kiện: thùng (hoặc bịch) + vật tư + túi zip, theo giá chụp lại. Mọi màn dùng chung hàm này.
+ * AOFP-763 — truyền `profiles` thì kiện CHƯA niêm phong cũng tính túi zip dự kiến (giá túi thật chỉ được chụp lúc niêm phong);
+ * không truyền thì chỉ tính túi đã chụp, như trước.
+ */
+export function packagingCostOf(
+  parcel: Pick<PlanParcel, 'box' | 'materials_cost_vnd' | 'zip_bags'> & { box_consumed?: boolean; placements?: readonly { sku: string }[] },
+  profiles?: readonly ZipPricedProfile[],
+): number {
   // Bản ghi cũ đọc thô từ DB có thể thiếu trường tiền.
   const vnd = (value: number | null | undefined): number => Math.round(value ?? 0);
-  return vnd(parcel.box.price_vnd) + vnd(parcel.materials_cost_vnd) + (parcel.zip_bags ?? []).reduce((sum, bag) => sum + vnd(bag.cost_vnd), 0);
+  const sealedZip = (parcel.zip_bags ?? []).reduce((sum, bag) => sum + vnd(bag.cost_vnd), 0);
+  const plannedZip =
+    profiles && !parcel.box_consumed ? expectedZipBags(parcel.placements ?? [], profiles).reduce((sum, bag) => sum + bag.cost_vnd, 0) : 0;
+  return vnd(parcel.box.price_vnd) + vnd(parcel.materials_cost_vnd) + sealedZip + plannedZip;
 }
 
 /** Trường phiên đóng gói của 1 kiện MỚI (chưa quét, chưa niêm phong). */
