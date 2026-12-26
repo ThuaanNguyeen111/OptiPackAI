@@ -13,6 +13,57 @@ export const MONEY_LINES = [
 ] as const
 export type MoneyLine = (typeof MONEY_LINES)[number]
 
+/** Ba khoản của khối tiền lời (API_LIST mục 60). Để riêng, không cộng vào `totals.remaining`. */
+export const PROFIT_LINES = ['goods_cost', 'goods_restocked', 'warehouse_loss'] as const
+export type ProfitLine = (typeof PROFIT_LINES)[number]
+
+/** Khoản chi là số âm. `totalVnd` = "Còn lại" + ba khoản đầu. */
+export type Profit = {
+  goodsCostVnd: number
+  goodsRestockedVnd: number
+  warehouseLossVnd: number
+  totalVnd: number
+  /** Khác 0: ghi "ước tính". */
+  estimatedCostVnd: number
+  /** Một trong hai số khác 0: tiền lời đang cao hơn thật, phải cảnh báo. */
+  unitsWithoutCost: number
+  groupsWithoutGoodsCost: number
+}
+
+export const LOSS_KINDS = ['discarded_goods', 'lost_goods', 'warehouse_loss', 'return_shipping', 'failed_delivery', 'packaging'] as const
+export type LossKind = (typeof LOSS_KINDS)[number]
+
+/** Số dương, chỉ để xem: đã trừ sẵn trong "Còn lại" và tiền lời. */
+export type LossTotals = {
+  totalVnd: number
+  estimated: boolean
+  unitsWithoutCost: number
+  /** Đủ mọi loại, loại không có khoản nào là 0. */
+  byKind: { kind: LossKind; lossVnd: number; count: number }[]
+}
+
+/** Chi phí của đúng các đơn trong khung tiền. `null`: chưa giao đơn nào. */
+export type OperatingCost = {
+  deliveredOrders: number
+  shippingVnd: number
+  packagingVnd: number
+  shippingPerOrderVnd: number | null
+  packagingPerOrderVnd: number | null
+  perOrderVnd: number | null
+  rate: number | null
+}
+
+/** Tính theo ngày ĐẶT, còn `current` theo ngày GIAO: không trừ cho nhau. */
+export type ExpectedMoney = {
+  ordersPlaced: number
+  ordersDelivered: number
+  ordersPending: number
+  revenue: { doneVnd: number; ifAllDeliveredVnd: number }
+  profit: { doneVnd: number; ifAllDeliveredVnd: number }
+  pending: { revenueVnd: number; shippingDifferenceVnd: number; packagingVnd: number; goodsCostVnd: number }
+  estimate: { packagingPerOrderVnd: number | null; ordersWithoutPacking: number; ordersWithEstimatedCost: number; unitsWithoutCost: number }
+}
+
 export type MoneyPeriod = {
   totals: Record<MoneyLine, number> & { remaining: number }
   deliveredOrders: number
@@ -22,6 +73,11 @@ export type MoneyPeriod = {
     estimatedCount: number
     byReason: { reasonCode: string; label: string; totalVnd: number; count: number }[]
   }
+  profit: Profit
+  loss: LossTotals
+  operating: OperatingCost
+  /** Có phí ship đang lấy giá báo trước, hãng chưa trả phí thật. */
+  shippingEstimated: boolean
 }
 
 export const NOT_COUNTED_KEYS = [
@@ -38,6 +94,7 @@ export type DashboardMoney = {
   platforms: string[]
   current: MoneyPeriod
   previous: MoneyPeriod
+  expected: ExpectedMoney
   notCounted: Record<NotCountedKey, number>
 }
 
@@ -55,6 +112,30 @@ export type MoneyEntry = {
 }
 
 export type MoneyEntriesPage = { items: MoneyEntry[]; total: number; totalVnd: number }
+
+/** Dòng chi tiết của ba khoản tiền lời: thêm món hàng, giá nhập, mã lô; không có `parts`. */
+export type ProfitEntry = Omit<MoneyEntry, 'parts'> & {
+  sku: string
+  quantity: number
+  /** Giá bình quân 1 cái; null: chưa có giá. */
+  unitCostVnd: number | null
+  unitsWithoutCost: number
+  estimatedVnd: number
+  lotCodes: string[]
+}
+export type ProfitEntriesPage = { items: ProfitEntry[]; total: number; totalVnd: number }
+
+export type LossEntry = Omit<MoneyEntry, 'parts' | 'amountVnd'> & { kind: LossKind; lossVnd: number; unitsWithoutCost: number }
+export type LossEntriesPage = { items: LossEntry[]; total: number; totalVnd: number }
+
+/** Tiền của 1 nhóm đơn. `applicable: false`: Lazada, Tiki không tính. */
+export type GroupMoney = {
+  applicable: boolean
+  totals: MoneyPeriod['totals']
+  profit: Profit
+  entries: (MoneyEntry & { line: MoneyLine })[]
+  profitEntries: (ProfitEntry & { line: ProfitLine })[]
+}
 
 export const ORDER_PLACES = [
   'delivered',
@@ -123,12 +204,52 @@ export type OrdersByDay = {
 
 const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0)
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+const nullable = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 const list = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value) ? value.map((item) => asRecord(item) ?? {}) : []
 
 function counts<K extends string>(value: unknown, keys: readonly K[]): Record<K, number> {
   const row = asRecord(value) ?? {}
   return Object.fromEntries(keys.map((key) => [key, num(row[key])])) as Record<K, number>
+}
+
+const PROFIT_KEYS = ['goodsCostVnd', 'goodsRestockedVnd', 'warehouseLossVnd', 'totalVnd', 'estimatedCostVnd', 'unitsWithoutCost', 'groupsWithoutGoodsCost'] as const
+
+function lossTotals(value: unknown): LossTotals {
+  const row = asRecord(value) ?? {}
+  const kinds = new Map(list(row.byKind).map((item) => [text(item.kind), item]))
+  return {
+    totalVnd: num(row.totalVnd),
+    estimated: row.estimated === true,
+    unitsWithoutCost: num(row.unitsWithoutCost),
+    byKind: LOSS_KINDS.map((kind) => ({ kind, lossVnd: num(kinds.get(kind)?.lossVnd), count: num(kinds.get(kind)?.count) })),
+  }
+}
+
+function operatingCost(value: unknown): OperatingCost {
+  const row = asRecord(value) ?? {}
+  return {
+    ...counts(row, ['deliveredOrders', 'shippingVnd', 'packagingVnd'] as const),
+    shippingPerOrderVnd: nullable(row.shippingPerOrderVnd),
+    packagingPerOrderVnd: nullable(row.packagingPerOrderVnd),
+    perOrderVnd: nullable(row.perOrderVnd),
+    rate: nullable(row.rate),
+  }
+}
+
+function expectedMoney(value: unknown): ExpectedMoney {
+  const row = asRecord(value) ?? {}
+  const estimate = asRecord(row.estimate) ?? {}
+  return {
+    ...counts(row, ['ordersPlaced', 'ordersDelivered', 'ordersPending'] as const),
+    revenue: counts(row.revenue, ['doneVnd', 'ifAllDeliveredVnd'] as const),
+    profit: counts(row.profit, ['doneVnd', 'ifAllDeliveredVnd'] as const),
+    pending: counts(row.pending, ['revenueVnd', 'shippingDifferenceVnd', 'packagingVnd', 'goodsCostVnd'] as const),
+    estimate: {
+      ...counts(estimate, ['ordersWithoutPacking', 'ordersWithEstimatedCost', 'unitsWithoutCost'] as const),
+      packagingPerOrderVnd: nullable(estimate.packagingPerOrderVnd),
+    },
+  }
 }
 
 function moneyPeriod(value: unknown): MoneyPeriod {
@@ -148,6 +269,10 @@ function moneyPeriod(value: unknown): MoneyPeriod {
         count: num(item.count),
       })),
     },
+    profit: counts(row.profit, PROFIT_KEYS),
+    loss: lossTotals(row.loss),
+    operating: operatingCost(row.operating),
+    shippingEstimated: row.shippingEstimated === true,
   }
 }
 
@@ -157,27 +282,72 @@ export function mapDashboardMoney(value: unknown): DashboardMoney {
     platforms: Array.isArray(row.platforms) ? row.platforms.filter((p): p is string => typeof p === 'string') : [],
     current: moneyPeriod(row.current),
     previous: moneyPeriod(row.previous),
+    expected: expectedMoney(row.expected),
     notCounted: counts(row.notCounted, NOT_COUNTED_KEYS),
   }
 }
 
-export function mapMoneyEntries(value: unknown): MoneyEntriesPage {
+function entryBase(item: Record<string, unknown>): Omit<MoneyEntry, 'parts' | 'amountVnd'> {
+  return {
+    date: text(item.date),
+    reason: text(item.reason),
+    estimated: item.estimated === true,
+    groupId: text(item.groupId),
+    groupCode: text(item.groupCode) || null,
+    orders: list(item.orders).map((o) => ({ id: text(o.id), code: text(o.code), platform: text(o.platform) })),
+    returnId: text(item.returnId) || null,
+    rmaCode: text(item.rmaCode) || null,
+  }
+}
+
+const moneyEntry = (item: Record<string, unknown>): MoneyEntry => ({
+  ...entryBase(item),
+  amountVnd: num(item.amountVnd),
+  parts: Object.fromEntries(Object.entries(asRecord(item.parts) ?? {}).map(([key, v]) => [key, num(v)])),
+})
+
+const profitEntry = (item: Record<string, unknown>): ProfitEntry => ({
+  ...entryBase(item),
+  amountVnd: num(item.amountVnd),
+  sku: text(item.sku),
+  quantity: num(item.quantity),
+  unitCostVnd: nullable(item.unitCostVnd),
+  unitsWithoutCost: num(item.unitsWithoutCost),
+  estimatedVnd: num(item.estimatedVnd),
+  lotCodes: Array.isArray(item.lotCodes) ? item.lotCodes.filter((code): code is string => typeof code === 'string') : [],
+})
+
+function page<T>(value: unknown, item: (row: Record<string, unknown>) => T): { items: T[]; total: number; totalVnd: number } {
+  const row = asRecord(value) ?? {}
+  return { total: num(row.total), totalVnd: num(row.totalVnd), items: list(row.items).map(item) }
+}
+
+const oneOf = <K extends string>(keys: readonly K[], value: unknown): value is K => keys.some((key) => key === value)
+
+/** `GET /dashboard/money/entries` với `line` là một trong `MONEY_LINES`. */
+export const mapMoneyEntries = (value: unknown): MoneyEntriesPage => page(value, moneyEntry)
+
+/** `GET /dashboard/money/entries` với `line` là một trong `PROFIT_LINES`. */
+export const mapProfitEntries = (value: unknown): ProfitEntriesPage => page(value, profitEntry)
+
+/** `GET /dashboard/money/losses`. */
+export const mapLossEntries = (value: unknown): LossEntriesPage =>
+  page(value, (item) => ({
+    ...entryBase(item),
+    kind: text(item.kind) as LossKind,
+    lossVnd: num(item.lossVnd),
+    unitsWithoutCost: num(item.unitsWithoutCost),
+  }))
+
+/** `GET /dashboard/money/order-groups/:groupId`. */
+export function mapGroupMoney(value: unknown): GroupMoney {
   const row = asRecord(value) ?? {}
   return {
-    total: num(row.total),
-    totalVnd: num(row.totalVnd),
-    items: list(row.items).map((item) => ({
-      date: text(item.date),
-      reason: text(item.reason),
-      amountVnd: num(item.amountVnd),
-      estimated: item.estimated === true,
-      groupId: text(item.groupId),
-      groupCode: text(item.groupCode) || null,
-      orders: list(item.orders).map((o) => ({ id: text(o.id), code: text(o.code), platform: text(o.platform) })),
-      returnId: text(item.returnId) || null,
-      rmaCode: text(item.rmaCode) || null,
-      parts: Object.fromEntries(Object.entries(asRecord(item.parts) ?? {}).map(([key, v]) => [key, num(v)])),
-    })),
+    applicable: row.applicable === true,
+    totals: counts(row.totals, [...MONEY_LINES, 'remaining'] as const),
+    profit: counts(row.profit, PROFIT_KEYS),
+    entries: list(row.entries).flatMap((item) => (oneOf(MONEY_LINES, item.line) ? [{ ...moneyEntry(item), line: item.line }] : [])),
+    profitEntries: list(row.profitEntries).flatMap((item) => (oneOf(PROFIT_LINES, item.line) ? [{ ...profitEntry(item), line: item.line }] : [])),
   }
 }
 
