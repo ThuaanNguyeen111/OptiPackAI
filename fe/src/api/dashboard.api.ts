@@ -38,10 +38,17 @@ function rangeQuery({ from, to, platform }: RangeQuery): URLSearchParams {
   return qs
 }
 
+/** Khung tiền kèm mốc khoảng ngày so sánh máy chủ đã dùng. */
+export type DashboardMoneyReport = DashboardMoney & { range: { previousFrom: string; previousTo: string; generatedAt: string } }
+
 /** Doanh thu và chi phí của AURELLE, Chợ Phiên trong kỳ. */
-export async function getDashboardMoney(query: RangeQuery): Promise<DashboardMoney> {
-  const res = await apiRequest<{ money?: unknown }>(`/dashboard/money?${rangeQuery(query)}`, { auth: true })
-  return mapDashboardMoney(res.money)
+export async function getDashboardMoney(query: RangeQuery): Promise<DashboardMoneyReport> {
+  const res = await apiRequest<{ money?: { range?: Partial<DashboardMoneyReport['range']> } }>(`/dashboard/money?${rangeQuery(query)}`, { auth: true })
+  const range = res.money?.range
+  return {
+    ...mapDashboardMoney(res.money),
+    range: { previousFrom: range?.previousFrom ?? '', previousTo: range?.previousTo ?? '', generatedAt: range?.generatedAt ?? '' },
+  }
 }
 
 /** Từng dòng làm nên một khoản của khung tiền. */

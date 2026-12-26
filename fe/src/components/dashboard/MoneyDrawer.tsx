@@ -147,7 +147,7 @@ export function MoneyDrawer({
     >
       {!data && busy ? <LoadingSkeleton label={vi ? 'Đang tải chi tiết' : 'Loading details'} rows={8} /> : null}
       {data && data.items.length === 0 ? (
-        <p className="py-3 text-sm text-ink-subtle">{vi ? 'Không có dòng nào trong kỳ' : 'No entries in this period'}</p>
+        <p className="py-3 text-sm text-ink-subtle">{vi ? 'Không có dòng nào trong khoảng ngày đang chọn' : 'No entries on the selected days'}</p>
       ) : null}
       {data && data.items.length > 0 ? (
         <Table dense className="ov-entries">

@@ -7,6 +7,7 @@ import {
   type DashboardPlatform,
 } from '../api/dashboard.api'
 import { getPackingReport } from '../api/packing-plan.api'
+import { comparedDays } from '../components/dashboard/compare-dates'
 import { LoadBlock } from '../components/dashboard/LoadBlock'
 import { MoneySection } from '../components/dashboard/MoneySection'
 import { OrdersTab } from '../components/dashboard/OrdersTab'
@@ -137,7 +138,7 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                 {new Intl.DateTimeFormat(vi ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', day: 'numeric', month: 'long' }).format(now)}.
                 {range ? ` ${t('Đang xem', 'Showing')} ${dayRange(range.firstDay, range.lastDay)}` : ''}
                 {!onReport && summaryRange && !summary.loading
-                  ? `, ${t('so với', 'compared to')} ${isoDayMonth(summaryRange.previousFrom)} – ${isoDayMonth(new Date(Date.parse(summaryRange.previousTo) - 1).toISOString())}. ${t('Cập nhật', 'Updated')} ${formatUpdated(summaryRange.generatedAt)}`
+                  ? `, ${t('so với', 'compared to')} ${comparedDays(summaryRange, vi)}. ${t('Cập nhật', 'Updated')} ${formatUpdated(summaryRange.generatedAt)}`
                   : ''}
               </>
             }
@@ -227,11 +228,11 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                   />
                   <div className="ov-middle">
                     <CostsSection {...{ vi, orders }} summary={data} />
-                    <TopProductsSection {...{ vi, orders }} />
+                    <TopProductsSection {...{ vi, orders, range }} />
                     <MarketplaceSection {...{ vi, orders, platform }} />
                   </div>
                   <div className="ov-bottom">
-                    <ReturnsSection {...{ vi, orders, money }} />
+                    <ReturnsSection {...{ vi, orders, money, range }} />
                     <StockSection vi={vi} warehouse={data.warehouse} />
                   </div>
                   <StageSection vi={vi} queue={data.actionQueue} platform={platform} />

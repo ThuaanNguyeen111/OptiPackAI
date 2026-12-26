@@ -46,11 +46,11 @@ export function PackingReportTab({
     <>
       <section className="ov-card" aria-busy={report.loading}>
         <div className="ov-head">
-          <h2>{t('Kết quả đóng gói trong kỳ', 'Packing results in the period')}</h2>
+          <h2>{t('Kết quả đóng gói', 'Packing results')}</h2>
           <span className="ov-muted">{days}, {t('mọi sàn', 'all platforms')}</span>
         </div>
         <div className="ov-packing">
-          <div className="ov-carton carton">
+          <div className="ov-carton">
             <div>
               <h3>{t('Kiện đã đóng', 'Parcels packed')}</h3>
               <strong>{num(data.parcels)}</strong>
@@ -77,7 +77,7 @@ export function PackingReportTab({
           </span>
         </div>
         {data.byStaff.length === 0 ? (
-          <p className="ov-muted mt-3">{t('Chưa có dữ liệu đóng gói trong kỳ.', 'No packing data in this range.')}</p>
+          <p className="ov-muted mt-3">{t(`Chưa có dữ liệu đóng gói ${days}.`, `No packing data for ${days}.`)}</p>
         ) : (
           <Table dense className="mt-3">
             <TableHeader>

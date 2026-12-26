@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import type { DashboardMoney, DashboardPlatform, DashboardSummary, OrdersByDay } from '../../api/dashboard.api'
+import type { DashboardMoneyReport, DashboardPlatform, DashboardSummary, OrdersByDay } from '../../api/dashboard.api'
 import { operatingCosts, orderSteps, type CostRow, type OrderStep } from '../../lib/dashboard-money'
 import type { DateRange } from '../../lib/dashboard-range'
 import { platformName } from '../../lib/platforms'
@@ -10,7 +10,8 @@ import { Button } from '../ui/Button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { LoadBlock } from './LoadBlock'
 import { OrderPlot, type PlotUnit } from './OrderPlot'
-import { change, dayMonth, dayRange, money, num, percent, vnd, weekday } from './overview-format'
+import { beforeText, compare, comparedDays, comparisonText, sentence } from './compare-dates'
+import { dayMonth, dayRange, money, num, percent, vnd, weekday } from './overview-format'
 
 const RETURN_TYPES: Record<string, { vi: string; en: string }> = {
   return_refund: { vi: 'Trả hàng hoàn tiền', en: 'Return & refund' },
@@ -52,10 +53,9 @@ export function GoodsSection({
   const delivered = orders.data?.total.ordersDelivered ?? sales.current.ordersDelivered
   const before = orders.data?.previous ?? sales.previous
   const canceled = orders.data?.total.whereNow.canceled ?? sales.current.ordersCanceled
-  const versus = (now: number, then: number): string => {
-    const c = change(now, then, vi)
-    return c.versusPrevious ? `${c.text} ${t('so với kỳ trước', 'vs previous')}` : c.text
-  }
+  const compared = comparedDays(orders.data?.range ?? summary.range, vi)
+  const versus = (now: number, then: number): string => comparisonText(compare(now, then, num(then), compared, vi))
+  const viewed = dayRange(range.firstDay, range.lastDay)
   const days = chart.data?.days ?? []
   const active = hovered ?? selected
   const day = active === null ? null : (days[active] ?? null)
@@ -77,8 +77,8 @@ export function GoodsSection({
   return (
     <section className="ov-card" aria-busy={orders.loading || chart.loading}>
       <div className="ov-head">
-        <h2>{t('Hàng hóa trong kỳ', 'Goods in the period')}</h2>
-        <span className="ov-muted">{dayRange(range.firstDay, range.lastDay)}</span>
+        <h2>{t('Hàng hóa', 'Goods')}</h2>
+        <span className="ov-muted whitespace-nowrap">{viewed}</span>
       </div>
       <div className="ov-goods">
         <div className="min-w-0">
@@ -138,8 +138,8 @@ export function GoodsSection({
         </div>
 
         <div className="ov-journey">
-          <h3>{t('Đơn nhận trong kỳ đã đi tới đâu', 'How far the orders received have got')}</h3>
-          <p className="ov-note">{t('Chỉ theo dõi các đơn nhận trong kỳ, tính tới lúc xem', 'Follows only the orders received in the period, as of now')}</p>
+          <h3>{t('Đơn nhận', 'How far the orders received')} <span className="whitespace-nowrap">{viewed}</span> {t('đã đi tới đâu', 'have got')}</h3>
+          <p className="ov-note">{t('Chỉ theo dõi các đơn nhận trong khoảng ngày đang chọn, tính tới lúc xem', 'Follows only the orders received on the selected days, as of now')}</p>
           {orders.data ? (
             <ol>
               {orderSteps(orders.data.total).map((step) => (
@@ -164,7 +164,10 @@ export function GoodsSection({
 
       <div className="ov-done">
         <div>
-          <h3>{t('Việc làm trong kỳ', 'Work done in the period')}</h3>
+          <div className="ov-head">
+            <h3>{t('Việc đã làm', 'Work done')}</h3>
+            <span className="ov-muted whitespace-nowrap">{viewed}</span>
+          </div>
           <p className="ov-note">{t('Gồm cả đơn nhận từ trước, nên khác số ở trên', 'Includes orders received earlier, so it differs from above')}</p>
         </div>
         <dl>
@@ -181,10 +184,11 @@ export function GoodsSection({
 export function CostsSection({ vi, summary, orders }: { vi: boolean; summary: DashboardSummary; orders: Loaded<OrdersByDay> }) {
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
   const costs = orders.data ? operatingCosts(summary.costs, orders.data) : null
+  const compared = comparedDays(orders.data?.range, vi)
   const missing = t('Chưa có', 'None yet')
   const show = (row: CostRow, format: (value: number) => string): { now: string; before: string } => ({
     now: row.value === null ? missing : format(row.value),
-    before: row.before === null ? t('kỳ trước chưa có', 'no previous figure') : `${t('kỳ trước', 'previous')} ${format(row.before)}`,
+    before: beforeText(row.before === null ? null : format(row.before), compared, vi),
   })
   const share = (value: number): string => `${num(value * 100, 1)}%`
   return (
@@ -201,7 +205,7 @@ export function CostsSection({ vi, summary, orders }: { vi: boolean; summary: Da
             <div key={name}>
               <dt>{name}</dt>
               <dd>{value.now}</dd>
-              <dd>{count ? `${count}, ${value.before}` : value.before.charAt(0).toLocaleUpperCase('vi') + value.before.slice(1)}</dd>
+              <dd>{count ? `${count}, ${value.before}` : sentence(value.before)}</dd>
               {count ? null : <dd>{t('Gồm phí vận chuyển của mọi đơn đã gửi, nên khác Chi phí ở khung trên', 'Includes shipping of every order sent, so it differs from Costs above')}</dd>}
             </div>
           ))}
@@ -215,7 +219,8 @@ export function CostsSection({ vi, summary, orders }: { vi: boolean; summary: Da
 }
 
 /** 10 SKU bán nhiều món nhất, không trừ món khách trả. */
-export function TopProductsSection({ vi, orders }: { vi: boolean; orders: Loaded<OrdersByDay> }) {
+export function TopProductsSection({ vi, orders, range }: { vi: boolean; orders: Loaded<OrdersByDay>; range: DateRange }) {
+  const viewed = dayRange(range.firstDay, range.lastDay)
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
   const rows = orders.data?.topProducts ?? []
   const most = Math.max(1, ...rows.map((row) => row.quantity))
@@ -223,15 +228,15 @@ export function TopProductsSection({ vi, orders }: { vi: boolean; orders: Loaded
     <section className="ov-card ov-top" data-few={(orders.data && rows.length <= 7) || undefined} aria-busy={orders.loading}>
       <div className="ov-head">
         <h2>{t('10 sản phẩm bán chạy', '10 best sellers')}</h2>
-        <span className="ov-muted">{t('Đơn đặt trong kỳ, không tính đơn hủy và chờ thanh toán', 'Orders placed in the period, without canceled and unpaid')}</span>
+        <span className="ov-muted">{t(`Đơn đặt ${viewed}, không tính đơn hủy và chờ thanh toán`, `Orders placed ${viewed}, without canceled and unpaid`)}</span>
       </div>
       {!orders.data ? (
         <LoadBlock vi={vi} loading={orders.loading} retry={orders.retry} rows={10} detail={orders.error}
           title={t('Chưa tải được sản phẩm bán chạy', 'Could not load the best sellers')} />
       ) : rows.length === 0 ? (
         <div className="ov-state">
-          <strong>{t('Chưa bán được món nào trong kỳ', 'Nothing sold in the period')}</strong>
-          <p>{t('Thử chọn khoảng ngày dài hơn hoặc xem tất cả sàn.', 'Try a longer period or all platforms.')}</p>
+          <strong>{t(`Chưa bán được món nào ${viewed}`, `Nothing sold ${viewed}`)}</strong>
+          <p>{t('Thử chọn khoảng ngày dài hơn hoặc xem tất cả sàn.', 'Try more days or all platforms.')}</p>
         </div>
       ) : (
         <Table containerClassName="contents">
@@ -265,7 +270,7 @@ export function TopProductsSection({ vi, orders }: { vi: boolean; orders: Loaded
         </Table>
       )}
       {rows.length > 0 && rows.length < 10 ? (
-        <p className="ov-top-count">{t(`Trong kỳ chỉ có ${rows.length} mã sản phẩm bán được`, `Only ${rows.length} product codes sold in the period`)}</p>
+        <p className="ov-top-count">{t(`${viewed} chỉ có ${rows.length} mã sản phẩm bán được`, `Only ${rows.length} product codes sold ${viewed}`)}</p>
       ) : null}
     </section>
   )
@@ -309,16 +314,19 @@ export function MarketplaceSection({ vi, orders, platform }: { vi: boolean; orde
 
 /** Trả hàng và lỗ do trả hàng. Số phiếu là của các đơn giao trong kỳ. */
 export function ReturnsSection({
-  vi, orders, money: loadedMoney,
+  vi, orders, money: loadedMoney, range,
 }: {
   vi: boolean
   orders: Loaded<OrdersByDay>
-  money: Loaded<DashboardMoney>
+  money: Loaded<DashboardMoneyReport>
+  range: DateRange
 }) {
+  const viewed = dayRange(range.firstDay, range.lastDay)
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
   const closed = orders.data?.returns ?? null
   const report = loadedMoney.data && loadedMoney.data.platforms.length > 0 ? loadedMoney.data : null
   const loss = report?.current.returnLoss
+  const lossBefore = report?.previous.returnLoss.totalVnd ?? 0
   const most = Math.max(1, ...(loss?.byReason.map((row) => row.totalVnd) ?? []))
   return (
     <section className="ov-card ov-returns" aria-busy={orders.loading || loadedMoney.loading}>
@@ -332,8 +340,8 @@ export function ReturnsSection({
           <p className="ov-figure">{closed ? num(closed.closed) : '—'}</p>
           <p className="ov-muted">
             {closed?.rate === null || closed === null
-              ? t('Chưa có đơn giao trong kỳ', 'No orders delivered in the period')
-              : `${num(closed.rate * 100, 1)}% ${t('số đơn đã giao trong kỳ', 'of orders delivered in the period')}`}
+              ? t(`Chưa có đơn giao ${viewed}`, `No orders delivered ${viewed}`)
+              : `${num(closed.rate * 100, 1)}% ${t(`số đơn đã giao ${viewed}`, `of orders delivered ${viewed}`)}`}
           </p>
           <dl className="ov-facts">
             {Object.entries(RETURN_TYPES).map(([type, name]) => (
@@ -351,7 +359,7 @@ export function ReturnsSection({
             <p className="ov-muted">
               {num(loss.count)} {t('phiếu', 'slips')}
               {loss.estimatedCount ? `, ${loss.estimatedCount} ${t('phiếu ước tính', 'estimated')}` : ''}
-              {`, ${t('kỳ trước', 'previous')} ${vnd(report?.previous.returnLoss.totalVnd ?? 0)}`}
+              {`, ${beforeText(lossBefore ? vnd(lossBefore) : null, comparedDays(report?.range, vi), vi)}`}
             </p>
             {loss.byReason.length > 0 ? (
               <ul>
@@ -366,8 +374,8 @@ export function ReturnsSection({
             ) : null}
             <p className="ov-note">
               {t(
-                'Chỉ để xem. Đã nằm trong các dòng của Doanh thu và chi phí trong kỳ, không trừ thêm.',
-                'For reference. Already included in Revenue and costs in the period, not deducted again.',
+                'Chỉ để xem. Đã nằm trong Chi tiết các khoản ở trên, không trừ thêm.',
+                'For reference. Already included in Item details above, not deducted again.',
               )}
             </p>
           </div>

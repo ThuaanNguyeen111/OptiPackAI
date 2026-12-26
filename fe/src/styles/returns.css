@@ -39,15 +39,12 @@
 .ret-facts dt { font-size: 12px; color: var(--ui-ink-subtle); }
 .ret-facts dd { font-weight: 500; overflow-wrap: anywhere; }
 
-/* Tổng lỗ trên mặt bìa carton, thanh ghép đúng tỷ lệ từng khoản. */
-.ov-carton.ret-loss { gap: 12px; padding: 26px 18px 16px; }
-.ov-carton.ret-loss h4 { font-size: 15px; font-weight: 700; }
-.ov-carton.ret-loss strong { font-size: 40px; font-variant-numeric: tabular-nums; }
+/* Tổng lỗ: thanh ghép đúng tỷ lệ từng khoản. Màu phải đọc được trên cả mảng xanh đậm lẫn nền trắng của danh sách bên dưới. */
 .ov-carton.ret-loss .ret-loss-missing { font-size: 28px; }
-.ret-bar { display: flex; gap: 2px; height: 18px; }
+.ret-bar { display: flex; gap: 2px; height: 10px; }
 .ret-bar i { min-width: 4px; flex-basis: 0; border-radius: 2px; background: var(--part); }
 .ret-loss, .ret-cost {
-  --part-out: #152d35; --part-back: #2f5560; --part-swap: #4a6f79; --part-pack: #6d3410; --part-pack-swap: #8f4f1f;
+  --part-out: #7a9468; --part-back: #5b9297; --part-swap: #8d8f9c; --part-pack: #c87760; --part-pack-swap: #b48745;
 }
 [data-part='outbound'] { --part: var(--part-out); }
 [data-part='return'] { --part: var(--part-back); }
