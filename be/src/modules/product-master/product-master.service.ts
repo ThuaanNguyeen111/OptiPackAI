@@ -50,6 +50,9 @@ const SHARED_PROFILE_FIELDS = [
   'zip_bag_folded',
   'can_fold_in_half',
   'outer_requirement',
+  'has_brand_box',
+  'compressible_pct',
+  'has_sharp_edges',
   'model_id', // AOFP-352 — cùng hàng thì cùng dáng
   'packaging_profile_status',
   'profile_confirmed_by',
@@ -797,6 +800,10 @@ export class ProductMasterService implements OnModuleInit {
           zip_bag_folded: zipBagCode !== null && dto.zip_bag_folded === true,
           can_fold_in_half: dto.can_fold_in_half === true,
           outer_requirement: dto.outer_requirement ?? null,
+          has_brand_box: dto.has_brand_box === true,
+          // Hàng dễ vỡ không ép.
+          compressible_pct: dto.is_fragile ? null : (dto.compressible_pct ?? null),
+          has_sharp_edges: dto.has_sharp_edges === true,
           packaging_profile_status: 'ready',
           profile_confirmed_by: new Types.ObjectId(userId),
           profile_confirmed_at: new Date(),

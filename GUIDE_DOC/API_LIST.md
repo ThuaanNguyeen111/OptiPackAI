@@ -1668,3 +1668,89 @@ Trang quản trị AURELLE, Chợ Phiên (đăng nhập riêng của website). K
 
 - Giá gợi ý = giá nhập lô mới nhất (không tính lô hàng hoàn) cộng phần trăm lời, làm tròn lên 1.000 đ.
 - Giá bán **không tự đổi**, Admin phải bấm dùng giá gợi ý rồi lưu.
+
+## 63. 🆕 27/12/2026 — Ước tính tiền bao bì bằng chạy thử bộ giải (AOFP-763, lát 1)
+
+Bộ giải chạy thử với đúng danh mục, luật vật tư và cài đặt của lúc lập kế hoạch thật. **Không ghi gì vào CSDL**, không chạy CP-SAT.
+
+| Method | Route | Role | Mô tả |
+|---|---|---|---|
+| 🆕 POST | `/packing/estimate` | Warehouse, Store Owner, Admin | Body `{ items: [{ product_id, quantity }] }` (1–30 dòng, `quantity` 1–100; `product_id` là id `product_master`). Coi các sản phẩm này là **một đơn**, dùng toàn bộ thùng / túi đang bật, **không trừ tồn**. Trả 200 `{ estimate }`. `product_id` không tồn tại → 404 `PACKING_ESTIMATE_PRODUCT_NOT_FOUND` |
+| 🆕 GET | `/order-groups/:groupId/packing-plan/estimate` | mọi role nội bộ | Ước tính cho nhóm đơn theo **số đặt**, chia từng đơn như kế hoạch thật, theo tồn thùng thật của kho. Dùng khi nhóm chưa có kế hoạch |
+| 🔄 GET | `/order-groups/:groupId/packing-plan` | — | `totals.packagingCostVnd` của kiện **chưa niêm phong** giờ gồm cả túi zip dự kiến (mỗi món có túi = 1 túi, giá chụp lúc tính kế hoạch). Kiện đã niêm phong vẫn dùng giá túi chụp lúc niêm phong |
+
+`estimate`:
+
+```
+{
+  parcelCount, totalVnd,
+  parcels: [{
+    boxCode, boxName, boxKind: 'box' | 'mailer',
+    outerMm: { length_mm, width_mm, height_mm }, estimatedWeightG, billableWeightG,
+    items: [{ sku, quantity }],
+    lines: [{ kind: 'box' | 'mailer' | 'material' | 'zip_bag', code, name, quantity, costVnd }],
+    costVnd,
+    reasons: ('fragile' | 'box_required' | 'mailer' | 'zip_bag')[]
+  }],
+  notReady: string[],                 // SKU chưa có hồ sơ đóng gói được kho xác nhận: chưa ước tính, parcels rỗng
+  unplaced: [{ sku, reason }]         // món không thùng / túi nào chứa vừa
+}
+```
+
+- `costVnd` của kiện = tổng `lines`; `totalVnd` = tổng các kiện.
+- `reasons` là mã để FE tự dịch: `fragile` (có món dễ vỡ → thùng + vật tư chống sốc), `mailer` (hàng mềm đi túi niêm phong), `box_required` (quy cách bắt buộc thùng), `zip_bag` (có món bọc túi zip).
+- Kế hoạch tính từ nay lưu thêm `item_profiles[].zip_bag_price_vnd`. Kế hoạch cũ không có trường này nên túi zip dự kiến của chúng tính 0 đ như trước.
+
+## 64. 🆕 27/12/2026 — Bảng chi phí bao bì theo sản phẩm, báo cáo theo loại hàng (AOFP-763, lát 2)
+
+| Method | Route | Role | Mô tả |
+|---|---|---|---|
+| 🆕 GET | `/packing/sku-costs` | Store Owner, Admin (trang `packaging_costs`) | `?page` (mặc định 1), `?limit` (1–50, mặc định 20), `?category` (mã loại hàng), `?search` (theo mã SKU). Mỗi SKU **đã đo** một dòng; Lazada và website cùng SKU gộp một dòng. Trả `{ items, total, page, limit }` |
+| 🔄 POST | `/packing/estimate` | Warehouse, Store Owner, Admin | Giờ theo trang `packaging_costs` hoặc `inventory` (trước theo các trang của nhóm route `packing`) |
+| 🔄 GET | `/packing/reports/summary` | Store Owner, Admin | Thêm `byCategory[]` |
+
+`items[]` của `/packing/sku-costs`:
+
+```
+{ productId, sku, name, category, isFragile, outerRequirement: 'mailer_ok' | 'box_required' | null,
+  estimate }        // cùng khuôn `estimate` ở mục 63, tính cho 1 cái; null khi hồ sơ thiếu số đo
+```
+
+- Mỗi dòng là một lượt chạy thử, **lưu tạm Redis 24 giờ**. Khoá gồm danh mục thùng / túi / vật tư kèm giá, luật vật tư, luật cân tính cước, giá túi zip, cài đặt đóng gói, phiên bản bộ giải, quy cách của SKU và luật ưu tiên thùng đang áp. Đổi một thứ trong số đó thì dòng liên quan tự tính lại; Redis lỗi thì tính trực tiếp.
+- Hiện tối đa 200 SKU (giới hạn của danh sách hồ sơ SKU).
+
+`byCategory[]` của báo cáo:
+
+```
+{ category,            // mã loại hàng, hoặc 'unknown' khi kế hoạch cũ không ghi loại / không ghi món
+  orders, parcels,     // đơn / kiện có ít nhất một món loại này
+  packagingCostVnd, avgPerOrderVnd,
+  mailerRate }         // kiện loại này đi túi niêm phong / kiện loại này
+```
+
+- Kiện nhiều loại hàng chia tiền theo **tỷ lệ thể tích** món; phần lẻ do làm tròn dồn vào loại lớn nhất. Tổng `packagingCostVnd` các dòng bằng đúng `packagingCostVnd` của kỳ.
+- Trang mới `packaging_costs` mặc định bật cho Chủ shop. Vai trò đã có bản ghi phân quyền riêng trong CSDL **không** tự nhận trang mới: Admin bật ở trang Phân quyền.
+
+## 65. 🆕 27/12/2026 — Hàng có hộp hãng, ước tính theo quy cách đang sửa (AOFP-763, lát 4)
+
+| Method | Route | Thay đổi |
+|---|---|---|
+| 🔄 PUT | `/product-master/:id/packaging-profile` | Body thêm `has_brand_box?: boolean` (bỏ trống = false). Response SKU thêm `hasBrandBox`; `effectiveOuterRequirement` là `box_required` khi có hộp hãng |
+| 🔄 POST | `/packing/estimate` | `items[]` thêm `profile?` = quy cách **đang sửa dở** (`length_cm`, `width_cm`, `height_cm`, `weight_kg`, `is_fragile` bắt buộc; `product_category`, `outer_requirement`, `orientation_rule`, `max_stack_load_kg`, `zip_bag_code`, `zip_bag_folded`, `can_fold_in_half`, `has_brand_box` tuỳ chọn). Có `profile` thì dùng số này thay cho hồ sơ đã lưu, kể cả SKU chưa đo. `reasons` thêm mã `brand_box` |
+| 🔄 GET | `/packing/sku-costs` | Mỗi dòng thêm `hasBrandBox` |
+| 🔄 — | Vật tư và luật vật tư | Loại vật tư mới `tamper_tape` (băng keo chống bóc); phạm vi luật mới `brand_box` |
+
+- Món có hộp hãng **luôn là một kiện riêng** trong kế hoạch đóng gói và trong ước tính (xem `docs/PACKAGING_STANDARD.md` mục 12). Kế hoạch có món hộp hãng không chạy CP-SAT.
+- Kế hoạch lưu thêm `item_profiles[].has_brand_box`; dữ kiện hướng dẫn của bước có thêm `brand_box: true` (chỉ có khi đúng).
+
+## 66. 🆕 27/12/2026 — Hàng ép được, cạnh sắc, loại hàng gấu bông (AOFP-763, lát 5)
+
+| Method | Route | Thay đổi |
+|---|---|---|
+| 🔄 PUT | `/product-master/:id/packaging-profile` | Body thêm `compressible_pct?: number \| null` (số nguyên 1–60, null = không ép; hàng dễ vỡ luôn lưu null) và `has_sharp_edges?: boolean`. Response SKU thêm `compressiblePct`, `hasSharpEdges`. `product_category` nhận thêm `plush` |
+| 🔄 POST | `/packing/estimate` | `items[].profile` thêm `compressible_pct`, `has_sharp_edges`. `reasons` thêm `compressed`, `sharp_edge` |
+| 🔄 GET | `/packing/sku-costs` | Mỗi dòng thêm `compressiblePct`, `hasSharpEdges`; `?category=plush` |
+| 🔄 — | Luật vật tư | Phạm vi luật mới `sharp_edge` (mặc định 1 xốp hơi mỗi món), tự bù vào bộ luật đã lưu |
+
+- Dữ kiện hướng dẫn của bước có thêm `compressed_pct`, `sharp_edges`, `long_thin` (chỉ có khi áp dụng). Xem `docs/PACKAGING_STANDARD.md` mục 13.
+- Kế hoạch lưu thêm `item_profiles[].compressible_pct`, `item_profiles[].has_sharp_edges`.

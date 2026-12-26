@@ -142,6 +142,7 @@ const CATEGORY_LABELS: Record<string, { vi: string; en: string }> = {
   shoes: { vi: 'Giày (hộp)', en: 'Shoes (box)' },
   sandals: { vi: 'Dép / sandal', en: 'Sandals' },
   accessory: { vi: 'Phụ kiện', en: 'Accessory' },
+  plush: { vi: 'Gấu bông / gối ôm', en: 'Plush toy / pillow' },
   other: { vi: 'Khác', en: 'Other' },
 }
 

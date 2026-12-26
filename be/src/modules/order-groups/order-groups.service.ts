@@ -89,6 +89,7 @@ import { StaffAssignmentService } from './staff-assignment.service';
 // PackingModule <-> OrderGroupsModule. Chỉ dùng để vô hiệu kế hoạch khi đơn bị hủy.
 import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-plan.schema';
 import { groupCodeFragment } from '../orders/utils/order-search.util';
+import { packableItemOf } from '../product-master/packable-item.util';
 
 /**
  * ===================================================================
@@ -628,7 +629,11 @@ export class OrderGroupsService {
    * Vẫn đi qua mapSkuQuantitiesToPackableItems() → giữ kiểm tra hồ sơ
    * đóng gói `ready` của BE-1.
    */
-  async allocatePickedItemsToOrders(groupId: string): Promise<
+  async allocatePickedItemsToOrders(
+    groupId: string,
+    /** AOFP-763 — 'ordered' = chia theo số ĐẶT (ước tính trước khi lấy hàng xong); mặc định theo số đã quét. */
+    source: 'picked' | 'ordered' = 'picked',
+  ): Promise<
     {
       order_id: string;
       platform_order_id: string;
@@ -640,8 +645,8 @@ export class OrderGroupsService {
     }[]
   > {
     const group = await this.loadGroupOrThrow(groupId);
-    const remaining = await this.getPickedSkuQuantities(group);
-    if (remaining.size === 0) {
+    const remaining = source === 'ordered' ? await this.getOrderedSkuQuantities(group) : await this.getPickedSkuQuantities(group);
+    if (source === 'picked' && remaining.size === 0) {
       throw new AppException(
         ORD_GROUP_ERROR_CODES.NO_PICK_EVENTS,
         `Group "${groupId}" chưa có lần quét lấy hàng nào trong lượt hiện tại — không thể tính gợi ý đóng gói.`,
@@ -892,15 +897,8 @@ export class OrderGroupsService {
     }
     return skus.map((sku) => {
       const product = productMap.get(sku);
-      const dimension = product?.dimension;
-      if (
-        product?.packaging_profile_status !== 'ready' ||
-        product.is_fragile === undefined ||
-        dimension?.package_length_cm === undefined ||
-        dimension.package_width_cm === undefined ||
-        dimension.package_height_cm === undefined ||
-        dimension.package_weight_kg === undefined
-      ) {
+      const item = packableItemOf(sku, skuQuantities.get(sku) ?? 0, product);
+      if (!item) {
         throw new AppException(
           ORD_GROUP_ERROR_CODES.PACKAGING_PROFILE_NOT_READY,
           `SKU ${sku} chưa có hồ sơ đóng gói được kho xác nhận (đủ số đo và độ nhạy).`,
@@ -908,24 +906,7 @@ export class OrderGroupsService {
           { groupId, sku, reason: product ? 'needs_measurement' : 'missing_product_master' },
         );
       }
-      return {
-        sku,
-        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- sku LUÔN có trong Map vì lấy trực tiếp từ skuQuantities.keys() ngay phía trên, không thể undefined.
-        quantity: skuQuantities.get(sku)!,
-        length_cm: dimension.package_length_cm,
-        width_cm: dimension.package_width_cm,
-        height_cm: dimension.package_height_cm,
-        weight_kg: dimension.package_weight_kg,
-        is_fragile: product.is_fragile,
-        orientation_rule: product.orientation_rule ?? 'any',
-        max_stack_load_kg: product.max_stack_load_kg ?? null,
-        product_category: product.product_category ?? null,
-        model_id: product.model_id ?? null,
-        zip_bag_code: product.zip_bag_code ?? null,
-        zip_bag_folded: product.zip_bag_folded ?? false,
-        can_fold_in_half: product.can_fold_in_half ?? false,
-        outer_requirement: product.outer_requirement ?? null,
-      };
+      return item;
     });
   }
 

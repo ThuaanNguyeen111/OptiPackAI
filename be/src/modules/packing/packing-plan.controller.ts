@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ChoiceExplanationService } from './choice-explanation.service';
 import { stripMoneyComparison } from './solver/choice-explanation';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
@@ -22,6 +22,7 @@ import type { PackagingUsageLine } from './utils/packaging-usage.util';
 import { PackingSettingsService, type ActivePackingSettings } from './packing-settings.service';
 import { allowedWeightRangeG, type WeightRangeG } from './utils/weight-tolerance.util';
 import { PackingReportService, type PackingReport } from './packing-report.service';
+import { PackingEstimateService, type PackingEstimate, type SkuCostPage } from './packing-estimate.service';
 import { PackingFeedbackService, type FeedbackReport } from './packing-feedback.service';
 import { PackerAssignmentService } from './packer-assignment.service';
 import { PackingGuideMemoryService, type GuideFeedbackView } from './packing-guide-memory.service';
@@ -45,6 +46,8 @@ import {
   GuideFeedbackDto,
   DecideGuideFeedbackDto,
   FeedbackRuleDto,
+  EstimatePackingDto,
+  SkuCostsQueryDto,
   RecomputePlanDto,
   RejectPlanDto,
   VersionedDto,
@@ -895,7 +898,7 @@ export function toPlanResponse(
       const live = plan.parcels.filter((p) => p.status !== 'to_unpack' && p.status !== 'voided');
       return {
         parcels: live.length,
-        packagingCostVnd: live.reduce((s, p) => s + packagingCostOf(p), 0),
+        packagingCostVnd: live.reduce((s, p) => s + packagingCostOf(p, plan.item_profiles), 0),
         estimatedWeightG: live.reduce((s, p) => s + p.estimated_weight_g, 0),
         avgFill: averageFill(live.map((p) => ({ box: { inner: p.box.inner_mm }, placements: p.placements }))),
       };
@@ -944,6 +947,7 @@ export class PackingPlanController {
     private readonly packerAssignment: PackerAssignmentService,
     private readonly settingsService: PackingSettingsService,
     private readonly choiceExplanation: ChoiceExplanationService,
+    private readonly estimateService: PackingEstimateService,
   ) {}
 
   /** Mọi response kế hoạch đi qua đây để kiện nào cũng kèm khoảng cân cho qua. */
@@ -966,6 +970,22 @@ export class PackingPlanController {
     result: SessionResult,
   ): Promise<{ plan: PackingPlanResponse; completed: boolean }> {
     return { plan: await this.present(result.plan), completed: result.completed };
+  }
+
+  @Get('estimate')
+  @Roles(
+    UserRole.PACKAGING_STAFF,
+    UserRole.WAREHOUSE_STAFF,
+    UserRole.SHIPPING_COORDINATOR,
+    UserRole.STORE_OWNER,
+    UserRole.ADMIN,
+  )
+  @ApiOperation({
+    summary:
+      'AOFP-763 — ước tính số kiện và tiền bao bì của nhóm bằng cách cho bộ giải chạy thử theo số ĐẶT (dùng trước khi có kế hoạch). Không ghi gì. SKU chưa đo trả ở `notReady`.',
+  })
+  async estimate(@Param('groupId') groupId: string): Promise<{ estimate: PackingEstimate }> {
+    return { estimate: await this.estimateService.estimateGroup(groupId) };
   }
 
   @Get()
@@ -1646,7 +1666,33 @@ export class PackingSettingsController {
     private readonly feedbackService: PackingFeedbackService,
     private readonly packerAssignment: PackerAssignmentService,
     private readonly guideMemory: PackingGuideMemoryService,
+    private readonly estimateService: PackingEstimateService,
   ) {}
+
+  @Get('sku-costs')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Features('packaging_costs')
+  @ApiOperation({
+    summary:
+      'AOFP-763 — bảng chi phí bao bì theo sản phẩm: mỗi SKU đã đo một dòng, kèm ước tính khi gửi lẻ 1 cái (?page, ?limit ≤ 50, ?category, ?search theo mã SKU). Kết quả lưu tạm, đổi giá / luật / quy cách thì tự tính lại.',
+  })
+  async skuCosts(@Query() query: SkuCostsQueryDto): Promise<SkuCostPage> {
+    return this.estimateService.skuCosts({ page: query.page ?? 1, limit: query.limit ?? 20, category: query.category, search: query.search });
+  }
+
+  @Post('estimate')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Features('packaging_costs', 'inventory') // trang chi phí (chủ shop) + hộp quy cách SKU ở trang Kho
+  @ApiOperation({
+    summary:
+      'AOFP-763 — ước tính tiền bao bì khi gửi các sản phẩm này trong một đơn: bộ giải chạy thử với toàn bộ thùng / túi đang bật (không trừ tồn), trả từng kiện, từng khoản tiền và lý do. Không ghi gì.',
+  })
+  async estimate(@Body() dto: EstimatePackingDto): Promise<{ estimate: PackingEstimate }> {
+    return {
+      estimate: await this.estimateService.estimateProducts(dto.items.map((i) => ({ productId: i.product_id, quantity: i.quantity, profile: i.profile }))),
+    };
+  }
 
   @Get('staff')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)

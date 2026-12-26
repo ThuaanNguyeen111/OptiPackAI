@@ -52,9 +52,34 @@ vi.mock('../api/catalog.api', async (importOriginal) => ({
   confirmPackagingProfile: (...args: unknown[]) => save(...args),
 }))
 
+const estimate = vi.fn((items: { profile?: { has_brand_box?: boolean } }[]) =>
+  Promise.resolve({
+    parcelCount: 1,
+    totalVnd: items[0]?.profile?.has_brand_box ? 7300 : 1300,
+    parcels: [
+      {
+        boxCode: items[0]?.profile?.has_brand_box ? 'CTN-003' : 'MAILER-25X35',
+        boxName: 'x',
+        boxKind: items[0]?.profile?.has_brand_box ? 'box' : 'mailer',
+        items: [],
+        lines: [],
+        costVnd: 0,
+        reasons: items[0]?.profile?.has_brand_box ? ['brand_box'] : ['mailer'],
+      },
+    ],
+    notReady: [],
+    unplaced: [],
+  }),
+)
+vi.mock('../api/packing-estimate.api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/packing-estimate.api')>()),
+  estimatePacking: (items: { profile?: { has_brand_box?: boolean } }[]) => estimate(items),
+}))
+
 afterEach(() => {
   cleanup()
   save.mockClear()
+  estimate.mockClear()
 })
 
 async function openProfile() {
@@ -122,6 +147,40 @@ describe('Hồ sơ đóng gói tự nhận', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Lưu hồ sơ' }))
     await waitFor(() => expect(save).toHaveBeenCalled())
     expect(save.mock.calls[0]?.[1]).toMatchObject({ product_category: 'dress', model_id: 'm-dam', zip_bag_code: 'ZIP-M', length_cm: 33 })
+  })
+
+  it('AOFP-763 — khung ước tính dùng quy cách đang gõ; tick Có hộp hãng thì ước tính đổi theo và lưu kèm has_brand_box', async () => {
+    const dialog = await openProfile()
+    await waitFor(() => expect(valueOf(dialog.getByLabelText(/Dài/))).toBe('30'))
+    await waitFor(() => expect(dialog.getByText('1.300 đ')).toBeTruthy(), { timeout: 3000 })
+    expect(estimate.mock.calls.at(-1)?.[0]).toMatchObject([{ product_id: 'p1', quantity: 1, profile: { length_cm: 30, width_cm: 22, weight_kg: 0.3, product_category: 'dress', has_brand_box: false } }])
+
+    fireEvent.click(dialog.getByLabelText('Có hộp hãng, đóng riêng'))
+    await waitFor(() => expect(dialog.getByText('7.300 đ')).toBeTruthy(), { timeout: 3000 })
+    expect(dialog.getByText(/hàng có hộp hãng nên đóng kiện riêng/)).toBeTruthy()
+    expect(dialog.getByText('Hàng có hộp hãng luôn vào thùng.')).toBeTruthy()
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Lưu hồ sơ' }))
+    await waitFor(() => expect(save).toHaveBeenCalled())
+    expect(save.mock.calls[0]?.[1]).toMatchObject({ has_brand_box: true })
+  })
+
+  it('AOFP-763 — Ép được: số ngoài 1–60 bị chặn không lưu; số hợp lệ và ô cạnh sắc được lưu kèm', async () => {
+    const dialog = await openProfile()
+    await waitFor(() => expect(valueOf(dialog.getByLabelText(/Dài/))).toBe('30'))
+    await waitFor(() => expect(dialog.getByLabelText('Túi zip').textContent).toBe('ZIP-S'))
+    const squeeze = dialog.getByLabelText('Ép được')
+    fireEvent.change(squeeze, { target: { value: '70' } })
+    expect(dialog.getByText('Nhập số nguyên từ 1 đến 60.')).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: 'Lưu hồ sơ' }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(save).not.toHaveBeenCalled()
+
+    fireEvent.change(squeeze, { target: { value: '30' } })
+    fireEvent.click(dialog.getByLabelText('Có cạnh sắc / nhô góc'))
+    fireEvent.click(dialog.getByRole('button', { name: 'Lưu hồ sơ' }))
+    await waitFor(() => expect(save).toHaveBeenCalled())
+    expect(save.mock.calls[0]?.[1]).toMatchObject({ compressible_pct: 30, has_sharp_edges: true, has_brand_box: false })
   })
 
   it('đổi loại hàng thì mô hình đổi theo, chọn mô hình loại khác thì loại hàng đổi theo', async () => {

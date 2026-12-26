@@ -67,6 +67,7 @@ export type CushionMaterialType =
   | 'fragile_tape'
   | 'kraft_paper'
   | 'tissue_paper'
+  | 'tamper_tape'
 
 export type CushionMaterial = {
   id: string

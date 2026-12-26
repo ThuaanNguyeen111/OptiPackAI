@@ -70,6 +70,9 @@ export const GUIDE_PROMPT_CORE_HEAD = [
   '- Giữ đúng số bước và đúng thứ tự được cho; bước i trong kết quả ứng với bước i trong dữ liệu.',
   '- Mỗi câu hướng dẫn phải chứa nguyên văn mã SKU của món ở bước đó.',
   '- Không đổi vị trí, cách xoay hay món đặt bên dưới; không thêm món, không thêm bước.',
+  // AOFP-763 — đặt ở lõi (không ở văn phong) để shop đã tự viết văn phong vẫn có luật này.
+  '- Món có "brand_box": true là hàng có hộp hãng: câu phải nhắc giữ nguyên hộp hãng và chèn 4 góc xốp; "tip" phải nhắc không mở hộp và dán băng keo chống bóc kín miệng thùng.',
+  '- Món có "compressed_pct" là hàng mềm ép được: câu phải nhắc ép món cho xẹp bớt khoảng ngần đó phần trăm trước khi đóng. Món có "sharp_edges": true thì câu phải nhắc bọc xốp hơi quanh cạnh sắc. Món có "long_thin": true thì "tip" nhắc đặt nằm dọc theo cạnh dài của thùng.',
 ].join('\n');
 
 /**
