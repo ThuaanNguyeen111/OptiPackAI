@@ -24,7 +24,7 @@ import {
 } from './dto/packaging-material.dto';
 import { AppException } from '../../common/exceptions/app-exception';
 import { PACKAGING_ERROR_CODES } from './packaging.errors';
-import { DEFAULT_MATERIAL_RULES, type MaterialPlanning, type MaterialRule, type MaterialSpec } from './engine';
+import { DEFAULT_MATERIAL_RULES, withBrandBoxRules, type MaterialPlanning, type MaterialRule, type MaterialSpec } from './engine';
 import { requireMaterialPhotos } from '../receipt-ocr/receipt-ocr.util';
 import type { StockInPackagingMaterialDto } from './dto/packaging-material.dto';
 
@@ -143,7 +143,8 @@ export class PackagingMaterialService {
   async getActiveRules(): Promise<ActiveMaterialRules> {
     const doc = await this.rulesModel.findOne({ is_active: true }).sort({ version: -1 }).lean();
     if (!doc) return { version: null, rules: DEFAULT_MATERIAL_RULES, isDefault: true };
-    return { version: doc.version, rules: doc.rules.map(entryToRule), isDefault: false };
+    // AOFP-763 — bộ luật lưu trước khi có phạm vi hộp hãng thì bù luật hộp hãng mặc định.
+    return { version: doc.version, rules: withBrandBoxRules(doc.rules.map(entryToRule)), isDefault: false };
   }
 
   /** Lưu bộ luật MỚI: tạo document version kế tiếp, tắt các bản cũ (giữ lịch sử). */

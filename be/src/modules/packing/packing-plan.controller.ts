@@ -1690,7 +1690,7 @@ export class PackingSettingsController {
   })
   async estimate(@Body() dto: EstimatePackingDto): Promise<{ estimate: PackingEstimate }> {
     return {
-      estimate: await this.estimateService.estimateProducts(dto.items.map((i) => ({ productId: i.product_id, quantity: i.quantity }))),
+      estimate: await this.estimateService.estimateProducts(dto.items.map((i) => ({ productId: i.product_id, quantity: i.quantity, profile: i.profile }))),
     };
   }
 

@@ -32,6 +32,8 @@ const SAMPLE_MATERIALS = [
   // AOFP-224 (31/10/2026) — giấy chèn (PACKAGING_STANDARD §7).
   { code: 'KRAFT-PAPER', name: 'Giấy kraft vò lấp trống', type: 'kraft_paper', unit: 'tờ', weight_g_per_unit: 15, price_vnd_per_unit: 300, stock: 500 },
   { code: 'TISSUE-PAPER', name: 'Giấy pelure lót đầm/túi xách', type: 'tissue_paper', unit: 'tờ', weight_g_per_unit: 5, price_vnd_per_unit: 200, stock: 500 },
+  // AOFP-763 — hàng có hộp hãng: dán miệng thùng ngoài (PACKAGING_STANDARD §12). Giá mẫu, kho sửa theo giá mua thật.
+  { code: 'TAMPER-TAPE', name: 'Băng keo chống bóc', type: 'tamper_tape', unit: 'đoạn', weight_g_per_unit: 2, price_vnd_per_unit: 500, stock: 300 },
 ] as const;
 
 async function run(): Promise<void> {

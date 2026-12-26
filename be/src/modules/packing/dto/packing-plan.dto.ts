@@ -20,6 +20,7 @@ import {
 } from 'class-validator';
 import { ACTIVE_SOLVE_PREFERENCES, type ActiveSolvePreference } from '../solver/types';
 import { PRODUCT_CATEGORY_VALUES } from '../../../common/enums/product-category.enum';
+import { OUTER_REQUIREMENTS, type OuterRequirement } from '../../../common/enums/outer-requirement.enum';
 
 /**
  * Lý do làm KHÁC gợi ý (chỉnh tay, từ chối). Mỗi mã ứng với một việc Admin
@@ -351,6 +352,50 @@ export class PackPlanDto extends VersionedDto {
   parcels!: ParcelWeightDto[];
 }
 
+/**
+ * AOFP-763 — quy cách ĐANG SỬA DỞ của một SKU (hộp quy cách chưa bấm lưu): ước tính dùng số này thay cho hồ sơ đã lưu,
+ * nên đổi tính chất là thấy tiền đổi ngay, kể cả với SKU chưa từng được đo.
+ */
+export class EstimateDraftProfileDto {
+  @ApiProperty() @Type(() => Number) @IsNumber() @Min(0.1) @Max(300) length_cm!: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() @Min(0.1) @Max(300) width_cm!: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() @Min(0.1) @Max(300) height_cm!: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() @Min(0.001) @Max(100) weight_kg!: number;
+  @ApiProperty() @IsBoolean() is_fragile!: boolean;
+
+  @ApiPropertyOptional({ enum: PRODUCT_CATEGORY_VALUES })
+  @IsOptional()
+  @IsIn(PRODUCT_CATEGORY_VALUES, { message: 'product_category không hợp lệ' })
+  product_category?: string;
+
+  @ApiPropertyOptional({ enum: OUTER_REQUIREMENTS, nullable: true })
+  @IsOptional()
+  @IsIn(OUTER_REQUIREMENTS, { message: 'outer_requirement phải là mailer_ok hoặc box_required' })
+  outer_requirement?: OuterRequirement | null;
+
+  @ApiPropertyOptional({ enum: ['any', 'upright_only'] })
+  @IsOptional()
+  @IsIn(['any', 'upright_only'])
+  orientation_rule?: 'any' | 'upright_only';
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  max_stack_load_kg?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  zip_bag_code?: string | null;
+
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() zip_bag_folded?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() can_fold_in_half?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() has_brand_box?: boolean;
+}
+
 /** AOFP-763 — một dòng cần ước tính tiền bao bì. */
 export class EstimateItemDto {
   @ApiProperty({ description: 'Id bản ghi product_master (SKU của shop).' })
@@ -363,6 +408,12 @@ export class EstimateItemDto {
   @Min(1)
   @Max(100)
   quantity!: number;
+
+  @ApiPropertyOptional({ type: EstimateDraftProfileDto, description: 'Quy cách đang sửa dở; bỏ trống = dùng hồ sơ đã lưu.' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EstimateDraftProfileDto)
+  profile?: EstimateDraftProfileDto;
 }
 
 /** AOFP-763 — chạy thử bộ giải cho một đơn giả định gồm các sản phẩm này (không ghi gì). */

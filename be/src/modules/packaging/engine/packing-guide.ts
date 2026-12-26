@@ -34,6 +34,8 @@ export interface GuideZipBag {
 export interface GuideItemProfile {
   product_category: string | null;
   zip_bag: GuideZipBag | null;
+  /** AOFP-763 — hàng có hộp hãng. */
+  brand_box?: boolean;
 }
 
 export interface GuideStepFacts {
@@ -49,6 +51,8 @@ export interface GuideStepFacts {
   /** (AOFP-345) Gập tư: gập đôi thêm lần nữa (khi đó folded_in_half cũng true). */
   folded_in_quarter: boolean;
   is_fragile: boolean;
+  /** AOFP-763 — hàng có hộp hãng: giữ nguyên hộp hãng, chèn 4 góc xốp, thùng ngoài dán băng keo chống bóc. Chỉ có khi true. */
+  brand_box?: true;
   /** true = hồ sơ kho cấm đặt vật khác lên trên món này. */
   no_stack_on_top: boolean;
   /** Vị trí theo mặt bằng thùng, VD "góc trái – phía trước". */
@@ -187,6 +191,7 @@ export function describePackingSteps(
       folded_in_half: p.folded === true,
       folded_in_quarter: (p.fold_count ?? 0) > 1,
       is_fragile: unit?.is_fragile ?? false,
+      ...(profile?.brand_box || unit?.brand_box ? { brand_box: true as const } : {}),
       no_stack_on_top: unit ? unit.max_stack_load_g === null : false,
       position: describePosition(p, box),
       orientation_hint: describeOrientation(p.orientation),
@@ -271,8 +276,12 @@ export function buildTemplateGuide(
           : `Bọc xốp hơi ${itemName} (${f.item_key})`,
       );
     }
+    if (f.brand_box) {
+      actions.push(actions.length > 0 ? 'giữ nguyên hộp hãng, chèn 4 góc xốp' : `Giữ nguyên hộp hãng của ${itemName} (${f.item_key}), chèn 4 góc xốp`);
+    }
     if (actions.length === 0) actions.push(`Lấy ${itemName} (${f.item_key})`);
     const tips: string[] = [];
+    if (f.brand_box) tips.push('Hàng có hộp hãng: không mở hộp, dán băng keo chống bóc kín miệng thùng ngoài.');
     if (f.is_fragile) tips.push('Hàng dễ vỡ, bọc kín trước khi đặt.');
     if (f.no_stack_on_top) tips.push('Không đặt món nào đè lên món này.');
     else if (f.is_fragile) tips.push('Chỉ quần áo được nằm lên trên món này.');

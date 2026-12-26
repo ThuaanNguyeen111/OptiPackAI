@@ -172,6 +172,34 @@ describe('PackingEstimateService (AOFP-763)', () => {
     });
   });
 
+  describe('hàng có hộp hãng', () => {
+    it('đơn có món hộp hãng + đồ khác: món hộp hãng một kiện riêng, có thùng ngoài, 4 góc xốp, lý do brand_box', async () => {
+      products = [product('a', tee(1)), { ...product('s', shoebox(1)), has_brand_box: true }];
+      const estimate = await make().estimateProducts([
+        { productId: 'a', quantity: 1 },
+        { productId: 's', quantity: 1 },
+      ]);
+      expect(estimate.parcelCount).toBe(2);
+      const own = estimate.parcels.find((p) => p.items.some((i) => i.sku === 'SHOE'));
+      expect(own?.items).toEqual([{ sku: 'SHOE', quantity: 1 }]);
+      expect(own?.boxKind).toBe('box');
+      expect(own?.reasons).toContain('brand_box');
+      expect(own?.lines.find((l) => l.code === 'FOAM')?.quantity).toBe(4);
+    });
+
+    it('quy cách đang sửa dở thay cho hồ sơ đã lưu: bật hộp hãng là áo thun chuyển từ túi sang thùng; SKU chưa đo vẫn ước tính được', async () => {
+      products = [product('a', tee(1), false)];
+      const base = tee(1);
+      const draft = { length_cm: base.length_cm, width_cm: base.width_cm, height_cm: base.height_cm, weight_kg: base.weight_kg, is_fragile: false, product_category: 't_shirt', can_fold_in_half: true };
+      const plain = await make().estimateProducts([{ productId: 'a', quantity: 1, profile: draft }]);
+      expect(plain.notReady).toEqual([]);
+      expect(plain.parcels[0]?.boxKind).toBe('mailer');
+      const brand = await make().estimateProducts([{ productId: 'a', quantity: 1, profile: { ...draft, has_brand_box: true } }]);
+      expect(brand.parcels[0]?.boxKind).toBe('box');
+      expect(brand.parcels[0]?.reasons).toContain('brand_box');
+    });
+  });
+
   it('nhóm đơn: chia theo số ĐẶT từng đơn, mỗi đơn một bài như kế hoạch thật', async () => {
     allocate.mockResolvedValue([
       { order_id: 'o1', platform_order_id: 'P1', recipient_name: null, recipient_phone: null, consolidation_key: null, items: [tee(1)] },

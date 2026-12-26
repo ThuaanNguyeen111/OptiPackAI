@@ -119,6 +119,15 @@ export class ConfirmPackagingProfileDto {
   @IsIn(OUTER_REQUIREMENTS, { message: 'outer_requirement phải là mailer_ok hoặc box_required' })
   outer_requirement?: OuterRequirement | null;
 
+  @ApiProperty({
+    required: false,
+    example: false,
+    description: 'AOFP-763 — hàng có hộp hãng: luôn đóng kiện riêng, bọc thùng ngoài + xốp góc + băng keo chống bóc. Bỏ trống = false.',
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'has_brand_box phải là true/false' })
+  has_brand_box?: boolean;
+
   @ApiPropertyOptional({
     example: '6745f0c2a1b2c3d4e5f60718',
     description:

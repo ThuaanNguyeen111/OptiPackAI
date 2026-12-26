@@ -15,6 +15,7 @@ export type PackagingProfileFields = Pick<
   | 'zip_bag_folded'
   | 'can_fold_in_half'
   | 'outer_requirement'
+  | 'has_brand_box'
 >;
 
 /**
@@ -49,5 +50,6 @@ export function packableItemOf(sku: string, quantity: number, product: Partial<P
     zip_bag_folded: product.zip_bag_folded ?? false,
     can_fold_in_half: product.can_fold_in_half ?? false,
     outer_requirement: product.outer_requirement ?? null,
+    ...(product.has_brand_box ? { has_brand_box: true } : {}),
   };
 }

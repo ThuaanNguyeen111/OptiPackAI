@@ -187,7 +187,8 @@ function CostRow({ row, vi, open, onToggle }: { row: SkuCostRow; vi: boolean; op
         <TableCell>
           <span className="flex flex-wrap gap-1">
             {row.isFragile ? <Badge tone="warning">{t('Dễ vỡ', 'Fragile')}</Badge> : null}
-            {row.outerRequirement === 'box_required' && !row.isFragile ? <Badge>{t('Bắt buộc thùng', 'Box required')}</Badge> : null}
+            {row.hasBrandBox ? <Badge tone="primary">{t('Hộp hãng', 'Brand box')}</Badge> : null}
+            {row.outerRequirement === 'box_required' && !row.isFragile && !row.hasBrandBox ? <Badge>{t('Bắt buộc thùng', 'Box required')}</Badge> : null}
             {row.outerRequirement === 'mailer_ok' ? <Badge>{t('Đi túi được', 'Mailer ok')}</Badge> : null}
           </span>
         </TableCell>

@@ -1730,3 +1730,15 @@ Bộ giải chạy thử với đúng danh mục, luật vật tư và cài đ�
 
 - Kiện nhiều loại hàng chia tiền theo **tỷ lệ thể tích** món; phần lẻ do làm tròn dồn vào loại lớn nhất. Tổng `packagingCostVnd` các dòng bằng đúng `packagingCostVnd` của kỳ.
 - Trang mới `packaging_costs` mặc định bật cho Chủ shop. Vai trò đã có bản ghi phân quyền riêng trong CSDL **không** tự nhận trang mới: Admin bật ở trang Phân quyền.
+
+## 65. 🆕 27/12/2026 — Hàng có hộp hãng, ước tính theo quy cách đang sửa (AOFP-763, lát 4)
+
+| Method | Route | Thay đổi |
+|---|---|---|
+| 🔄 PUT | `/product-master/:id/packaging-profile` | Body thêm `has_brand_box?: boolean` (bỏ trống = false). Response SKU thêm `hasBrandBox`; `effectiveOuterRequirement` là `box_required` khi có hộp hãng |
+| 🔄 POST | `/packing/estimate` | `items[]` thêm `profile?` = quy cách **đang sửa dở** (`length_cm`, `width_cm`, `height_cm`, `weight_kg`, `is_fragile` bắt buộc; `product_category`, `outer_requirement`, `orientation_rule`, `max_stack_load_kg`, `zip_bag_code`, `zip_bag_folded`, `can_fold_in_half`, `has_brand_box` tuỳ chọn). Có `profile` thì dùng số này thay cho hồ sơ đã lưu, kể cả SKU chưa đo. `reasons` thêm mã `brand_box` |
+| 🔄 GET | `/packing/sku-costs` | Mỗi dòng thêm `hasBrandBox` |
+| 🔄 — | Vật tư và luật vật tư | Loại vật tư mới `tamper_tape` (băng keo chống bóc); phạm vi luật mới `brand_box` |
+
+- Món có hộp hãng **luôn là một kiện riêng** trong kế hoạch đóng gói và trong ước tính (xem `docs/PACKAGING_STANDARD.md` mục 12). Kế hoạch có món hộp hãng không chạy CP-SAT.
+- Kế hoạch lưu thêm `item_profiles[].has_brand_box`; dữ kiện hướng dẫn của bước có thêm `brand_box: true` (chỉ có khi đúng).

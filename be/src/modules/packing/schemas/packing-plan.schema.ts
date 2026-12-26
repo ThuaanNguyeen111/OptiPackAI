@@ -546,6 +546,8 @@ export class PlanItemProfile {
   @Prop({ type: Boolean, default: false }) zip_bag_folded!: boolean;
   /** AOFP-763 — giá 1 túi zip lúc tính kế hoạch, để kiện chưa niêm phong đã tính được tiền túi. null = kế hoạch cũ hoặc túi chưa nhập giá. */
   @Prop({ type: Number, default: null }) zip_bag_price_vnd?: number | null;
+  /** AOFP-763 — hàng có hộp hãng: hướng dẫn nhắc giữ hộp hãng, xốp góc, băng keo chống bóc. */
+  @Prop({ type: Boolean, default: false }) has_brand_box?: boolean;
   /** AOFP-352 — null ở kế hoạch tính trước khi có thư viện mô hình (FE rơi về bảng theo loại). */
   @Prop({ type: PlanItemModelSchema, default: null }) model!: PlanItemModel | null;
 }
