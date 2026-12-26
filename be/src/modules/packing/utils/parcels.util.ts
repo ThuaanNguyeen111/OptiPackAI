@@ -65,7 +65,7 @@ export function expectedZipBags(
  * không truyền thì chỉ tính túi đã chụp, như trước.
  */
 export function packagingCostOf(
-  parcel: Pick<PlanParcel, 'box' | 'materials_cost_vnd' | 'zip_bags'> & Partial<Pick<PlanParcel, 'box_consumed' | 'placements'>>,
+  parcel: Pick<PlanParcel, 'box' | 'materials_cost_vnd' | 'zip_bags'> & { box_consumed?: boolean; placements?: readonly { sku: string }[] },
   profiles?: readonly ZipPricedProfile[],
 ): number {
   // Bản ghi cũ đọc thô từ DB có thể thiếu trường tiền.

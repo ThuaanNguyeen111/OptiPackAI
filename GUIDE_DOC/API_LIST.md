@@ -1700,3 +1700,33 @@ Bộ giải chạy thử với đúng danh mục, luật vật tư và cài đ�
 - `costVnd` của kiện = tổng `lines`; `totalVnd` = tổng các kiện.
 - `reasons` là mã để FE tự dịch: `fragile` (có món dễ vỡ → thùng + vật tư chống sốc), `mailer` (hàng mềm đi túi niêm phong), `box_required` (quy cách bắt buộc thùng), `zip_bag` (có món bọc túi zip).
 - Kế hoạch tính từ nay lưu thêm `item_profiles[].zip_bag_price_vnd`. Kế hoạch cũ không có trường này nên túi zip dự kiến của chúng tính 0 đ như trước.
+
+## 64. 🆕 27/12/2026 — Bảng chi phí bao bì theo sản phẩm, báo cáo theo loại hàng (AOFP-763, lát 2)
+
+| Method | Route | Role | Mô tả |
+|---|---|---|---|
+| 🆕 GET | `/packing/sku-costs` | Store Owner, Admin (trang `packaging_costs`) | `?page` (mặc định 1), `?limit` (1–50, mặc định 20), `?category` (mã loại hàng), `?search` (theo mã SKU). Mỗi SKU **đã đo** một dòng; Lazada và website cùng SKU gộp một dòng. Trả `{ items, total, page, limit }` |
+| 🔄 POST | `/packing/estimate` | Warehouse, Store Owner, Admin | Giờ theo trang `packaging_costs` hoặc `inventory` (trước theo các trang của nhóm route `packing`) |
+| 🔄 GET | `/packing/reports/summary` | Store Owner, Admin | Thêm `byCategory[]` |
+
+`items[]` của `/packing/sku-costs`:
+
+```
+{ productId, sku, name, category, isFragile, outerRequirement: 'mailer_ok' | 'box_required' | null,
+  estimate }        // cùng khuôn `estimate` ở mục 63, tính cho 1 cái; null khi hồ sơ thiếu số đo
+```
+
+- Mỗi dòng là một lượt chạy thử, **lưu tạm Redis 24 giờ**. Khoá gồm danh mục thùng / túi / vật tư kèm giá, luật vật tư, luật cân tính cước, giá túi zip, cài đặt đóng gói, phiên bản bộ giải, quy cách của SKU và luật ưu tiên thùng đang áp. Đổi một thứ trong số đó thì dòng liên quan tự tính lại; Redis lỗi thì tính trực tiếp.
+- Hiện tối đa 200 SKU (giới hạn của danh sách hồ sơ SKU).
+
+`byCategory[]` của báo cáo:
+
+```
+{ category,            // mã loại hàng, hoặc 'unknown' khi kế hoạch cũ không ghi loại / không ghi món
+  orders, parcels,     // đơn / kiện có ít nhất một món loại này
+  packagingCostVnd, avgPerOrderVnd,
+  mailerRate }         // kiện loại này đi túi niêm phong / kiện loại này
+```
+
+- Kiện nhiều loại hàng chia tiền theo **tỷ lệ thể tích** món; phần lẻ do làm tròn dồn vào loại lớn nhất. Tổng `packagingCostVnd` các dòng bằng đúng `packagingCostVnd` của kỳ.
+- Trang mới `packaging_costs` mặc định bật cho Chủ shop. Vai trò đã có bản ghi phân quyền riêng trong CSDL **không** tự nhận trang mới: Admin bật ở trang Phân quyền.

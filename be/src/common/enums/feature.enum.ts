@@ -16,6 +16,7 @@ export const FEATURE_VALUES = [
   'shipping',
   'packaging_rules',
   'packaging_materials',
+  'packaging_costs', // AOFP-763 — trang Chi phí bao bì theo sản phẩm
   'staff',
   'analytics',
   'history',
@@ -44,6 +45,7 @@ export const DEFAULT_ROLE_FEATURES: Readonly<Record<ConfigurableRole, readonly F
     'order_sync',
     'packaging_rules',
     'packaging_materials',
+    'packaging_costs',
     'staff',
     'analytics',
     'history',

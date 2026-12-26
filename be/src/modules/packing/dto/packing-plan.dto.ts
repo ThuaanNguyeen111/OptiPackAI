@@ -19,6 +19,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { ACTIVE_SOLVE_PREFERENCES, type ActiveSolvePreference } from '../solver/types';
+import { PRODUCT_CATEGORY_VALUES } from '../../../common/enums/product-category.enum';
 
 /**
  * Lý do làm KHÁC gợi ý (chỉnh tay, từ chối). Mỗi mã ứng với một việc Admin
@@ -373,4 +374,33 @@ export class EstimatePackingDto {
   @ValidateNested({ each: true })
   @Type(() => EstimateItemDto)
   items!: EstimateItemDto[];
+}
+
+/** AOFP-763 — lọc và phân trang bảng chi phí bao bì theo sản phẩm. */
+export class SkuCostsQueryDto {
+  @ApiPropertyOptional({ minimum: 1, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 50, default: 20 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit?: number;
+
+  @ApiPropertyOptional({ enum: PRODUCT_CATEGORY_VALUES })
+  @IsOptional()
+  @IsIn(PRODUCT_CATEGORY_VALUES, { message: 'category không hợp lệ' })
+  category?: string;
+
+  @ApiPropertyOptional({ description: 'Tìm theo mã SKU.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  search?: string;
 }

@@ -22,7 +22,7 @@ import type { PackagingUsageLine } from './utils/packaging-usage.util';
 import { PackingSettingsService, type ActivePackingSettings } from './packing-settings.service';
 import { allowedWeightRangeG, type WeightRangeG } from './utils/weight-tolerance.util';
 import { PackingReportService, type PackingReport } from './packing-report.service';
-import { PackingEstimateService, type PackingEstimate } from './packing-estimate.service';
+import { PackingEstimateService, type PackingEstimate, type SkuCostPage } from './packing-estimate.service';
 import { PackingFeedbackService, type FeedbackReport } from './packing-feedback.service';
 import { PackerAssignmentService } from './packer-assignment.service';
 import { PackingGuideMemoryService, type GuideFeedbackView } from './packing-guide-memory.service';
@@ -47,6 +47,7 @@ import {
   DecideGuideFeedbackDto,
   FeedbackRuleDto,
   EstimatePackingDto,
+  SkuCostsQueryDto,
   RecomputePlanDto,
   RejectPlanDto,
   VersionedDto,
@@ -1668,9 +1669,21 @@ export class PackingSettingsController {
     private readonly estimateService: PackingEstimateService,
   ) {}
 
+  @Get('sku-costs')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Features('packaging_costs')
+  @ApiOperation({
+    summary:
+      'AOFP-763 — bảng chi phí bao bì theo sản phẩm: mỗi SKU đã đo một dòng, kèm ước tính khi gửi lẻ 1 cái (?page, ?limit ≤ 50, ?category, ?search theo mã SKU). Kết quả lưu tạm, đổi giá / luật / quy cách thì tự tính lại.',
+  })
+  async skuCosts(@Query() query: SkuCostsQueryDto): Promise<SkuCostPage> {
+    return this.estimateService.skuCosts({ page: query.page ?? 1, limit: query.limit ?? 20, category: query.category, search: query.search });
+  }
+
   @Post('estimate')
   @HttpCode(HttpStatus.OK)
   @Roles(UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Features('packaging_costs', 'inventory') // trang chi phí (chủ shop) + hộp quy cách SKU ở trang Kho
   @ApiOperation({
     summary:
       'AOFP-763 — ước tính tiền bao bì khi gửi các sản phẩm này trong một đơn: bộ giải chạy thử với toàn bộ thùng / túi đang bật (không trừ tồn), trả từng kiện, từng khoản tiền và lý do. Không ghi gì.',

@@ -20,6 +20,7 @@ import { PackingSessionService } from './packing-session.service';
 import { PackingSettingsService } from './packing-settings.service';
 import { PackingReportService } from './packing-report.service';
 import { PackingEstimateService } from './packing-estimate.service';
+import { ProductMasterModule } from '../product-master/product-master.module';
 import { PackingFeedbackService } from './packing-feedback.service';
 import { PackerAssignmentService } from './packer-assignment.service';
 import { PackingSettings, PackingSettingsSchema } from './schemas/packing-settings.schema';
@@ -76,6 +77,7 @@ import { ChoiceExplanationService } from './choice-explanation.service';
     PackagingMaterialsModule, // thu hồi thùng khi tháo kiện
     NotificationsModule,
     ProductModelsModule, // AOFP-352 — chụp mô hình 3D vào kế hoạch
+    ProductMasterModule, // AOFP-763 — danh sách SKU đã đo cho bảng chi phí bao bì (ProductMasterModule không import ngược)
   ],
   controllers: [PackingPlanController, PackingPlansController, PackingSettingsController],
   providers: [

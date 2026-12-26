@@ -374,7 +374,20 @@ describe('PackingReportService', () => {
       adjustments: [],
       issues: [],
       orders: [{ order_id: orderA, status: 'ok', lower_bound_parcels: 1 }],
-      parcels: [parcel(orderA)],
+      // AOFP-763 — kiện túi có 2 loại hàng: giày 20³, áo 10³ (thể tích 8 : 1).
+      item_profiles: [
+        { sku: 'AO', product_category: 't_shirt' },
+        { sku: 'GIAY', product_category: 'shoes' },
+      ],
+      parcels: [
+        parcel(orderA, {
+          box: { price_vnd: 5000, kind: 'mailer' },
+          placements: [
+            { sku: 'AO', dx: 10, dy: 10, dz: 10, order_id: null },
+            { sku: 'GIAY', dx: 20, dy: 20, dz: 20, order_id: null },
+          ],
+        }),
+      ],
     },
     {
       approved_at: at(0),
@@ -425,6 +438,16 @@ describe('PackingReportService', () => {
     expect(r.byStaff).toEqual([
       expect.objectContaining({ name: 'Lan', groups: 2, parcels: 3, heldParcels: 1, quickPackGroups: 1 }),
     ]);
+  });
+
+  it('AOFP-763 — theo loại hàng: chia theo thể tích, kế hoạch cũ về nhóm chưa rõ loại, tổng các loại bằng tổng kỳ', async () => {
+    const r = await service().summary('2026-09-01T00:00:00Z', '2026-10-05T00:00:00Z');
+    expect(r.byCategory).toEqual([
+      { category: 'unknown', orders: 1, parcels: 2, packagingCostVnd: 11_000, avgPerOrderVnd: 11_000, mailerRate: 0 },
+      { category: 'shoes', orders: 1, parcels: 1, packagingCostVnd: 4_889, avgPerOrderVnd: 4_889, mailerRate: 1 },
+      { category: 't_shirt', orders: 1, parcels: 1, packagingCostVnd: 611, avgPerOrderVnd: 611, mailerRate: 1 },
+    ]);
+    expect(r.byCategory.reduce((sum, c) => sum + c.packagingCostVnd, 0)).toBe(r.packagingCostVnd);
   });
 
   it('khoảng ngày sai → PACKING_INVALID_DATE_RANGE', async () => {

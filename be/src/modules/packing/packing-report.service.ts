@@ -6,6 +6,7 @@ import { User, UserDocument } from '../users/schemas/user.schema';
 import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { PackingPlan, PackingPlanDocument } from './schemas/packing-plan.schema';
 import { PACKING_ERROR_CODES } from './packing.errors';
+import { splitParcelCostByCategory } from './utils/category-cost.util';
 import { isLiveParcel, packagingCostOf } from './utils/parcels.util';
 import { orderIdsOf } from './utils/shared-parcel.util';
 
@@ -44,6 +45,22 @@ export interface PackingReport {
   packagingCostVnd: number;
   issues: { damaged: number; missing: number; wrongItem: number };
   byStaff: PackingStaffStats[];
+  /** AOFP-763 — tiền bao bì theo loại hàng; tổng `packagingCostVnd` các dòng bằng đúng `packagingCostVnd` của kỳ. */
+  byCategory: PackingCategoryStats[];
+}
+
+export interface PackingCategoryStats {
+  /** Mã `ProductCategory`, hoặc `unknown` khi kế hoạch cũ không ghi loại. */
+  category: string;
+  /** Đơn có ít nhất một món loại này. */
+  orders: number;
+  /** Kiện có ít nhất một món loại này. */
+  parcels: number;
+  /** Phần tiền bao bì của loại này (kiện nhiều loại chia theo tỷ lệ thể tích món). */
+  packagingCostVnd: number;
+  avgPerOrderVnd: number | null;
+  /** Kiện loại này đi túi niêm phong / kiện loại này. */
+  mailerRate: number | null;
 }
 
 const MINUTE = 60_000;
@@ -56,6 +73,9 @@ const PLAN_FIELDS = [
   'orders.order_id', 'orders.status', 'orders.lower_bound_parcels', 'adjustments.kind',
   'approved_at', 'packing_started_at', 'packed_at', 'packed_by', 'pack_mode',
   'parcels.status', 'parcels.order_id', 'parcels.order_ids', 'parcels.box.price_vnd', 'parcels.materials_cost_vnd', 'parcels.zip_bags',
+  // AOFP-763 — chia tiền theo loại hàng: chỉ cần cỡ + SKU của món, không kéo toạ độ.
+  'parcels.box.kind', 'parcels.placements.sku', 'parcels.placements.dx', 'parcels.placements.dy', 'parcels.placements.dz', 'parcels.placements.order_id',
+  'item_profiles.sku', 'item_profiles.product_category',
   'parcels.seal_photo_urls', 'parcels.weighings.is_abnormal', 'parcels.is_abnormal', 'parcels.reviews.action',
 ].join(' ');
 
@@ -120,6 +140,7 @@ export class PackingReportService {
     let cost = 0;
     const issues = { damaged: 0, missing: 0, wrongItem: 0 };
     const staff = new Map<string, { groups: number; parcels: number; durations: number[]; held: number; quick: number }>();
+    const categories = new Map<string, { orders: Set<string>; parcels: number; mailers: number; cost: number }>();
 
     for (const plan of plans) {
       const live = plan.parcels.filter(isLiveParcel);
@@ -138,6 +159,16 @@ export class PackingReportService {
         if (p.weighings.some((w) => w.is_abnormal) || p.is_abnormal) held += 1;
         if (p.reviews.some((r) => r.action === 'accept')) accepted += 1;
         cost += packagingCostOf(p);
+        // Kế hoạch cũ đọc thô từ DB có thể chưa có item_profiles.
+        const profiles = (plan.item_profiles as PackingPlan['item_profiles'] | undefined) ?? [];
+        for (const share of splitParcelCostByCategory(p, profiles)) {
+          const c = categories.get(share.category) ?? { orders: new Set<string>(), parcels: 0, mailers: 0, cost: 0 };
+          for (const id of share.orderIds) c.orders.add(id);
+          c.parcels += 1;
+          if (p.box.kind === 'mailer') c.mailers += 1;
+          c.cost += share.costVnd;
+          categories.set(share.category, c);
+        }
       }
       heldEver += held;
       if (plan.adjustments.length === 0) intact += 1;
@@ -212,6 +243,16 @@ export class PackingReportService {
           quickPackGroups: s.quick,
         }))
         .sort((a, b) => b.parcels - a.parcels),
+      byCategory: [...categories.entries()]
+        .map(([category, c]) => ({
+          category,
+          orders: c.orders.size,
+          parcels: c.parcels,
+          packagingCostVnd: c.cost,
+          avgPerOrderVnd: c.orders.size === 0 ? null : Math.round(c.cost / c.orders.size),
+          mailerRate: ratio(c.mailers, c.parcels),
+        }))
+        .sort((a, b) => b.packagingCostVnd - a.packagingCostVnd || a.category.localeCompare(b.category)),
     };
   }
 }

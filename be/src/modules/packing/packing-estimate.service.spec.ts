@@ -41,6 +41,10 @@ describe('PackingEstimateService (AOFP-763)', () => {
   let products: Record<string, unknown>[];
   let allocate: jest.Mock;
   let availability: jest.Mock;
+  let boxes: ReturnType<typeof sampleBoxes>;
+  let store: Map<string, string>;
+  let preference: jest.Mock;
+  let redisDown: boolean;
 
   function make(): PackingEstimateService {
     const lean = { select: () => ({ lean: () => Promise.resolve(products) }) };
@@ -48,7 +52,7 @@ describe('PackingEstimateService (AOFP-763)', () => {
       { resolveChargeRule: () => Promise.resolve(DEFAULT_CHARGE_RULE) } as never,
       { findOrderGroupById: () => Promise.resolve({ platform: 'lazada' }), allocatePickedItemsToOrders: allocate } as never,
       {
-        listActiveSpecs: () => Promise.resolve(sampleBoxes()),
+        listActiveSpecs: () => Promise.resolve(boxes),
         listActiveMailerSpecs: () => Promise.resolve([MAILER]),
         listAvailability: availability,
       } as never,
@@ -56,12 +60,25 @@ describe('PackingEstimateService (AOFP-763)', () => {
       { list: () => Promise.resolve(BAGS) } as never,
       { get: () => Promise.resolve({ ...DEFAULT_PACKING_SETTINGS }) } as never,
       { find: () => lean } as never,
+      { boxPreferenceFor: preference } as never,
+      {
+        listProfiles: () => Promise.resolve(products),
+        groupSameProduct: (rows: unknown[]) => Promise.resolve(rows.map((representative) => ({ representative, members: [representative] }))),
+      } as never,
+      {
+        getTemp: (key: string) => (redisDown ? Promise.reject(new Error('redis down')) : Promise.resolve(store.get(key) ?? null)),
+        setTemp: (key: string, value: string) => (redisDown ? Promise.reject(new Error('redis down')) : Promise.resolve(void store.set(key, value))),
+      } as never,
     );
   }
 
   beforeEach(() => {
     products = [];
     allocate = jest.fn();
+    boxes = sampleBoxes();
+    store = new Map();
+    redisDown = false;
+    preference = jest.fn(() => Promise.resolve(null));
     availability = jest.fn(() => Promise.resolve(new Map(sampleBoxes().map((b) => [b.code, { onHand: 5, reserved: 0, available: 5, reorderLevel: 0 }]))));
   });
 
@@ -106,6 +123,52 @@ describe('PackingEstimateService (AOFP-763)', () => {
     await expect(make().estimateProducts([{ productId: 'x', quantity: 1 }])).rejects.toMatchObject({
       errorCode: 'PACKING_ESTIMATE_PRODUCT_NOT_FOUND',
       status: HttpStatus.NOT_FOUND,
+    });
+  });
+
+  describe('bảng chi phí theo SKU', () => {
+    beforeEach(() => {
+      products = [product('a', tee(1)), product('g', sunglasses(1)), product('s', shoebox(1))];
+    });
+
+    it('mỗi SKU đã đo một dòng với ước tính gửi lẻ 1 cái; lọc loại hàng và phân trang', async () => {
+      const page = await make().skuCosts({ page: 1, limit: 2 });
+      expect(page).toMatchObject({ total: 3, page: 1, limit: 2 });
+      expect(page.items.map((r) => [r.sku, r.estimate?.parcelCount, r.outerRequirement])).toEqual([
+        ['TEE', 1, 'mailer_ok'],
+        ['GLASSES', 1, 'box_required'],
+      ]);
+      expect(page.items[0]?.estimate?.totalVnd).toBe(1300);
+      const shoes = await make().skuCosts({ page: 1, limit: 20, category: 'shoes' });
+      expect(shoes.items.map((r) => r.sku)).toEqual(['SHOE']);
+      expect(shoes.total).toBe(1);
+    });
+
+    it('mở lần hai lấy từ lưu tạm, không giải lại; hai SKU cùng quy cách dùng chung một kết quả', async () => {
+      products = [product('a', tee(1)), product('b', { ...tee(1), sku: 'TEE' })];
+      const service = make();
+      await service.skuCosts({ page: 1, limit: 20 });
+      expect(store.size).toBe(1);
+      const cached = [...store.values()][0] ?? '';
+      store.set([...store.keys()][0] ?? '', cached.replace('"totalVnd":1300', '"totalVnd":7'));
+      expect((await service.skuCosts({ page: 1, limit: 20 })).items[0]?.estimate?.totalVnd).toBe(7);
+    });
+
+    it('đổi giá thùng hoặc có luật ưu tiên thùng mới → khoá lưu tạm đổi, tính lại', async () => {
+      products = [product('g', sunglasses(1))];
+      await make().skuCosts({ page: 1, limit: 20 });
+      boxes = boxes.map((b) => ({ ...b, price_vnd: (b.price_vnd ?? 0) + 1_000 }));
+      await make().skuCosts({ page: 1, limit: 20 });
+      expect(store.size).toBe(2);
+      preference.mockResolvedValue({ feedbackId: 'f', boxCode: boxes[boxes.length - 1]?.code ?? '', productTypes: ['accessory'] });
+      await make().skuCosts({ page: 1, limit: 20 });
+      expect(store.size).toBe(3);
+    });
+
+    it('Redis lỗi → vẫn trả ước tính', async () => {
+      redisDown = true;
+      expect((await make().skuCosts({ page: 1, limit: 1 })).items[0]?.estimate?.parcelCount).toBe(1);
+      expect(store.size).toBe(0);
     });
   });
 

@@ -1,10 +1,15 @@
-import { HttpStatus, Injectable, Optional } from '@nestjs/common';
+import { createHash } from 'crypto';
+import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, type Types } from 'mongoose';
 import { PRODUCT_CATEGORY_LABELS, PRODUCT_CATEGORY_VALUES } from '../../common/enums/product-category.enum';
 import { AppException } from '../../common/exceptions/app-exception';
 import type { PackableItem } from '../../common/interfaces/packaging.interface';
-import type { DimensionsMm, PackingUnit } from '../packaging/engine/types';
+import { resolveOuterRequirement, type OuterRequirement } from '../../common/enums/outer-requirement.enum';
+import { RedisCacheService } from '../../common/redis/redis-cache.service';
+import { mapWithConcurrency } from '../../common/utils/concurrency.util';
+import type { BagSize } from '../packaging/bag-fit.util';
+import type { BoxSpec, DimensionsMm, MailerSpec, MaterialPlanning, PackingUnit } from '../packaging/engine/types';
 import { expandToUnits } from '../packaging/engine/units';
 import { PackagingBagService } from '../packaging/packaging-bag.service';
 import { PackagingBoxService } from '../packaging/packaging-box.service';
@@ -12,15 +17,17 @@ import { PackagingMaterialService } from '../packaging/packaging-material.servic
 import { ORD_GROUP_ERROR_CODES } from '../order-groups/order-groups.errors';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { packableItemOf } from '../product-master/packable-item.util';
+import { ProductMasterService } from '../product-master/product-master.service';
 import { ProductMaster, type ProductMasterDocument } from '../product-master/schemas/product-master.schema';
 import { PACKING_ERROR_CODES } from './packing.errors';
-import { PackingGuideMemoryService } from './packing-guide-memory.service';
+import { PackingGuideMemoryService, type BoxPreference } from './packing-guide-memory.service';
 import { mailerFitOf, PackingPlanService } from './packing-plan.service';
 import { PackingSettingsService } from './packing-settings.service';
 import { solveBucket, type BucketInput } from './solver/solve-bucket';
 import { runSolveBucket } from './solver/solve-bucket.runner';
 import type { MailerSolveOptions } from './solver/solve-with-mailers';
-import type { SolvedParcel } from './solver/types';
+import { SOLVER_VERSION, type ChargeRule } from './solver';
+import type { SolvedParcel, SolvePreference } from './solver/types';
 import { toItemProfiles } from './utils/item-profiles.util';
 import { expectedZipBags, type ZipPricedProfile } from './utils/parcels.util';
 import { bucketAllocations, prefixUnits } from './utils/shared-parcel.util';
@@ -61,6 +68,30 @@ export interface PackingEstimate {
   /** Món không thùng / túi nào chứa vừa. */
   unplaced: { sku: string; reason: string }[];
 }
+
+/** Một dòng của bảng "Chi phí bao bì theo sản phẩm". */
+export interface SkuCostRow {
+  productId: string;
+  sku: string;
+  name: string | null;
+  category: string | null;
+  isFragile: boolean;
+  outerRequirement: OuterRequirement | null;
+  /** Ước tính khi gửi lẻ 1 cái; null = hồ sơ đọc ra không đủ số đo. */
+  estimate: PackingEstimate | null;
+}
+
+export interface SkuCostPage {
+  items: SkuCostRow[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+/** Khoá lưu tạm đã gồm mọi đầu vào nên không bao giờ cũ; hạn chỉ để Redis tự dọn. */
+const ESTIMATE_TTL_S = 24 * 3600;
+/** Số SKU giải cùng lúc khi lưu tạm trống (mỗi lượt giải 1 món chỉ vài mili giây, giới hạn để không dồn truy vấn luật ưu tiên). */
+const SKU_COST_CONCURRENCY = 4;
 
 /** Dưới ngưỡng này giải ngay trên luồng gọi (vài mili giây); nhiều hơn thì đẩy sang worker như lúc lập kế hoạch thật. */
 const INLINE_SOLVE_MAX_UNITS = 3;
@@ -108,6 +139,8 @@ export function estimateParcel(
  */
 @Injectable()
 export class PackingEstimateService {
+  private readonly logger = new Logger(PackingEstimateService.name);
+
   constructor(
     private readonly planService: PackingPlanService,
     private readonly orderGroupsService: OrderGroupsService,
@@ -117,6 +150,8 @@ export class PackingEstimateService {
     private readonly settingsService: PackingSettingsService,
     @InjectModel(ProductMaster.name) private readonly productModel: Model<ProductMasterDocument>,
     @Optional() private readonly guideMemory?: PackingGuideMemoryService,
+    @Optional() private readonly productMaster?: ProductMasterService,
+    @Optional() private readonly cache?: RedisCacheService,
   ) {}
 
   /** Gửi các sản phẩm này trong MỘT đơn thì tốn bao nhiêu bao bì. Dùng toàn bộ thùng đang bật, không trừ tồn. */
@@ -165,11 +200,52 @@ export class PackingEstimateService {
     return this.solve(buckets, new Map([...availability].map(([code, a]) => [code, a.available])));
   }
 
-  /** Mỗi `bucket` là một bài giải (một đơn, hoặc các đơn website cùng người nhận đóng chung). `stock` null = không trừ tồn. */
-  private async solve(
-    buckets: { items: PackableItem[]; shared: boolean; perOrder?: { platformOrderId: string; items: PackableItem[] }[] }[],
-    stock: Map<string, number> | null,
-  ): Promise<PackingEstimate> {
+  /**
+   * Bảng "gửi lẻ 1 cái thì tốn bao nhiêu bao bì" cho các SKU đã đo, một dòng cho một hàng thật (Lazada + website cùng SKU gộp lại).
+   * Mỗi dòng là một lượt chạy thử, lưu tạm Redis theo (danh mục + giá + luật + cài đặt, quy cách của SKU): mở lại trang không giải lại.
+   * shortcut: lọc loại hàng và phân trang trong bộ nhớ trên tối đa 200 SKU của `listProfiles`; nhiều SKU hơn thì chuyển sang truy vấn có phân trang.
+   */
+  async skuCosts(query: { page: number; limit: number; category?: string; search?: string }): Promise<SkuCostPage> {
+    if (!this.productMaster) return { items: [], total: 0, page: query.page, limit: query.limit };
+    const ready = await this.productMaster.listProfiles({ status: 'ready', search: query.search });
+    const products = (await this.productMaster.groupSameProduct(ready as (ProductMaster & { _id: Types.ObjectId })[]))
+      .map((g) => g.representative)
+      .filter((p) => !query.category || (p.product_category as string | undefined) === query.category);
+    const pageRows = products.slice((query.page - 1) * query.limit, query.page * query.limit);
+    const ctx = await this.loadContext();
+    const items = await mapWithConcurrency(pageRows, SKU_COST_CONCURRENCY, async (p): Promise<SkuCostRow> => {
+      const item = packableItemOf(p.seller_sku, 1, p);
+      return {
+        productId: p._id.toString(),
+        sku: p.seller_sku,
+        name: p.product_name ?? null,
+        category: p.product_category ?? null,
+        isFragile: p.is_fragile ?? false,
+        outerRequirement: item ? resolveOuterRequirement(item) : null,
+        estimate: item ? await this.cachedSingle(ctx, item) : null,
+      };
+    });
+    return { items, total: products.length, page: query.page, limit: query.limit };
+  }
+
+  /** Ước tính 1 cái của một quy cách, có lưu tạm. Lỗi Redis thì giải lại, không làm trang lỗi. */
+  private async cachedSingle(ctx: SolveContext, item: PackableItem): Promise<PackingEstimate> {
+    const category = item.product_category ?? '';
+    const preference = await ctx.preferenceOf(category ? [category] : []);
+    // model_id chỉ để dựng hình 3D, không ảnh hưởng tiền bao bì.
+    const profile = hash([{ ...item, model_id: null }, preference?.boxCode ?? null]);
+    const key = `pkg-estimate:v1:${ctx.fingerprint}:${profile}`;
+    const hit = await this.cache?.getTemp(key).catch((): null => null);
+    if (hit) return JSON.parse(hit) as PackingEstimate;
+    const estimate = await this.solveWith(ctx, [{ items: [item], shared: false }], null);
+    await this.cache?.setTemp(key, JSON.stringify(estimate), ESTIMATE_TTL_S).catch((error: unknown) => {
+      this.logger.warn(`Không lưu được ước tính bao bì vào Redis: ${error instanceof Error ? error.message : String(error)}`);
+    });
+    return estimate;
+  }
+
+  /** Danh mục, luật, cài đặt của một lượt ước tính: nạp MỘT lần rồi dùng cho mọi bài giải của lượt đó. */
+  private async loadContext(): Promise<SolveContext> {
     const settings = await this.settingsService.get();
     const [boxes, materials, charge, mailers, bags] = await Promise.all([
       this.boxService.listActiveSpecs(),
@@ -184,10 +260,50 @@ export class PackingEstimateService {
       splitMinSavingVnd: settings.splitMinSavingVnd,
       fee: { firstStepVnd: settings.estFeeFirstStepVnd, perExtraStepVnd: settings.estFeePerExtraStepVnd },
     };
+    const byCode = <T extends { code: string }>(list: T[]): T[] => [...list].sort((a, b) => a.code.localeCompare(b.code));
+    const memo = new Map<string, Promise<BoxPreference | null>>();
+    return {
+      boxes,
+      mailers,
+      materials,
+      charge,
+      bags,
+      mailerOptions,
+      bagNames: new Map(bags.map((b) => [b.code, b.name])),
+      unitOptions: { fragileCushionMm: settings.fragileCushionMm },
+      prefer: settings.defaultPrefer,
+      // Mọi thứ làm đổi kết quả ước tính: đổi một giá, một luật hay một cài đặt là khoá lưu tạm đổi theo.
+      fingerprint: hash([
+        SOLVER_VERSION,
+        byCode(boxes),
+        byCode(mailers),
+        byCode(materials.catalog),
+        materials.rules,
+        charge,
+        byCode(bags.map((b) => ({ code: b.code, width_mm: b.width_mm, length_mm: b.length_mm, price_vnd: b.price_vnd ?? null }))),
+        [settings.fragileCushionMm, settings.defaultPrefer, settings.mailerEnabled, mailerOptions.fit, mailerOptions.splitMinSavingVnd, mailerOptions.fee],
+      ]),
+      // AOFP-490 — luật ưu tiên thùng đã duyệt cũng áp cho ước tính, để ra đúng thùng kế hoạch thật sẽ chọn.
+      preferenceOf: (types) => {
+        const key = [...types].sort().join('+');
+        let found = memo.get(key);
+        if (!found) {
+          found = Promise.resolve(this.guideMemory?.boxPreferenceFor(types) ?? null);
+          memo.set(key, found);
+        }
+        return found;
+      },
+    };
+  }
+
+  /** Mỗi `bucket` là một bài giải (một đơn, hoặc các đơn website cùng người nhận đóng chung). `stock` null = không trừ tồn. */
+  private async solve(buckets: SolveBucketSpec[], stock: Map<string, number> | null): Promise<PackingEstimate> {
+    return this.solveWith(await this.loadContext(), buckets, stock);
+  }
+
+  private async solveWith(ctx: SolveContext, buckets: SolveBucketSpec[], stock: Map<string, number> | null): Promise<PackingEstimate> {
+    const { boxes, mailers, materials, charge, bags, mailerOptions, bagNames, unitOptions, prefer } = ctx;
     const remaining = stock ?? new Map([...boxes, ...mailers].map((b) => [b.code, UNLIMITED_STOCK]));
-    const bagNames = new Map(bags.map((b) => [b.code, b.name]));
-    const unitOptions = { fragileCushionMm: settings.fragileCushionMm };
-    const prefer = settings.defaultPrefer;
 
     const parcels: EstimateParcel[] = [];
     const unplaced: PackingEstimate['unplaced'] = [];
@@ -197,9 +313,8 @@ export class PackingEstimateService {
           ? bucket.perOrder.flatMap((o) => prefixUnits(expandToUnits(o.items, unitOptions), o.platformOrderId))
           : expandToUnits(bucket.items, unitOptions);
       if (units.length === 0) continue;
-      // AOFP-490 — luật ưu tiên thùng đã duyệt cũng áp cho ước tính, để ra đúng thùng kế hoạch thật sẽ chọn.
       const types = [...new Set(units.map((u) => u.product_category).filter((c): c is string => typeof c === 'string' && c !== ''))];
-      const preference = await this.guideMemory?.boxPreferenceFor(types);
+      const preference = await ctx.preferenceOf(types);
       const input: BucketInput = {
         units,
         boxes,
@@ -227,6 +342,28 @@ export class PackingEstimateService {
     };
   }
 }
+
+interface SolveBucketSpec {
+  items: PackableItem[];
+  shared: boolean;
+  perOrder?: { platformOrderId: string; items: PackableItem[] }[];
+}
+
+interface SolveContext {
+  boxes: BoxSpec[];
+  mailers: MailerSpec[];
+  materials: MaterialPlanning;
+  charge: ChargeRule;
+  bags: (BagSize & { code: string; name: string; price_vnd?: number | null })[];
+  mailerOptions: MailerSolveOptions;
+  bagNames: Map<string, string>;
+  unitOptions: { fragileCushionMm: number };
+  prefer: SolvePreference;
+  fingerprint: string;
+  preferenceOf: (types: string[]) => Promise<BoxPreference | null>;
+}
+
+const hash = (value: unknown): string => createHash('sha1').update(JSON.stringify(value)).digest('hex').slice(0, 16);
 
 function categoryLabel(type: string): string {
   return (PRODUCT_CATEGORY_VALUES as readonly string[]).includes(type) ? PRODUCT_CATEGORY_LABELS[type as keyof typeof PRODUCT_CATEGORY_LABELS] : type;
