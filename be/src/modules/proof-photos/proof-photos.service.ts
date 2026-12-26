@@ -339,7 +339,7 @@ export class ProofPhotosService {
   /**
    * 06/12/2026 — DỌN ẢNH MINH CHỨNG RÁC (thư mục optipack/proof): ảnh tải lên quá UNUSED_RECEIPT_PHOTO_DAYS
    * ngày mà không nằm trong thao tác nào (niêm phong kiện, món lỗi, nhật ký đóng gói, sự kiện vận đơn,
-   * kiểm hàng hoàn) → xoá trên Cloudinary. Ảnh đang được dùng: chỉ xoá bản ghi theo dõi, giữ ảnh.
+   * kiểm hàng hoàn, báo hàng hỏng) → xoá trên Cloudinary. Ảnh đang được dùng: chỉ xoá bản ghi theo dõi, giữ ảnh.
    */
   async cleanupUnusedProofPhotos(now: Date = new Date()): Promise<ReceiptPhotoCleanupResult> {
     const result: ReceiptPhotoCleanupResult = { checked: 0, deleted: 0, skippedReferenced: 0, failed: 0 };
@@ -379,7 +379,7 @@ export class ProofPhotosService {
     return result;
   }
 
-  /** URL ảnh minh chứng còn được kiện hàng, món lỗi, nhật ký đóng gói, sự kiện vận đơn hoặc phiếu trả hàng tham chiếu. */
+  /** URL ảnh minh chứng còn được kiện hàng, món lỗi, nhật ký đóng gói, sự kiện vận đơn, phiếu trả hàng hoặc sổ hoạt động (báo hàng hỏng) tham chiếu. */
   private async referencedProofPhotoUrls(urls: string[]): Promise<Set<string>> {
     const found = new Set<string>();
     if (!this.proofUploadModel || urls.length === 0) return found;
@@ -390,6 +390,7 @@ export class ProofPhotosService {
       ['packing_plans', 'activity.photo_urls'],
       ['shipment_events', 'photo_urls'],
       ['return_requests', 'inspection_photo_urls'],
+      ['activity_logs', 'photo_urls'], // ảnh báo hàng hỏng khi lấy hàng (trang Sự cố)
     ];
     for (const [collection, field] of sources) {
       const values = (await db.collection(collection).distinct(field, { [field]: { $in: urls } })) as unknown[];

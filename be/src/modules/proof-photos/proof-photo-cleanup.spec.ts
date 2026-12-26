@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { readdirSync, readFileSync } from 'fs';
+import { join, resolve } from 'path';
 import { ProofPhotosService } from './proof-photos.service';
 
 jest.mock('axios');
@@ -104,8 +106,45 @@ describe('Dọn ảnh minh chứng rác (optipack/proof) — 06/12/2026', () => 
         'packing_plans.activity.photo_urls',
         'shipment_events.photo_urls',
         'return_requests.inspection_photo_urls',
+        'activity_logs.photo_urls',
       ]),
     );
+  });
+
+  it('26/12/2026 — ảnh báo hàng hỏng (sổ hoạt động) quá 7 ngày → giữ ảnh', async () => {
+    const damaged = row('damaged', 9);
+    const { service } = build([damaged], { 'activity_logs.photo_urls': [damaged.url] });
+    const r = await service.cleanupUnusedProofPhotos(NOW);
+    expect(r).toEqual({ checked: 1, deleted: 0, skippedReferenced: 1, failed: 0 });
+    expect(mockedAxios.post.mock.calls).toHaveLength(0);
+  });
+
+  /**
+   * Test hỏng ở đây nghĩa là vừa có nơi MỚI lưu ảnh. Phải thêm nơi đó vào `referencedProofPhotoUrls`
+   * (hoặc `referencedReceiptPhotoUrls` nếu là ảnh phiếu NCC) rồi mới thêm vào danh sách dưới,
+   * nếu không ảnh sẽ bị xoá sau 7 ngày.
+   */
+  it('danh sách trường *photo_urls trong schema không đổi mà chưa xét việc dọn ảnh', () => {
+    const root = resolve(__dirname, '..');
+    const found = readdirSync(root, { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.schema.ts'))
+      .flatMap((f) =>
+        [...readFileSync(join(root, f), 'utf8').matchAll(/^\s*(?:@Prop\(.*\)\s*)?(\w*photo_urls)[?!]?:/gm)].map(
+          (m) => `${f.split(/[\\/]/).pop() ?? f}:${m[1] ?? ''}`,
+        ),
+      );
+    expect([...new Set(found)].sort()).toEqual([
+      'activity-log.schema.ts:photo_urls',
+      'packaging-movement.schema.ts:document_photo_urls',
+      'packing-plan.schema.ts:photo_urls',
+      'packing-plan.schema.ts:seal_photo_urls',
+      'receipt-ocr-attempt.schema.ts:photo_urls',
+      'receipt-ocr-scan.schema.ts:photo_urls',
+      'return-request.schema.ts:inspection_photo_urls',
+      'shipment-event.schema.ts:photo_urls',
+      'stock-receipt.schema.ts:document_photo_urls',
+      'stock-receipt.schema.ts:previous_photo_urls',
+    ]);
   });
 
   it('Cloudinary lỗi → trả bản ghi lại để lượt sau thử tiếp', async () => {
