@@ -20,6 +20,8 @@ export interface BucketInput {
   preference: BoxPreferenceRule | null;
   /** Tuỳ chọn bảng so sánh thùng (trừ tồn — tính theo từng kiện). */
   compare: Omit<CompareBoxesOptions, 'availability'>;
+  /** AOFP-763 — ước tính chạy thử chỉ cần lời giải: bỏ bảng so sánh thùng và gợi ý kho (phần tốn thời gian nhất). */
+  skipCompare?: boolean;
 }
 
 export interface BucketOutput {
@@ -37,6 +39,7 @@ export function solveBucket(input: BucketInput): BucketOutput {
     const tried = applyBoxPreference(units, boxes, solveOptions, mailerOptions, result, preference);
     result = tried.note ? { ...tried.result, explanation: [...tried.result.explanation, tried.note] } : tried.result;
   }
+  if (input.skipCompare) return { result, comparisons: [], suggestion: null };
   const stock = solveOptions.availability;
   const byKey = new Map(units.map((u) => [u.item_key, u]));
   const comparisons = result.parcels.map((p, index) =>
