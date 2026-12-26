@@ -5,6 +5,7 @@ import { cn } from '../../lib/cn'
 import type { OrderGroup } from '../../types/order-groups'
 import { formatDateTime } from '../../utils/format'
 import { groupPlatformsLabel } from './group-platforms'
+import { GroupPackingEstimate } from './GroupPackingEstimate'
 import { usePickupShift } from './use-pickup-shift'
 
 /** Trạng thái của nhóm khi hãng đã lấy hàng. */
@@ -82,6 +83,7 @@ export function GroupDetailBody({
           {vi ? 'Hạn đóng gói: ' : 'Deadline: '}
           {due}
         </p>
+        {status === 'canceled' ? null : <GroupPackingEstimate groupId={detail.id} hasPlan={at > 0 && status !== 'picked'} vi={vi} />}
       </>,
     ],
     [vi ? 'Hãng lấy hàng' : 'Carrier pickup', shift ? <span className="nt-value">{shift}</span> : null],

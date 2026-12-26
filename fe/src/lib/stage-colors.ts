@@ -21,6 +21,7 @@ const STAGE_PATHS: { stage: FulfillmentStage; paths: string[] }[] = [
       '/app/packaging-rules',
       '/app/packaging-materials',
       '/app/admin/packaging-materials',
+      '/app/packaging-costs',
     ],
   },
   { stage: 'ship', paths: ['/app/shipping'] },
