@@ -238,8 +238,8 @@ function TaskRow({
   const body = toBody(row)
   const changed =
     err === null && (body.temperature !== task.defaultTemperature || body.max_tokens !== task.defaultMaxTokens || row.unlocked === true)
-  /** Việc khoá mà Admin chưa mở: thanh kéo đứng ở 0. */
-  const lockedNow = task.locked && !row.unlocked
+  /** Thanh kéo đứng ở 0: việc khoá mà Admin chưa mở, hoặc việc thường mà Admin tự khoá (số 0 chính là trạng thái khoá). */
+  const lockedNow = task.locked ? !row.unlocked : Number(row.temperature) === 0
 
   async function unlock() {
     const ok = await confirm({
@@ -289,7 +289,7 @@ function TaskRow({
             <input
               id={`${id}-t`}
               type="range"
-              min={0}
+              min={task.locked || lockedNow ? 0 : 0.1}
               max={1}
               step={0.1}
               value={row.temperature}
@@ -301,7 +301,7 @@ function TaskRow({
               {num(Number(row.temperature), vi)}
             </output>
           </div>
-          {task.locked ? (
+          {task.locked || lockedNow ? (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-subtle">
               <span className="inline-flex items-center gap-1">
                 {lockedNow ? <Lock className="h-3 w-3" aria-hidden /> : <LockOpen className="h-3 w-3" aria-hidden />}
@@ -311,7 +311,16 @@ function TaskRow({
                     : vi ? 'Luôn khoá ở 0' : 'Always locked at 0'
                   : vi ? 'Đã mở khoá' : 'Unlocked'}
               </span>
-              {!task.unlockable ? null : lockedNow ? (
+              {!task.locked ? (
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="text-xs"
+                  onClick={() => onChange({ temperature: String(task.defaultTemperature || 0.1) })}
+                >
+                  {vi ? 'Mở khoá' : 'Unlock'}
+                </Button>
+              ) : !task.unlockable ? null : lockedNow ? (
                 <Button variant="link" size="sm" className="text-xs" onClick={() => void unlock()}>
                   {vi ? 'Mở khoá' : 'Unlock'}
                 </Button>
@@ -322,9 +331,13 @@ function TaskRow({
               )}
             </p>
           ) : (
-            <div className="flex justify-between pr-9 text-xs text-ink-subtle" aria-hidden>
-              <span>{vi ? 'Ổn định' : 'Stable'}</span>
-              <span>{vi ? 'Đa dạng' : 'Varied'}</span>
+            <div className="flex items-center justify-between pr-9 text-xs text-ink-subtle">
+              <span aria-hidden>{vi ? 'Ổn định' : 'Stable'}</span>
+              {/* px-0: cột chỉ rộng 13rem, phải vừa cả hai nhãn đầu thanh kéo */}
+              <Button variant="link" size="sm" className="px-0 text-xs" onClick={() => onChange({ temperature: '0' })}>
+                {vi ? 'Khoá ở 0' : 'Lock at 0'}
+              </Button>
+              <span aria-hidden>{vi ? 'Đa dạng' : 'Varied'}</span>
             </div>
           )}
         </div>
