@@ -44,17 +44,14 @@ export function SettingsCard({
 export function SettingsRow({
   title,
   hint,
-  id,
   children,
 }: {
   title: string
   hint?: ReactNode
-  /** Neo cho mục lục trong trang (SectionNav). */
-  id?: string
   children: ReactNode
 }) {
   return (
-    <div id={id} className="grid scroll-mt-16 gap-3 py-5 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-8">
+    <div className="grid gap-3 py-5 md:grid-cols-[14rem_minmax(0,1fr)] md:gap-8">
       <div>
         <h3 className="text-sm font-semibold text-ink">{title}</h3>
         {hint ? <p className="mt-1 text-xs leading-relaxed text-ink-muted">{hint}</p> : null}
