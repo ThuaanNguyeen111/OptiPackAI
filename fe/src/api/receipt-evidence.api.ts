@@ -27,6 +27,8 @@ export type ReceiptScanLine = {
   code: string | null
   quantity: number
   unit: string | null
+  /** Đơn giá in trên phiếu; null = phiếu không in hoặc đọc không rõ. */
+  unitPriceVnd?: number | null
   match?: ReceiptSkuMatch | null
 }
 
@@ -150,7 +152,7 @@ export async function scanReceipt(photoUrls: string[], warehouseId?: string): Pr
       const quantity = num(line?.quantity)
       const text = str(line?.text)
       if (!line || quantity === null || !text) return []
-      return [{ index: num(line.index) ?? i, text, code: str(line.code), quantity, unit: str(line.unit), match: mapSkuMatch(line.match) }]
+      return [{ index: num(line.index) ?? i, text, code: str(line.code), quantity, unit: str(line.unit), unitPriceVnd: num(line.unitPriceVnd), match: mapSkuMatch(line.match) }]
     }),
   }
 }

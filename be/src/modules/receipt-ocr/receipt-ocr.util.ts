@@ -5,6 +5,7 @@ import { RECEIPT_OCR_ERROR_CODES } from './receipt-ocr.errors';
 import type { OcrStatus, ReceiptOcrCheck, ReceiptOcrLine, ReceiptOcrSnapshot } from './schemas/receipt-ocr-scan.schema';
 import { normalizeDocumentToken, supplierDocumentKey } from '../warehouse/supplier-document.util';
 import { cleanLotCode } from './receipt-sku-match.util';
+import { MAX_UNIT_COST_VND } from '../warehouse/dto/stock-receipt.dto';
 
 export const MAX_OCR_LINES = 200;
 
@@ -28,6 +29,19 @@ function text(value: unknown, max: number): string | null {
   return t.length > 0 ? t : null;
 }
 
+/** Thấp hơn mức này thì gần như chắc là đọc nhầm ("90.000" thành 90): để trống cho người nhập gõ. */
+const MIN_PRINTED_PRICE_VND = 1_000;
+
+/** Đơn giá in trên phiếu: "90.000", "90,000 đ", "90.000,00", "90k" → 90000. Không chắc thì null, không đoán. */
+export function parseUnitPrice(raw: unknown): number | null {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+  const value = String(raw).trim().toLowerCase().replace(/(vnđ|vnd|đồng|đ|₫)\.?$/, '').replace(/\s/g, '');
+  const short = /^(\d{1,5})k$/.exec(value);
+  if (!short && !/^\d+([.,]\d+)*$/.test(value)) return null;
+  const price = short ? Number(short[1]) * 1_000 : Number(value.replace(/[.,]\d{1,2}$/, '').replace(/[.,]/g, ''));
+  return Number.isInteger(price) && price >= MIN_PRINTED_PRICE_VND && price <= MAX_UNIT_COST_VND ? price : null;
+}
+
 /** Kiểm output AI. Sai khuôn → null. Dòng thiếu tên hoặc số lượng không phải số nguyên ≥ 0 → bỏ dòng đó. */
 export function parseOcrResult(raw: unknown): ParsedOcrResult | null {
   if (!isRecord(raw) || !Array.isArray(raw.lines)) return null;
@@ -38,7 +52,8 @@ export function parseOcrResult(raw: unknown): ParsedOcrResult | null {
     // "1.000" / "1,000" trên phiếu VN là một nghìn.
     const qty = typeof item.quantity === 'string' && item.quantity.trim() !== '' ? Number(item.quantity.replace(/[.,\s]/g, '')) : item.quantity;
     if (!name || typeof qty !== 'number' || !Number.isInteger(qty) || qty < 0) continue;
-    lines.push({ text: name, code: text(item.code, 80), quantity: qty, unit: text(item.unit, 20) });
+    const price = parseUnitPrice(item.unit_price);
+    lines.push({ text: name, code: text(item.code, 80), quantity: qty, unit: text(item.unit, 20), ...(price === null ? {} : { unit_price_vnd: price }) });
   }
   return {
     supplier: text(raw.supplier, 120),

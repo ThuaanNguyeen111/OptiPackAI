@@ -205,6 +205,11 @@ describe('phiếu nhập nhiều dòng', () => {
         capacity: 40,
       },
     ]
+    const priced = { ...scan, lines: scan.lines.map((l) => ({ ...l, unitPriceVnd: l.index === 0 ? 90_000 : null })) }
+    expect(seedLinesFromScan(priced, bins).lines.map((l) => l.unitCost)).toEqual([90_000, undefined])
+    const typed = seedLinesFromScan(priced, bins).lines.map((l) => ({ ...l, slipIndex: null, unitCost: undefined as number | undefined }))
+    expect(autoLinkSlip(typed, priced)[0].unitCost).toBe(90_000)
+    expect(autoLinkSlip([{ ...typed[0], unitCost: 85_000 }], priced)[0].unitCost).toBe(85_000)
     const seeded = seedLinesFromScan(scan, bins)
     expect(seeded.lines).toHaveLength(2)
     expect(seeded.lines[0]).toMatchObject({ sellerSku: 'ATHUN-021-TRANG-M', quantity: 37, slipIndex: 0, binCode: 'KA-1' })

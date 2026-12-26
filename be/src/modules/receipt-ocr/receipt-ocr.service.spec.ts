@@ -28,12 +28,12 @@ describe('ReceiptOcrService.scan', () => {
   });
 
   it('gửi ảnh cho model vision, lưu scan, trả dòng có index', async () => {
-    post.mockResolvedValue(reply({ supplier: 'Xưởng A', document_date: '2026-11-10', lines: [{ text: 'Áo thun đỏ M', code: 'AT-1', quantity: 50, unit: 'cái' }] }));
+    post.mockResolvedValue(reply({ supplier: 'Xưởng A', document_date: '2026-11-10', lines: [{ text: 'Áo thun đỏ M', code: 'AT-1', quantity: 50, unit_price: '90.000' }] }));
     const view = await make().scan([photo], 'u1');
     const body = (post.mock.calls[0] as unknown[])[1] as { model: string; messages: { content: unknown }[] };
     expect(body.model).toBe('vision-model');
     expect(JSON.stringify(body.messages[1]?.content)).toContain(photo);
-    expect(view).toMatchObject({ model: 'groq/vision-model', supplier: 'Xưởng A', lines: [{ index: 0, text: 'Áo thun đỏ M', code: 'AT-1', quantity: 50 }] });
+    expect(view).toMatchObject({ model: 'groq/vision-model', supplier: 'Xưởng A', lines: [{ index: 0, text: 'Áo thun đỏ M', code: 'AT-1', quantity: 50, unitPriceVnd: 90_000 }] });
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ photo_urls: [photo], created_by: 'u1', ai_model: 'groq/vision-model' }));
   });
 

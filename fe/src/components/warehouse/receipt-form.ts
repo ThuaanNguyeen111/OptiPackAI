@@ -380,6 +380,7 @@ export function seedLinesFromScan(scan: ReceiptScan, rows: ScanStockRow[]): {
       capacity: hit.capacity,
       quantity,
       suggested: quantity || undefined,
+      unitCost: slip.unitPriceVnd ?? undefined,
       slipIndex: slip.index,
       reason: EMPTY_REASON,
       matchedBy: slip.match?.matchedBy,
@@ -502,11 +503,17 @@ export function autoLinkSlip(lines: ReceiptLine[], scan: ReceiptScan | null, onl
     owner.set(line.slipIndex, lineSku(line))
   }
   const oneSku = new Set(lines.map(lineSku)).size === 1
+  // Giá người nhập đã gõ luôn được giữ; chỉ điền khi ô giá còn trống.
+  const link = (line: ReceiptLine, slipIndex: number): ReceiptLine => ({
+    ...line,
+    slipIndex,
+    unitCost: line.unitCost ?? scan.lines.find((slip) => slip.index === slipIndex)?.unitPriceVnd ?? undefined,
+  })
   return lines.map((line) => {
     const key = lineSku(line)
     if (line.slipIndex !== null || (only !== undefined && key !== only)) return line
     const linked = bySku.get(key)
-    if (linked !== undefined) return { ...line, slipIndex: linked }
+    if (linked !== undefined) return link(line, linked)
     const unused = scan.lines.filter((slip) => !owner.has(slip.index))
     const codeHit = unused.find((slip) => {
       const printed = normalizeCode(slip.code)
@@ -520,7 +527,7 @@ export function autoLinkSlip(lines: ReceiptLine[], scan: ReceiptScan | null, onl
     if (!hit) return line
     bySku.set(key, hit.index)
     owner.set(hit.index, key)
-    return { ...line, slipIndex: hit.index }
+    return link(line, hit.index)
   })
 }
 

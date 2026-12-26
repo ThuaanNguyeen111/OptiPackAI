@@ -290,6 +290,7 @@ export function NewReceiptForm({
     [openSlips, liveLines],
   )
   const workPaging = usePagedTable(workItems, 5)
+  const slipPrice = (line: ReceiptLine) => evidence.scan?.lines.find((slip) => slip.index === line.slipIndex)?.unitPriceVnd
   const manyDocuments = extraDocumentCount(evidence.scan?.documentNo ?? header.documentNo) > 1
   function draftFromEvidence(next: ReceiptEvidenceState, keepLines: ReceiptLine[] = []): ReceiptDraft {
     const scan = next.scan
@@ -901,6 +902,7 @@ export function NewReceiptForm({
                       <MoneyInput
                         label={t('Giá nhập 1 cái', 'Unit cost')}
                         placeholder={t('VD: 90.000', 'e.g. 90.000')}
+                        hint={slipPrice(line) ? t(`Phiếu ghi: ${formatVnd(slipPrice(line) ?? 0)}`, `On the slip: ${formatVnd(slipPrice(line) ?? 0)}`) : undefined}
                         value={line.unitCost}
                         error={
                           line.unitCost !== undefined && line.unitCost < 1

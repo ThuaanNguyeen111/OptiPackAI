@@ -1,6 +1,18 @@
-import { checkAgainstScan, mergeSlipPages, parseOcrResult, type ParsedOcrResult } from './receipt-ocr.util';
+import { checkAgainstScan, mergeSlipPages, parseOcrResult, parseUnitPrice, type ParsedOcrResult } from './receipt-ocr.util';
 
 describe('receipt-ocr.util', () => {
+  it.each([
+    ['90.000', 90_000], ['90,000 đ', 90_000], ['1.250.000 VNĐ', 1_250_000], ['90.000,00', 90_000], ['90,000.50', 90_000], ['90k', 90_000], [90_000, 90_000],
+    ['', null], ['90', null], [90, null], ['liên hệ', null], ['-90.000', null], ['90.000 x 5', null], ['99.000.000', null], [null, null],
+  ])('parseUnitPrice: %p → %p', (raw, want) => {
+    expect(parseUnitPrice(raw)).toBe(want);
+  });
+
+  it('parseOcrResult: có đơn giá thì giữ, phiếu không in giá thì dòng vẫn nhận', () => {
+    const parsed = parseOcrResult({ lines: [{ text: 'A', code: '', quantity: 1, unit_price: '90.000' }, { text: 'B', code: '', quantity: 2, unit_price: '' }] });
+    expect(parsed?.lines.map((l) => l.unit_price_vnd)).toEqual([90_000, undefined]);
+  });
+
   it('parseOcrResult: giữ dòng hợp lệ, đổi "1.000" thành 1000, bỏ dòng thiếu tên / số âm / số lẻ; "" → null', () => {
     const parsed = parseOcrResult({
       supplier: ' Xưởng A ',
