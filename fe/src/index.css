@@ -7,6 +7,7 @@
 @import './styles/overview.css';
 @import './styles/overview-money.css';
 @import './styles/returns.css';
+@import './styles/order-group-detail.css';
 @import './styles/history.css';
 
 /* Be Vietnam Pro không có bộ chữ số đều bề ngang, cột số sẽ lệch. Riêng chữ số trong bảng lấy từ Inter. */

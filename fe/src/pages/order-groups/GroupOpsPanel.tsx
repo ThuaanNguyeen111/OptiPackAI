@@ -5,11 +5,8 @@ import { splitOrderFromGroup } from '../../api/order-groups.api'
 import { Alert } from '../../components/ui/Alert'
 import { Button } from '../../components/ui/Button'
 import { Textarea } from '../../components/ui/Input'
-import { Select } from '../../components/ui/Select'
-import { Spinner } from '../../components/ui/Spinner'
 import { StatusBadge } from '../../components/ui/StatusBadge'
 import { formatApiError } from '../../lib/api'
-import { cn } from '../../lib/cn'
 import { canAccessPath } from '../../lib/rbac'
 import { useAuth } from '../../context/use-auth'
 import { platformName } from '../../lib/platforms'
@@ -36,8 +33,9 @@ export function GroupOpsPanel({
   const [splitOrderId, setSplitOrderId] = useState('')
   const [splitCreated, setSplitCreated] = useState<OrderGroup | null>(null)
   const [busy, setBusy] = useState(false)
-  /** Ô chọn đơn cần tách — nút "Tách" cạnh từng đơn đưa người dùng tới đây. */
-  const splitFormRef = useRef<HTMLDivElement | null>(null)
+  /** Mở khung tách thì đưa con trỏ vào ô lý do, đóng thì trả về đúng nút vừa bấm. */
+  const splitInput = useRef<HTMLTextAreaElement | null>(null)
+  const splitButtons = useRef(new Map<string, HTMLButtonElement>())
   const [error, setError] = useState<string | null>(null)
   const { session, features } = useAuth()
   const role = session?.role
@@ -72,177 +70,151 @@ export function GroupOpsPanel({
           : 'At most 300 characters.'
         : undefined
 
+  // Khung nhập lý do nằm trong đúng đơn được bấm, nên không cần ô chọn đơn.
+  const openSplit = (orderId: string): void => {
+    setSplitOrderId(orderId)
+    setSplitNote('')
+    setError(null)
+  }
+  useEffect(() => {
+    if (splitOrderId) splitInput.current?.focus()
+  }, [splitOrderId])
+  const closeSplit = (): void => {
+    splitButtons.current.get(splitOrderId)?.focus()
+    openSplit('')
+  }
+  const split = async (orderId: string): Promise<void> => {
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await splitOrderFromGroup(detail.id, orderId, { expected_version: detail.version, note: splitNote })
+      setSplitNote('')
+      setSplitOrderId('')
+      setSplitCreated(res.newGroup)
+      await onChanged()
+    } catch (err: unknown) {
+      setError(formatApiError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (detail.orders.length === 0) return null
 
   return (
-    <div className="space-y-3">
-      <section className="rounded-lg border border-line p-3">
-        <p className="text-sm font-semibold">{vi ? 'Đơn trong nhóm' : 'Orders in this group'}</p>
-        {splitCreated ? (
-          <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-alt px-2 py-1.5 text-xs">
-            <span>
-              {vi ? 'Đã tách — nhóm mới' : 'Split — new group'}{' '}
-              <span className="font-mono">{displayRef(splitCreated.groupCode)}</span>
-            </span>
-            {onOpenGroup ? (
-              <Button variant="secondary" size="sm" onClick={() => onOpenGroup(splitCreated.id)}>
-                {vi ? 'Mở nhóm mới' : 'Open new group'}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-        <ul className="mt-2 space-y-2">
-          {detail.orders.map((order, index) => {
-            const canceled = order.status === 'canceled'
-            const path = orderPath(order.id)
-            return (
-              // 21/12/2026 — mỗi đơn 1 thẻ: đầu thẻ mã + sàn + trạng thái, người nhận, hàng (SKU dòng 1, tên dòng 2), chân thẻ nút.
-              <li key={order.id} className={cn('overflow-hidden rounded-md border border-line text-xs', canceled && 'opacity-60')}>
-                <div className="space-y-1 px-2.5 py-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-mono text-sm font-medium text-ink">
-                        {order.platformOrderId || `${vi ? 'Đơn' : 'Order'} ${String(index + 1)}`}
-                      </p>
-                      {/* 21/12/2026 — tên sàn dòng riêng để không bị cắt khi khung hẹp. */}
-                      <p className="text-ink-muted">{platformName(order.platform)}</p>
-                    </div>
-                    {detail.fulfillmentStatus === 'returned' && order.status === 'delivered' ? (
-                      // Đơn giao thành công rồi khách trả, kho đã nhận hàng hoàn (nhóm Hoàn hàng):
-                      // sàn vẫn ghi "Đã giao" nên hiện theo nhóm.
-                      <StatusBadge domain="order" status="returned" locale={locale} label={vi ? 'Đã hoàn' : 'Returned'} />
-                    ) : (
-                      <StatusBadge domain="order" status={order.status} locale={locale} />
-                    )}
-                  </div>
-                  {order.recipientName && order.recipientName !== 'N/A' ? (
-                    <p className="font-medium text-ink">{order.recipientName}</p>
-                  ) : null}
-                  {[order.recipientPhone, order.recipientCity].some((part) => part && part !== 'N/A') ? (
-                    <p className="text-ink-muted">
-                      {[order.recipientPhone, order.recipientCity].filter((part) => part && part !== 'N/A').join(' · ')}
-                    </p>
+    <section className="nt-section">
+      <h3>{vi ? 'Đơn trong nhóm' : 'Orders in this group'}</h3>
+      {splitCreated ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-alt px-2 py-1.5 text-xs">
+          <span>
+            {vi ? 'Đã tách, nhóm mới:' : 'Split, new group:'}{' '}
+            <span className="font-mono">{displayRef(splitCreated.groupCode)}</span>
+          </span>
+          {onOpenGroup ? (
+            <Button variant="secondary" size="sm" onClick={() => onOpenGroup(splitCreated.id)}>
+              {vi ? 'Mở nhóm mới' : 'Open new group'}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      <ul className="nt-orders">
+        {detail.orders.map((order, index) => {
+          const canceled = order.status === 'canceled'
+          const path = orderPath(order.id)
+          const badge = (
+            detail.fulfillmentStatus === 'returned' && order.status === 'delivered' ? (
+              // Đơn giao thành công rồi khách trả, kho đã nhận hàng hoàn (nhóm Hoàn hàng):
+              // sàn vẫn ghi "Đã giao" nên hiện theo nhóm.
+              <StatusBadge domain="order" status="returned" locale={locale} label={vi ? 'Đã hoàn' : 'Returned'} />
+            ) : (
+              <StatusBadge domain="order" status={order.status} locale={locale} />
+            )
+          )
+          const code = order.platformOrderId || `${vi ? 'Đơn' : 'Order'} ${String(index + 1)}`
+          const who = [order.recipientName, order.recipientPhone, order.recipientCity].filter((part) => part && part !== 'N/A').join(', ')
+          return (
+            <li key={order.id} data-canceled={canceled || undefined}>
+              <div className="nt-order-head">
+                <div className="min-w-0">
+                  <p className="font-mono font-semibold break-all text-ink">{code}</p>
+                  <p className="text-ink-muted">{platformName(order.platform)}</p>
+                </div>
+                {badge}
+              </div>
+              {order.items.length > 0 ? (
+                <ul className="nt-items">
+                  {order.items.map((line, lineIndex) => (
+                    <li key={`${line.sku}-${String(lineIndex)}`}>
+                      <span className="nt-item-name">
+                        {line.name || line.sku}
+                        {line.variation ? ` (${line.variation})` : null}
+                      </span>
+                      <b>× {line.quantity}</b>
+                      {line.name ? <span className="nt-sku">{line.sku}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {who ? <p className="break-words text-ink-muted">{vi ? 'Giao cho ' : 'To '}<span className="text-ink">{who}</span></p> : null}
+              {path || (regroupOpen && detail.orders.length > 1 && !canceled) ? (
+                <div className="flex items-center flex-wrap justify-between gap-x-4 gap-y-1">
+                  {path ? (
+                    <Link
+                      to={path}
+                      className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+                    >
+                      {vi ? 'Mở đơn' : 'Open order'}
+                      <ExternalLink aria-hidden className="size-3" />
+                    </Link>
+                  ) : <span />}
+                  {regroupOpen && detail.orders.length > 1 && !canceled ? (
+                    <Button
+                      ref={(node) => {
+                        if (node) splitButtons.current.set(order.id, node)
+                        else splitButtons.current.delete(order.id)
+                      }}
+                      variant="link"
+                      size="sm"
+                      aria-expanded={splitOrderId === order.id}
+                      onClick={() => (splitOrderId === order.id ? closeSplit() : openSplit(order.id))}
+                    >
+                      {vi ? 'Tách đơn này' : 'Split this order'}
+                    </Button>
                   ) : null}
                 </div>
-                {order.items.length > 0 ? (
-                  <ul className="space-y-1.5 border-t border-line bg-surface-alt px-2.5 py-2">
-                    {order.items.map((line, lineIndex) => (
-                      <li key={`${line.sku}-${String(lineIndex)}`}>
-                        <p className="flex items-baseline justify-between gap-2">
-                          <span className="min-w-0 break-all font-mono text-ink">{line.sku}</span>
-                          <span className="shrink-0 font-mono tabular-nums font-medium text-ink">×{line.quantity}</span>
-                        </p>
-                        {line.name || line.variation ? (
-                          <p className="text-ink-muted">
-                            {line.name}
-                            {line.variation ? <span className="text-ink-subtle"> ({line.variation})</span> : null}
-                          </p>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {path || (regroupOpen && detail.orders.length > 1 && !canceled) ? (
-                  <div className="flex items-center justify-between gap-2 border-t border-line px-2.5 py-1.5">
-                    {path ? (
-                      <Link
-                        to={path}
-                        className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
-                      >
-                        {vi ? 'Mở đơn' : 'Open order'}
-                        <ExternalLink aria-hidden className="size-3" />
-                      </Link>
-                    ) : <span />}
-                    {regroupOpen && detail.orders.length > 1 && !canceled ? (
-                      <Button
-                        variant="link"
-                        size="sm"
-                        className="h-auto p-0 text-xs"
-                        onClick={() => {
-                          setSplitOrderId(order.id)
-                          const form = splitFormRef.current
-                          // jsdom (test) không có scrollIntoView
-                          if (form && typeof form.scrollIntoView === 'function') {
-                            form.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-                          }
-                        }}
-                      >
-                        {vi ? 'Tách đơn này' : 'Split this order'}
-                      </Button>
-                    ) : null}
+              ) : null}
+              {splitOrderId === order.id && regroupOpen ? (
+                <div className="nt-split">
+                  <p>
+                    {vi
+                      ? 'Đơn thành nhóm riêng, giữ nguyên hàng. Lý do được ghi vào lịch sử.'
+                      : 'The order becomes its own group with the same items. The reason goes to the history.'}
+                  </p>
+                  <Textarea
+                    ref={splitInput}
+                    rows={3}
+                    label={vi ? 'Lý do tách' : 'Split reason'}
+                    hint={vi ? '3–300 ký tự' : '3–300 characters'}
+                    error={splitNoteError}
+                    value={splitNote}
+                    maxLength={300}
+                    onChange={(event) => setSplitNote(event.target.value)}
+                  />
+                  {error ? <Alert tone="danger">{error}</Alert> : null}
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" loading={busy} disabled={splitLen < 3 || splitLen > 300} onClick={() => void split(order.id)}>
+                      {vi ? 'Tách khỏi nhóm này' : 'Split from this group'}
+                    </Button>
+                    <Button variant="ghost" size="sm" className="px-2" disabled={busy} onClick={closeSplit}>
+                      {vi ? 'Không tách nữa' : 'Keep in group'}
+                    </Button>
                   </div>
-                ) : null}
-              </li>
-            )
-          })}
-        </ul>
-        {regroupOpen && detail.orders.length > 1 ? (
-          <div ref={splitFormRef} className="mt-3 min-w-0 space-y-2 border-t border-line pt-3">
-            <p className="text-sm font-medium">{vi ? 'Tách một đơn khỏi nhóm' : 'Split one order out'}</p>
-            <p className="text-xs text-ink-muted">
-              {vi
-                ? 'Đơn được tách thành nhóm riêng, giữ nguyên SKU. Cần lý do để ghi lịch sử.'
-                : 'The order becomes its own group with the same SKUs. A reason is stored on the history.'}
-            </p>
-            <Select
-              controlSize="sm"
-              wrapperClassName="min-w-0"
-              label={vi ? 'Đơn cần tách' : 'Order to split'}
-              placeholder={vi ? 'Chọn đơn…' : 'Choose an order…'}
-              value={splitOrderId}
-              onChange={setSplitOrderId}
-              options={detail.orders.map((order, index) => ({
-                value: order.id,
-                label: `${vi ? 'Đơn' : 'Order'} ${String(index + 1)} · ${order.recipientName || '—'}`,
-              }))}
-            />
-            <Textarea
-              rows={3}
-              label={vi ? 'Lý do tách' : 'Split reason'}
-              hint={vi ? '3–300 ký tự' : '3–300 characters'}
-              error={splitNoteError}
-              value={splitNote}
-              maxLength={300}
-              onChange={(event) => setSplitNote(event.target.value)}
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={busy || !splitOrderId || splitLen < 3 || splitLen > 300}
-              onClick={() => {
-                void (async () => {
-                  setBusy(true)
-                  setError(null)
-                  try {
-                    const res = await splitOrderFromGroup(detail.id, splitOrderId, {
-                      expected_version: detail.version,
-                      note: splitNote,
-                    })
-                    setSplitNote('')
-                    setSplitOrderId('')
-                    setSplitCreated(res.newGroup)
-                    await onChanged()
-                  } catch (err: unknown) {
-                    setError(formatApiError(err))
-                  } finally {
-                    setBusy(false)
-                  }
-                })()
-              }}
-            >
-              {vi ? 'Tách khỏi nhóm này' : 'Split from this group'}
-            </Button>
-          </div>
-        ) : null}
-      </section>
-
-      {error ? <Alert tone="danger">{error}</Alert> : null}
-      {busy ? (
-        <p className="inline-flex items-center gap-1.5 text-xs text-ink-subtle">
-          <Spinner label="" />
-          {vi ? 'Đang xử lý…' : 'Working…'}
-        </p>
-      ) : null}
-    </div>
+                </div>
+              ) : null}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }

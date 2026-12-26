@@ -1,0 +1,42 @@
+/* Khung chi tiết Nhóm đơn (26/12/2026). Một cỡ chữ 14, một cỡ phụ 13, chỉ kẻ ngang, không thẻ lồng thẻ. */
+#group-detail { container-type: inline-size; }
+.nt-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; font-size: 14px; line-height: 1.45; color: var(--ui-ink); }
+.nt-value { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.nt-detail h3 { font-size: 15px; font-weight: 600; }
+.nt-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; border-top: 1px solid var(--ui-line); padding-top: 14px; }
+.nt-orders { display: grid; grid-template-columns: minmax(0, 1fr); }
+.nt-orders > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 0; border-top: 1px dashed var(--ui-line); }
+.nt-orders > li:first-child { border-top: 0; padding-top: 2px; }
+.nt-orders > li:last-child { padding-bottom: 0; }
+.nt-orders > li[data-canceled] .nt-items { text-decoration: line-through; color: var(--ui-ink-muted); }
+.nt-order-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.nt-items { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.nt-items > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; }
+.nt-item-name { overflow-wrap: anywhere; }
+.nt-items b { font-family: var(--font-mono); font-weight: 600; white-space: nowrap; }
+.nt-sku { grid-column: 1 / -1; font-family: var(--font-mono); font-size: 13px; color: var(--ui-ink-muted); overflow-wrap: anywhere; }
+.nt-shared { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; }
+.nt-shared dt { color: var(--ui-ink-muted); }
+.nt-shared dd { overflow-wrap: anywhere; }
+.nt-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.nt-history { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; border-top: 1px solid var(--ui-line); padding-top: 10px; }
+
+/* ——— Các chặng ——— */
+.nt-sub { margin-top: -4px; color: var(--ui-ink-muted); }
+.nt-steps > li { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 0 12px; padding-bottom: 14px; }
+.nt-steps > li:last-child { padding-bottom: 0; }
+.nt-steps > li:not(:last-child)::before { content: ''; position: absolute; top: 24px; bottom: 2px; left: 10px; width: 2px; background: var(--ui-line); }
+.nt-steps > li[data-state='done']:not(:last-child)::before { background: var(--ui-primary); }
+.nt-mark { display: grid; place-items: center; width: 22px; height: 22px; border: 2px solid var(--ui-line-strong); border-radius: 50%; }
+.nt-mark svg { width: 14px; height: 14px; stroke-width: 3; }
+[data-state='done'] > .nt-mark { border-color: var(--ui-primary); background: var(--ui-primary); color: var(--ui-on-primary); }
+[data-state='now'] > .nt-mark { border: 6px solid var(--ui-primary); }
+.nt-steps h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; font-size: 14px; font-weight: 400; color: var(--ui-ink-muted); }
+.nt-steps [data-state='now'] h3 { font-weight: 600; color: var(--ui-ink); }
+.nt-now { font-size: 13px; font-weight: 400; color: var(--ui-ink-muted); }
+
+/* ——— Khung nhập lý do tách, nằm trong đơn vừa bấm ——— */
+.nt-split { display: grid; gap: 10px; border-radius: 6px; background: var(--ui-surface-alt); padding: 12px; }
+.nt-split > p { font-size: 13px; color: var(--ui-ink-muted); }
+/* Chữ bấm được trong khung cao ít nhất 32px để chạm trên điện thoại. */
+.nt-orders > li > div:has(> a, > button) > :is(a, button) { min-height: 32px; }

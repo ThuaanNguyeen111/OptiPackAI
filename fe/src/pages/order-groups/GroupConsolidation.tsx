@@ -1,4 +1,4 @@
-import { Layers, Users } from 'lucide-react'
+import { Users } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Tooltip } from '../../components/ui/Tooltip'
 import { cn } from '../../lib/cn'
@@ -9,7 +9,7 @@ import type { OrderGroup } from '../../types/order-groups'
  * 20/12/2026 — cách hiển thị đơn gộp trên trang Nhóm đơn.
  * - Bảng: cột "Đơn" gồm số đơn còn xử lý, biểu tượng xếp chồng khi gộp ≥ 2 đơn, biểu tượng người
  *   màu vàng khi khác tên người nhận. Đơn hủy chỉ làm mờ / gạch số (màu đỏ đã nằm ở cột Trạng thái).
- * - Khung chi tiết: hộp "Vì sao gộp" (trường trùng nhau giữa các đơn, BE trả `consolidation`).
+ * - Khung chi tiết: phần "Vì sao gộp" (trường trùng nhau giữa các đơn, BE trả `consolidation`).
  */
 
 function countTooltipLines(group: OrderGroup, vi: boolean): string[] {
@@ -68,79 +68,63 @@ export function OrderCountCell({ group, vi }: { group: OrderGroup; vi: boolean }
   )
 }
 
-/** Hộp "Vì sao gộp" trong khung chi tiết nhóm (nhóm còn ≥ 2 đơn hiệu lực). */
-export function ConsolidationReasonBox({
-  group,
-  vi,
-  children,
-}: {
-  group: OrderGroup
-  vi: boolean
-  /** Chỗ chèn nút / liên kết tách-gộp. */
-  children?: ReactNode
-}) {
-  const reason = group.consolidation
-  const active = group.activeOrderCount
-  const multiPlatform = (reason?.platforms.length ?? 0) > 1
-  const rows: Array<{ label: string; value: string }> = []
-  if (reason?.sharedPhone) rows.push({ label: vi ? 'SĐT' : 'Phone', value: reason.sharedPhone })
-  if (reason?.sharedAddress) rows.push({ label: vi ? 'Địa chỉ' : 'Address', value: reason.sharedAddress })
-  if (reason?.sharedCity) rows.push({ label: vi ? 'Tỉnh/thành' : 'City', value: reason.sharedCity })
+/** Phần "Vì sao gộp" trong khung chi tiết. Nhóm còn 1 đơn thì chỉ hiện liên kết tách / gộp, nếu có. */
+export function GroupReason({ group, vi, children }: { group: OrderGroup; vi: boolean; children?: ReactNode }) {
+  const links = group.hasMaskedRecipientName || group.mergedIntoGroupId || group.splitFromGroupId
+  // Đơn tải lỗi thì phần Đơn không có tên người nhận, nên hiện ở đây.
   const names = group.recipientNames
-
-  // 21/12/2026 — trình bày dạng bảng nhỏ: tiêu đề 1 dòng, sàn dòng dưới, mỗi trường trùng 1 hàng nhãn / giá trị.
+  if (group.activeOrderCount < 2) {
+    if (!links && (group.orders.length > 0 || names.length === 0)) return null
+    return (
+      <div className="nt-links">
+        {group.orders.length === 0 && names.length > 0 ? <p>{vi ? 'Người nhận: ' : 'Recipient: '}{names.join(', ')}</p> : null}
+        {children}
+      </div>
+    )
+  }
+  const reason = group.consolidation
+  const rows = [
+    [vi ? 'SĐT' : 'Phone', reason?.sharedPhone],
+    [vi ? 'Địa chỉ' : 'Address', reason?.sharedAddress],
+    [vi ? 'Tỉnh/thành' : 'City', reason?.sharedCity],
+  ].filter((row): row is [string, string] => Boolean(row[1]))
   return (
-    <div
-      className={cn(
-        'col-span-full overflow-hidden rounded-md border text-xs',
-        group.recipientNamesDiffer ? 'border-warning/40' : 'border-line',
-      )}
-    >
-      <div className={cn('px-3 py-2', group.recipientNamesDiffer ? 'bg-warning-soft/50' : 'bg-surface-alt')}>
-        <p className="flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold text-ink">
-          <Layers aria-hidden className="size-4 shrink-0 text-ink-muted" />
-          {vi ? `Gộp ${String(active)} đơn` : `${String(active)} orders grouped`}
+    <section className="nt-section">
+      <h3>
+        {vi ? `Vì sao gộp ${String(group.activeOrderCount)} đơn` : `Why ${String(group.activeOrderCount)} orders are grouped`}
+      </h3>
+      {rows.length > 0 ? (
+        <>
+          <p className="text-ink-muted">{vi ? 'Trùng các thông tin:' : 'Shared details:'}</p>
+          <dl className="nt-shared">
+            {rows.map(([label, value]) => (
+              <div key={label} className="contents">
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      ) : (
+        <p className="text-ink-muted">
+          {vi ? 'Gộp theo quy tắc gộp đơn của shop hoặc do người điều phối gộp tay.' : 'Grouped by the shop rules or by hand.'}
         </p>
-        {multiPlatform ? <p className="mt-0.5 pl-[22px] text-ink-muted">{groupPlatformsLabel(group)}</p> : null}
-      </div>
-      <div className="space-y-2 px-3 py-2.5">
-        {rows.length > 0 ? (
-          <div>
-            <p className="mb-1 text-ink-subtle">{vi ? 'Trùng các thông tin:' : 'Shared details:'}</p>
-            <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2 gap-y-1">
-              {rows.map((row) => (
-                <div key={row.label} className="contents">
-                  <dt className="text-ink-subtle">{row.label}</dt>
-                  <dd className="break-words font-medium text-ink">{row.value}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        ) : (
-          <p className="text-ink-muted">
-            {vi ? 'Gộp theo quy tắc gộp đơn của shop hoặc do người điều phối gộp tay.' : 'Grouped by the shop rules or by hand.'}
-          </p>
-        )}
-        {names.length > 0 ? (
-          <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2">
-            <span className={cn('flex items-start gap-1', group.recipientNamesDiffer ? 'font-medium text-warning' : 'text-ink-subtle')}>
-              {group.recipientNamesDiffer ? <Users aria-hidden className="mt-px size-3.5 shrink-0" /> : null}
-              {group.recipientNamesDiffer ? (vi ? 'Khác tên' : 'Names differ') : vi ? 'Người nhận' : 'Recipient'}
-            </span>
-            <ul className="space-y-0.5 font-medium text-ink">
-              {names.map((name) => (
-                <li key={name} className="break-words">{name}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        {group.hasMaskedRecipientName ? (
-          <p className="text-ink-subtle">
-            {vi ? 'Có đơn bị sàn che tên nên không so được tên.' : 'Some names are masked by the marketplace.'}
-          </p>
-        ) : null}
-      </div>
-      {children ? <div className="flex flex-wrap gap-1 border-t border-line px-3 py-2">{children}</div> : null}
-    </div>
+      )}
+      {names.length > 0 ? (
+        <p className={cn('flex items-start gap-1.5', group.recipientNamesDiffer && 'font-medium text-warning')}>
+          {group.recipientNamesDiffer ? <Users aria-hidden className="mt-0.5 size-4 shrink-0" /> : null}
+          <span className="min-w-0 break-words">
+            {group.recipientNamesDiffer ? (vi ? 'Khác tên người nhận: ' : 'Names differ: ') : vi ? 'Người nhận: ' : 'Recipient: '}
+            {names.join(', ')}
+          </span>
+        </p>
+      ) : null}
+      {group.hasMaskedRecipientName ? (
+        <p className="text-ink-subtle">
+          {vi ? 'Có đơn bị sàn che tên nên không so được tên.' : 'Some names are masked by the marketplace.'}
+        </p>
+      ) : null}
+      {links ? <div className="flex flex-wrap gap-1">{children}</div> : null}
+    </section>
   )
 }
