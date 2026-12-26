@@ -1670,6 +1670,8 @@ Code đã nối (25/10). Các ô dưới đây là **bấm thử với dữ li�
 
 ## 50. 🆕 26/12/2026 — Tiền lời và Sửa giá lô (dòng 50)
 
+Hàm đọc có sẵn trong `@optipack/ops-core/dashboard-money` (AOFP-846): `mapDashboardMoney`, `mapProfitEntries`, `mapLossEntries`, `mapGroupMoney`. Dùng cho cả mục 51.
+
 - [ ] Tổng quan, khung tiền: thêm Giá vốn, Hàng nhập lại kho, Hàng hỏng trong kho, Tiền lời từ `current.profit` / `previous.profit`. "Còn lại" giữ nguyên chỗ và cách tính.
 - [ ] Bấm ba khoản mới mở danh sách: `entries?line=goods_cost|goods_restocked|warehouse_loss`. Dòng này không có `parts`, thay bằng SKU, số lượng, giá, mã lô.
 - [ ] `unitsWithoutCost` hoặc `groupsWithoutGoodsCost` khác 0: ghi rõ tiền lời chưa đủ dữ liệu. `estimatedCostVnd` khác 0: ghi "ước tính".
