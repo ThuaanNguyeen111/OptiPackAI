@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Lock, LockOpen, Play, RotateCcw, XCircle } from 'lucide-react'
-import { type AiTaskKey, type AiTaskSettings, type AiTaskTry, getAiSettings, tryAiTask, updateAiSettings } from '../../api/ai-settings.api'
+import {
+  type AiTaskKey,
+  type AiTaskSettings,
+  type AiTaskTry,
+  type AiTemperatureDemo,
+  getAiSettings,
+  runTemperatureDemo,
+  tryAiTask,
+  updateAiSettings,
+} from '../../api/ai-settings.api'
 import { formatApiError } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { type SaveState, SaveBar, SettingsCard } from './settings-ui'
@@ -176,6 +185,7 @@ export function AiTaskParamsCard({ vi }: { vi: boolean }) {
       ) : (
         <>
           <ParamLegend vi={vi} />
+          <TemperatureDemo vi={vi} aiOff={aiOff} />
           {aiOff ? (
             <p role="status" className="py-3 text-sm text-warning">
               {vi
@@ -462,6 +472,81 @@ function ParamLegend({ vi }: { vi: boolean }) {
         </div>
       ))}
     </dl>
+  )
+}
+
+/**
+ * AOFP-837 — minh hoạ temperature bằng một câu hỏi mở, trả lời rất ngắn: ở 0 các lần ra cùng một câu, ở 1 mỗi lần một khác.
+ * Ca mẫu của các việc thật trả lời dài và bị ràng buộc chặt nên nút Chạy thử không cho thấy rõ điều này.
+ */
+function TemperatureDemo({ vi, aiOff }: { vi: boolean; aiOff: boolean }) {
+  const [running, setRunning] = useState(false)
+  const [demo, setDemo] = useState<AiTemperatureDemo | null>(null)
+
+  async function run() {
+    setRunning(true)
+    try {
+      setDemo(await runTemperatureDemo())
+    } catch (e: unknown) {
+      setDemo({ ok: false, prompt: '', runs: [], error: formatApiError(e) })
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  return (
+    <div className="space-y-3 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <p className="max-w-[65ch] text-xs leading-relaxed text-ink-muted">
+          {vi
+            ? 'Muốn thấy tận mắt độ đa dạng làm gì? Hệ thống hỏi AI cùng một câu ngắn 3 lần ở mức 0 và 3 lần ở mức 1 rồi đặt cạnh nhau.'
+            : 'Want to see what variety does? The system asks the AI one short question 3 times at 0 and 3 times at 1, side by side.'}
+        </p>
+        <Button variant="secondary" size="sm" loading={running} icon={<Play aria-hidden />} onClick={() => void run()} disabled={aiOff}>
+          {vi ? 'Xem minh hoạ' : 'Show me'}
+        </Button>
+      </div>
+      {demo && !demo.ok ? (
+        <p role="alert" className="flex items-start gap-1.5 text-xs text-danger">
+          <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+          {demo.error}
+        </p>
+      ) : null}
+      {demo?.ok ? (
+        <div role="status" className="rounded-lg border border-line bg-surface-alt p-3">
+          <p className="text-xs text-ink-muted">
+            {vi ? 'Câu hỏi: ' : 'Question: '}
+            <span className="text-ink">{demo.prompt}</span>
+          </p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            {demo.runs.map((r) => {
+              const distinct = new Set(r.outputs).size
+              return (
+                <div key={r.temperature}>
+                  <p className="text-sm font-semibold text-ink">
+                    {vi ? 'Độ đa dạng ' : 'Variety '}
+                    {num(r.temperature, vi)}
+                  </p>
+                  <p className="text-xs text-ink-muted">
+                    {distinct === 1
+                      ? vi ? `${r.outputs.length} lần ra cùng một câu` : `${r.outputs.length} runs, one answer`
+                      : vi ? `${r.outputs.length} lần ra ${distinct} câu khác nhau` : `${r.outputs.length} runs, ${distinct} different answers`}
+                  </p>
+                  <ol className="mt-2 space-y-1 text-sm text-ink">
+                    {r.outputs.map((text, i) => (
+                      <li key={i} className="flex gap-2">
+                        <span className="w-4 shrink-0 text-ink-subtle tabular-nums">{i + 1}.</span>
+                        <span className="min-w-0 break-words">{text}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      ) : null}
+    </div>
   )
 }
 

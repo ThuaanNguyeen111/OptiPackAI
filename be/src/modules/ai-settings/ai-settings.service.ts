@@ -17,6 +17,9 @@ import {
 import {
   AI_PROVIDER_PRESETS,
   AI_TASK_DEFAULTS,
+  AI_TEMPERATURE_DEMO_LEVELS,
+  AI_TEMPERATURE_DEMO_PROMPT,
+  AI_TEMPERATURE_DEMO_RUNS,
   AI_TIMEOUT_DEFAULT_MS,
   type AiProviderKey,
   type AiProviderPreset,
@@ -48,6 +51,13 @@ export interface AiSettingsView {
   /** AOFP-765 — tham số đang có hiệu lực của từng việc. */
   tasks: AiTaskView[];
   updatedAt: Date | null;
+}
+
+export interface AiTemperatureDemoResult {
+  ok: boolean;
+  prompt: string;
+  runs: { temperature: number; outputs: string[] }[];
+  error: string | null;
 }
 
 export interface AiTaskView {
@@ -410,6 +420,37 @@ export class AiSettingsService {
         completionTokens: null,
         error: describeConnectionError(error),
       };
+    }
+  }
+
+  /**
+   * AOFP-837 — hỏi cùng một câu ngắn vài lần ở temperature 0 và 1 để Admin thấy tận mắt: ở 0 lặp lại, ở 1 mỗi lần một khác.
+   * Không lưu gì. Một lượt lỗi (thường là 429) thì báo ok:false cho cả lần minh hoạ.
+   */
+  async temperatureDemo(): Promise<AiTemperatureDemoResult> {
+    const provider = await this.getProvider();
+    if (!provider) {
+      throw new AppException('AI_KEY_MISSING', 'Chưa có API key để chạy thử.', HttpStatus.BAD_REQUEST);
+    }
+    const ask = async (temperature: number): Promise<string> => {
+      const res = await axios.post<unknown>(
+        `${provider.baseUrl}/chat/completions`,
+        { model: provider.model, temperature, messages: [{ role: 'user', content: AI_TEMPERATURE_DEMO_PROMPT }] },
+        { headers: { Authorization: `Bearer ${provider.apiKey}` }, timeout: provider.timeoutMs },
+      );
+      return (parseTryResponse(res.data).content ?? '').trim();
+    };
+    try {
+      const runs = await Promise.all(
+        AI_TEMPERATURE_DEMO_LEVELS.map(async (temperature) => ({
+          temperature,
+          outputs: await Promise.all(Array.from({ length: AI_TEMPERATURE_DEMO_RUNS }, () => ask(temperature))),
+        })),
+      );
+      return { ok: true, prompt: AI_TEMPERATURE_DEMO_PROMPT, runs, error: null };
+    } catch (error: unknown) {
+      this.logger.warn(`Minh hoạ temperature thất bại: ${describeError(error)}`);
+      return { ok: false, prompt: AI_TEMPERATURE_DEMO_PROMPT, runs: [], error: describeConnectionError(error) };
     }
   }
 

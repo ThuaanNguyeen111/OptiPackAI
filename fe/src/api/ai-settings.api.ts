@@ -113,6 +113,19 @@ export async function revealAiKey(password: string): Promise<RevealedAiKey> {
   return res.key
 }
 
+export type AiTemperatureDemo = {
+  ok: boolean
+  prompt: string
+  runs: { temperature: number; outputs: string[] }[]
+  error: string | null
+}
+
+/** AOFP-837 — hỏi cùng một câu ngắn 3 lần ở temperature 0 và 3 lần ở 1, để thấy tận mắt tác dụng. */
+export async function runTemperatureDemo(): Promise<AiTemperatureDemo> {
+  const res = await apiRequest<{ result: AiTemperatureDemo }>('/ai-settings/temperature-demo', { method: 'POST', auth: true })
+  return res.result
+}
+
 /** Chạy 1 ca mẫu của việc AI với tham số đang nhập (chưa lưu). */
 export async function tryAiTask(
   task: AiTaskKey,
