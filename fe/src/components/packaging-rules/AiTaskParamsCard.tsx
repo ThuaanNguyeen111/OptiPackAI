@@ -142,8 +142,8 @@ export function AiTaskParamsCard({ vi }: { vi: boolean }) {
         {
           title: vi ? 'Trả kết quả cho máy đọc' : 'Machine-read results',
           note: vi
-            ? 'Nên để 0 để cùng một đầu vào luôn ra cùng kết quả.'
-            : 'Keep at 0 so the same input always gives the same result.',
+            ? 'Nên để 0 để kết quả ổn định nhất.'
+            : 'Keep at 0 for the most stable results.',
           tasks: saved.filter((t) => t.machineRead),
         },
       ].filter((g) => g.tasks.length > 0)
@@ -262,7 +262,7 @@ function TaskRow({
           <p className="mt-0.5 text-xs leading-relaxed text-ink-muted">{vi ? text.viHint : text.enHint}</p>
           {task.machineRead && err === null && body.temperature !== 0 ? (
             <p className="mt-0.5 text-xs leading-relaxed text-warning">
-              {vi ? 'Đang khác 0: cùng một đầu vào có thể ra kết quả khác nhau giữa các lần.' : 'Above 0: the same input can give different results between runs.'}
+              {vi ? 'Đang khác 0: kết quả kém ổn định hơn giữa các lần chạy.' : 'Above 0: results are less stable between runs.'}
             </p>
           ) : null}
         </div>
@@ -446,11 +446,11 @@ function TryResult({ task, result, maxTokens, vi }: { task: AiTaskKey; result: A
 function ParamLegend({ vi }: { vi: boolean }) {
   const rows: [string, string][] = vi
     ? [
-        [T_LABEL.vi, 'Ở 0, cùng câu hỏi luôn ra cùng câu trả lời. Càng cao câu chữ càng đa dạng nhưng dễ nói sai số; hệ thống luôn kiểm lại số liệu, sai thì dùng câu mẫu.'],
+        [T_LABEL.vi, 'Ở 0 câu trả lời ổn định nhất; câu trả lời dài vẫn có thể khác vài chữ giữa các lần. Càng cao câu chữ càng đa dạng nhưng dễ nói sai số; hệ thống luôn kiểm lại số liệu, sai thì dùng câu mẫu.'],
         [M_LABEL.vi, 'Trần độ dài của câu trả lời. Đặt thấp quá thì câu bị cắt giữa chừng và hệ thống dùng câu mẫu. Bấm Chạy thử để xem một ca mẫu tốn bao nhiêu token.'],
       ]
     : [
-        [T_LABEL.en, 'At 0 the same question always gets the same answer. Higher gives more varied wording but more risk of wrong numbers; numbers are always re-checked and bad output falls back to templates.'],
+        [T_LABEL.en, 'At 0 answers are the most stable; long answers can still differ by a few words between runs. Higher gives more varied wording but more risk of wrong numbers; numbers are always re-checked and bad output falls back to templates.'],
         [M_LABEL.en, 'The cap on answer length. Too low cuts the answer and the template is used. Use Try it to see how many tokens a sample case takes.'],
       ]
   return (

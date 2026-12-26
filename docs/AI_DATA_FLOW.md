@@ -37,7 +37,7 @@ Admin chỉnh ở **Cài đặt đóng gói & AI → Tham số AI theo từng vi
 | Đọc ảnh phiếu NCC | `receipt-ocr/receipt-ocr.service.ts` | 0 | 950 với Groq | 0–1, nên để 0 |
 
 - `max_tokens` chỉnh được ở mọi việc (để trống hoặc 200–8000); với Groq, đọc phiếu luôn ≤ 950 vì trần OTPM 1.000 token/phút.
-- Việc trả dữ liệu cho máy xử lý mặc định `temperature = 0` để cùng đầu vào luôn ra cùng kết quả. Từ 26/12/2026 (AOFP-791) không còn khoá cứng: Admin đặt 0–1 cho cả năm việc, kể cả đọc ảnh phiếu. Trên web, số 0 hiện ở dạng khoá (bấm ổ khoá mới kéo được) và việc loại này khác 0 thì có dòng cảnh báo; số đọc từ ảnh phiếu không có gì để đối chiếu tự động nên đặt khác 0 là Admin tự chịu. Mỗi lần lưu ghi số mới vào Lịch sử thao tác.
+- Việc trả dữ liệu cho máy xử lý mặc định `temperature = 0` để kết quả ổn định nhất. Đo 26/12/2026 với `gpt-oss-120b` trên Groq: câu hỏi ngắn ở 0 ra y hệt 5/5 lần, còn ca mẫu hướng dẫn đóng gói (trả lời dài, có bước suy luận) ra 3 bản khác vài chữ trong 3 lần ngay ở 0, nên 0 không cam kết giống hệt. Từ 26/12/2026 (AOFP-791) không còn khoá cứng: Admin đặt 0–1 cho cả năm việc, kể cả đọc ảnh phiếu. Trên web, số 0 hiện ở dạng khoá (bấm ổ khoá mới kéo được) và việc loại này khác 0 thì có dòng cảnh báo; số đọc từ ảnh phiếu không có gì để đối chiếu tự động nên đặt khác 0 là Admin tự chịu. Mỗi lần lưu ghi số mới vào Lịch sử thao tác.
 - `response_format` luôn là JSON schema (lỗi 400 thì lùi về `json_object`), không chỉnh được.
 - `top_p`, `seed`, `penalty` không dùng: không phải nhà cung cấp nào cũng hỗ trợ, và `temperature` đã đủ.
 - Đổi các tham số này **không đổi kết quả đóng gói**, vì bộ giải không dùng LLM.
