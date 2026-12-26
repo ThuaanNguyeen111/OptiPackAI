@@ -146,7 +146,7 @@ export function SalesTiles({ orders, split }: { orders: OrdersByDay; split: bool
 
 export function MoneyCard({ money, platform, days }: { money: DashboardMoney; platform: string; days: string }): React.JSX.Element {
   const { hex } = useTheme();
-  const title = 'Doanh thu và chi phí trong kỳ';
+  const title = 'Doanh thu và chi phí';
   if (money.platforms.length === 0) {
     return (
       <Block title={title}>
@@ -189,16 +189,18 @@ export function MoneyCard({ money, platform, days }: { money: DashboardMoney; pl
   );
 }
 
-// ---------------------------------------------------------------- đơn hàng trong kỳ
+// ---------------------------------------------------------------- đơn hàng
 
 const STEP_NAMES: Record<OrderStep['key'], string> = { received: 'Nhận', packed: 'Đã đóng gói', shipped: 'Đã gửi đi', delivered: 'Đã giao' };
 
-export function OrdersCard({ orders, chart, summary, report, today }: {
+export function OrdersCard({ orders, chart, summary, report, today, viewed }: {
   orders: OrdersByDay;
   chart: OrdersByDay;
   summary: DashboardSummary | null;
   report: PackingReport | null;
   today: string;
+  /** Khoảng ngày đang xem, vd. "20/12 – 26/12". */
+  viewed: string;
 }): React.JSX.Element {
   const { total, previous } = orders;
   const days = comparedDays(orders.range, true);
@@ -208,7 +210,7 @@ export function OrdersCard({ orders, chart, summary, report, today }: {
       <Block title="Đơn và doanh thu theo ngày" note={`${num(total.ordersReceived)} đơn nhận (${versus(total.ordersReceived, previous.ordersReceived, days)}), ${num(total.ordersDelivered)} đơn đã giao (${versus(total.ordersDelivered, previous.ordersDelivered, days)})`}>
         <OrdersChart days={chart.days} today={today} />
       </Block>
-      <Block title="Đơn nhận trong kỳ đã đi tới đâu" note="Chỉ theo dõi các đơn nhận trong kỳ, tính tới lúc xem">
+      <Block title={`Đơn nhận ${viewed} đã đi tới đâu`} note="Chỉ theo dõi các đơn nhận trong khoảng ngày đang chọn, tính tới lúc xem">
         {steps.map((step) => (
           <View key={step.key} className="gap-1.5">
             <View className="flex-row items-baseline justify-between gap-3">
@@ -223,7 +225,7 @@ export function OrdersCard({ orders, chart, summary, report, today }: {
         ))}
         {summary ? (
           <View className="gap-2">
-            <Line label="Việc làm trong kỳ" value="" strong note="Gồm cả đơn nhận từ trước" />
+            <Line label="Việc đã làm" value={viewed} strong note="Gồm cả đơn nhận từ trước, nên khác số ở trên" />
             <Line label="Đơn đã đóng gói" value={num(summary.costs.ordersPacked)} note={report ? `${num(report.parcels)} kiện, ${num(report.groups)} nhóm đơn` : undefined} />
             <Line label="Đơn đã gửi đi" value={num(summary.costs.ordersShipped)} note={`${num(summary.delivery.shipmentsCreated)} vận đơn`} />
             <Line label="Đơn đã giao" value={num(total.ordersDelivered)} note={`${num(summary.delivery.shipmentsDelivered)} vận đơn giao xong`} />
@@ -268,11 +270,11 @@ export function CostsCard({ orders, costs }: { orders: OrdersByDay; costs: Dashb
   );
 }
 
-export function TopProductsCard({ products }: { products: TopProduct[] }): React.JSX.Element {
+export function TopProductsCard({ products, viewed }: { products: TopProduct[]; viewed: string }): React.JSX.Element {
   const most = Math.max(1, ...products.map((item) => item.quantity));
   return (
-    <Block title="10 sản phẩm bán chạy" note="Đơn đặt trong kỳ, không tính đơn hủy và chờ thanh toán">
-      {products.length === 0 ? <Text className="text-ink-muted">Chưa bán được món nào trong kỳ</Text> : products.map((item, i) => (
+    <Block title="10 sản phẩm bán chạy" note={`Đơn đặt ${viewed}, không tính đơn hủy và chờ thanh toán`}>
+      {products.length === 0 ? <Text className="text-ink-muted">Chưa bán được món nào {viewed}</Text> : products.map((item, i) => (
         <View key={item.sku} className="gap-1.5 border-t border-line pt-2">
           <View className="flex-row gap-3">
             <Text className="w-5 font-semibold tabular-nums text-ink-subtle">{i + 1}</Text>
@@ -310,13 +312,13 @@ export function QualityCard({ summary, report, filtered }: { summary: DashboardS
 
 const RETURN_TYPES: [string, string][] = [['return_refund', 'Trả hàng hoàn tiền'], ['refund_only', 'Chỉ hoàn tiền'], ['exchange', 'Đổi hàng']];
 
-export function ReturnsCard({ returns, money }: { returns: OrdersByDay['returns']; money: DashboardMoney | null }): React.JSX.Element {
+export function ReturnsCard({ returns, money, viewed }: { returns: OrdersByDay['returns']; money: DashboardMoney | null; viewed: string }): React.JSX.Element {
   const loss = money && money.platforms.length > 0 ? money.current.returnLoss : null;
   return (
     <Block title="Trả hàng" action={{ label: 'Mở phiếu', path: '/app/returns' }}>
       <View>
         <Text className="text-2xl font-bold tabular-nums">{num(returns.closed)} phiếu</Text>
-        <Text className="text-sm text-ink-muted">{returns.rate === null ? 'Chưa có đơn giao trong kỳ' : `${percent(returns.rate)} số đơn đã giao trong kỳ có trả hàng`}</Text>
+        <Text className="text-sm text-ink-muted">{returns.rate === null ? `Chưa có đơn giao ${viewed}` : `${percent(returns.rate)} số đơn đã giao ${viewed} có trả hàng`}</Text>
       </View>
       {RETURN_TYPES.map(([type, name]) => <Line key={type} label={name} value={num(returns.byType.find((row) => row.type === type)?.count ?? 0)} />)}
       {loss ? <Line strong label="Lỗ do trả hàng" value={vnd(loss.totalVnd)} note={`${num(loss.count)} phiếu${loss.estimatedCount ? `, ${num(loss.estimatedCount)} phiếu ước tính` : ''}. Chỉ để xem, đã nằm trong khung tiền phía trên.`} /> : null}

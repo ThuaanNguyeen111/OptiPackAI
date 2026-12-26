@@ -83,6 +83,7 @@ export function OverviewScreen(): React.JSX.Element {
   };
   const shown = data?.orders?.range ?? data?.summary?.range;
   const compared = comparedDays(shown, true);
+  const viewed = range ? dayRange(range.firstDay, range.lastDay) : '';
   const updated = shown?.generatedAt ? new Date(shown.generatedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '';
 
   return (
@@ -101,7 +102,7 @@ export function OverviewScreen(): React.JSX.Element {
         </View>
         {range ? (
           <Text className="text-sm text-ink-muted">
-            {`Đang xem ${dayRange(range.firstDay, range.lastDay)}`}{shown?.previousFrom ? `, so với ${compared}` : ''}{updated ? `. Cập nhật ${updated}` : ''}
+            {`Đang xem ${viewed}`}{shown?.previousFrom ? `, so với ${compared}` : ''}{updated ? `. Cập nhật ${updated}` : ''}
           </Text>
         ) : null}
         {preset === 'custom' ? <Button variant="secondary" size="sm" onPress={() => setChoosing(true)}>Đổi khoảng ngày</Button> : null}
@@ -118,12 +119,12 @@ export function OverviewScreen(): React.JSX.Element {
           {data.summary ? <UrgentStrip queue={data.summary.actionQueue} /> : null}
           {data.orders ? <SalesTiles orders={data.orders} split={platform === ''} /> : null}
           {data.money ? <MoneyCard money={data.money} platform={platform} days={compared} /> : null}
-          {data.orders && data.chart ? <OrdersCard orders={data.orders} chart={data.chart} summary={data.summary} report={data.report} today={today} /> : null}
+          {data.orders && data.chart ? <OrdersCard orders={data.orders} chart={data.chart} summary={data.summary} report={data.report} today={today} viewed={viewed} /> : null}
           {data.orders ? <PlatformsCard orders={data.orders} /> : null}
           {data.orders && data.summary ? <CostsCard orders={data.orders} costs={data.summary.costs} /> : null}
-          {data.orders ? <TopProductsCard products={data.orders.topProducts} /> : null}
+          {data.orders ? <TopProductsCard products={data.orders.topProducts} viewed={viewed} /> : null}
           {data.summary ? <QualityCard summary={data.summary} report={data.report} filtered={platform !== ''} /> : null}
-          {data.orders ? <ReturnsCard returns={data.orders.returns} money={data.money} /> : null}
+          {data.orders ? <ReturnsCard returns={data.orders.returns} money={data.money} viewed={viewed} /> : null}
           {data.summary ? <StockCard warehouse={data.summary.warehouse} /> : null}
           {data.summary ? <StagesSection queue={data.summary.actionQueue} /> : null}
         </>
