@@ -1554,7 +1554,7 @@ Chỉ đọc, không đổi trường cũ, không cần chạy lại dữ liệu
 
 - **Quyền:** `bounds`, `operations`, `report/export`, `summary`, `orders-by-day` mở được khi có trang Báo cáo (`analytics`) hoặc trang Tổng quan (`dashboard`). `/dashboard/money*` vẫn chỉ theo `dashboard`.
 - **`completion`** (`null` khi không có đơn đủ mốc): `orders`, `placedToPacked`, `packedToShipped`, `shippedToDelivered`, đơn vị phút. Ba chặng tính trên cùng những đơn giao xong nên cộng lại đúng bằng tổng thời gian. Đơn AURELLE, Chợ Phiên tính từ lúc khách đặt; đơn Lazada, Tiki tính từ lúc đơn về OptiPack. "Gửi" là lúc tạo vận đơn, chưa phải lúc hãng tới lấy.
-- **`materials[]`**: `code`, `name`, `kind` (`box`, `mailer`, `cushioning`, `bag`), `used` = `fresh` + `reused`, `costVnd`, `savedVnd`. Cộng `costVnd` mọi loại = `costs.packagingCostVnd` của `/dashboard/summary`. Thùng tái sử dụng tính đủ giá; `savedVnd` chỉ để xem. Túi zip: có `costVnd` khi kiện niêm phong từ lúc có giá túi (AOFP-841, mục 61); các kiện trước đó `costVnd: null`, chỉ đếm số lượng. Dòng `code: ''` là tiền vật tư của kế hoạch cũ không ghi mã.
+- **`materials[]`**: `code`, `name`, `kind` (`box`, `mailer`, `cushioning`, `bag`), `used` = `fresh` + `reused`, `costVnd`, `savedVnd`. Cộng `costVnd` mọi loại = `costs.packagingCostVnd` của `/dashboard/summary`. Thùng tái sử dụng tính đủ giá; `savedVnd` chỉ để xem. Túi zip: có `costVnd` khi kiện niêm phong từ lúc có giá túi (AOFP-845, mục 61); các kiện trước đó `costVnd: null`, chỉ đếm số lượng. Dòng `code: ''` là tiền vật tư của kế hoạch cũ không ghi mã.
 - **`staff[]`**: `units`, `pickGroups`, `pickMinutes`, `pickDays`, `parcels`, `packGroups`, `packMinutes`, `packDays`. Dòng `id: ''`, `name: null` là phần không rõ người, đứng cuối. Cộng `parcels` mọi dòng = `packing.parcels`. Lượt lấy đã hủy không đếm. Thời gian lấy tính từ lúc bấm "Bắt đầu lấy hàng" (hoặc lần lấy lại gần nhất) tới lần quét cuối; nhóm trước 10/12/2026 không có giờ bắt đầu nên tính từ lần quét đầu. Nhiều người lấy chung một nhóm thì thời gian tính cho người quét cuối.
 - **`packing`**: `parcels`, `groups`, `orders`, `scanRate`, `sealPhotoRate`, `plans` = `followed` + `adjusted` + `rejected` (mỗi kế hoạch vào đúng một ô), `suggestions[]` (tối đa 5 câu). **`trend[]`**: `date`, `costVnd`, `orders`, đủ mọi ngày.
 - **File xuất** gọi đúng các service trên nên số bằng số trên màn hình. Excel: mỗi mục một trang tính, tiền và số là ô số. CSV: mỗi bảng một file có BOM; nhiều bảng thì trả một file `.zip`. PDF: A4 đứng. Tiền bao bì gộp theo tuần khi quá 60 ngày, theo tháng khi quá 26 tuần, giống biểu đồ trên web. Số chưa có ghi "Chưa có".
@@ -1562,7 +1562,7 @@ Chỉ đọc, không đổi trường cũ, không cần chạy lại dữ liệu
 - 🔄 `/packing/reports/summary`, `/packing/reports/feedback`: đọc đủ mọi kế hoạch. Trước đây dừng ở 5.000 kế hoạch mà không báo.
 - Thư viện mới ở `be/`: `exceljs`, `jszip`.
 
-## 59. 🆕 26/12/2026 — Giá nhập theo lô (AOFP-841)
+## 59. 🆕 26/12/2026 — Giá nhập theo lô (AOFP-845)
 
 **Không có giá nhập thì không nhập kho được.** Giá là số nguyên, đơn vị đồng, từ 1 đến 50.000.000 cho **1 cái**. Thiếu, bằng 0, số lẻ → 400.
 
@@ -1587,7 +1587,7 @@ Chỉ đọc, không đổi trường cũ, không cần chạy lại dữ liệu
 - Lô có trước 26/12/2026: giá = 50% giá bán trên AURELLE, ghi `estimated` (`be/scripts/backfill-lot-unit-cost.ts`, chạy lại an toàn).
 - Giá in trên phiếu: `POST /receipt-ocr` trả thêm `lines[].unitPriceVnd` (đơn giá đọc được, `null` = phiếu không in hoặc đọc không rõ). Web chỉ điền sẵn ô giá, nhân viên vẫn sửa được. `unit` nay luôn `null`.
 
-## 60. 🆕 26/12/2026 — Giá vốn và tiền lời (AOFP-841)
+## 60. 🆕 26/12/2026 — Giá vốn và tiền lời (AOFP-845)
 
 Chỉ AURELLE, Chợ Phiên. Chỉ Admin, Store Owner. Chỉ **thêm** field vào ba route tiền của mục 55, `totals` và "Còn lại" giữ nguyên.
 
@@ -1629,7 +1629,7 @@ Chỉ AURELLE, Chợ Phiên. Chỉ Admin, Store Owner. Chỉ **thêm** field và
 - Giá đọc từ lô lúc gọi, không lưu sẵn. Một SKU lấy từ nhiều lô khác giá thì tính bình quân trong nhóm đơn.
 - Lô hàng hoàn có trước 26/12/2026 không ghi lô gốc nên không đổi theo khi sửa giá lô gốc, phải sửa riêng.
 
-## 61. 🆕 26/12/2026 — Dự kiến, các khoản lỗ, chi phí mỗi đơn (AOFP-841)
+## 61. 🆕 26/12/2026 — Dự kiến, các khoản lỗ, chi phí mỗi đơn (AOFP-845)
 
 Chỉ AURELLE, Chợ Phiên. Chỉ Admin, Store Owner. Thêm vào `GET /dashboard/money`, các field cũ giữ nguyên.
 
@@ -1655,7 +1655,7 @@ Chỉ AURELLE, Chợ Phiên. Chỉ Admin, Store Owner. Thêm vào `GET /dashboar
 - `shippingEstimated: true`: có phí ship đang lấy giá báo trước, hãng chưa trả phí thật. Dòng `shipping_difference` trong `entries` cũng có `estimated`.
 - 🔄 Tiền bao bì **cộng thêm túi zip**, ở mọi nơi tính bao bì. Giá túi chụp lúc niêm phong (`packing_plans.parcels[].zip_bags`); kiện niêm phong trước khi có field này không đổi số.
 
-## 62. 🆕 26/12/2026 — Gợi ý giá bán trên website (AOFP-841)
+## 62. 🆕 26/12/2026 — Gợi ý giá bán trên website (AOFP-845)
 
 Trang quản trị AURELLE, Chợ Phiên (đăng nhập riêng của website). Khách không thấy các field này.
 
