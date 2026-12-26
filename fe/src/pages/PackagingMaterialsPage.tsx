@@ -158,9 +158,10 @@ const CUSHION_TYPES: CushionMaterialType[] = [
   'fragile_tape',
   'kraft_paper',
   'tissue_paper',
+  'tamper_tape',
 ]
 
-const RULE_SCOPES = ['fragile', 'shoes', 'fragile_or_shoes', 'any', 'bag', 'dress_or_bag'] as const
+const RULE_SCOPES = ['fragile', 'shoes', 'fragile_or_shoes', 'any', 'bag', 'dress_or_bag', 'brand_box', 'sharp_edge'] as const
 const RULE_BASES = ['per_unit', 'per_extra_unit', 'per_carton', 'void_band', 'void_fill'] as const
 /** Ô chọn trong bảng luật. */
 function RuleSelect(props: {
@@ -235,6 +236,8 @@ const RULE_SCOPE_LABELS: Record<(typeof RULE_SCOPES)[number], [string, string]> 
   any: ['Mọi đơn', 'Any order'],
   bag: ['Túi xách', 'Bags'],
   dress_or_bag: ['Váy đầm hoặc túi xách', 'Dresses or bags'],
+  brand_box: ['Hàng có hộp hãng', 'Brand-boxed items'],
+  sharp_edge: ['Hàng có cạnh sắc', 'Sharp-edged items'],
 }
 const RULE_BASIS_LABELS: Record<(typeof RULE_BASES)[number], [string, string]> = {
   per_unit: ['Theo mỗi món', 'Per item'],
@@ -362,6 +365,7 @@ const CUSHION_TYPE_LABELS: Record<CushionMaterialType, [string, string]> = {
   fragile_tape: ['Băng keo hàng dễ vỡ', 'Fragile tape'],
   kraft_paper: ['Giấy kraft', 'Kraft paper'],
   tissue_paper: ['Giấy lụa', 'Tissue paper'],
+  tamper_tape: ['Băng keo chống bóc', 'Tamper-evident tape'],
 }
 
 function cushionTypeLabel(type: string, vi: boolean): string {
@@ -3721,6 +3725,8 @@ const RULE_SCOPE_NOUNS: Record<(typeof RULE_SCOPES)[number], [string, string]> =
   any: ['hàng', 'item'],
   bag: ['túi xách', 'bag'],
   dress_or_bag: ['váy đầm hoặc túi xách', 'dress or bag'],
+  brand_box: ['hàng có hộp hãng', 'brand-boxed item'],
+  sharp_edge: ['hàng có cạnh sắc', 'sharp-edged item'],
 }
 
 /** Diễn giải 1 dòng luật thành câu, khớp đúng ruleQuantity ở BE (material-selector.ts). */

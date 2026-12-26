@@ -1,6 +1,7 @@
 /** Mã lỗi module packing (kế hoạch đóng gói `packing_plans`, 04/10/2026). */
 export const PACKING_ERROR_CODES = {
   INVALID_ID: 'PACKING_INVALID_ID',
+  ESTIMATE_PRODUCT_NOT_FOUND: 'PACKING_ESTIMATE_PRODUCT_NOT_FOUND', // AOFP-763 — sản phẩm cần ước tính không tồn tại
   PLAN_NOT_FOUND: 'PACKING_PLAN_NOT_FOUND', // nhóm chưa có kế hoạch đang hoạt động
   PLAN_COMPUTING: 'PACKING_PLAN_COMPUTING', // đang có lần tính khác của cùng nhóm
   WRONG_PLAN_STATUS: 'PACKING_WRONG_PLAN_STATUS', // thao tác không hợp với trạng thái kế hoạch/nhóm

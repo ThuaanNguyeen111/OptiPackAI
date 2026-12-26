@@ -432,6 +432,15 @@ export type PackingReport = {
     parcels: number
     avgPackMinutes: number | null
   }[]
+  /** AOFP-763 — tiền bao bì theo loại hàng (`unknown` = kế hoạch cũ không ghi loại). BE cũ không trả trường này. */
+  byCategory?: {
+    category: string
+    orders: number
+    parcels: number
+    packagingCostVnd: number
+    avgPerOrderVnd: number | null
+    mailerRate: number | null
+  }[]
 }
 
 export type PackingFeedbackReport = {

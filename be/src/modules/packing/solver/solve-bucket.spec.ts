@@ -45,3 +45,46 @@ describe('solveBucket', () => {
     expect(structuredClone(out)).toEqual(out);
   });
 });
+
+/** AOFP-763 — hàng có hộp hãng luôn là kiện riêng, không đóng chung với đồ khác. */
+describe('solveBucket — hàng có hộp hãng', () => {
+  function branded(): BucketInput {
+    const base = input();
+    return { ...base, units: expandToUnits([tee(2), { ...shoebox(1), has_brand_box: true }]) };
+  }
+
+  it('món hộp hãng ra một kiện riêng, phần còn lại giải như thường', () => {
+    const out = solveBucket(branded());
+    const own = out.result.parcels.filter((p) => p.units.some((u) => u.brand_box));
+    expect(own).toHaveLength(1);
+    expect(own[0]?.units.map((u) => u.sku)).toEqual(['SHOE']);
+    expect(own[0]?.box.kind ?? 'box').toBe('box');
+    const others = out.result.parcels.filter((p) => !p.units.some((u) => u.brand_box));
+    expect(others.flatMap((p) => p.units.map((u) => u.sku)).sort()).toEqual(['TEE', 'TEE']);
+    expect(out.result.status).toBe('ok');
+    expect(out.result.unplaced).toEqual([]);
+  });
+
+  it('kết quả ghép: số kiện tối thiểu cộng lại, không gửi CP-SAT (kẻo gộp lại), có câu giải thích, bảng so sánh đủ từng kiện', () => {
+    const out = solveBucket(branded());
+    expect(out.result.lower_bound_parcels).toBeGreaterThanOrEqual(2);
+    expect(out.result.open_candidates).toEqual([]);
+    expect(out.result.explanation.at(-1)).toContain('1 món có hộp hãng được đóng riêng');
+    expect(out.result.objective.parcels).toBe(out.result.parcels.length);
+    expect(out.comparisons).toHaveLength(out.result.parcels.length);
+    expect(structuredClone(out)).toEqual(out);
+  });
+
+  it('chỉ có món hộp hãng: hai món hai kiện, mỗi kiện một thùng trong tồn', () => {
+    const base = input();
+    const out = solveBucket({ ...base, units: expandToUnits([{ ...shoebox(2), has_brand_box: true }]) });
+    expect(out.result.parcels).toHaveLength(2);
+    expect(out.result.parcels.every((p) => p.units.length === 1)).toBe(true);
+    expect(out.suggestion).toBeNull();
+  });
+
+  it('không có món hộp hãng: kết quả y như trước', () => {
+    const i = input();
+    expect(solveBucket(i).result.parcels.map((p) => p.box.code)).toEqual(solveWithMailers(i.units, i.boxes, i.solveOptions, i.mailerOptions).parcels.map((p) => p.box.code));
+  });
+});

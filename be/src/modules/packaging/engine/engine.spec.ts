@@ -474,3 +474,34 @@ describe('quần áo nằm phẳng + gập đôi khi cần (22/09/2026)', () => 
     expect(result.box.code).toBe('L');
   });
 });
+
+/** AOFP-763 — hàng mềm ép được, cạnh sắc, dài mảnh ở bước nở món. */
+describe('expandToUnits — hàng ép được, cạnh sắc, dài mảnh', () => {
+  const base = { sku: 'GAU', quantity: 1, length_cm: 40, width_cm: 30, height_cm: 20, weight_kg: 0.5, is_fragile: false };
+
+  it('ép 30%: thể tích còn khoảng 70%, ba cạnh thu cùng một tỷ lệ; không khai thì giữ nguyên', () => {
+    const [plain] = expandToUnits([base]);
+    const [squeezed] = expandToUnits([{ ...base, compressible_pct: 30 }]);
+    if (!plain || !squeezed) throw new Error('thiếu món');
+    const volume = (u: PackingUnit): number => u.length_mm * u.width_mm * u.height_mm;
+    expect(volume(squeezed) / volume(plain)).toBeGreaterThan(0.69);
+    expect(volume(squeezed) / volume(plain)).toBeLessThan(0.72);
+    expect(squeezed.length_mm / plain.length_mm).toBeCloseTo(squeezed.height_mm / plain.height_mm, 1);
+    expect(squeezed.compressed_pct).toBe(30);
+    expect(plain).not.toHaveProperty('compressed_pct');
+    // Hàng mềm ép được chịu đè như quần áo dù để trống sức chịu đè.
+    expect(squeezed.max_stack_load_g).toBeGreaterThan(0);
+  });
+
+  it('hàng dễ vỡ không ép; % ngoài khoảng bị chặn ở 60', () => {
+    expect(expandToUnits([{ ...base, is_fragile: true, compressible_pct: 30 }])[0]).not.toHaveProperty('compressed_pct');
+    expect(expandToUnits([{ ...base, compressible_pct: 95 }])[0]?.compressed_pct).toBe(60);
+  });
+
+  it('cạnh sắc gắn cờ; dài mảnh tự nhận khi cạnh dài nhất ≥ 3 lần cạnh kế, quần áo gập phẳng không tính', () => {
+    expect(expandToUnits([{ ...base, has_sharp_edges: true }])[0]?.sharp_edges).toBe(true);
+    expect(expandToUnits([{ ...base, length_cm: 100, width_cm: 8, height_cm: 6 }])[0]?.long_thin).toBe(true);
+    expect(expandToUnits([base])[0]).not.toHaveProperty('long_thin');
+    expect(expandToUnits([{ ...base, length_cm: 60, width_cm: 15, height_cm: 3, product_category: 'trousers' }])[0]).not.toHaveProperty('long_thin');
+  });
+});

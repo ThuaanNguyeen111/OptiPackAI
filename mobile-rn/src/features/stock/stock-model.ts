@@ -20,6 +20,9 @@ export type StockItem = {
   shop: string;
   quantity: number;
   minQuantity: number | null;
+  /** AOFP-763 — tính chất đóng gói của SKU: có hộp hãng (đóng kiện riêng), ép được bao nhiêu % (null = không ép). */
+  brandBox?: boolean;
+  compressiblePct?: number | null;
 };
 export type Warehouse = { id: string; code: string; name: string };
 export type StockZone = { id: string; code: string; reserve: boolean };
@@ -77,6 +80,8 @@ export function readItem(value: unknown): StockItem {
     shop: readText(row.shopId),
     quantity,
     minQuantity: readCount(row.minQuantity),
+    brandBox: row.hasBrandBox === true,
+    compressiblePct: readCount(row.compressiblePct),
   };
 }
 

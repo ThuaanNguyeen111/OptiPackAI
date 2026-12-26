@@ -75,6 +75,8 @@ import { useActionError } from '../../hooks/useActionError'
 import { formatDimsCm, formatKg } from '../../utils/units'
 import type { CategoryRecord } from '../../types/warehouse-admin'
 import { RetireSkuDialog } from './RetireSkuDialog'
+import { ProfileCostEstimate } from './ProfileCostEstimate'
+import type { EstimateDraftProfile } from '../../api/packing-estimate.api'
 import {
   createSkuMissing,
   parseModelNo,
@@ -1240,6 +1242,7 @@ const PRODUCT_CATEGORIES: Array<[string, string]> = [
   ['shoes', 'Giày (hộp)'],
   ['sandals', 'Dép/sandal'],
   ['accessory', 'Phụ kiện'],
+  ['plush', 'Gấu bông / gối ôm'],
   ['other', 'Khác'],
 ]
 
@@ -1417,6 +1420,12 @@ function PackagingProfileDialog({
   const [zipFolded, setZipFolded] = useState(row.zipBagFolded ?? false)
   const [fold, setFold] = useState(row.canFoldInHalf ?? false)
   const [outer, setOuter] = useState<OuterRequirement | ''>(row.outerRequirement ?? '')
+  const [brandBox, setBrandBox] = useState(row.hasBrandBox === true)
+  const [squeeze, setSqueeze] = useState(row.compressiblePct != null ? String(row.compressiblePct) : '')
+  const [sharp, setSharp] = useState(row.hasSharpEdges === true)
+  // Ép được: số nguyên 1–60; trống = không ép; hàng dễ vỡ không ép.
+  const squeezePct = squeeze.trim() === '' || fragile ? null : Number(squeeze)
+  const squeezeBad = squeezePct !== null && !(Number.isInteger(squeezePct) && squeezePct >= 1 && squeezePct <= 60)
   const [gsm, setGsm] = useState(row.fabricGsm != null ? String(row.fabricGsm) : '')
   const [saved, setSaved] = useState<ProductMasterRow | null>(null)
   const [modelId, setModelId] = useState<string | null>(row.modelId ?? null)
@@ -1451,6 +1460,28 @@ function PackagingProfileDialog({
   const autoZip = usesZipBag(category) ? (fit?.zipBags[0]?.code ?? '') : ''
   const keepChoice = zipChoice !== null && (zipChoice === '' || !fit || fit.zipBags.some((bag) => bag.code === zipChoice))
   const zipBag = keepChoice ? zipChoice : autoZip
+  // AOFP-763 — quy cách đang gõ, đủ số đo thì gửi đi ước tính tiền bao bì (cỡ gói đã gấp và độ dày tự tính nếu có).
+  const draftDims = [fit?.folded?.lengthCm ?? length, fit?.folded?.widthCm ?? width, height ?? fit?.heightCm ?? 0, Number(weightKg)]
+  const estimateProfile: EstimateDraftProfile | null =
+    category && draftDims.every((value) => Number.isFinite(value) && value > 0)
+      ? {
+          length_cm: draftDims[0] ?? 0,
+          width_cm: draftDims[1] ?? 0,
+          height_cm: draftDims[2] ?? 0,
+          weight_kg: draftDims[3] ?? 0,
+          is_fragile: fragile,
+          product_category: category,
+          outer_requirement: outer === '' ? null : outer,
+          orientation_rule: orientation,
+          max_stack_load_kg: stack.trim() === '' || !Number.isFinite(Number(stack)) ? null : Number(stack),
+          zip_bag_code: zipBag || null,
+          zip_bag_folded: zipBag !== '' && zipFolded,
+          can_fold_in_half: canFold ? fold : false,
+          has_brand_box: brandBox,
+          compressible_pct: squeezeBad ? null : squeezePct,
+          has_sharp_edges: sharp,
+        }
+      : null
   let zipHint: string | undefined
   if (fit && fit.zipBags.length === 0)
     zipHint = vi ? 'Không túi nào đủ lớn cho gói này.' : 'No bag is large enough.'
@@ -1563,7 +1594,7 @@ function PackagingProfileDialog({
             return
           }
           if (gsmValue !== null && !Number.isFinite(gsmValue)) return
-          if (!modelId || !category) return
+          if (!modelId || !category || squeezeBad) return
           setSaved(null)
           // Bấm Lưu trước khi có kết quả: hỏi lại, để cỡ trải phẳng không bị lưu thành cỡ gói.
           const current = fit ?? (fitKey ? await loadFit(fitKey).catch(() => null) : null)
@@ -1582,6 +1613,9 @@ function PackagingProfileDialog({
             zip_bag_folded: zipBag !== '' && zipFolded,
             can_fold_in_half: canFold ? fold : false,
             outer_requirement: outer === '' ? null : outer,
+            has_brand_box: brandBox,
+            compressible_pct: squeezePct,
+            has_sharp_edges: sharp,
             model_id: modelId,
           })
           if (!result) return
@@ -1692,6 +1726,48 @@ function PackagingProfileDialog({
                 </span>
               )}
             </div>
+            <div className="col-span-full">
+              <Checkbox
+                label={vi ? 'Có hộp hãng, đóng riêng' : 'Has a brand box, ships alone'}
+                checked={brandBox}
+                onChange={(e) => setBrandBox(e.target.checked)}
+              />
+              <p className="mt-1 text-xs text-ink-muted">
+                {vi
+                  ? 'Mỗi món là một kiện riêng, không đóng chung đồ khác. Hộp hãng được bọc thùng ngoài, chèn 4 góc xốp và dán băng keo chống bóc.'
+                  : 'Each unit is its own parcel and never shares a box. The brand box goes in an outer box with 4 foam corners and tamper-evident tape.'}
+              </p>
+            </div>
+            <div className="col-span-full">
+              <Checkbox
+                label={vi ? 'Có cạnh sắc / nhô góc' : 'Has sharp edges or corners'}
+                checked={sharp}
+                onChange={(e) => setSharp(e.target.checked)}
+              />
+              <p className="mt-1 text-xs text-ink-muted">
+                {vi ? 'Móc treo, phụ kiện kim loại… được bọc xốp hơi riêng để không làm rách món bên cạnh.' : 'Hangers, metal parts and the like get their own bubble wrap so they do not tear neighbouring items.'}
+              </p>
+            </div>
+            <Input
+              wrapperClassName="col-span-2"
+              label={vi ? 'Ép được' : 'Compressible by'}
+              hint={
+                fragile
+                  ? vi
+                    ? 'Hàng dễ vỡ không ép.'
+                    : 'Fragile items are never compressed.'
+                  : vi
+                    ? 'Hàng mềm như gấu bông, gối ôm: thể tích ép bớt được bao nhiêu phần trăm (1–60). Để trống = không ép.'
+                    : 'Soft goods such as plush toys: how much of the volume can be squeezed out (1–60). Empty = no compression.'
+              }
+              error={squeezeBad ? (vi ? 'Nhập số nguyên từ 1 đến 60.' : 'Enter a whole number from 1 to 60.') : undefined}
+              suffix="%"
+              value={fragile ? '' : squeeze}
+              disabled={fragile}
+              onChange={(e) => setSqueeze(e.target.value)}
+              inputMode="numeric"
+              placeholder={vi ? 'Không ép' : 'None'}
+            />
           </section>
 
           <section className="grid items-start gap-3 sm:grid-cols-2">
@@ -1703,6 +1779,10 @@ function PackagingProfileDialog({
                   ? vi
                     ? 'Hàng dễ vỡ luôn vào thùng.'
                     : 'Fragile items always go in a box.'
+                  : brandBox
+                    ? vi
+                      ? 'Hàng có hộp hãng luôn vào thùng.'
+                      : 'Brand-boxed items always go in a box.'
                   : row.effectiveOuterRequirement && category === row.productCategory
                     ? `${vi ? 'Đang áp' : 'Applied'}: ${outerRequirementLabel(row.effectiveOuterRequirement, vi)}`
                     : undefined
@@ -1759,6 +1839,8 @@ function PackagingProfileDialog({
               />
             </div>
           </section>
+
+          <ProfileCostEstimate productId={row.id} profile={estimateProfile} vi={vi} />
         </div>
 
         <ModelPicker

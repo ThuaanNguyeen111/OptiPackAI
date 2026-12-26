@@ -47,6 +47,11 @@ export interface ProductMasterResponse {
   outerRequirement: OuterRequirement | null;
   effectiveOuterRequirement: OuterRequirement;
   canFoldInHalf: boolean;
+  /** AOFP-763 — có hộp hãng, luôn đóng kiện riêng. */
+  hasBrandBox: boolean;
+  /** AOFP-763 — ép được % thể tích (null = không ép) và có cạnh sắc. */
+  compressiblePct: number | null;
+  hasSharpEdges: boolean;
   fabricGsm: number | null;
   profileConfirmedBy: string | null;
   profileConfirmedAt: Date | null;
@@ -102,10 +107,14 @@ function toResponse(doc: ProductMasterLike): ProductMasterResponse {
     canFoldInHalf: doc.can_fold_in_half ?? false,
     fabricGsm: doc.fabric_gsm ?? null,
     outerRequirement: doc.outer_requirement ?? null,
+    hasBrandBox: doc.has_brand_box ?? false,
+    compressiblePct: doc.compressible_pct ?? null,
+    hasSharpEdges: doc.has_sharp_edges ?? false,
     effectiveOuterRequirement: resolveOuterRequirement({
       is_fragile: doc.is_fragile ?? false,
       outer_requirement: doc.outer_requirement ?? null,
       product_category: doc.product_category ?? null,
+      has_brand_box: doc.has_brand_box ?? false,
     }),
     profileConfirmedBy: doc.profile_confirmed_by ? doc.profile_confirmed_by.toString() : null,
     profileConfirmedAt: doc.profile_confirmed_at ?? null,

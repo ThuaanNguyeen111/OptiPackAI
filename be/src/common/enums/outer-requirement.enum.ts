@@ -24,6 +24,7 @@ export const DEFAULT_OUTER_REQUIREMENT: Record<ProductCategory, OuterRequirement
   [ProductCategory.SANDALS]: 'box_required',
   [ProductCategory.BAG]: 'box_required',
   [ProductCategory.ACCESSORY]: 'mailer_ok',
+  [ProductCategory.PLUSH]: 'mailer_ok',
   [ProductCategory.OTHER]: 'box_required',
 };
 
@@ -39,8 +40,10 @@ export function resolveOuterRequirement(item: {
   is_fragile: boolean;
   outer_requirement?: OuterRequirement | null;
   product_category?: string | null;
+  /** AOFP-763 — hộp hãng phải bọc thùng ngoài, không đi túi. */
+  has_brand_box?: boolean;
 }): OuterRequirement {
-  if (item.is_fragile) return 'box_required';
+  if (item.is_fragile || item.has_brand_box) return 'box_required';
   if (item.outer_requirement) return item.outer_requirement;
   const category = item.product_category ?? null;
   if (category !== null && isProductCategory(category)) return DEFAULT_OUTER_REQUIREMENT[category];

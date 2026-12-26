@@ -457,3 +457,10 @@ BE: `POST /auth/google/mobile` body `{ id_token }` → trả **cùng dạng `POS
 ## 🆕 25/12/2026 — Kiểm hàng trả: tình trạng thùng
 
 `POST /returns/:id/inspect` nhận thêm `box_state` (không bắt buộc): `own_reusable` (thùng của shop, dùng lại được; phải kèm dòng `packaging` hạng A), `own_damaged` (thùng của shop, không dùng lại được), `other_packaging` (bao bì khác; không gửi `packaging`). Không khớp → 400 `RMA_BOX_STATE_MISMATCH`. Chưa gửi thì phiếu ghi "chưa kiểm thùng" và thùng tính như mất.
+
+## 🆕 27/12/2026 — Bao bì ở nhóm đơn và nhãn tính chất SKU (AOFP-763) — ĐÃ LÀM trong app React Native
+
+- Màn nhóm đơn: dòng **Bao bì**. Nhóm chưa có kế hoạch gọi `GET /order-groups/:id/packing-plan/estimate` và hiện "Ước tính ~N kiện · X ₫" (có SKU chưa đo thì "Chưa ước tính được: N SKU chưa đo"); nhóm đã có kế hoạch đọc `totals` của `GET /order-groups/:id/packing-plan`. Tải lỗi thì ẩn dòng.
+- Tồn kho, tra cứu SKU: nhãn "Hộp hãng · đóng riêng" và "Ép được N%" từ `hasBrandBox`, `compressiblePct` của `GET /warehouse/warehouses/:id/sku-bin-assignments`.
+- Danh sách quyền trang của app thêm `packaging_costs` cho khớp BE (app không có trang này; bảng chi phí chỉ có trên web).
+- **Còn nợ:** phát hành APK mới để nhân viên nhận hai thay đổi trên (tăng `versionCode`, `extra.release` bằng commit phát hành riêng như các lần trước).
