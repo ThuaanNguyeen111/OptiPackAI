@@ -548,6 +548,9 @@ export class PlanItemProfile {
   @Prop({ type: Number, default: null }) zip_bag_price_vnd?: number | null;
   /** AOFP-763 — hàng có hộp hãng: hướng dẫn nhắc giữ hộp hãng, xốp góc, băng keo chống bóc. */
   @Prop({ type: Boolean, default: false }) has_brand_box?: boolean;
+  /** AOFP-763 — % ép của hàng mềm (null = không ép) và cờ cạnh sắc: hướng dẫn nhắc ép món / bọc cạnh sắc. */
+  @Prop({ type: Number, default: null }) compressible_pct?: number | null;
+  @Prop({ type: Boolean, default: false }) has_sharp_edges?: boolean;
   /** AOFP-352 — null ở kế hoạch tính trước khi có thư viện mô hình (FE rơi về bảng theo loại). */
   @Prop({ type: PlanItemModelSchema, default: null }) model!: PlanItemModel | null;
 }

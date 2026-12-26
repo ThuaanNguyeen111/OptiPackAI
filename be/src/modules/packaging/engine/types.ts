@@ -58,6 +58,12 @@ export interface PackingUnit {
   mailer_ok?: boolean;
   /** AOFP-763 — hàng có hộp hãng: luôn là kiện riêng (solveBucket), bọc thùng ngoài + xốp góc + băng keo chống bóc. */
   brand_box?: boolean;
+  /** AOFP-763 — số đo đã thu theo % ép này (hàng mềm ép được). Thiếu = không ép. */
+  compressed_pct?: number;
+  /** AOFP-763 — có cạnh sắc / nhô góc: bọc xốp hơi riêng. */
+  sharp_edges?: boolean;
+  /** AOFP-763 — dài, mảnh (cạnh dài nhất ≥ 3 lần cạnh kế): hướng dẫn nhắc đặt nằm theo cạnh dài của thùng. */
+  long_thin?: boolean;
 }
 
 export interface BoxSpec {
@@ -185,7 +191,7 @@ export interface MaterialSpec {
  * `bag` (túi xách — nhồi giữ form) và `dress_or_bag` (lót giấy pelure chống nhăn/trầy).
  */
 export type MaterialRuleScope =
-  'fragile' | 'shoes' | 'fragile_or_shoes' | 'any' | 'bag' | 'dress_or_bag' | 'brand_box';
+  'fragile' | 'shoes' | 'fragile_or_shoes' | 'any' | 'bag' | 'dress_or_bag' | 'brand_box' | 'sharp_edge';
 
 /**
  * Cách tính số lượng:

@@ -29,9 +29,16 @@ export const BRAND_BOX_MATERIAL_RULES: MaterialRule[] = [
   { material_type: 'tamper_tape', applies_to: 'brand_box', basis: 'per_carton', quantity: 1 },
 ];
 
-/** Bộ luật Admin đã lưu chưa có dòng nào cho hộp hãng thì bù luật mặc định; đã có thì giữ nguyên của Admin. */
+/** AOFP-763 — món có cạnh sắc / nhô góc: bọc xốp hơi riêng từng món để không làm rách đồ bên cạnh. */
+export const SHARP_EDGE_MATERIAL_RULES: MaterialRule[] = [{ material_type: 'bubble_wrap', applies_to: 'sharp_edge', basis: 'per_unit', quantity: 1 }];
+
+/**
+ * Bộ luật Admin đã lưu chưa có dòng nào cho một phạm vi mới (hộp hãng, cạnh sắc) thì bù luật mặc định của phạm vi đó;
+ * đã có thì giữ nguyên của Admin. Trả lại đúng mảng cũ khi không phải bù gì.
+ */
 export function withBrandBoxRules(rules: MaterialRule[]): MaterialRule[] {
-  return rules.some((r) => r.applies_to === 'brand_box') ? rules : [...rules, ...BRAND_BOX_MATERIAL_RULES];
+  const missing = [BRAND_BOX_MATERIAL_RULES, SHARP_EDGE_MATERIAL_RULES].filter((defaults) => !rules.some((r) => r.applies_to === defaults[0]?.applies_to));
+  return missing.length === 0 ? rules : [...rules, ...missing.flat()];
 }
 
 export const DEFAULT_MATERIAL_RULES: MaterialRule[] = [
@@ -88,6 +95,7 @@ export const DEFAULT_MATERIAL_RULES: MaterialRule[] = [
     quantity: 1,
   },
   ...BRAND_BOX_MATERIAL_RULES,
+  ...SHARP_EDGE_MATERIAL_RULES,
 ];
 
 function inScope(
@@ -110,6 +118,9 @@ function inScope(
       return unit.is_fragile || isShoes;
     case 'brand_box':
       return unit.brand_box === true;
+    case 'sharp_edge':
+      // Hàng dễ vỡ đã được bọc xốp hơi theo luật `fragile`: không bọc hai lần.
+      return unit.sharp_edges === true && !unit.is_fragile;
     case 'any':
       return true;
   }

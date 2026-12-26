@@ -6,6 +6,8 @@ const REASONS: Record<EstimateReason, { vi: string; en: string }> = {
   mailer: { vi: 'hàng mềm nên đi túi niêm phong', en: 'soft goods, so a mailer is enough' },
   zip_bag: { vi: 'món được bọc túi zip', en: 'the item goes in a zip bag' },
   brand_box: { vi: 'hàng có hộp hãng nên đóng kiện riêng, bọc thùng ngoài', en: 'it has a brand box, so it ships alone in an outer box' },
+  compressed: { vi: 'hàng mềm được ép cho xẹp bớt nên dùng bao bì nhỏ hơn', en: 'soft goods are compressed, so smaller packaging is enough' },
+  sharp_edge: { vi: 'có cạnh sắc nên bọc xốp hơi riêng', en: 'it has sharp edges, so it gets its own bubble wrap' },
 }
 
 const KINDS: Record<EstimateLineKind, { vi: string; en: string }> = {

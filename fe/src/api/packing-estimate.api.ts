@@ -2,7 +2,7 @@ import { apiRequest } from '../lib/api'
 
 /** AOFP-763 — ước tính tiền bao bì bằng chạy thử bộ giải (BE: packing-estimate.service.ts). */
 export type EstimateLineKind = 'box' | 'mailer' | 'material' | 'zip_bag'
-export type EstimateReason = 'fragile' | 'box_required' | 'mailer' | 'zip_bag' | 'brand_box'
+export type EstimateReason = 'fragile' | 'box_required' | 'mailer' | 'zip_bag' | 'brand_box' | 'compressed' | 'sharp_edge'
 
 export type EstimateLine = { kind: EstimateLineKind; code: string; name: string; quantity: number; costVnd: number }
 
@@ -32,8 +32,10 @@ export type SkuCostRow = {
   name: string | null
   category: string | null
   isFragile: boolean
-  /** BE trước lát 4 không trả trường này. */
+  /** BE trước lát 4–5 không trả ba trường này. */
   hasBrandBox?: boolean
+  compressiblePct?: number | null
+  hasSharpEdges?: boolean
   outerRequirement: 'mailer_ok' | 'box_required' | null
   estimate: PackingEstimate | null
 }
@@ -65,6 +67,8 @@ export type EstimateDraftProfile = {
   zip_bag_folded?: boolean
   can_fold_in_half?: boolean
   has_brand_box?: boolean
+  compressible_pct?: number | null
+  has_sharp_edges?: boolean
 }
 
 /** Chạy thử bộ giải cho một đơn giả định; `profile` thay cho hồ sơ đã lưu của dòng đó. Không ghi gì. */

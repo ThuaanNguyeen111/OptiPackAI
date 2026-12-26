@@ -200,6 +200,32 @@ describe('PackingEstimateService (AOFP-763)', () => {
     });
   });
 
+  describe('hàng ép được và hàng cạnh sắc', () => {
+    const bear = { length_cm: 34, width_cm: 28, height_cm: 22, weight_kg: 0.6, is_fragile: false, product_category: 'plush' };
+
+    it('gấu bông ép 30% vào bao bì nhỏ hơn (thể tích ngoài nhỏ hơn) so với khi không ép, và có lý do compressed', async () => {
+      products = [product('b', tee(1))];
+      const volume = (e: Awaited<ReturnType<PackingEstimateService['estimateProducts']>>): number => {
+        const o = e.parcels[0]?.outerMm;
+        return o ? o.length_mm * o.width_mm * o.height_mm : Infinity;
+      };
+      const loose = await make().estimateProducts([{ productId: 'b', quantity: 1, profile: bear }]);
+      const squeezed = await make().estimateProducts([{ productId: 'b', quantity: 1, profile: { ...bear, compressible_pct: 30 } }]);
+      expect(loose.parcelCount).toBe(1);
+      expect(squeezed.parcelCount).toBe(1);
+      expect(volume(squeezed)).toBeLessThan(volume(loose));
+      expect(squeezed.parcels[0]?.reasons).toContain('compressed');
+      expect(loose.parcels[0]?.reasons).not.toContain('compressed');
+    });
+
+    it('món cạnh sắc: thêm dòng xốp hơi và lý do sharp_edge', async () => {
+      products = [product('m', shoebox(1))];
+      const estimate = await make().estimateProducts([{ productId: 'm', quantity: 1, profile: { ...bear, product_category: 'accessory', has_sharp_edges: true } }]);
+      expect(estimate.parcels[0]?.lines.some((l) => l.code === 'BUBBLE')).toBe(true);
+      expect(estimate.parcels[0]?.reasons).toContain('sharp_edge');
+    });
+  });
+
   it('nhóm đơn: chia theo số ĐẶT từng đơn, mỗi đơn một bài như kế hoạch thật', async () => {
     allocate.mockResolvedValue([
       { order_id: 'o1', platform_order_id: 'P1', recipient_name: null, recipient_phone: null, consolidation_key: null, items: [tee(1)] },

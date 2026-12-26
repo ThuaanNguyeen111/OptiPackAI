@@ -24,6 +24,7 @@ export const DEFAULT_OUTER_REQUIREMENT: Record<ProductCategory, OuterRequirement
   [ProductCategory.SANDALS]: 'box_required',
   [ProductCategory.BAG]: 'box_required',
   [ProductCategory.ACCESSORY]: 'mailer_ok',
+  [ProductCategory.PLUSH]: 'mailer_ok',
   [ProductCategory.OTHER]: 'box_required',
 };
 

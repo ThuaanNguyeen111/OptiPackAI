@@ -1742,3 +1742,15 @@ Bộ giải chạy thử với đúng danh mục, luật vật tư và cài đ�
 
 - Món có hộp hãng **luôn là một kiện riêng** trong kế hoạch đóng gói và trong ước tính (xem `docs/PACKAGING_STANDARD.md` mục 12). Kế hoạch có món hộp hãng không chạy CP-SAT.
 - Kế hoạch lưu thêm `item_profiles[].has_brand_box`; dữ kiện hướng dẫn của bước có thêm `brand_box: true` (chỉ có khi đúng).
+
+## 66. 🆕 27/12/2026 — Hàng ép được, cạnh sắc, loại hàng gấu bông (AOFP-763, lát 5)
+
+| Method | Route | Thay đổi |
+|---|---|---|
+| 🔄 PUT | `/product-master/:id/packaging-profile` | Body thêm `compressible_pct?: number \| null` (số nguyên 1–60, null = không ép; hàng dễ vỡ luôn lưu null) và `has_sharp_edges?: boolean`. Response SKU thêm `compressiblePct`, `hasSharpEdges`. `product_category` nhận thêm `plush` |
+| 🔄 POST | `/packing/estimate` | `items[].profile` thêm `compressible_pct`, `has_sharp_edges`. `reasons` thêm `compressed`, `sharp_edge` |
+| 🔄 GET | `/packing/sku-costs` | Mỗi dòng thêm `compressiblePct`, `hasSharpEdges`; `?category=plush` |
+| 🔄 — | Luật vật tư | Phạm vi luật mới `sharp_edge` (mặc định 1 xốp hơi mỗi món), tự bù vào bộ luật đã lưu |
+
+- Dữ kiện hướng dẫn của bước có thêm `compressed_pct`, `sharp_edges`, `long_thin` (chỉ có khi áp dụng). Xem `docs/PACKAGING_STANDARD.md` mục 13.
+- Kế hoạch lưu thêm `item_profiles[].compressible_pct`, `item_profiles[].has_sharp_edges`.

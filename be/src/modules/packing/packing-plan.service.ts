@@ -2291,6 +2291,8 @@ export class PackingPlanService implements OnModuleInit {
               ? null
               : { code: p.zip_bag_code, name: bagNames.get(p.zip_bag_code) ?? p.zip_bag_code, folded: p.zip_bag_folded },
           brand_box: p.has_brand_box === true,
+          compressed_pct: p.compressible_pct ?? null,
+          sharp_edges: p.has_sharp_edges === true,
         },
       ]),
     );

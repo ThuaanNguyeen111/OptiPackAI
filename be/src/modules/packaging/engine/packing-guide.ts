@@ -1,4 +1,5 @@
 import type { BoxSpec, Orientation, PackingUnit, Placement } from './types';
+import { LONG_THIN_RATIO } from './units';
 import {
   PRODUCT_CATEGORY_LABELS,
   ProductCategory,
@@ -36,6 +37,10 @@ export interface GuideItemProfile {
   zip_bag: GuideZipBag | null;
   /** AOFP-763 — hàng có hộp hãng. */
   brand_box?: boolean;
+  /** AOFP-763 — % ép của hàng mềm; null/thiếu = không ép. */
+  compressed_pct?: number | null;
+  /** AOFP-763 — có cạnh sắc / nhô góc. */
+  sharp_edges?: boolean;
 }
 
 export interface GuideStepFacts {
@@ -53,6 +58,12 @@ export interface GuideStepFacts {
   is_fragile: boolean;
   /** AOFP-763 — hàng có hộp hãng: giữ nguyên hộp hãng, chèn 4 góc xốp, thùng ngoài dán băng keo chống bóc. Chỉ có khi true. */
   brand_box?: true;
+  /** AOFP-763 — hàng mềm phải ép cho xẹp bớt ngần này % trước khi đóng. Chỉ có khi có ép. */
+  compressed_pct?: number;
+  /** AOFP-763 — có cạnh sắc / nhô góc: bọc xốp hơi quanh cạnh sắc. Chỉ có khi true. */
+  sharp_edges?: true;
+  /** AOFP-763 — món dài, mảnh (cạnh dài nhất ≥ 3 lần cạnh kế): đặt nằm dọc theo cạnh dài của thùng. Chỉ có khi true. */
+  long_thin?: true;
   /** true = hồ sơ kho cấm đặt vật khác lên trên món này. */
   no_stack_on_top: boolean;
   /** Vị trí theo mặt bằng thùng, VD "góc trái – phía trước". */
@@ -192,6 +203,9 @@ export function describePackingSteps(
       folded_in_quarter: (p.fold_count ?? 0) > 1,
       is_fragile: unit?.is_fragile ?? false,
       ...(profile?.brand_box || unit?.brand_box ? { brand_box: true as const } : {}),
+      ...((profile?.compressed_pct ?? unit?.compressed_pct ?? 0) > 0 ? { compressed_pct: profile?.compressed_pct ?? unit?.compressed_pct } : {}),
+      ...(profile?.sharp_edges || unit?.sharp_edges ? { sharp_edges: true as const } : {}),
+      ...(isLongThin(p) ? { long_thin: true as const } : {}),
       no_stack_on_top: unit ? unit.max_stack_load_g === null : false,
       position: describePosition(p, box),
       orientation_hint: describeOrientation(p.orientation),
@@ -207,6 +221,31 @@ export function describePackingSteps(
  * zip, món lớn dưới cùng, rồi cho vào túi, ép khí, dán nắp, dán tem. Không có
  * vị trí trong lòng thùng nên không nói "góc/giữa thùng".
  */
+/** AOFP-763 — món đã đặt có dài, mảnh không: cạnh dài nhất ≥ 3 lần cạnh kế (quần áo gập phẳng không tính). */
+function isLongThin(p: Placement): boolean {
+  if (p.folded === true) return false;
+  const [a = 0, b = 0, c = 0] = [p.dx, p.dy, p.dz].sort((x, y) => y - x);
+  // Món mỏng dẹt (áo, đầm trải phẳng) có cạnh thứ ba rất nhỏ nhưng hai cạnh lớn gần nhau: không phải dài mảnh.
+  return a >= LONG_THIN_RATIO * b && c > 0;
+}
+
+/** AOFP-763 — việc phải làm trước khi đặt món (ép hàng mềm, bọc cạnh sắc) và mẹo đi kèm, dùng chung cho thùng và túi. */
+function traitActions(f: GuideStepFacts, itemName: string, hasEarlier: boolean): { actions: string[]; tips: string[] } {
+  const actions: string[] = [];
+  const tips: string[] = [];
+  const named = (verb: string): string => (hasEarlier || actions.length > 0 ? verb : `${verb[0]?.toUpperCase() ?? ''}${verb.slice(1)} ${itemName} (${f.item_key})`);
+  if (f.compressed_pct) {
+    actions.push(`${named('ép')} cho xẹp bớt khoảng ${String(f.compressed_pct)}%`);
+    tips.push('Hàng mềm ép được: ép hết khí rồi đóng ngay để món không phồng lại.');
+  }
+  if (f.sharp_edges) {
+    actions.push(hasEarlier || actions.length > 0 ? 'bọc xốp hơi quanh cạnh sắc' : `Bọc xốp hơi quanh cạnh sắc của ${itemName} (${f.item_key})`);
+    tips.push('Có cạnh sắc: bọc kín để không làm rách món bên cạnh.');
+  }
+  if (f.long_thin) tips.push('Món dài: đặt nằm dọc theo cạnh dài của thùng.');
+  return { actions, tips };
+}
+
 /** Câu gập món (gập đôi, hoặc gập tư khi AOFP-345 gập hai lần). */
 function foldAction(f: GuideStepFacts, itemName: string): string {
   const how = f.folded_in_quarter ? 'gập tư' : 'gập đôi';
@@ -225,13 +264,17 @@ function buildMailerGuide(facts: GuideStepFacts[], box: BoxSpec): GuideText {
     if (f.folded_in_half) {
       actions.push(foldAction(f, itemName));
     }
+    const traits = traitActions(f, itemName, actions.length > 0);
+    actions.push(...traits.actions);
     if (actions.length === 0) actions.push(`Lấy ${itemName} (${f.item_key})`);
     const where =
       f.step === 1 ? 'nằm phẳng làm lớp dưới cùng' : `nằm phẳng chồng lên ${f.rests_on.join(', ') || 'gói trước'}`;
+    // Túi niêm phong không có "cạnh dài của thùng": bỏ mẹo món dài.
+    const tips = [...(f.zip_bag ? ['Vuốt hết không khí và kéo kín miệng túi zip trước khi chồng.'] : []), ...traits.tips.filter((t) => !t.startsWith('Món dài'))];
     return {
       step: f.step,
       instruction: `${actions.join(', ')}, đặt ${where}.`,
-      tip: f.zip_bag ? 'Vuốt hết không khí và kéo kín miệng túi zip trước khi chồng.' : null,
+      tip: tips.length > 0 ? tips.join(' ') : null,
     };
   });
   return {
@@ -279,8 +322,11 @@ export function buildTemplateGuide(
     if (f.brand_box) {
       actions.push(actions.length > 0 ? 'giữ nguyên hộp hãng, chèn 4 góc xốp' : `Giữ nguyên hộp hãng của ${itemName} (${f.item_key}), chèn 4 góc xốp`);
     }
+    // Hàng dễ vỡ đã có câu bọc xốp hơi ở trên: không nhắc bọc cạnh sắc lần nữa.
+    const traits = traitActions(f.is_fragile ? { ...f, sharp_edges: undefined } : f, itemName, actions.length > 0);
+    actions.push(...traits.actions);
     if (actions.length === 0) actions.push(`Lấy ${itemName} (${f.item_key})`);
-    const tips: string[] = [];
+    const tips: string[] = [...traits.tips];
     if (f.brand_box) tips.push('Hàng có hộp hãng: không mở hộp, dán băng keo chống bóc kín miệng thùng ngoài.');
     if (f.is_fragile) tips.push('Hàng dễ vỡ, bọc kín trước khi đặt.');
     if (f.no_stack_on_top) tips.push('Không đặt món nào đè lên món này.');

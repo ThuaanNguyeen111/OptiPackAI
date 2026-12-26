@@ -43,7 +43,7 @@ export interface EstimateLine {
 }
 
 /** Vì sao kiện được đóng như vậy: FE dịch mã ra câu (vi/en). */
-export type EstimateReason = 'fragile' | 'box_required' | 'mailer' | 'zip_bag' | 'brand_box';
+export type EstimateReason = 'fragile' | 'box_required' | 'mailer' | 'zip_bag' | 'brand_box' | 'compressed' | 'sharp_edge';
 
 export interface EstimateParcel {
   boxCode: string;
@@ -80,6 +80,9 @@ export interface SkuCostRow {
   category: string | null;
   isFragile: boolean;
   hasBrandBox: boolean;
+  /** % ép của hàng mềm; null = không ép. */
+  compressiblePct: number | null;
+  hasSharpEdges: boolean;
   outerRequirement: OuterRequirement | null;
   /** Ước tính khi gửi lẻ 1 cái; null = hồ sơ đọc ra không đủ số đo. */
   estimate: PackingEstimate | null;
@@ -124,6 +127,8 @@ export function estimateParcel(
   else if (solved.units.some((u) => !u.mailer_ok)) reasons.push('box_required');
   if (zip.length > 0) reasons.push('zip_bag');
   if (solved.units.some((u) => u.brand_box)) reasons.push('brand_box');
+  if (solved.units.some((u) => u.compressed_pct)) reasons.push('compressed');
+  if (solved.units.some((u) => u.sharp_edges && !u.is_fragile)) reasons.push('sharp_edge');
   return {
     boxCode: solved.box.code,
     boxName: solved.box.name,
@@ -164,7 +169,7 @@ export class PackingEstimateService {
     const products = await this.productModel
       .find({ _id: { $in: lines.map((l) => l.productId) } })
       .select(
-        'seller_sku packaging_profile_status is_fragile dimension orientation_rule max_stack_load_kg product_category model_id zip_bag_code zip_bag_folded can_fold_in_half outer_requirement has_brand_box',
+        'seller_sku packaging_profile_status is_fragile dimension orientation_rule max_stack_load_kg product_category model_id zip_bag_code zip_bag_folded can_fold_in_half outer_requirement has_brand_box compressible_pct has_sharp_edges',
       )
       .lean();
     const byId = new Map(products.map((p) => [p._id.toString(), p]));
@@ -230,6 +235,8 @@ export class PackingEstimateService {
         category: p.product_category ?? null,
         isFragile: p.is_fragile ?? false,
         hasBrandBox: p.has_brand_box === true,
+        compressiblePct: p.is_fragile ? null : (p.compressible_pct ?? null),
+        hasSharpEdges: p.has_sharp_edges === true,
         outerRequirement: item ? resolveOuterRequirement(item) : null,
         estimate: item ? await this.cachedSingle(ctx, item) : null,
       };

@@ -165,6 +165,24 @@ describe('Hồ sơ đóng gói tự nhận', () => {
     expect(save.mock.calls[0]?.[1]).toMatchObject({ has_brand_box: true })
   })
 
+  it('AOFP-763 — Ép được: số ngoài 1–60 bị chặn không lưu; số hợp lệ và ô cạnh sắc được lưu kèm', async () => {
+    const dialog = await openProfile()
+    await waitFor(() => expect(valueOf(dialog.getByLabelText(/Dài/))).toBe('30'))
+    await waitFor(() => expect(dialog.getByLabelText('Túi zip').textContent).toBe('ZIP-S'))
+    const squeeze = dialog.getByLabelText('Ép được')
+    fireEvent.change(squeeze, { target: { value: '70' } })
+    expect(dialog.getByText('Nhập số nguyên từ 1 đến 60.')).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: 'Lưu hồ sơ' }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(save).not.toHaveBeenCalled()
+
+    fireEvent.change(squeeze, { target: { value: '30' } })
+    fireEvent.click(dialog.getByLabelText('Có cạnh sắc / nhô góc'))
+    fireEvent.click(dialog.getByRole('button', { name: 'Lưu hồ sơ' }))
+    await waitFor(() => expect(save).toHaveBeenCalled())
+    expect(save.mock.calls[0]?.[1]).toMatchObject({ compressible_pct: 30, has_sharp_edges: true, has_brand_box: false })
+  })
+
   it('đổi loại hàng thì mô hình đổi theo, chọn mô hình loại khác thì loại hàng đổi theo', async () => {
     const dialog = await openProfile()
     pick(dialog.getByLabelText(/Loại hàng/), /Áo thun/)

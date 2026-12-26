@@ -446,3 +446,17 @@ Hàng có hộp hãng là hàng mà hộp của nhà sản xuất cũng là mộ
 - **Bộ luật vật tư đã lưu từ trước** chưa có phạm vi `brand_box` thì hệ thống tự bù 2 luật mặc định ở trên; Admin thêm luật `brand_box` của riêng mình thì dùng luật của Admin.
 - Danh mục chưa có vật tư loại `tamper_tape` thì luật đó bị bỏ qua (không lỗi): kho thêm vật tư ở trang Vật liệu đóng gói, hoặc chạy `scripts/seed-packaging-materials.ts` cho dữ liệu mẫu.
 - Chuyển món hộp hãng sang kiện khác bằng tay (chỉnh kế hoạch) vẫn được: đó là quyết định của người đóng.
+
+## 13. Hàng ép được, cạnh sắc, dài mảnh (AOFP-763, 27/12/2026)
+
+Hàng hình dạng không vuông vức: kho đo **khung bao ngoài** (dài, rộng, cao lớn nhất) rồi khai thêm tính chất dưới đây ở hộp quy cách SKU.
+
+| Tính chất | Kho khai thế nào | Bộ giải và cách đóng | Tiền bao bì thêm |
+|---|---|---|---|
+| **Mềm, ép được** (gấu bông, gối ôm) | Ô "Ép được (%)", số nguyên 1–60. Loại hàng mới **Gấu bông / gối ôm** (`plush`), mặc định đi túi niêm phong | Thể tích giảm theo % đã khai, **chia đều ba chiều**: mỗi cạnh × ∛(1 − %/100). Để trống sức chịu đè thì chịu đè như quần áo. Hàng dễ vỡ không ép | Không (thường vào túi / thùng nhỏ hơn) |
+| **Cạnh sắc, nhô góc** (móc treo, phụ kiện kim loại) | Ô tick "Có cạnh sắc / nhô góc" | Vị trí xếp như thường; bọc xốp hơi riêng từng món (phạm vi luật `sharp_edge`). Hàng dễ vỡ đã bọc xốp hơi thì không bọc hai lần | 1 xốp hơi mỗi món |
+| **Dài, mảnh** (ô gấp, thắt lưng để thẳng) | **Không phải khai.** Hệ thống tự nhận khi cạnh dài nhất ≥ 3 lần cạnh kế; quần áo gập phẳng không tính | Bộ giải vẫn tự xoay món theo cạnh dài của thùng; hướng dẫn thêm mẹo "đặt nằm dọc theo cạnh dài của thùng". Dài hơn thùng lớn nhất thì báo không thùng nào vừa | Không |
+
+- Ví dụ: gấu bông 40 × 30 × 20 cm khai ép 30% được tính như khối khoảng 35,6 × 26,7 × 17,8 cm (thể tích còn 70%).
+- Ngưỡng "3 lần" của hàng dài mảnh là hằng số `LONG_THIN_RATIO` trong `packaging/engine/units.ts`.
+- Hàng có form không được đè (mũ có vành, túi có form) vẫn dùng luật đã có: hướng xếp "Chỉ đứng" và để trống tải chồng. Túi xách đã có giấy kraft nhồi giữ form; món có form **không phải túi xách** chưa có luật giấy nhồi riêng.

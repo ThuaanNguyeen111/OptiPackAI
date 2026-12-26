@@ -142,6 +142,10 @@ export const DEFAULT_FRAGILE_CUSHION_MM = 5;
  * Hàng khác (và quần áo đánh dấu dễ vỡ) để trống vẫn = không chịu đè.
  */
 export const SOFT_DEFAULT_STACK_LOAD_G = 5000;
+/** AOFP-763 — trần % ép của hàng mềm (khớp DTO hồ sơ SKU). */
+export const MAX_COMPRESSIBLE_PCT = 60;
+/** AOFP-763 — món "dài, mảnh": cạnh dài nhất gấp ngần này lần cạnh kế. Hệ thống tự nhận, kho không phải khai. */
+export const LONG_THIN_RATIO = 3;
 
 export interface ExpandOptions {
   /** Đệm quanh món dễ vỡ (mm mỗi mặt); bỏ qua = 0 (số đo thật, dùng cho test hình học thuần). */
@@ -167,17 +171,23 @@ export function expandToUnits(
         : ALL_ORIENTATIONS;
     const maxStack =
       item.max_stack_load_kg === null || item.max_stack_load_kg === undefined
-        ? lieFlat && !item.is_fragile
+        ? (lieFlat || (item.compressible_pct ?? 0) > 0) && !item.is_fragile
           ? SOFT_DEFAULT_STACK_LOAD_G
           : null
         : Math.floor(item.max_stack_load_kg * 1000);
+    // AOFP-763 — hàng mềm ép được: thể tích giảm theo %, chia đều ba chiều (user chốt 27/12/2026). Hàng dễ vỡ không ép.
+    const pct = item.is_fragile ? 0 : Math.min(Math.max(item.compressible_pct ?? 0, 0), MAX_COMPRESSIBLE_PCT);
+    const squeeze = Math.cbrt(1 - pct / 100);
+    const sides = [item.length_cm, item.width_cm, item.height_cm].sort((a, b) => b - a);
+    // Quần áo gập phẳng tự nó đã nằm theo cạnh dài, không tính là hàng dài mảnh.
+    const longThin = !lieFlat && (sides[0] ?? 0) >= LONG_THIN_RATIO * (sides[1] ?? 0);
     for (let n = 1; n <= item.quantity; n += 1) {
       units.push({
         item_key: `${item.sku}#${String(n)}`,
         sku: item.sku,
-        length_mm: cmToMmCeil(item.length_cm) + pad,
-        width_mm: cmToMmCeil(item.width_cm) + pad,
-        height_mm: cmToMmCeil(item.height_cm) + pad,
+        length_mm: Math.ceil(cmToMmCeil(item.length_cm) * squeeze) + pad,
+        width_mm: Math.ceil(cmToMmCeil(item.width_cm) * squeeze) + pad,
+        height_mm: Math.ceil(cmToMmCeil(item.height_cm) * squeeze) + pad,
         weight_g: kgToGCeil(item.weight_kg),
         is_fragile: item.is_fragile,
         orientations,
@@ -191,6 +201,9 @@ export function expandToUnits(
         product_category: item.product_category ?? null,
         mailer_ok: resolveOuterRequirement(item) === 'mailer_ok',
         ...(item.has_brand_box ? { brand_box: true } : {}),
+        ...(pct > 0 ? { compressed_pct: pct } : {}),
+        ...(item.has_sharp_edges ? { sharp_edges: true } : {}),
+        ...(longThin ? { long_thin: true } : {}),
       });
     }
   }

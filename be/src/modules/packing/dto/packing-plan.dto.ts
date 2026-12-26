@@ -394,6 +394,15 @@ export class EstimateDraftProfileDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() zip_bag_folded?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() can_fold_in_half?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() has_brand_box?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() has_sharp_edges?: boolean;
+
+  @ApiPropertyOptional({ nullable: true, minimum: 1, maximum: 60 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  compressible_pct?: number | null;
 }
 
 /** AOFP-763 — một dòng cần ước tính tiền bao bì. */

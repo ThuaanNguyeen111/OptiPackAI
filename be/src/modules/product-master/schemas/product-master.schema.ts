@@ -116,6 +116,17 @@ export class ProductMaster {
   has_brand_box?: boolean;
 
   /**
+   * AOFP-763 — hàng mềm (gấu bông, gối ôm) ép được bao nhiêu % THỂ TÍCH khi đóng: 1–60, null = không ép.
+   * Bộ giải thu đều ba chiều (mỗi cạnh × ∛(1 − %/100)). Xem docs/PACKAGING_STANDARD.md §13.
+   */
+  @Prop({ type: Number, min: 1, max: 60, default: null })
+  compressible_pct?: number | null;
+
+  /** AOFP-763 — có cạnh sắc / nhô góc (móc treo, phụ kiện kim loại): bọc xốp hơi riêng từng món. */
+  @Prop({ type: Boolean, default: false })
+  has_sharp_edges?: boolean;
+
+  /**
    * AOFP-352 — mô hình 3D trong thư viện `product_models` (chỉ quyết định dáng hiển thị, kích thước vẫn là
    * `dimension`). Bắt buộc khi hồ sơ `ready` — xem docs/specs/PRODUCT_3D_MODELS.md.
    */

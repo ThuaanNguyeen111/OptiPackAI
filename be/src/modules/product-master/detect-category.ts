@@ -13,6 +13,8 @@ const RULES: [ProductCategory, withAccents: string, ascii: string][] = [
   [ProductCategory.DRESS, 'đầm|váy', 'dam|vay|dress'],
   [ProductCategory.SANDALS, 'dép|sandals?|xăng ?đan', 'dep|sandals?'],
   [ProductCategory.SHOES, 'giày|giầy|sneakers?', 'giay|sneakers?|shoes?'],
+  // Đứng trước túi/phụ kiện: "gấu bông đeo túi" vẫn là gấu bông nhờ luật "từ đứng sớm nhất thắng".
+  [ProductCategory.PLUSH, 'gấu bông|thú bông|thú nhồi bông|gối ôm', 'gau ?bong|thu ?bong|goi ?om|teddy|plush'],
   [ProductCategory.BAG, 'túi|balo|ba lô', 'tui ?xach|tui|balo|bag'],
   [ProductCategory.ACCESSORY, 'mũ|nón|(?:mắt )?kính|khăn|thắt lưng|dây nịt|ví|tất|vớ', 'mu|non|mat ?kinh|kinh|khan|that ?lung|vi|tat|vo|cap'],
 ];
