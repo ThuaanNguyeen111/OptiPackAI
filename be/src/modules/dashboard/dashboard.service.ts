@@ -267,7 +267,7 @@ export class DashboardService {
     if (!range) {
       throw new AppException(
         DASHBOARD_ERROR_CODES.INVALID_DATE_RANGE,
-        'Khoảng ngày không hợp lệ: from phải trước to, định dạng ISO, dài tối đa 366 ngày.',
+        'Khoảng ngày không hợp lệ: from phải trước to, định dạng ISO, dài tối đa 1.830 ngày.',
         HttpStatus.BAD_REQUEST,
         { from: fromIso ?? null, to: toIso ?? null },
       );

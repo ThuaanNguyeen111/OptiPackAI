@@ -398,12 +398,9 @@ describe('PackingReportService', () => {
       { issues: [{ issue: 'damaged', at: at(5), by: staff }, { issue: 'missing', at: new Date('2020-01-01'), by: staff }] },
     ];
     const planModel = {
-      find: jest.fn().mockReturnValue({
-        select: () => ({
-          sort: () => ({ limit: () => ({ lean: () => Promise.resolve(plans) }) }),
-          lean: () => Promise.resolve(issuePlans),
-        }),
-      }),
+      find: jest.fn()
+        .mockReturnValueOnce({ select: () => ({ lean: () => Promise.resolve(plans) }) })
+        .mockReturnValueOnce({ select: () => ({ lean: () => Promise.resolve(issuePlans) }) }),
     };
     const userModel = {
       find: jest.fn().mockReturnValue({ select: () => ({ lean: () => Promise.resolve([{ _id: staff, name: 'Lan' }]) }) }),
