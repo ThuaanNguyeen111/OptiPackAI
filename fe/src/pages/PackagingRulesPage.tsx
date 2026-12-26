@@ -31,12 +31,16 @@ export function PackagingRulesPage() {
       />
       <main className="flex-1 overflow-auto portal-gutter py-6">
         <div className="mx-auto max-w-4xl space-y-6">
-          <PageHeader title={vi ? 'Cài đặt đóng gói & AI' : 'Packing & AI settings'} />
+          <PageHeader
+            title={vi ? 'Cài đặt đóng gói & AI' : 'Packing & AI settings'}
+            description={vi ? 'Mỗi khối có nút lưu riêng: đổi ở khối nào thì bấm lưu ở khối đó.' : 'Each block saves on its own: save in the block you changed.'}
+          />
+          {/* Khối đóng gói đứng trước, ba khối AI đứng liền nhau. */}
           <PackingRulesCard vi={vi} canEdit={canEdit} canEditTolerance={isAdmin} />
+          {canEdit ? <SenderCard vi={vi} /> : null}
           {isAdmin ? <AiConnectionCard vi={vi} /> : null}
           {isAdmin ? <AiTaskParamsCard vi={vi} /> : null}
           {canEdit ? <GuideFeedbackCard vi={vi} canDecide={isAdmin} /> : null}
-          {canEdit ? <SenderCard vi={vi} /> : null}
         </div>
       </main>
     </>

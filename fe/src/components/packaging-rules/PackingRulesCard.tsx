@@ -402,7 +402,7 @@ function GuideStyleRow({
         </div>
         <Textarea
           id="guide-style"
-          rows={10}
+          rows={6}
           disabled={!canEdit}
           maxLength={GUIDE_STYLE_PROMPT_MAX_LENGTH}
           value={text}
