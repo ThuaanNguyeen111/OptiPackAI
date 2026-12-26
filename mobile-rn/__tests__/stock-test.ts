@@ -1,5 +1,5 @@
 import { createStockRepository } from '@/features/stock/stock-repository';
-import { stockTotals } from '@/features/stock/stock-model';
+import { readItem, stockTotals } from '@/features/stock/stock-model';
 
 const id = (n: number) => n.toString(16).padStart(24, '0');
 const warehouse = id(1);
@@ -54,4 +54,13 @@ it('tra theo mã ô đã mã hóa, đọc tổng và sức chứa từ chi tiế
 it('không báo ô trống khi máy chủ thiếu dữ liệu trạng thái', async () => {
   const get = jest.fn(async () => [{ ...aisle[0], occupancy: undefined }]);
   await expect(createStockRepository({ get }).bins(warehouse, 'empty')).rejects.toMatchObject({ status: 422 });
+});
+
+describe('readItem — tính chất đóng gói của SKU (AOFP-763)', () => {
+  const row = { id: 'a'.repeat(24), binLocationId: 'b'.repeat(24), sellerSku: 'TUI-01', quantityOnHand: 3 };
+
+  it('đọc hộp hãng và % ép; BE cũ không trả thì là không', () => {
+    expect(readItem({ ...row, hasBrandBox: true, compressiblePct: 30 })).toMatchObject({ brandBox: true, compressiblePct: 30 });
+    expect(readItem(row)).toMatchObject({ brandBox: false, compressiblePct: null });
+  });
 });

@@ -1754,3 +1754,11 @@ Bộ giải chạy thử với đúng danh mục, luật vật tư và cài đ�
 
 - Dữ kiện hướng dẫn của bước có thêm `compressed_pct`, `sharp_edges`, `long_thin` (chỉ có khi áp dụng). Xem `docs/PACKAGING_STANDARD.md` mục 13.
 - Kế hoạch lưu thêm `item_profiles[].compressible_pct`, `item_profiles[].has_sharp_edges`.
+
+## 67. 🔄 27/12/2026 — Tồn theo kho trả tính chất đóng gói của SKU (AOFP-763, lát 6)
+
+| Method | Route | Thay đổi |
+|---|---|---|
+| 🔄 GET | `/warehouse/warehouses/:warehouseId/sku-bin-assignments` | Mỗi dòng có thêm `hasBrandBox: true` khi SKU có hộp hãng và `compressiblePct: number` khi SKU khai ép được. Không có tính chất thì không trả trường (như `productName`) |
+
+App React Native: màn nhóm đơn có dòng **Bao bì** ("Ước tính ~N kiện · X ₫" khi chưa có kế hoạch, "N kiện · X ₫" khi đã có); tra cứu SKU ở Tồn kho hiện nhãn "Hộp hãng · đóng riêng" và "Ép được N%".

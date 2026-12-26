@@ -20,7 +20,7 @@ import { cn } from '@/lib/cn';
 import { useTheme } from '@/theme/theme';
 import { GROUP_FULFILLMENT_STATUS_LABELS, type OrderGroup, type StaffSearchItem } from '@optipack/ops-core/order-groups';
 import { ORDER_STATUS_LABELS } from '@optipack/ops-core/orders';
-import { canReassignPicker, canSplitOrder, groupPlatforms, isOwnGroupsRole, nextStepRoute, ownWorkRoute, splitNoteError, type TimelineEntry } from './order-groups-model';
+import { canReassignPicker, canSplitOrder, groupPlatforms, hasPackingPlan, isOwnGroupsRole, nextStepRoute, ownWorkRoute, splitNoteError, type TimelineEntry } from './order-groups-model';
 import { orderGroups } from './order-groups-repository';
 
 export function OrderGroupScreen({ id }: { id: string }): React.JSX.Element {
@@ -28,6 +28,8 @@ export function OrderGroupScreen({ id }: { id: string }): React.JSX.Element {
   const own = isOwnGroupsRole(role);
   const [group, setGroup] = useState<OrderGroup | null>(null);
   const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
+  /** AOFP-763 — "2 kiện · 9.300 ₫" hoặc "Ước tính ~2 kiện · 9.300 ₫"; null = chưa có. */
+  const [packaging, setPackaging] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [assigning, setAssigning] = useState(false);
@@ -38,8 +40,11 @@ export function OrderGroupScreen({ id }: { id: string }): React.JSX.Element {
 
   const load = useCallback(async () => {
     try {
-      setGroup(await orderGroups.get(id, own));
+      const loaded = await orderGroups.get(id, own);
+      setGroup(loaded);
       setError('');
+      // Bao bì là phần phụ: lỗi thì không hiện dòng này, không chặn màn.
+      setPackaging(loaded.fulfillmentStatus === 'canceled' ? null : await orderGroups.packaging(id, hasPackingPlan(loaded.fulfillmentStatus)).catch((): null => null));
       // Lịch sử là phần phụ: lỗi thì để trống, không chặn màn.
       setTimeline(await orderGroups.timeline(id).catch((): TimelineEntry[] => []));
     } catch (err) {
@@ -89,6 +94,7 @@ export function OrderGroupScreen({ id }: { id: string }): React.JSX.Element {
         <Field label="Người lấy" value={group.assignedStaffName ?? 'Chưa giao'} />
         <Field label="Người đóng" value={group.assignedPackerName ?? ''} />
         <Field label="Hạn đóng gói" value={formatWhen(group.packagingDeadline)} />
+        {packaging ? <Field label="Bao bì" value={packaging} /> : null}
         <Field label="Hẹn giao" value={formatWhen(group.deliveryDeadline)} />
       </Card>
 
