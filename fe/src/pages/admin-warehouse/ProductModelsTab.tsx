@@ -480,6 +480,7 @@ const CUSHION_FRAME_NAME: Record<string, string> = {
   corrugated_divider: 'Vách ngăn carton',
   kraft_paper: 'Giấy kraft vò',
   tissue_paper: 'Giấy lót',
+  tamper_tape: 'Băng keo chống bóc',
 }
 
 function builtinFrames(materials: PackagingMaterialStock[], overridden: Set<string>, cushionType: Map<string, string>): BuiltinFrame[] {

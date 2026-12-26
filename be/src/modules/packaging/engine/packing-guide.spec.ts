@@ -213,3 +213,21 @@ describe('gập đôi trong hướng dẫn (22/09/2026)', () => {
   });
 });
 
+/** AOFP-763 — hàng có hộp hãng. */
+describe('hướng dẫn cho hàng có hộp hãng', () => {
+  it('câu mẫu nhắc giữ hộp hãng + chèn góc xốp, mẹo nhắc băng keo chống bóc; món thường không có dữ kiện này', () => {
+    const facts = describePackingSteps(
+      [placement('TUI#1', 1, [0, 0, 0], [300, 200, 120])],
+      box,
+      [unit('TUI#1')],
+      new Map([['TUI', { product_category: 'bag', zip_bag: null, brand_box: true }]]),
+    );
+    expect(facts[0]?.brand_box).toBe(true);
+    const guide = buildTemplateGuide(facts, box, 0.5, []);
+    expect(guide.steps[0]?.instruction).toContain('Giữ nguyên hộp hãng');
+    expect(guide.steps[0]?.instruction).toContain('chèn 4 góc xốp');
+    expect(guide.steps[0]?.tip).toContain('băng keo chống bóc');
+    const plain = describePackingSteps([placement('TUI#1', 1, [0, 0, 0], [300, 200, 120])], box, [unit('TUI#1')]);
+    expect(plain[0]).not.toHaveProperty('brand_box');
+  });
+});

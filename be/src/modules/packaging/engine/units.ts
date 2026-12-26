@@ -190,6 +190,7 @@ export function expandToUnits(
           !(item.zip_bag_code && item.zip_bag_folded === true),
         product_category: item.product_category ?? null,
         mailer_ok: resolveOuterRequirement(item) === 'mailer_ok',
+        ...(item.has_brand_box ? { brand_box: true } : {}),
       });
     }
   }

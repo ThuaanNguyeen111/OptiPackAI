@@ -109,6 +109,13 @@ export class ProductMaster {
   outer_requirement?: OuterRequirement | null;
 
   /**
+   * AOFP-763 — hàng có hộp hãng (kho bật tay, không theo giá). Luôn đóng kiện riêng, không đóng chung đồ khác vì dễ móp / trầy hộp;
+   * hộp hãng bọc thùng ngoài, chèn xốp góc, dán băng keo chống bóc. Xem docs/PACKAGING_STANDARD.md §12.
+   */
+  @Prop({ type: Boolean, default: false })
+  has_brand_box?: boolean;
+
+  /**
    * AOFP-352 — mô hình 3D trong thư viện `product_models` (chỉ quyết định dáng hiển thị, kích thước vẫn là
    * `dimension`). Bắt buộc khi hồ sơ `ready` — xem docs/specs/PRODUCT_3D_MODELS.md.
    */

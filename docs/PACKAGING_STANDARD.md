@@ -429,3 +429,20 @@ Phía FE cần dựng mô hình túi niêm phong (trạng thái trải phẳng �
 | 2 đơn AURELLE cùng người nhận, mỗi đơn 1 áo M | 2 thùng M, 2 vận đơn | Chồng dày 5 cm → 1 túi `MAILER-32X45` (nhồi 31×25×5,5 → 0,85 kg, bậc 1 kg), 1 vận đơn, 2 phiếu đóng gói |
 
 > Số trong mục 11 là minh hoạ, dùng khuôn gấp giả định ở 5.2; số chính xác do engine tính sau khi code xong.
+
+## 12. Hàng có hộp hãng (AOFP-763, 27/12/2026)
+
+Hàng có hộp hãng là hàng mà hộp của nhà sản xuất cũng là một phần của sản phẩm (túi hiệu, giày hiệu, đồng hồ…). Kho **bật tay** ở hộp quy cách SKU ("Có hộp hãng, đóng riêng"), hệ thống không tự suy theo giá.
+
+| Việc | Quy định |
+|---|---|
+| Số kiện | **Mỗi món một kiện riêng.** Không đóng chung với đồ khác, kể cả cùng đơn, vì dễ móp / trầy hộp hãng |
+| Lớp ngoài | Luôn là **thùng** (không đi túi niêm phong), chọn thùng nhỏ nhất vừa món |
+| Vật tư | **4 góc xốp** mỗi món và **1 băng keo chống bóc** mỗi kiện (phạm vi luật `brand_box`, vật tư loại `tamper_tape`) |
+| Hướng dẫn | Nhắc giữ nguyên hộp hãng, không mở hộp, chèn góc xốp, dán băng keo chống bóc kín miệng thùng |
+
+- **Bộ giải:** `solveBucket` giải phần còn lại của đơn như thường, rồi mỗi món hộp hãng một bài một món; số kiện tối thiểu cộng lại. Đơn có món hộp hãng **không gửi CP-SAT**, vì CP-SAT xét cả bài nên có thể gộp món hộp hãng với đồ khác.
+- **Hộp giày có hộp hãng** theo luật hộp hãng (4 góc xốp), không cộng thêm 4 góc của luật giày.
+- **Bộ luật vật tư đã lưu từ trước** chưa có phạm vi `brand_box` thì hệ thống tự bù 2 luật mặc định ở trên; Admin thêm luật `brand_box` của riêng mình thì dùng luật của Admin.
+- Danh mục chưa có vật tư loại `tamper_tape` thì luật đó bị bỏ qua (không lỗi): kho thêm vật tư ở trang Vật liệu đóng gói, hoặc chạy `scripts/seed-packaging-materials.ts` cho dữ liệu mẫu.
+- Chuyển món hộp hãng sang kiện khác bằng tay (chỉnh kế hoạch) vẫn được: đó là quyết định của người đóng.

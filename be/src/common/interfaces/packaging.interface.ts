@@ -30,6 +30,8 @@ export interface PackableItem {
   can_fold_in_half?: boolean;
   /** AOFP-224 — lớp vận chuyển kho đặt cho SKU; null/thiếu = theo loại (resolveOuterRequirement). */
   outer_requirement?: 'mailer_ok' | 'box_required' | null;
+  /** AOFP-763 — có hộp hãng: luôn đóng kiện riêng, bọc thùng ngoài. */
+  has_brand_box?: boolean;
 }
 
 /**

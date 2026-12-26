@@ -56,6 +56,8 @@ export interface PackingUnit {
    * dễ vỡ + mặc định theo loại, xem resolveOuterRequirement). Thiếu = false.
    */
   mailer_ok?: boolean;
+  /** AOFP-763 — hàng có hộp hãng: luôn là kiện riêng (solveBucket), bọc thùng ngoài + xốp góc + băng keo chống bóc. */
+  brand_box?: boolean;
 }
 
 export interface BoxSpec {
@@ -152,7 +154,9 @@ export type MaterialType =
   | 'fragile_tape'
   // AOFP-224 (31/10/2026) — PACKAGING_STANDARD §7.
   | 'kraft_paper'
-  | 'tissue_paper';
+  | 'tissue_paper'
+  // AOFP-763 — băng keo chống bóc dán miệng thùng ngoài của hàng có hộp hãng.
+  | 'tamper_tape';
 
 export const MATERIAL_TYPES: readonly MaterialType[] = [
   'foam_corner',
@@ -162,6 +166,7 @@ export const MATERIAL_TYPES: readonly MaterialType[] = [
   'fragile_tape',
   'kraft_paper',
   'tissue_paper',
+  'tamper_tape',
 ];
 
 /** 1 vật tư trong danh mục (đã đổi sang đơn vị lõi: g, VND). */
@@ -180,7 +185,7 @@ export interface MaterialSpec {
  * `bag` (túi xách — nhồi giữ form) và `dress_or_bag` (lót giấy pelure chống nhăn/trầy).
  */
 export type MaterialRuleScope =
-  'fragile' | 'shoes' | 'fragile_or_shoes' | 'any' | 'bag' | 'dress_or_bag';
+  'fragile' | 'shoes' | 'fragile_or_shoes' | 'any' | 'bag' | 'dress_or_bag' | 'brand_box';
 
 /**
  * Cách tính số lượng:

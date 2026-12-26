@@ -350,7 +350,7 @@ function toPlanParcel(
  * (05/11/2026) Bảng so sánh thùng của 1 kiện (solver/box-comparison.ts) ở dạng lưu
  * vào `packing_plans`. `units` = món GỐC (chưa gập) của đúng kiện đó.
  */
-function mailerFitOf(s: { mailerMarginWidthMm: number; mailerMarginLengthMm: number; mailerMaxThicknessMm: number }): MailerFitOptions {
+export function mailerFitOf(s: { mailerMarginWidthMm: number; mailerMarginLengthMm: number; mailerMaxThicknessMm: number }): MailerFitOptions {
   return { widthMarginMm: s.mailerMarginWidthMm, lengthMarginMm: s.mailerMarginLengthMm, maxThicknessMm: s.mailerMaxThicknessMm };
 }
 
@@ -2290,6 +2290,7 @@ export class PackingPlanService implements OnModuleInit {
             p.zip_bag_code === null
               ? null
               : { code: p.zip_bag_code, name: bagNames.get(p.zip_bag_code) ?? p.zip_bag_code, folded: p.zip_bag_folded },
+          brand_box: p.has_brand_box === true,
         },
       ]),
     );
