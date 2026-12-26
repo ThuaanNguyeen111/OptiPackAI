@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { mapWithConcurrency } from '../../common/utils/concurrency.util';
 import { AppException } from '../../common/exceptions/app-exception';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { notPackableStatuses } from '../orders/order-sync-policy';
@@ -431,6 +432,17 @@ export class DocumentsService {
   }
 
   async buildShippingLabels(groupId: string): Promise<Buffer> {
+    return renderShippingLabels(await this.shippingLabelData(groupId));
+  }
+
+  /** Nhãn của nhiều nhóm vào một file, theo đúng thứ tự truyền vào. */
+  async buildShippingLabelsFor(groupIds: string[]): Promise<Buffer> {
+    const all = await mapWithConcurrency(groupIds, 4, (id) => this.shippingLabelData(id));
+    this.assertLabelCount(all.reduce((sum, data) => sum + data.parcels.length, 0));
+    return renderShippingLabels(...all);
+  }
+
+  private async shippingLabelData(groupId: string): Promise<ShippingLabelData> {
     const group = await this.orderGroupsService.findOrderGroupById(groupId);
     const shipment = await this.findLabelShipment(group._id);
     if (!shipment) {
@@ -482,7 +494,7 @@ export class DocumentsService {
       p.total = parcels.length;
     });
 
-    return renderShippingLabels({
+    return {
       shopName: platformsLabel(orders.map((o) => o.platform)),
       sender: await this.resolveSender(platformsLabel(orders.map((o) => o.platform))),
       carrierName: shipment.carrier_name ?? 'Chưa chọn hãng',
@@ -492,7 +504,7 @@ export class DocumentsService {
       recipient,
       parcels,
       etaTo: shipment.eta_to,
-    });
+    };
   }
 
   async buildManifest(tripCode: string): Promise<Buffer> {

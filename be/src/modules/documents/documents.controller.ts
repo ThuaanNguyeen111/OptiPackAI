@@ -6,7 +6,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { DocumentsService } from './documents.service';
-import { BinLabelsQueryDto, PackingSlipQueryDto, SkuLabelsQueryDto } from './dto/document-query.dto';
+import { BinLabelsQueryDto, PackingSlipQueryDto, ShippingLabelsQueryDto, SkuLabelsQueryDto } from './dto/document-query.dto';
 import { Features } from '../role-permissions/feature-scope';
 
 function sendPdf(res: Response, buffer: Buffer, filename: string): void {
@@ -73,6 +73,17 @@ export class DocumentsController {
       await this.documentsService.buildShippingLabels(groupId),
       `shipping-label-${groupId}.pdf`,
     );
+  }
+
+  @Get('shipping-labels')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Nhãn vận chuyển của nhiều nhóm đơn trong một file PDF (`?group_ids=a,b`, tối đa 100 nhóm, 500 nhãn), dùng sau khi tạo vận đơn hàng loạt. Một nhóm chưa có vận đơn → 404, không in thiếu âm thầm.',
+  })
+  async shippingLabels(@Query() q: ShippingLabelsQueryDto, @Res() res: Response): Promise<void> {
+    const ids = [...new Set(q.group_ids.toLowerCase().split(','))];
+    sendPdf(res, await this.documentsService.buildShippingLabelsFor(ids), 'shipping-labels.pdf');
   }
 
   @Get('group-label/:groupId')

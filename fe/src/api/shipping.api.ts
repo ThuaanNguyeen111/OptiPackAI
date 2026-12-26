@@ -1,4 +1,4 @@
-import { apiRequest, apiRequestBlob } from '../lib/api'
+import { apiRequest, apiRequestBlob, CARRIER_REQUEST_TIMEOUT_MS } from '../lib/api'
 import { sendToApp } from '../lib/embed-session'
 import { mapGroupQuote, type ShippingGroupQuote } from '@optipack/ops-core/shipping-quote'
 import { readRecipients, type RecipientPreview } from '@optipack/ops-core/shipping-recipients'
@@ -216,7 +216,7 @@ export async function quoteShippingGroup(
   const query = qs.toString()
   const res = await apiRequest<unknown>(
     `/shipping/quote/${encodeURIComponent(groupId)}${query ? `?${query}` : ''}`,
-    { auth: true },
+    { auth: true, timeoutMs: CARRIER_REQUEST_TIMEOUT_MS },
   )
   return mapGroupQuote(res)
 }
@@ -270,8 +270,19 @@ export function getShippingLabelCodes(groupId: string): Promise<ShippingLabelCod
 export async function openShippingDocument(path: string): Promise<void> {
   // Trong app: WebView Android không mở được PDF blob — app tải PDF bằng token của nó rồi mở / in.
   if (sendToApp({ type: 'optipack:document', path })) return
-  const blob = await apiRequestBlob(path)
+  // Mở tab ngay lúc gọi: chờ tải PDF xong mới mở thì trình duyệt coi là popup tự bật và chặn.
+  // Không truyền 'noopener' — khi có cờ đó window.open luôn trả null dù tab đã mở.
+  const tab = window.open('', '_blank')
+  if (!tab) throw new Error('Trình duyệt đang chặn cửa sổ mới. Cho phép popup rồi in lại.')
+  tab.opener = null
+  let blob: Blob
+  try {
+    blob = await apiRequestBlob(path, { timeoutMs: CARRIER_REQUEST_TIMEOUT_MS })
+  } catch (err) {
+    tab.close()
+    throw err
+  }
   const url = URL.createObjectURL(blob)
-  window.open(url, '_blank', 'noopener')
+  tab.location.href = url
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }

@@ -174,9 +174,15 @@ export interface ShippingLabelData {
   etaTo: Date | null;
 }
 
-/** Nhãn 100 × 150 mm: mã vận đơn Code128 + QR, người nhận, kiện k/n. Mã vận đơn là mã NỘI BỘ. */
-export async function renderShippingLabels(data: ShippingLabelData): Promise<Buffer> {
+/** Nhãn 100 × 150 mm: mã vận đơn Code128 + QR, người nhận, kiện k/n. Truyền nhiều vận đơn thì ra chung một file. */
+export async function renderShippingLabels(...shipments: ShippingLabelData[]): Promise<Buffer> {
   const { doc, done } = createDoc({ size: [mm(100), mm(150)], margin: mm(5), autoFirstPage: false });
+  for (const data of shipments) await drawShippingLabels(doc, data);
+  doc.end();
+  return done;
+}
+
+async function drawShippingLabels(doc: PDFKit.PDFDocument, data: ShippingLabelData): Promise<void> {
   const sharedBarcode = await barcodePng(data.trackingCode);
   const sharedQr = await qrPng(`${data.trackingCode}|${data.tripCode}`);
 
@@ -240,8 +246,6 @@ export async function renderShippingLabels(data: ShippingLabelData): Promise<Buf
     doc.addPage();
     doc.font('vn').fontSize(10).text('Vận đơn chưa có kiện nào để in nhãn.');
   }
-  doc.end();
-  return done;
 }
 
 // ---------------------------------------------------------------------------

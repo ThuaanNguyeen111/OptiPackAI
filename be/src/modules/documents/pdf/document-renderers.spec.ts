@@ -99,6 +99,21 @@ describe('document-renderers', () => {
     expect(pageCount(pdf)).toBe(2);
   });
 
+  it('nhãn của nhiều vận đơn vào một file: đủ mọi kiện, vận đơn không có kiện vẫn có một trang báo', async () => {
+    const label = (code: string, parcels: number): Parameters<typeof renderShippingLabels>[0] => ({
+      shopName: 'Shop A',
+      sender: { name: 'Kho Thủ Đức', phone: null, address: null },
+      carrierName: 'GHN',
+      serviceName: 'Hàng nhẹ',
+      trackingCode: code,
+      tripCode: '—',
+      recipient,
+      parcels: Array.from({ length: parcels }, (_, i) => ({ orderId: 'O1', index: i, total: parcels, boxCode: 'M', weightG: 300 })),
+      etaTo: null,
+    });
+    expect(pageCount(await renderShippingLabels(label('SHP-1', 1), label('SHP-2', 3), label('SHP-3', 0)))).toBe(5);
+  });
+
   // (21/10/2026) tem + phiếu in kho
   it('tem ô kệ: mỗi ô × số bản = 1 trang 70×40 mm; không có ô vẫn ra PDF 1 trang báo trống', async () => {
     const pdf = await renderBinLabels({

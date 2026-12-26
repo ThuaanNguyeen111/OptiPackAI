@@ -127,6 +127,8 @@ export async function startShipment(
         ...(toLocation ? { to_location: toLocation } : {}),
         ...(choice?.pickupShiftId ? { pickup_shift_id: choice.pickupShiftId } : {}),
       },
+      // Máy chủ hỏi giá lại rồi mới đặt hãng cho từng kiện: 12 giây mặc định dễ báo lỗi oan.
+      timeoutMs: CARRIER_REQUEST_TIMEOUT_MS,
     }),
   )
 }

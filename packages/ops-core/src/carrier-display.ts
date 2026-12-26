@@ -13,6 +13,11 @@ function withReason(sentence: string, reason: string, separator: string): string
   return reason ? `${sentence}${separator}${reason}` : sentence
 }
 
+/** Vận đơn đặt hãng lỗi: đúng cách Tổng quan đếm, cộng lỗi theo từng kiện. */
+export function hasBookingError(shipment: Pick<Shipment, 'carrierParcels' | 'carrierName' | 'carrierBookingError'>): boolean {
+  return Boolean(shipment.carrierBookingError) || carrierBookingProblems(shipment, true).length > 0
+}
+
 /** Kiện chưa có mã hãng hoặc đã bị hãng hủy (AOFP-326) → "Tạo lại ở hãng" / sửa địa chỉ còn tác dụng. */
 export function hasUnbookedParcels(shipment: Pick<Shipment, 'carrierParcels'>): boolean {
   return (shipment.carrierParcels ?? []).some((parcel) => !parcel.carrierOrderCode || parcel.carrierStatus === 'cancel')
