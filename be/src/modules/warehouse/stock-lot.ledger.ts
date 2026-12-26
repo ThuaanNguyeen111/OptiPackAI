@@ -172,11 +172,28 @@ export class StockLotLedger {
     return lot ? { ...unitCostOf(lot), unit_cost_source: 'estimated' } : NO_COST;
   }
 
-  /** Giá nhập hiện tại của các lô — cho lượt lấy hàng cũ chưa chụp lại giá. */
-  async costsOf(lotIds: Types.ObjectId[]): Promise<Map<string, LotUnitCost>> {
+  /** Giá nhập hiện tại của các lô. */
+  async costsOf(lotIds: Types.ObjectId[], session?: ClientSession): Promise<Map<string, LotUnitCost>> {
     if (!this.model || lotIds.length === 0) return new Map();
-    const lots = await this.model.find({ _id: { $in: lotIds } }).select('unit_cost_vnd unit_cost_source').lean();
+    const lots = await this.model.find({ _id: { $in: lotIds } }).select('unit_cost_vnd unit_cost_source').session(session ?? null).lean();
     return new Map(lots.map((lot) => [lot._id.toString(), unitCostOf(lot)]));
+  }
+
+  /** Cùng danh sách lô, giá đọc lại từ lô để sửa giá thì số đúng theo. Không còn lô thì giữ giá chụp lúc lấy. */
+  async withCurrentCosts(lots: readonly LotAllocation[], session?: ClientSession): Promise<LotAllocation[]> {
+    const current = await this.costsOf(lots.map((l) => l.lot_id), session);
+    return lots.map((l): LotAllocation => {
+      const now = current.get(l.lot_id.toString());
+      const cost = now && now.unit_cost_vnd !== null ? now : unitCostOf(l);
+      return { lot_id: l.lot_id, lot_code: l.lot_code, received_at: l.received_at, quantity: l.quantity, ...cost };
+    });
+  }
+
+  /** Lô gốc của các lô (lô chuyển ô trỏ về lô nhập đầu tiên). */
+  private async rootsOf(lotIds: Types.ObjectId[], session: ClientSession): Promise<Map<string, Types.ObjectId>> {
+    if (!this.model || lotIds.length === 0) return new Map();
+    const lots = await this.model.find({ _id: { $in: lotIds } }).select('root_lot_id').session(session).lean();
+    return new Map(lots.map((lot) => [lot._id.toString(), lot.root_lot_id ?? lot._id]));
   }
 
   /**
@@ -250,24 +267,39 @@ export class StockLotLedger {
 
   /**
    * Đưa hàng vào dòng `a` giữ NGUYÊN mã lô + ngày nhập (chuyển ô, gộp tồn K4b).
-   * Cùng mã + ngày + GIÁ NHẬP trên cùng dòng → cộng dồn vào lô đã có. Khác giá thì để
-   * thành lô riêng, gộp lại sẽ mất một trong hai giá.
+   * Cùng LÔ GỐC trên cùng dòng → cộng dồn vào lô đã có. Hai lô trùng mã, trùng ngày nhưng khác
+   * phiếu nhập vẫn là hai lô riêng.
    */
   async deposit(a: LotAssignmentRef, allocations: LotAllocation[], quantityOnHandBefore: number, session: ClientSession): Promise<LotAllocation[]> {
     if (!this.model || allocations.length === 0) return [];
     await this.ensureCovers(a, quantityOnHandBefore, session);
     const out: LotAllocation[] = [];
+    const roots = await this.rootsOf(allocations.map((x) => x.lot_id), session);
     for (const alloc of allocations) {
       if (alloc.quantity <= 0) continue;
       const cost = unitCostOf(alloc);
-      const lot = await this.model.findOneAndUpdate(
-        { assignment_id: a._id, lot_code: alloc.lot_code, received_at: alloc.received_at, unit_cost_vnd: cost.unit_cost_vnd },
-        {
-          $inc: { quantity_received: alloc.quantity, quantity_remaining: alloc.quantity },
-          $setOnInsert: { ...this.baseWithoutKey(a), source: 'transfer', receipt_id: null, note: null, unit_cost_source: cost.unit_cost_source },
-        },
-        { upsert: true, returnDocument: 'after', session },
+      const root = roots.get(alloc.lot_id.toString()) ?? alloc.lot_id;
+      const existing = await this.model.findOneAndUpdate(
+        { assignment_id: a._id, $or: [{ _id: root }, { root_lot_id: root }] },
+        { $inc: { quantity_received: alloc.quantity, quantity_remaining: alloc.quantity } },
+        { returnDocument: 'after', session },
       );
+      const lot = existing ?? (await this.model.create(
+        [{
+          ...this.base(a),
+          ...cost,
+          lot_code: alloc.lot_code,
+          received_at: alloc.received_at,
+          quantity_received: alloc.quantity,
+          quantity_remaining: alloc.quantity,
+          source: 'transfer',
+          receipt_id: null,
+          root_lot_id: root,
+          note: null,
+        }],
+        { session },
+      ))[0];
+      if (!lot) throw new Error('Chuyển lô không trả về document');
       out.push({ lot_id: lot._id, lot_code: alloc.lot_code, received_at: alloc.received_at, quantity: alloc.quantity, ...cost });
     }
     return out;
@@ -308,11 +340,12 @@ export class StockLotLedger {
         out.push({ lot_id: oldest._id, lot_code: oldest.lot_code, received_at: oldest.received_at, quantity: left, ...unitCostOf(oldest) });
       } else {
         const now = new Date();
-        // Lô gốc nằm ở dòng tồn khác nhưng lượt lấy vẫn nhớ giá; không có thì lấy giá lô mới nhất cùng mã.
-        const taken = averageUnitCost(preferred);
+        // Lô gốc nằm ở dòng tồn khác: lấy giá đang ghi ở lô đó; không có thì lấy giá lô mới nhất cùng mã.
+        const originLots = await this.withCurrentCosts(preferred, session);
+        const taken = averageUnitCost(originLots);
         const cost = taken.unit_cost_vnd === null ? await this.knownCost(a, session) : taken;
         const [lot] = await this.model.create(
-          [{ ...cost, origin_lots: preferred, ...this.base(a), lot_code: generateLotCode('HOAN', now), received_at: now, quantity_received: left, quantity_remaining: left, source: 'return', receipt_id: null, note: 'Trả kệ không rõ lô gốc' }],
+          [{ ...cost, origin_lots: originLots, ...this.base(a), lot_code: generateLotCode('HOAN', now), received_at: now, quantity_received: left, quantity_remaining: left, source: 'return', receipt_id: null, note: 'Trả kệ không rõ lô gốc' }],
           { session },
         );
         if (lot) out.push({ lot_id: lot._id, lot_code: lot.lot_code, received_at: now, quantity: left, ...cost });
@@ -369,13 +402,6 @@ export class StockLotLedger {
     ]);
     for (const r of rows) out.set(r._id.toString(), { lot_code: r.lot_code, received_at: r.received_at, quantity_remaining: r.quantity_remaining });
     return out;
-  }
-
-  /** Như `base` nhưng bỏ `assignment_id` (đã nằm trong điều kiện upsert). */
-  private baseWithoutKey(a: LotAssignmentRef): Record<string, unknown> {
-    const { assignment_id: _omit, ...rest } = this.base(a);
-    void _omit;
-    return rest;
   }
 
   private base(a: LotAssignmentRef): Record<string, unknown> {

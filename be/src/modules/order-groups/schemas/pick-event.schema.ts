@@ -96,3 +96,5 @@ PickEventSchema.index(
 
 // Phục vụ: cộng số đã lấy theo (group, lượt, SKU) — getActuallyPickedItemsForGroup/confirmPicked/pickItem.
 PickEventSchema.index({ order_group_id: 1, pick_round: 1, seller_sku: 1 });
+// Khung tiền: hàng hỏng, hàng bị loại trong kỳ.
+PickEventSchema.index({ kind: 1, created_at: -1 });

@@ -37,6 +37,7 @@ function matches(row: LotRow, filter: Record<string, unknown>): boolean {
       if ('$in' in op) return (op.$in as unknown[]).some((x) => String(x) === String(actual));
     }
     if (v instanceof Date) return actual instanceof Date && actual.getTime() === v.getTime();
+    if (k === '$or') return (v as Record<string, unknown>[]).some((f) => matches(row, f));
     if (v === null) return actual === null || actual === undefined; // như MongoDB: thiếu field cũng khớp null
     if (v instanceof Types.ObjectId) return v.equals(actual as Types.ObjectId);
     return actual === v;
@@ -61,7 +62,7 @@ class FakeLotModel {
 
   find(filter: Record<string, unknown>): unknown {
     const list = this.sorted(this.rows.filter((r) => matches(r, filter)));
-    const chain = { sort: () => chain, session: () => chain, lean: () => Promise.resolve(list) };
+    const chain = { select: () => chain, sort: () => chain, session: () => chain, lean: () => Promise.resolve(list) };
     return chain;
   }
 
@@ -85,13 +86,10 @@ class FakeLotModel {
 
   findOneAndUpdate(
     filter: Record<string, unknown>,
-    update: { $inc: Record<string, number>; $setOnInsert: Record<string, unknown> },
-  ): Promise<LotRow> {
-    let row = this.rows.find((r) => matches(r, filter));
-    if (!row) {
-      row = { _id: new Types.ObjectId(), ...filter, ...update.$setOnInsert, quantity_received: 0, quantity_remaining: 0 } as LotRow;
-      this.rows.push(row);
-    }
+    update: { $inc: Record<string, number> },
+  ): Promise<LotRow | null> {
+    const row = this.rows.find((r) => matches(r, filter));
+    if (!row) return Promise.resolve(null);
     for (const [k, d] of Object.entries(update.$inc)) row[k] = (row[k] as number) + d;
     return Promise.resolve(row);
   }
@@ -272,13 +270,18 @@ describe('StockLotLedger — FIFO theo ngày nhập kho', () => {
       expect(await ledger.restore(to, 1, back, 1, session)).toEqual([expect.objectContaining({ unit_cost_vnd: 110_000 })]);
     });
 
-    it('chuyển ô: cùng mã lô, cùng ngày nhưng khác giá thì KHÔNG gộp; cùng giá thì gộp', async () => {
+    it('chuyển ô: cùng mã lô, cùng ngày nhưng khác lô gốc thì KHÔNG gộp; cùng lô gốc thì gộp', async () => {
       const to = assignment();
+      const [first, second] = [new Types.ObjectId(), new Types.ObjectId()];
       const lot = (vnd: number, quantity: number): never =>
-        ({ lot_id: new Types.ObjectId(), lot_code: 'LO-1', received_at: D('2026-10-01T00:00:00Z'), quantity, ...entered(vnd) }) as never;
+        ({ lot_id: vnd === 90_000 ? first : second, lot_code: 'LO-1', received_at: D('2026-10-01T00:00:00Z'), quantity, ...entered(vnd) }) as never;
       await ledger.deposit(to, [lot(90_000, 2), lot(95_000, 1), lot(90_000, 4)], 0, session);
 
-      expect(model.rows.map((r) => [r.unit_cost_vnd, r.quantity_remaining])).toEqual([[90_000, 6], [95_000, 1]]);
+      expect(model.rows.map((r) => [r.root_lot_id, r.unit_cost_vnd, r.quantity_remaining])).toEqual([[first, 90_000, 6], [second, 95_000, 1]]);
+
+      // Chuyển tiếp từ ô này sang ô khác vẫn trỏ về lô nhập đầu tiên.
+      await ledger.deposit(assignment(), await ledger.consume(to, 1, 7, session), 0, session);
+      expect(model.rows.at(-1)?.root_lot_id).toEqual(first);
     });
 
     it('nhập kho không gửi giá: lô để trống giá, không mượn giá lô khác', async () => {

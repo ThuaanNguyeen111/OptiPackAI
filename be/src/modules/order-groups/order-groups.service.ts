@@ -15,7 +15,7 @@ import {
 import { Injectable, Logger, HttpStatus, Optional } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
-import { StockLot, StockLotDocument, type LotAllocation, type PickedLots } from '../warehouse/schemas/stock-lot.schema';
+import { StockLot, StockLotDocument, type PickedLots } from '../warehouse/schemas/stock-lot.schema';
 import {
   MarketplaceStatusOutbox,
   MarketplaceStatusOutboxDocument,
@@ -2251,14 +2251,9 @@ export class OrderGroupsService {
     const inHand = [...bySku]
       .map(([sku, rows]) => ({ sku, picked: rows.reduce((sum, e) => sum + e.scanned_quantity, 0), lots: netLotsInHand(rows) }))
       .filter((x) => x.picked > 0);
-    const current = await this.lots.costsOf(inHand.flatMap((x) => x.lots.map((l) => l.lot_id)));
     const out = new Map<string, PickedLots>();
     for (const { sku, picked, lots } of inHand) {
-      const priced = lots.map((l): LotAllocation => {
-        const now = current.get(l.lot_id.toString());
-        const cost = now && now.unit_cost_vnd !== null ? now : unitCostOf(l);
-        return { lot_id: l.lot_id, lot_code: l.lot_code, received_at: l.received_at, quantity: l.quantity, ...cost };
-      });
+      const priced = await this.lots.withCurrentCosts(lots);
       const allLotsKnown = lots.reduce((sum, l) => sum + l.quantity, 0) === picked;
       out.set(sku, { cost: allLotsKnown ? averageUnitCost(priced) : unitCostOf(null), lots: priced });
     }

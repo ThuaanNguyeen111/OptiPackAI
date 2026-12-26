@@ -42,6 +42,8 @@ import { CreateStockReceiptDto, ListStockLotsQueryDto, ListStockReceiptsQueryDto
 import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
 import { StockLotDocument, type LotUnitCost, type UnitCostSource } from './schemas/stock-lot.schema';
 import { unitCostOf } from './stock-lot.ledger';
+import { LotCostService } from './lot-cost.service';
+import { UpdateLotCostDto } from './dto/update-lot-cost.dto';
 import { canSeeMoney } from '../../common/utils/money-visibility.util';
 import { StockReceiptDocument } from './schemas/stock-receipt.schema';
 import { Features } from '../role-permissions/feature-scope';
@@ -77,6 +79,8 @@ interface StockLotResponse extends UnitCostView {
   quantityRemaining: number;
   source: string;
   receiptId: string | null;
+  /** Các lần sửa giá, cũ trước. Chỉ có khi người xem được phép xem giá. */
+  costHistory?: { fromVnd: number | null; toVnd: number | null; reason: string; followsSourceLot: boolean; by: string; at: Date }[];
 }
 function toLotResponse(doc: StockLotDocument, showCost: boolean): StockLotResponse {
   return {
@@ -94,6 +98,9 @@ function toLotResponse(doc: StockLotDocument, showCost: boolean): StockLotRespon
     source: doc.source,
     receiptId: doc.receipt_id ? doc.receipt_id.toString() : null,
     ...unitCostView(doc, showCost),
+    ...(showCost
+      ? { costHistory: (doc.cost_history ?? []).map((h) => ({ fromVnd: h.from_vnd, toVnd: h.to_vnd, reason: h.reason, followsSourceLot: h.auto, by: h.by, at: h.at })) }
+      : {}),
   };
 }
 
@@ -437,7 +444,10 @@ interface BinByCodeResponse {
 @Controller('warehouse')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class WarehouseController {
-  constructor(private readonly warehouseService: WarehouseService) {}
+  constructor(
+    private readonly warehouseService: WarehouseService,
+    private readonly lotCosts: LotCostService,
+  ) {}
 
   @Post('warehouses')
   @Roles(UserRole.ADMIN)
@@ -1276,6 +1286,22 @@ export class WarehouseController {
     const docs = await this.warehouseService.listLots(warehouseId, query);
     const showCost = canSeeMoney(user.role);
     return docs.map((doc) => toLotResponse(doc, showCost));
+  }
+
+  @Patch('warehouses/:warehouseId/lots/:lotId/unit-cost')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'Sửa giá nhập 1 cái của lô, bắt buộc có lý do. Áp cho mọi bản ghi của cùng lần nhập (cất nhiều ô, đã chuyển ô) và lô hàng hoàn lấy giá từ đó. Tiền lời của ngày cũ đổi theo. Trả về các lô đã đổi.',
+  })
+  async updateLotCost(
+    @Param('warehouseId') warehouseId: string,
+    @Param('lotId') lotId: string,
+    @Body() dto: UpdateLotCostDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ lots: StockLotResponse[] }> {
+    const lots = await this.lotCosts.updateCost(warehouseId, lotId, dto.unit_cost_vnd, dto.reason, user.userId);
+    return { lots: lots.map((lot) => toLotResponse(lot, canSeeMoney(user.role))) };
   }
 
   @Get('warehouses/:warehouseId/sku-bin-assignments/:assignmentId/lots')

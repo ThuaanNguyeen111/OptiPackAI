@@ -42,6 +42,19 @@ export class LotAllocation {
 }
 export const LotAllocationSchema = SchemaFactory.createForClass(LotAllocation);
 
+/** Một lần đổi giá nhập của lô. */
+@Schema({ _id: false })
+export class LotCostChange {
+  @Prop({ type: Number, default: null }) from_vnd!: number | null;
+  @Prop({ type: Number, default: null }) to_vnd!: number | null;
+  @Prop({ type: String, enum: [...UNIT_COST_SOURCES, null], default: null }) from_source!: UnitCostSource | null;
+  @Prop({ type: String, required: true }) reason!: string;
+  @Prop({ type: Boolean, default: false }) auto!: boolean;
+  @Prop({ type: String, required: true }) by!: string;
+  @Prop({ type: Date, required: true }) at!: Date;
+}
+export const LotCostChangeSchema = SchemaFactory.createForClass(LotCostChange);
+
 /** Lô gốc và giá bình quân của hàng một nhóm đã lấy, theo 1 SKU. */
 export interface PickedLots {
   cost: LotUnitCost;
@@ -100,6 +113,15 @@ export class StockLot {
   @Prop({ type: String, enum: [...UNIT_COST_SOURCES, null], default: null }) unit_cost_source?: UnitCostSource | null;
 
   /**
+   * Lô chuyển ô: lô gốc mà nó tách ra. null = chính nó là lô gốc. Mã lô do nhân viên gõ nên có
+   * thể trùng giữa hai phiếu; sửa giá phải đi theo id này, không dò theo mã.
+   */
+  @Prop({ type: SchemaTypes.ObjectId, default: null, ref: 'StockLot' }) root_lot_id?: Types.ObjectId | null;
+
+  /** Các lần đổi giá, cũ trước. `auto` = đổi theo lô gốc của hàng hoàn, không phải người sửa trực tiếp. */
+  @Prop({ type: [LotCostChangeSchema], default: [] }) cost_history?: LotCostChange[];
+
+  /**
    * Chỉ lô hàng hoàn (`return`): các lô mà nhóm đơn đã lấy cho SKU này, kèm số lượng đã lấy.
    * Không biết cái được trả thuộc lô nào nên giá là bình quân của cả danh sách. Rỗng = không rõ lô gốc.
    */
@@ -118,3 +140,7 @@ StockLotSchema.index({ warehouse_id: 1, lot_code: 1 });
 // Xem tồn theo SKU nội bộ / SKU sàn.
 StockLotSchema.index({ master_sku: 1, received_at: 1 }, { partialFilterExpression: { master_sku: { $type: 'string' } } });
 StockLotSchema.index({ warehouse_id: 1, seller_sku: 1, received_at: 1 });
+// Sửa giá: tìm lô tách ra từ lô gốc, lô cùng phiếu nhập, lô hàng hoàn lấy giá từ lô này.
+StockLotSchema.index({ root_lot_id: 1 }, { partialFilterExpression: { root_lot_id: { $type: 'objectId' } } });
+StockLotSchema.index({ receipt_id: 1 }, { partialFilterExpression: { receipt_id: { $type: 'objectId' } } });
+StockLotSchema.index({ 'origin_lots.lot_id': 1 });

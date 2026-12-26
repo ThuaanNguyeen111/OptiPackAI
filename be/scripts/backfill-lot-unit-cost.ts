@@ -25,7 +25,8 @@ import mongoose, { Types } from 'mongoose';
  */
 const APPLY = process.argv.includes('--apply');
 const COST_RATE = 0.5;
-const NO_COST = { unit_cost_vnd: null }; // khớp cả lô chưa có field
+// Khớp cả lô chưa có field. Tồn đầu kỳ (`opening`) không có phiếu nên để Admin nhập giá thật, không ước tính.
+const NO_COST = { unit_cost_vnd: null, source: { $ne: 'opening' } };
 
 interface LotRow {
   _id: Types.ObjectId;
@@ -109,7 +110,7 @@ async function run(): Promise<void> {
       })),
       { ordered: false },
     );
-    const remaining = await lotsCol.countDocuments({ ...NO_COST, quantity_remaining: { $gt: 0 } } as never);
+    const remaining = await lotsCol.countDocuments({ ...NO_COST, quantity_remaining: { $gt: 0 } });
     console.log(`\nĐã ghi giá cho ${String(result.modifiedCount)} lô. Lô còn hàng mà chưa có giá: ${String(remaining)}. Danh sách đã ghi: ${file}`);
   } else if (!APPLY) {
     console.log('\nChưa ghi gì. Kiểm lại bảng trên rồi chạy lại với --apply.');

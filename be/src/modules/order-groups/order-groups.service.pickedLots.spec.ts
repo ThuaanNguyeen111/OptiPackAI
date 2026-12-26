@@ -17,7 +17,7 @@ describe('OrderGroupsService.getPickedLots', () => {
       none, none, none,
       { find: () => ({ lean: () => Promise.resolve(events) }) } as never,
       none, none, none, none, none, none, none, none, none,
-      { find: () => ({ select: () => ({ lean: () => Promise.resolve([{ _id: oldLot, unit_cost_vnd: 50_000, unit_cost_source: 'estimated' }]) }) }) } as never,
+      { find: () => ({ select: () => ({ session: () => ({ lean: () => Promise.resolve([{ _id: oldLot, unit_cost_vnd: 50_000, unit_cost_source: 'estimated' }]) }) }) }) } as never,
     );
     return service.getPickedLots(groupId.toString());
   }

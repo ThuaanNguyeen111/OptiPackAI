@@ -47,7 +47,7 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
   // 15/10/2026 — lô hàng + phiếu nhập kho (FIFO theo ngày nhập). Luôn ghi ObjectId.
   {
     collection: 'stock_lots',
-    fields: ['warehouse_id', 'assignment_id', 'bin_location_id', 'receipt_id'],
+    fields: ['warehouse_id', 'assignment_id', 'bin_location_id', 'receipt_id', 'root_lot_id'],
     nested: ['origin_lots.lot_id'], // 26/12/2026 — lô gốc của hàng hoàn
   },
   {

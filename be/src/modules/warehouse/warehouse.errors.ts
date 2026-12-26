@@ -52,6 +52,7 @@ export const WAREHOUSE_ERROR_CODES = {
   RECEIPT_LINE_NOT_ASSIGNED: 'WH_RECEIPT_LINE_NOT_ASSIGNED', // SKU chưa được gán vào ô đó
   RECEIPT_PRICE_CONFLICT: 'WH_RECEIPT_PRICE_CONFLICT', // 1 mã có 2 giá nhập khác nhau trên cùng 1 phiếu
   RECEIPT_NOT_FOUND: 'WH_RECEIPT_NOT_FOUND',
+  LOT_NOT_FOUND: 'WH_LOT_NOT_FOUND',
   // 22/10/2026 — mã đã nằm ở ô khác trong kho: phải xác nhận (confirm_other_bin=true) mới gán/nhập thêm ô mới
   SKU_IN_OTHER_BIN: 'WH_SKU_IN_OTHER_BIN', // 409
   // 08/11/2026 — client_event_id đã dùng cho 1 thao tác kho KHÁC (khác loại hoặc khác dòng tồn)

@@ -2,9 +2,11 @@ import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { Types } from 'mongoose';
+import { ROLES_KEY } from '../../modules/auth/decorators/roles.decorator';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { AssignSkuBinDto } from './dto/assign-sku-bin.dto';
 import { RestockSkuDto } from './dto/restock-sku.dto';
+import { UpdateLotCostDto } from './dto/update-lot-cost.dto';
 import { StockReceiptLineDto } from './dto/stock-receipt.dto';
 import { WarehouseController } from './warehouse.controller';
 
@@ -38,6 +40,14 @@ describe('Bắt buộc giá nhập khi nhập kho', () => {
 // Giá nhập chỉ Admin và Chủ cửa hàng xem được. Vai trò khác không nhận field này.
 //!=============================================
 describe('Ai xem được giá nhập', () => {
+  it('chỉ Admin sửa được giá lô, bắt buộc có lý do và giá nguyên lớn hơn 0', async () => {
+    const handler = Object.getOwnPropertyDescriptor(WarehouseController.prototype, 'updateLotCost')?.value as object;
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual([UserRole.ADMIN]);
+    expect(await errorsOn(UpdateLotCostDto, { unit_cost_vnd: 90_000, reason: '   gõ  ' })).toEqual(['reason']);
+    expect(await errorsOn(UpdateLotCostDto, { unit_cost_vnd: 0, reason: 'Gõ nhầm giá' })).toEqual(['unit_cost_vnd']);
+    expect(await errorsOn(UpdateLotCostDto, { unit_cost_vnd: 90_000, reason: 'Gõ nhầm giá' })).toEqual([]);
+  });
+
   const id = (): Types.ObjectId => new Types.ObjectId();
   const wh = id().toString();
   const lot = { _id: id(), warehouse_id: id(), assignment_id: id(), bin_location_id: id(), receipt_id: null, unit_cost_vnd: 90_000, unit_cost_source: 'entered' };

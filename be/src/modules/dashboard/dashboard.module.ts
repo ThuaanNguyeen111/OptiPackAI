@@ -14,7 +14,11 @@ import { PackagingMaterial, PackagingMaterialSchema } from '../packaging-materia
 import { PackingModule } from '../packing/packing.module';
 import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
+import { GoodsCostService } from './money/goods-cost.service';
 import { MoneyService } from './money/money.service';
+import { PickEvent, PickEventSchema } from '../order-groups/schemas/pick-event.schema';
+import { InventoryMovement, InventoryMovementSchema } from '../warehouse/schemas/inventory-movement.schema';
+import { StockLot, StockLotSchema } from '../warehouse/schemas/stock-lot.schema';
 import { ShipmentsModule } from '../shipments/shipments.module';
 
 /**
@@ -32,11 +36,14 @@ import { ShipmentsModule } from '../shipments/shipments.module';
       { name: MarketplaceStatusOutbox.name, schema: MarketplaceStatusOutboxSchema },
       { name: SkuBinAssignment.name, schema: SkuBinAssignmentSchema },
       { name: PackagingMaterial.name, schema: PackagingMaterialSchema },
+      { name: PickEvent.name, schema: PickEventSchema }, // giá vốn: hàng đã lấy, hàng hỏng
+      { name: InventoryMovement.name, schema: InventoryMovementSchema },
+      { name: StockLot.name, schema: StockLotSchema },
     ]),
     PackingModule,
     ShipmentsModule, // 25/12/2026 — ReturnCostService: tiền lỗ từng phiếu trả
   ],
   controllers: [DashboardController],
-  providers: [DashboardService, MoneyService],
+  providers: [DashboardService, MoneyService, GoodsCostService],
 })
 export class DashboardModule {}
