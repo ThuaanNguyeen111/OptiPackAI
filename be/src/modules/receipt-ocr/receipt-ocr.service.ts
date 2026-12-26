@@ -47,7 +47,7 @@ export interface ReceiptOcrScanView {
    * 11/12/2026 — `match`: SKU khớp nhất của dòng (dò mã, không có / không khớp mã thì dò tên) trên mọi SKU của hệ thống,
    * kèm ô đang chứa mã đó ở kho gửi lên. null = không tìm thấy, nhân viên tự chọn. Chỉ để điền sẵn, nhân viên xem lại và sửa.
    */
-  /** AOFP-838 — `unitPriceVnd`: đơn giá in trên phiếu, null = phiếu không in hoặc đọc không rõ. Chỉ để điền sẵn ô giá nhập. */
+  /** AOFP-841 — `unitPriceVnd`: đơn giá in trên phiếu, null = phiếu không in hoặc đọc không rõ. Chỉ để điền sẵn ô giá nhập. */
   lines: { index: number; text: string; code: string | null; quantity: number; unit: string | null; unitPriceVnd: number | null; match: ReceiptLineSkuMatch | null }[];
 }
 
@@ -70,7 +70,7 @@ const SYSTEM_PROMPT = [
   'false nếu là ảnh khác (người, selfie, phong cảnh, sản phẩm, ảnh chụp màn hình, giấy tờ không liên quan). Chữ mờ / đọc không hết vẫn là phiếu.',
   'Mỗi mặt hàng trên phiếu là 1 phần tử của "lines": "text" = tên hàng đúng như in, "code" = mã hàng / SKU in trên phiếu (không có thì ""),',
   '"quantity" = số lượng THỰC GIAO dạng số nguyên (không phải đơn giá, không phải thành tiền),',
-  // AOFP-838 — chuỗi đúng như in: để kiểu số thì "90.000" thành 90. Đơn vị tính không còn hỏi, vì phiếu dài sẽ vượt giới hạn trả lời.
+  // AOFP-841 — chuỗi đúng như in: để kiểu số thì "90.000" thành 90. Đơn vị tính không còn hỏi, vì phiếu dài sẽ vượt giới hạn trả lời.
   '"unit_price" = ĐƠN GIÁ của 1 cái, là chuỗi đúng như in (VD "90.000"); phiếu không có cột đơn giá hoặc không đọc rõ thì "", không lấy thành tiền, không tự tính.',
   '"supplier" = tên nhà cung cấp, "document_date" = ngày trên phiếu dạng YYYY-MM-DD,',
   '"document_no" = số phiếu / số chứng từ / số hoá đơn in trên phiếu (VD "PX-0012", "No. 000123"); không đọc được thì "".',

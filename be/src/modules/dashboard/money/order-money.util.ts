@@ -210,6 +210,11 @@ export function groupMoney(input: GroupMoneyInput): GroupMoney {
   return { entries, missingFee };
 }
 
+/** Có chuyến giao nào đang lấy giá báo trước. Không xét ship trả về vì khoản đó luôn ước theo chuyến đi. */
+export function hasQuotedShipping(entries: readonly MoneyEntry[]): boolean {
+  return entries.some((e) => e.line === 'shipping_difference' && e.estimated);
+}
+
 export interface OperatingCost {
   /** Đơn đã giao trong kỳ, cùng số ở khung tiền. */
   deliveredOrders: number;

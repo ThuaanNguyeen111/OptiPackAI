@@ -1,4 +1,4 @@
-import { groupMoney, operatingCostOf, totalsOf, type GroupMoneyInput, type MoneyOrder, type MoneyParcel, type MoneyReturn } from './order-money.util';
+import { groupMoney, hasQuotedShipping, operatingCostOf, totalsOf, type GroupMoneyInput, type MoneyOrder, type MoneyParcel, type MoneyReturn } from './order-money.util';
 
 const DELIVERED = new Date('2026-12-20T05:00:00Z');
 const BACK = new Date('2026-12-22T05:00:00Z');
@@ -108,6 +108,12 @@ describe('phí ship ước tính và chi phí vận hành mỗi đơn', () => {
   it('kiện chưa có phí hãng thật thì dòng ship ghi là ước tính, số tiền không đổi', () => {
     expect(shipLine({})?.estimated).toBe(false);
     expect(shipLine({ parcels: [parcel(['A'], { feeEstimated: true })] })).toMatchObject({ estimated: true, amountVnd: 0 });
+  });
+
+  it('phí giao đi là số thật thì không báo ước tính, dù ship trả về là ước tính', () => {
+    const flag = (over: Partial<GroupMoneyInput>) => hasQuotedShipping(groupMoney(input(over)).entries);
+    expect(flag({ returns: [rma({ refundedVnd: 300_000 })] })).toBe(false);
+    expect(flag({ parcels: [parcel(['A'], { feeEstimated: true })] })).toBe(true);
   });
 
   it('cộng phí hãng thu, ship trả về và bao bì đã trừ phần thu hồi, chia cho đơn đã giao', () => {

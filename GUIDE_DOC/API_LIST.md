@@ -1541,7 +1541,7 @@ Chỉ thêm, không đổi trường hay tham số cũ. Không cần chạy lạ
 - `timeline[].step`: `created`, `approved`, `rejected`, `canceled`, `received`, `inspected`, `replacement_shipped` (hãng lấy kiện hàng đổi). `at: null` = phiếu có trước sổ hoạt động (23/10/2026), biết ai làm nhưng không có giờ. Phiếu giao thất bại: giờ nhận = giờ tạo phiếu.
 - Vận đơn hãng đang hoàn chưa phải phiếu nên không nằm trong `counts`.
 
-## 58. 🆕 26/12/2026 — Giá nhập theo lô (AOFP-838)
+## 58. 🆕 26/12/2026 — Giá nhập theo lô (AOFP-841)
 
 **Không có giá nhập thì không nhập kho được.** Giá là số nguyên, đơn vị đồng, từ 1 đến 50.000.000 cho **1 cái**. Thiếu, bằng 0, số lẻ → 400.
 
@@ -1566,7 +1566,7 @@ Chỉ thêm, không đổi trường hay tham số cũ. Không cần chạy lạ
 - Lô có trước 26/12/2026: giá = 50% giá bán trên AURELLE, ghi `estimated` (`be/scripts/backfill-lot-unit-cost.ts`, chạy lại an toàn).
 - Giá in trên phiếu: `POST /receipt-ocr` trả thêm `lines[].unitPriceVnd` (đơn giá đọc được, `null` = phiếu không in hoặc đọc không rõ). Web chỉ điền sẵn ô giá, nhân viên vẫn sửa được. `unit` nay luôn `null`.
 
-## 59. 🆕 26/12/2026 — Giá vốn và tiền lời (AOFP-838)
+## 59. 🆕 26/12/2026 — Giá vốn và tiền lời (AOFP-841)
 
 Chỉ AURELLE, Chợ Phiên. Chỉ Admin, Store Owner. Chỉ **thêm** field vào ba route tiền của mục 55, `totals` và "Còn lại" giữ nguyên.
 
@@ -1608,7 +1608,7 @@ Chỉ AURELLE, Chợ Phiên. Chỉ Admin, Store Owner. Chỉ **thêm** field và
 - Giá đọc từ lô lúc gọi, không lưu sẵn. Một SKU lấy từ nhiều lô khác giá thì tính bình quân trong nhóm đơn.
 - Lô hàng hoàn có trước 26/12/2026 không ghi lô gốc nên không đổi theo khi sửa giá lô gốc, phải sửa riêng.
 
-## 60. 🆕 26/12/2026 — Dự kiến, các khoản lỗ, chi phí mỗi đơn (AOFP-838)
+## 60. 🆕 26/12/2026 — Dự kiến, các khoản lỗ, chi phí mỗi đơn (AOFP-841)
 
 Chỉ AURELLE, Chợ Phiên. Chỉ Admin, Store Owner. Thêm vào `GET /dashboard/money`, các field cũ giữ nguyên.
 
@@ -1634,7 +1634,7 @@ Chỉ AURELLE, Chợ Phiên. Chỉ Admin, Store Owner. Thêm vào `GET /dashboar
 - `shippingEstimated: true`: có phí ship đang lấy giá báo trước, hãng chưa trả phí thật. Dòng `shipping_difference` trong `entries` cũng có `estimated`.
 - 🔄 Tiền bao bì **cộng thêm túi zip**, ở mọi nơi tính bao bì. Giá túi chụp lúc niêm phong (`packing_plans.parcels[].zip_bags`); kiện niêm phong trước khi có field này không đổi số.
 
-## 61. 🆕 26/12/2026 — Gợi ý giá bán trên website (AOFP-838)
+## 61. 🆕 26/12/2026 — Gợi ý giá bán trên website (AOFP-841)
 
 Trang quản trị AURELLE, Chợ Phiên (đăng nhập riêng của website). Khách không thấy các field này.
 

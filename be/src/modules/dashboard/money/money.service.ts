@@ -25,7 +25,7 @@ import { groupGoodsCost, PROFIT_LINES, profitOf, type GoodsReturn, type PickedGo
 import { resolveRange, returnsOfDelivered, vnDayKey, vnDaysBetween, type DashboardRange, type DeliveredOrder, type ReturnsOfDelivered } from '../utils/dashboard-metrics.util';
 import { expectedMoney, type ExpectedMoney, type PendingOrder } from './expected.util';
 import { groupLoss, lossOfWarehouse, lossTotals, type LossEntry, type LossKind, type LossTotals } from './loss.util';
-import { groupMoney, operatingCostOf, totalsOf, type MoneyEntry, type MoneyLine, type MoneyOrder, type MoneyParcel, type MoneyReturn, type MoneyTotals, type OperatingCost, type ParcelOutcome } from './order-money.util';
+import { groupMoney, hasQuotedShipping, operatingCostOf, totalsOf, type MoneyEntry, type MoneyLine, type MoneyOrder, type MoneyParcel, type MoneyReturn, type MoneyTotals, type OperatingCost, type ParcelOutcome } from './order-money.util';
 
 type OrderLean = Pick<
   Order,
@@ -304,7 +304,7 @@ export class MoneyService {
       profit: profitOf(totals.remaining, data.profitEntries.filter((e) => inPeriod(e.at)), data.goodsNotComputed.filter(inPeriod).length),
       loss: lossTotals(data.lossEntries.filter((e) => inPeriod(e.at))),
       operating: operatingCostOf(entries, totals, deliveredOrders),
-      shippingEstimated: entries.some((e) => e.estimated),
+      shippingEstimated: hasQuotedShipping(entries),
       deliveredOrders,
       returnLoss: {
         totalVnd: losses.reduce((total, l) => total + l.lossVnd, 0),
