@@ -106,7 +106,7 @@ describe('Thiếu dữ liệu thì báo, không đoán', () => {
     const picked = new Map([[SKU, goods(lot(2))]]);
     const same = groupGoodsCost(base({ picked, parcels: [empty('delivered'), empty('delivered')] }));
     expect([net(same.entries), same.notComputed]).toEqual([-2 * COST, false]);
-    expect(groupGoodsCost(base({ picked, returnedAt: BACK, parcels: [empty('delivered'), empty('returned')] }))).toEqual({ entries: [], notComputed: true });
+    expect(groupGoodsCost(base({ picked, returnedAt: BACK, parcels: [empty('delivered'), empty('returned')] }))).toEqual({ entries: [], discarded: [], notComputed: true });
   });
 
   it('không còn kiện nào, hoặc hàng quay về nhiều hơn hàng đã gửi: báo chưa tính đủ', () => {
@@ -117,7 +117,7 @@ describe('Thiếu dữ liệu thì báo, không đoán', () => {
   });
 
   it('kiện hãng đã hủy: lúc đi không trừ, lúc về không cộng, không báo thiếu', () => {
-    expect(groupGoodsCost(base({ parcels: [parcel({ outcome: 'ignored' })], returns: [slip()] }))).toEqual({ entries: [], notComputed: false });
+    expect(groupGoodsCost(base({ parcels: [parcel({ outcome: 'ignored' })], returns: [slip()] }))).toEqual({ entries: [], discarded: [], notComputed: false });
   });
 });
 

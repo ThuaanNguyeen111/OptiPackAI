@@ -19,6 +19,7 @@ import { ReturnCostService } from '../src/modules/shipments/return-cost.service'
 import { ReturnRequest, ReturnRequestSchema } from '../src/modules/shipments/schemas/return-request.schema';
 import { Shipment, ShipmentSchema } from '../src/modules/shipments/schemas/shipment.schema';
 import { InventoryMovement, InventoryMovementSchema } from '../src/modules/warehouse/schemas/inventory-movement.schema';
+import { MarketplaceSkuMapping, MarketplaceSkuMappingSchema } from '../src/modules/master-skus/schemas/marketplace-sku-mapping.schema';
 import { StockLot, StockLotSchema } from '../src/modules/warehouse/schemas/stock-lot.schema';
 
 const NAMES: Record<(typeof MONEY_LINES)[number] | (typeof PROFIT_LINES)[number], string> = {
@@ -51,12 +52,13 @@ async function main(): Promise<void> {
       db.model(InventoryMovement.name, InventoryMovementSchema) as never,
       groups as never,
       db.model(StockLot.name, StockLotSchema) as never,
+      db.model(MarketplaceSkuMapping.name, MarketplaceSkuMappingSchema) as never,
     );
     const money = new MoneyService(orders as never, groups as never, shipments as never, returns as never, plans as never, costs, goods);
 
     const now = new Date();
     const from = new Date(now.getTime() - days * 86_400_000).toISOString();
-    const { current, notCounted } = await money.summary(from, now.toISOString(), undefined, now);
+    const { current, expected, notCounted } = await money.summary(from, now.toISOString(), undefined, now);
     console.log(`\n=== ${String(days)} ngày gần nhất, AURELLE và Chợ Phiên, ${String(current.deliveredOrders)} đơn đã giao ===`);
     for (const line of MONEY_LINES) console.log(NAMES[line].padEnd(32), vnd(current.totals[line]).padStart(16));
     console.log('Còn lại'.padEnd(32), vnd(current.totals.remaining).padStart(16));
@@ -68,6 +70,10 @@ async function main(): Promise<void> {
     console.log(`Giá vốn ước tính: ${vnd(profit.estimatedCostVnd)}; ${String(profit.unitsWithoutCost)} món chưa có giá; ${String(profit.groupsWithoutGoodsCost)} nhóm cũ không tính được`);
     console.log(`Lỗ do trả hàng (xem riêng): ${vnd(current.returnLoss.totalVnd)}, ${String(current.returnLoss.count)} phiếu`);
     console.log('Chưa tính:', notCounted);
+    console.log(`Ô lỗ (chỉ để xem): ${vnd(current.loss.totalVnd)}`, current.loss.byKind.filter((k) => k.count > 0).map((k) => `${k.kind} ${vnd(k.lossVnd)}`).join('; '));
+    console.log(`Ô dự kiến: ${String(expected.ordersPlaced)} đơn đặt, đã giao ${String(expected.ordersDelivered)}, chưa giao ${String(expected.ordersPending)}`);
+    console.log(`  Doanh thu ${vnd(expected.revenue.doneVnd)} → giao hết ${vnd(expected.revenue.ifAllDeliveredVnd)}; tiền lời ${vnd(expected.profit.doneVnd)} → giao hết ${vnd(expected.profit.ifAllDeliveredVnd)}`);
+    console.log('  Phần chưa giao:', expected.pending, expected.estimate);
 
     for (const line of [...MONEY_LINES, ...PROFIT_LINES]) {
       const { items, total } = await money.entries(line, { from, to: now.toISOString(), limit: 6 }, now);

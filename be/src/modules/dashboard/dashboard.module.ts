@@ -19,6 +19,7 @@ import { MoneyService } from './money/money.service';
 import { PickEvent, PickEventSchema } from '../order-groups/schemas/pick-event.schema';
 import { InventoryMovement, InventoryMovementSchema } from '../warehouse/schemas/inventory-movement.schema';
 import { StockLot, StockLotSchema } from '../warehouse/schemas/stock-lot.schema';
+import { MarketplaceSkuMapping, MarketplaceSkuMappingSchema } from '../master-skus/schemas/marketplace-sku-mapping.schema';
 import { ShipmentsModule } from '../shipments/shipments.module';
 
 /**
@@ -39,6 +40,7 @@ import { ShipmentsModule } from '../shipments/shipments.module';
       { name: PickEvent.name, schema: PickEventSchema }, // giá vốn: hàng đã lấy, hàng hỏng
       { name: InventoryMovement.name, schema: InventoryMovementSchema },
       { name: StockLot.name, schema: StockLotSchema },
+      { name: MarketplaceSkuMapping.name, schema: MarketplaceSkuMappingSchema }, // giá vốn ước tính của đơn chưa lấy hàng
     ]),
     PackingModule,
     ShipmentsModule, // 25/12/2026 — ReturnCostService: tiền lỗ từng phiếu trả

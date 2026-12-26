@@ -68,6 +68,8 @@ export interface GoodsReturn {
   ready: boolean;
   sourceOrderId: string | null;
   restocked: { sku: string; quantity: number }[];
+  /** Món shop mất hẳn: đã hoàn tiền hoặc đổi mà không nhập lại được. Chỉ để tính ô lỗ, không trừ thêm. */
+  gone?: { sku: string; quantity: number }[];
   /** Hàng lấy khỏi kho cho đơn đổi (EXC-…); null = không phải phiếu đổi, hoặc chưa có đơn đổi. */
   replacement: { picked: ReadonlyMap<string, PickedGoods>; ordered: { sku: string; quantity: number }[] } | null;
 }
@@ -85,8 +87,20 @@ export interface GroupGoodsInput {
   returns: GoodsReturn[];
 }
 
+/** Giá vốn của món quay về mà phải bỏ. Đã nằm trong dòng giá vốn, ghi riêng để xem. */
+export interface DiscardedGoods {
+  returnId: string;
+  at: Date;
+  reason: ProfitReason;
+  orderIds: string[];
+  costVnd: number;
+  estimatedVnd: number;
+  unitsWithoutCost: number;
+}
+
 export interface GroupGoodsCost {
   entries: ProfitEntry[];
+  discarded: DiscardedGoods[];
   /** Không đủ dữ liệu để tính hết: kế hoạch cũ không ghi món trong kiện, hoặc món quay về không khớp món đã gửi. */
   notComputed: boolean;
 }
@@ -173,7 +187,8 @@ function sumBySku(rows: readonly { sku: string; quantity: number }[]): Map<strin
 export function groupGoodsCost(input: GroupGoodsInput): GroupGoodsCost {
   const entries: ProfitEntry[] = [];
   const parcels = unpackable(input);
-  if (!parcels) return { entries, notComputed: true };
+  const discarded: DiscardedGoods[] = [];
+  if (!parcels) return { entries, discarded, notComputed: true };
 
   const add = (
     line: 'goods_cost' | 'goods_restocked',
@@ -238,7 +253,23 @@ export function groupGoodsCost(input: GroupGoodsInput): GroupGoodsCost {
       }
     }
   }
-  return { entries, notComputed };
+  // ---- món phải bỏ, xét sau cùng để phần cộng lại ở trên không đổi
+  for (const r of input.returns) {
+    const at = r.failedDelivery ? (failedReady ? input.returnedAt : null) : input.deliveredAt;
+    if (!r.closed || !at || !r.gone?.length) continue;
+    const row: DiscardedGoods = {
+      returnId: r.id, at, reason: r.failedDelivery ? 'failed_delivery' : r.exchange ? 'exchange' : 'return',
+      orderIds: r.sourceOrderId ? [r.sourceOrderId] : allOrders, costVnd: 0, estimatedVnd: 0, unitsWithoutCost: 0,
+    };
+    for (const [sku, quantity] of sumBySku(r.gone)) {
+      const share = pools.get(sku)?.giveBack(quantity, r.failedDelivery ? 'returned' : 'delivered', r.sourceOrderId);
+      row.costVnd += share?.costVnd ?? 0;
+      row.estimatedVnd += share?.estimatedVnd ?? 0;
+      row.unitsWithoutCost += share?.missing ?? 0;
+    }
+    discarded.push(row);
+  }
+  return { entries, discarded, notComputed };
 }
 
 /** Món hỏng, thiếu, sai trong lúc lấy và đóng gói: ghi vào ngày báo, không trộn vào giá vốn hàng bán. */

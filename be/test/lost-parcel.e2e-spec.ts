@@ -840,6 +840,51 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
         expect(current.profit).toMatchObject({ goodsCostVnd: -COST, goodsRestockedVnd: 0, warehouseLossVnd: 0, totalVnd: current.totals.remaining - COST });
       });
 
+      it('ô lỗ: từng khoản đúng nguồn, mở danh sách ra cộng lại bằng tổng, không làm đổi tiền lời', async () => {
+        await priceShoes();
+        const { web, orderId, groupId } = await placeOrder(2);
+        let shipment = await ship(groupId, 2);
+        shipment = await carrierSays(shipment, 1, 'delivered');
+        shipment = await carrierSays(shipment, 2, 'lost');
+        shipment = await lost.confirm(shipment._id.toString(), 2, 'GHN xác nhận mất', COORDINATOR);
+        await lost.decide(must(lossesOf(shipment)[0], 'phần mất').loss_id, 'decline', COORDINATOR);
+        await returnGoods(web, orderId, 'defective', InspectionResult.DISCARD, false);
+        const { current } = await summary();
+        const kind = (name: string): number => current.loss.byKind.find((k) => k.kind === name)?.lossVnd ?? -1;
+        expect([kind('discarded_goods'), kind('lost_goods'), kind('warehouse_loss')]).toEqual([COST, COST, 0]);
+        // Ship và bao bì của phiếu trả = "lỗ do trả hàng" đang có; phần bao bì còn lại là của kiện mất.
+        const lostPacking = -(await money().entries('packaging', {})).items.filter((i) => i.reason === 'lost').reduce((sum, i) => sum + i.amountVnd, 0);
+        expect(kind('return_shipping') + kind('failed_delivery') + kind('packaging')).toBe(current.returnLoss.totalVnd + lostPacking);
+        const list = await money().lossList({ limit: 100 });
+        expect(list.totalVnd).toBe(current.loss.totalVnd);
+        expect((await money().lossList({ kind: 'lost_goods' })).items).toMatchObject([{ lossVnd: COST, reason: 'lost', orders: [{ id: String(orderId) }] }]);
+        expect(current.profit).toMatchObject({ goodsCostVnd: -2 * COST, totalVnd: current.totals.remaining - 2 * COST });
+      });
+
+      it('khách làm hỏng nên không được hoàn tiền: hàng bỏ không phải khoản lỗ của shop', async () => {
+        await priceShoes();
+        const { web, orderId, groupId } = await placeOrder(1);
+        await carrierSays(await ship(groupId, 1), 1, 'delivered');
+        await returnGoods(web, orderId, 'changed_mind', InspectionResult.DISCARD, false);
+        expect((await summary()).current.loss.byKind.find((k) => k.kind === 'discarded_goods')?.lossVnd).toBe(0);
+      });
+
+      it('ô dự kiến: đơn đã giao lấy số thật, đơn chưa giao lấy giá vốn của lô còn hàng', async () => {
+        await priceShoes();
+        const done = await placeOrder(1);
+        await carrierSays(await ship(done.groupId, 1), 1, 'delivered');
+        await placeOrder(1, variantId, 'Trần Mai');
+        const { current, expected } = await summary();
+        expect(expected).toMatchObject({
+          ordersPlaced: 2, ordersDelivered: 1, ordersPending: 1,
+          revenue: { doneVnd: PRICE, ifAllDeliveredVnd: 2 * PRICE },
+          pending: { revenueVnd: PRICE, goodsCostVnd: -COST, packagingVnd: current.totals.packaging, shippingDifferenceVnd: 0 },
+          estimate: { packagingPerOrderVnd: -current.totals.packaging, ordersWithoutPacking: 1, ordersWithEstimatedCost: 1, unitsWithoutCost: 0 },
+        });
+        expect(expected.profit.doneVnd).toBe(current.profit.totalVnd);
+        expect(expected.profit.ifAllDeliveredVnd).toBe(current.profit.totalVnd + PRICE - COST + current.totals.packaging);
+      });
+
       it('chỉ hoàn tiền, khách giữ hàng: mất doanh thu và mất giá vốn', async () => {
         await priceShoes();
         const { web, orderId, groupId } = await placeOrder(1);

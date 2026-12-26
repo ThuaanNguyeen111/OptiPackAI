@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { resolveMasterSkus } from '../../master-skus/stock-key.util';
+import { MarketplaceSkuMapping, MarketplaceSkuMappingDocument } from '../../master-skus/schemas/marketplace-sku-mapping.schema';
 import { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 import { OrderGroup, OrderGroupDocument } from '../../order-groups/schemas/order-group.schema';
 import { PickEvent, PickEventDocument } from '../../order-groups/schemas/pick-event.schema';
@@ -8,7 +10,15 @@ import { NOT_DEMO } from '../../packing/packing-report.service';
 import { InventoryMovement, InventoryMovementDocument, StockAdjustReason } from '../../warehouse/schemas/inventory-movement.schema';
 import { StockLot, StockLotDocument, type LotAllocation } from '../../warehouse/schemas/stock-lot.schema';
 import { StockLotLedger, netLotsInHand, unitCostOf } from '../../warehouse/stock-lot.ledger';
+import type { UnitCost } from './expected.util';
 import { warehouseLoss, type PickedGoods, type ProfitEntry, type ProfitReason } from './goods-cost.util';
+
+export interface StockSku {
+  platform: MarketplacePlatform;
+  shopId: string;
+  sku: string;
+}
+export const stockSkuKey = (i: StockSku): string => `${i.platform}|${i.shopId}|${i.sku}`;
 
 type PickRow = Pick<PickEvent, 'order_group_id' | 'seller_sku' | 'scanned_quantity' | 'lot_allocations' | 'pick_round' | 'kind' | 'created_at'>;
 type ShelfRow = Pick<InventoryMovement, 'seller_sku' | 'master_sku' | 'delta' | 'lot_allocations' | 'ref_id' | 'created_at'>;
@@ -30,7 +40,8 @@ export class GoodsCostService {
     @InjectModel(PickEvent.name) private readonly pickModel: Model<PickEventDocument>,
     @InjectModel(InventoryMovement.name) private readonly movementModel: Model<InventoryMovementDocument>,
     @InjectModel(OrderGroup.name) private readonly groupModel: Model<OrderGroupDocument>,
-    @InjectModel(StockLot.name) lotModel: Model<StockLotDocument>,
+    @InjectModel(StockLot.name) private readonly lotModel: Model<StockLotDocument>,
+    @InjectModel(MarketplaceSkuMapping.name) private readonly mappingModel: Model<MarketplaceSkuMappingDocument>,
   ) {
     this.ledger = new StockLotLedger(lotModel);
   }
@@ -111,6 +122,48 @@ export class GoodsCostService {
       const g = goods[i];
       return g ? [warehouseLoss({ groupId: row.groupId, orderIds: [], at: row.at, reason: row.reason, sku: row.sku, goods: g })] : [];
     });
+  }
+
+  /**
+   * Giá vốn ước tính cho hàng chưa lấy: bình quân các lô còn hàng có giá; hết hàng thì lô có giá nhập gần nhất.
+   * Khóa của kết quả là `platform|shop_id|sku` của đơn.
+   */
+  async stockCostOf(items: readonly StockSku[]): Promise<Map<string, UnitCost>> {
+    const out = new Map<string, UnitCost>();
+    const wanted = new Map(items.map((i) => [stockSkuKey(i), i]));
+    if (wanted.size === 0) return out;
+    const shops = new Map<string, StockSku[]>();
+    for (const i of wanted.values()) shops.set(`${i.platform}|${i.shopId}`, [...(shops.get(`${i.platform}|${i.shopId}`) ?? []), i]);
+    const masters = new Map<string, string>();
+    for (const rows of shops.values()) {
+      const [first] = rows;
+      if (!first) continue;
+      const found = await resolveMasterSkus(this.mappingModel, first.platform, first.shopId, rows.map((r) => r.sku));
+      for (const r of rows) { const master = found.get(r.sku); if (master) masters.set(stockSkuKey(r), master); }
+    }
+    const loose = [...wanted.values()].filter((i) => !masters.has(stockSkuKey(i)));
+    const lots = await this.lotModel
+      .find({
+        unit_cost_vnd: { $ne: null },
+        $or: [{ master_sku: { $in: [...new Set(masters.values())] } }, ...loose.map((i) => ({ platform: i.platform, shop_id: i.shopId, seller_sku: i.sku, master_sku: null }))],
+      })
+      .select('platform shop_id seller_sku master_sku quantity_remaining unit_cost_vnd unit_cost_source received_at')
+      .sort({ received_at: -1 })
+      .lean<StockLot[]>();
+    for (const [key, i] of wanted) {
+      const master = masters.get(key);
+      const platform: string = i.platform;
+      const own = lots.filter((l) => (master ? l.master_sku === master : !l.master_sku && l.platform === platform && l.shop_id === i.shopId && l.seller_sku === i.sku));
+      const inStock = own.filter((l) => l.quantity_remaining > 0);
+      const units = inStock.reduce((sum, l) => sum + l.quantity_remaining, 0);
+      const used = units > 0 ? inStock : own.slice(0, 1);
+      if (used.length === 0) continue;
+      out.set(key, {
+        unitCostVnd: units > 0 ? used.reduce((sum, l) => sum + (l.unit_cost_vnd ?? 0) * l.quantity_remaining, 0) / units : (used[0]?.unit_cost_vnd ?? null),
+        estimated: used.some((l) => l.unit_cost_source === 'estimated'),
+      });
+    }
+    return out;
   }
 
   /** Gắn giá đang ghi ở lô; mất lô thì dùng giá chụp lúc lấy; không có cả hai thì để là chưa có giá. */

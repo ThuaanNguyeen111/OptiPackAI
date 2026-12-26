@@ -20,14 +20,16 @@ import { ReturnRequest, ReturnRequestDocument } from '../../shipments/schemas/re
 import { Shipment, ShipmentDocument, type CarrierParcel } from '../../shipments/schemas/shipment.schema';
 import { amountAfterShortage } from '../../shipping/utils/cod.util';
 import { DASHBOARD_ERROR_CODES } from '../dashboard.errors';
-import { GoodsCostService } from './goods-cost.service';
+import { GoodsCostService, stockSkuKey } from './goods-cost.service';
 import { groupGoodsCost, PROFIT_LINES, profitOf, type GoodsReturn, type PickedGoods, type ProfitEntry, type ProfitLine, type ProfitTotals } from './goods-cost.util';
 import { resolveRange, returnsOfDelivered, vnDayKey, vnDaysBetween, type DashboardRange, type DeliveredOrder, type ReturnsOfDelivered } from '../utils/dashboard-metrics.util';
+import { expectedMoney, type ExpectedMoney, type PendingOrder } from './expected.util';
+import { groupLoss, lossOfWarehouse, lossTotals, type LossEntry, type LossKind, type LossTotals } from './loss.util';
 import { groupMoney, totalsOf, type MoneyEntry, type MoneyLine, type MoneyOrder, type MoneyParcel, type MoneyReturn, type MoneyTotals, type ParcelOutcome } from './order-money.util';
 
 type OrderLean = Pick<
   Order,
-  | 'platform' | 'platform_order_id' | 'platform_order_number' | 'status' | 'items' | 'total_amount' | 'payment_method' | 'short_shipped_amount'
+  | 'platform' | 'shop_id' | 'platform_order_id' | 'platform_order_number' | 'status' | 'items' | 'total_amount' | 'payment_method' | 'short_shipped_amount'
   | 'lost_amount' | 'origin' | 'resend_root_order_id' | 'consolidated_group_id' | 'created_at'
 > & { _id: Types.ObjectId };
 type ShipmentLean = Pick<
@@ -36,8 +38,10 @@ type ShipmentLean = Pick<
 > & { _id: Types.ObjectId };
 
 const ORDER_FIELDS =
-  'platform platform_order_id platform_order_number status items.sku items.name items.variation items.quantity items.unit_price items.status total_amount payment_method short_shipped_amount lost_amount origin resend_root_order_id consolidated_group_id created_at';
+  'platform shop_id platform_order_id platform_order_number status items.sku items.name items.variation items.quantity items.unit_price items.status total_amount payment_method short_shipped_amount lost_amount origin resend_root_order_id consolidated_group_id created_at';
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Bao bì bình quân của ô dự kiến lấy từ các đơn giao trong từng này ngày gần nhất. */
+const PACKAGING_SAMPLE_DAYS = 30;
 const arr = <T>(value: T[] | null | undefined): T[] => value ?? [];
 const WEB_PLATFORMS = Object.values(MarketplacePlatform).filter(isStorefrontPlatform);
 const ON_THE_WAY: ShipmentStatus[] = [
@@ -66,12 +70,16 @@ interface Collected {
   /** Giá vốn, hàng nhập lại, hàng hỏng. Rỗng khi gọi không cần tiền lời. */
   profitEntries: ProfitEntry[];
   goodsNotComputed: Date[];
+  /** Các khoản mất, chỉ để xem. Rỗng khi gọi không cần tiền lời. */
+  lossEntries: LossEntry[];
 }
 
 export interface MoneyPeriod {
   totals: MoneyTotals;
   /** Tiền lời = `totals.remaining` trừ giá vốn. Để riêng, không làm đổi `totals`. */
   profit: ProfitTotals;
+  /** Các khoản mất gom lại để xem; đã nằm trong `totals` và `profit`, không trừ thêm. */
+  loss: LossTotals;
   deliveredOrders: number;
   returnLoss: { totalVnd: number; count: number; estimatedCount: number; byReason: { reasonCode: string; label: string; totalVnd: number; count: number }[] };
 }
@@ -82,6 +90,8 @@ export interface MoneySummary {
   platforms: string[];
   current: MoneyPeriod;
   previous: MoneyPeriod;
+  /** Các đơn đặt trong kỳ mà giao hết thì được bao nhiêu (theo ngày đặt, khác `current` theo ngày giao). */
+  expected: ExpectedMoney;
   /** Việc chưa vào được số ở trên. */
   notCounted: { ordersInTransit: number; returnsNotInspected: number; damagedUnits: number; lostParcelsWithoutCompensation: number; groupsMissingCarrierFee: number };
 }
@@ -110,6 +120,13 @@ export interface ProfitEntryView extends Omit<MoneyEntryView, 'line' | 'parts'> 
   /** Phần của `amountVnd` lấy từ giá ước tính. */
   estimatedVnd: number;
   lotCodes: string[];
+}
+
+/** Một khoản mất, `lossVnd` luôn dương. */
+export interface LossEntryView extends Pick<MoneyEntryView, 'date' | 'reason' | 'estimated' | 'groupId' | 'groupCode' | 'orders' | 'returnId' | 'rmaCode'> {
+  kind: LossKind;
+  lossVnd: number;
+  unitsWithoutCost: number;
 }
 
 export type OrderPlace = 'delivered' | 'inTransit' | 'preparing' | 'returned' | 'incident' | 'canceled' | 'unpaid';
@@ -190,8 +207,9 @@ export class MoneyService {
   async summary(from?: string, to?: string, platformRaw?: string, now: Date = new Date()): Promise<MoneySummary> {
     const range = this.range(from, to, now);
     const platforms = this.webPlatforms(platformRaw);
+    const sampleFrom = new Date(now.getTime() - PACKAGING_SAMPLE_DAYS * DAY_MS);
     const [data, ordersInTransit, returnsNotInspected] = await Promise.all([
-      this.collectWithProfit(platforms, range.previousFrom),
+      this.collectWithProfit(platforms, range.previousFrom < sampleFrom ? range.previousFrom : sampleFrom),
       this.ordersInTransit(platforms),
       this.returnModel.countDocuments({ platform: { $in: platforms }, status: ReturnStatus.RECEIVED }).exec(),
     ]);
@@ -201,6 +219,7 @@ export class MoneyService {
       platforms,
       current: this.period(data, range.from, range.to),
       previous: this.period(data, range.previousFrom, range.previousTo),
+      expected: await this.expected(range, platforms, data, sampleFrom),
       notCounted: {
         ordersInTransit,
         returnsNotInspected,
@@ -221,14 +240,30 @@ export class MoneyService {
     if (isProfitLine(line)) {
       const data = await this.collectWithProfit(platforms, range.from);
       const rows = data.profitEntries.filter((e) => e.line === line && e.at >= range.from && e.at < range.to).sort((a, b) => b.at.getTime() - a.at.getTime());
-      return paged(rows, query, (e) => this.profitView(e, data));
+      return paged(rows, query, (e) => this.profitView(e, data), (e) => e.amountVnd);
     }
     const data = await this.collect(platforms, range.from);
     const rows = data.entries
       // Dòng 0 đ của chênh lệch ship (giá khớp) không cần liệt kê.
       .filter((e) => e.line === line && e.at >= range.from && e.at < range.to && !(line === 'shipping_difference' && e.amountVnd === 0))
       .sort((a, b) => b.at.getTime() - a.at.getTime());
-    return paged(rows, query, (e) => this.view(e, data));
+    return paged(rows, query, (e) => this.view(e, data), (e) => e.amountVnd);
+  }
+
+  /** Từng khoản làm nên ô lỗ (hoặc của 1 loại), mới trước. */
+  async lossList(
+    query: { kind?: LossKind; from?: string; to?: string; platform?: string; page?: number; limit?: number },
+    now: Date = new Date(),
+  ): Promise<{ items: LossEntryView[]; total: number; page: number; limit: number; totalVnd: number }> {
+    const range = this.range(query.from, query.to, now);
+    const data = await this.collectWithProfit(this.webPlatforms(query.platform), range.from);
+    const rows = data.lossEntries
+      .filter((e) => (!query.kind || e.kind === query.kind) && e.at >= range.from && e.at < range.to)
+      .sort((a, b) => b.at.getTime() - a.at.getTime());
+    return paged(rows, query, (e) => {
+      const { date, reason, groupId, groupCode, orders, returnId, rmaCode } = this.commonView(e, data);
+      return { date, kind: e.kind, reason, lossVnd: e.lossVnd, estimated: e.estimated, unitsWithoutCost: e.unitsWithoutCost, groupId, groupCode, orders, returnId, rmaCode };
+    }, (e) => e.lossVnd);
   }
 
   /** Tiền của 1 nhóm đơn, để hiện ở chi tiết đơn. Đúng các dòng đang nằm trong khung tiền. */
@@ -262,6 +297,7 @@ export class MoneyService {
     return {
       totals,
       profit: profitOf(totals.remaining, data.profitEntries.filter((e) => inPeriod(e.at)), data.goodsNotComputed.filter(inPeriod).length),
+      loss: lossTotals(data.lossEntries.filter((e) => inPeriod(e.at))),
       deliveredOrders: new Set(entries.filter((e) => e.line === 'revenue').flatMap((e) => e.orderIds.map((id) => rootOrderId(data.orders.get(id), id)))).size,
       returnLoss: {
         totalVnd: losses.reduce((total, l) => total + l.lossVnd, 0),
@@ -290,11 +326,11 @@ export class MoneyService {
     };
   }
 
-  private commonView(e: MoneyEntry | ProfitEntry, data: Collected): Pick<MoneyEntryView, 'date' | 'reason' | 'amountVnd' | 'groupId' | 'groupCode' | 'orders' | 'returnId' | 'rmaCode'> {
+  private commonView(e: (MoneyEntry | ProfitEntry | LossEntry), data: Collected): Pick<MoneyEntryView, 'date' | 'reason' | 'amountVnd' | 'groupId' | 'groupCode' | 'orders' | 'returnId' | 'rmaCode'> {
     return {
       date: e.at,
       reason: e.reason,
-      amountVnd: e.amountVnd,
+      amountVnd: 'kind' in e ? e.lossVnd : e.amountVnd,
       groupId: e.groupId,
       groupCode: data.groupCodes.get(e.groupId) ?? null,
       orders: e.orderIds.flatMap((id) => {
@@ -319,13 +355,17 @@ export class MoneyService {
     ]);
     for (const o of orders) data.orders.set(String(o._id), o);
     for (const g of groups) if (g.group_code) data.groupCodes.set(String(g._id), g.group_code);
-    for (const e of losses) data.profitEntries.push({ ...e, orderIds: orders.filter((o) => String(o.consolidated_group_id) === e.groupId).map((o) => String(o._id)) });
+    for (const e of losses) {
+      const entry = { ...e, orderIds: orders.filter((o) => String(o.consolidated_group_id) === e.groupId).map((o) => String(o._id)) };
+      data.profitEntries.push(entry);
+      data.lossEntries.push(lossOfWarehouse(entry));
+    }
     return data;
   }
 
   /** Mọi dòng tiền của các nhóm có việc kết thúc từ `from` trở đi (hoặc của riêng 1 nhóm). */
   private async collect(platforms: readonly MarketplacePlatform[], from: Date, onlyGroup?: Types.ObjectId, withGoods = false): Promise<Collected> {
-    const out: Collected = { entries: [], losses: [], discarded: [], lostWithoutCompensation: [], missingFeeGroups: [], orders: new Map(), returns: new Map(), groupCodes: new Map(), profitEntries: [], goodsNotComputed: [] };
+    const out: Collected = { entries: [], losses: [], discarded: [], lostWithoutCompensation: [], missingFeeGroups: [], orders: new Map(), returns: new Map(), groupCodes: new Map(), profitEntries: [], goodsNotComputed: [], lossEntries: [] };
     if (platforms.length === 0) return out;
     const since = { $gte: from };
     const shipments = await this.shipmentModel
@@ -389,9 +429,23 @@ export class MoneyService {
           parcels,
           picked: picked.get(groupId) ?? new Map<string, PickedGoods>(),
           ordered: own.filter((o) => o.status !== OrderStatus.CANCELED).flatMap((o) => itemsBought(o).map((i) => ({ sku: i.sku, quantity: i.quantity }))),
-          returns: rmas.map((r) => toGoodsReturn(r, costs.get(String(r._id)), picked)),
+          returns: rmas.map((r) => toGoodsReturn(r, costs.get(String(r._id)), picked, own)),
         });
         out.profitEntries.push(...goods.entries);
+        out.lossEntries.push(...groupLoss({
+          groupId,
+          money: entries,
+          profit: goods.entries,
+          discarded: goods.discarded,
+          returns: rmas.flatMap((r) => {
+            const failedDelivery = r.type === ReturnType.FAILED_DELIVERY;
+            const at = failedDelivery ? s.returned_at : deliveredAt;
+            const cost = costs.get(String(r._id));
+            if (!at || cost?.status !== 'ready') return [];
+            const orderIds = r.source_order_id ? [String(r.source_order_id)] : own.map((o) => String(o._id));
+            return [{ id: String(r._id), at, failedDelivery, exchange: r.type === ReturnType.EXCHANGE, orderIds, cost }];
+          }),
+        }));
         const settled = deliveredAt ?? returnedAt ?? parcels.find((p) => p.lostAt)?.lostAt;
         if (goods.notComputed && settled) out.goodsNotComputed.push(settled);
       }
@@ -414,6 +468,64 @@ export class MoneyService {
       }
     }
     return out;
+  }
+
+  // ------------------------------------------------------------ ô dự kiến
+
+  private async expected(range: DashboardRange, platforms: readonly MarketplacePlatform[], data: Collected, sampleFrom: Date): Promise<ExpectedMoney> {
+    const placed = platforms.length === 0
+      ? []
+      : await this.orderModel
+        .find({ created_at: { $gte: range.from, $lt: range.to }, platform: { $in: [...platforms] }, origin: { $ne: 'replacement' }, ...NOT_DEMO })
+        .select(ORDER_FIELDS)
+        .lean<OrderLean[]>();
+    const states = await this.statesOf(placed);
+    const placeOfOrder = (o: OrderLean): OrderPlace => states.get(String(o._id))?.place ?? 'preparing';
+    const waiting = placed.filter((o) => ['preparing', 'inTransit'].includes(placeOfOrder(o)));
+    const sample = data.entries.filter((e) => e.line === 'packaging' && e.reason === 'delivered' && e.at >= sampleFrom);
+    const sampleOrders = new Set(sample.flatMap((e) => e.orderIds)).size;
+    return expectedMoney({
+      placedIds: new Set(placed.map((o) => String(o._id))),
+      ordersPlaced: placed.filter((o) => !['canceled', 'unpaid'].includes(placeOfOrder(o))).length,
+      ordersDelivered: placed.filter((o) => placeOfOrder(o) === 'delivered').length,
+      entries: [...data.entries, ...data.profitEntries],
+      rootOf: (id) => rootOrderId(data.orders.get(id), id),
+      pending: await this.pendingOf(waiting),
+      packagingPerOrderVnd: sampleOrders === 0 ? null : Math.round(-sample.reduce((sum, e) => sum + e.amountVnd, 0) / sampleOrders),
+    });
+  }
+
+  private async pendingOf(waiting: readonly OrderLean[]): Promise<PendingOrder[]> {
+    if (waiting.length === 0) return [];
+    const groupIds = [...new Set(waiting.flatMap((o) => (o.consolidated_group_id ? [String(o.consolidated_group_id)] : [])))].map((id) => new Types.ObjectId(id));
+    const skuOf = (o: OrderLean, sku: string): string => stockSkuKey({ platform: o.platform, shopId: o.shop_id, sku });
+    const [siblings, plans, shipments, picked, stock] = await Promise.all([
+      this.orderModel.find({ consolidated_group_id: { $in: groupIds }, status: { $ne: OrderStatus.CANCELED } }).select('consolidated_group_id').lean<{ consolidated_group_id: Types.ObjectId }[]>(),
+      this.planModel.find({ order_group_id: { $in: groupIds }, is_active: true, status: { $in: ['ready', 'approved', 'packing', 'packed'] } }).select('order_group_id status parcels').lean<{ order_group_id: Types.ObjectId; status: string; parcels: PlanParcel[] }[]>(),
+      this.shipmentModel.find({ order_group_id: { $in: groupIds }, direction: 'forward', status: { $ne: ShipmentStatus.CANCELLED } }).select('order_group_id status estimated_cost_vnd carrier_parcels').lean<ShipmentLean[]>(),
+      this.goodsCosts.pickedOf(groupIds),
+      this.goodsCosts.stockCostOf(waiting.flatMap((o) => itemsBought(o).map((i) => ({ platform: o.platform, shopId: o.shop_id, sku: i.sku })))),
+    ]);
+    return waiting.map((o) => {
+      const groupId = String(o.consolidated_group_id);
+      const plan = plans.find((p) => String(p.order_group_id) === groupId);
+      const shipment = shipments.find((s) => String(s.order_group_id) === groupId);
+      const parcels = arr(plan?.parcels);
+      const booked = shipment?.carrier_parcels ?? [];
+      const fees = shipment ? (booked.length > 0 ? booked.map((c) => parcelFeeOf(c, shipment, booked.length)) : [parcelFeeOf(undefined, shipment, 1)]) : [];
+      const items = itemsBought(o);
+      return {
+        goodsVnd: Math.max(0, goodsOf(o) - (o.short_shipped_amount ?? 0) - (o.lost_amount ?? 0)),
+        shippingPaidVnd: Math.max(0, o.total_amount - goodsOf(o)),
+        items: items.map((i) => ({ sku: i.sku, quantity: i.quantity })),
+        ordersInGroup: Math.max(1, siblings.filter((s) => String(s.consolidated_group_id) === groupId).length),
+        picked: picked.get(groupId) ?? new Map<string, PickedGoods>(),
+        stock: new Map(items.flatMap((i) => { const cost = stock.get(skuOf(o, i.sku)); return cost ? [[i.sku, cost] as const] : []; })),
+        packagingVnd: parcels.length > 0 ? parcels.reduce((sum, p) => sum + packagingCostOf(p), 0) : null,
+        packed: plan?.status === 'packed',
+        carrierFeeVnd: fees.length === 0 || fees.includes(null) ? null : fees.reduce<number>((sum, f) => sum + (f ?? 0), 0),
+      };
+    });
   }
 
   /** Kiện của nhóm: theo kế hoạch đóng gói; kế hoạch cũ đã mất thì theo vận đơn. */
@@ -697,8 +809,30 @@ function toMoneyReturn(r: RmaLean, cost: ReturnCost | undefined, orders: readonl
   };
 }
 
-function toGoodsReturn(r: RmaLean, cost: ReturnCost | undefined, picked: ReadonlyMap<string, Map<string, PickedGoods>>): GoodsReturn {
+/** Món shop mất hẳn. Khách làm hỏng nên không được hoàn tiền thì khách đã trả tiền món đó: shop không lỗ. */
+function goneOf(r: RmaLean, orders: readonly OrderLean[], restocked: readonly { sku: string; quantity: number }[]): { sku: string; quantity: number }[] {
+  if (r.type === ReturnType.EXCHANGE || r.type === ReturnType.FAILED_DELIVERY) {
+    return arr(r.inspection)
+      .filter((l) => l.result === InspectionResult.DISCARD || (l.result === InspectionResult.QUARANTINE && l.disposition === 'discarded'))
+      .map((l) => ({ sku: l.seller_sku, quantity: l.quantity }));
+  }
+  if (quoteReturnRefund(r, orders.flatMap((o) => o.items)).state !== 'refunded') return [];
+  const refunded = r.refund_items && r.refund_items.length > 0 ? r.refund_items : r.items;
+  const back = new Map<string, number>();
+  for (const l of restocked) back.set(l.sku, (back.get(l.sku) ?? 0) + l.quantity);
+  return refunded.flatMap((i) => {
+    const have = Math.min(back.get(i.seller_sku) ?? 0, i.quantity);
+    back.set(i.seller_sku, (back.get(i.seller_sku) ?? 0) - have);
+    return i.quantity > have ? [{ sku: i.seller_sku, quantity: i.quantity - have }] : [];
+  });
+}
+
+function toGoodsReturn(r: RmaLean, cost: ReturnCost | undefined, picked: ReadonlyMap<string, Map<string, PickedGoods>>, orders: readonly OrderLean[]): GoodsReturn {
   const exchange = r.type === ReturnType.EXCHANGE;
+  // Phiếu cũ còn kết quả cách ly: chỉ cộng lại khi món đó đã được nhập lại kho.
+  const restocked = arr(r.inspection)
+    .filter((l) => l.result === InspectionResult.RESTOCK || (l.result === InspectionResult.QUARANTINE && l.disposition === 'restocked'))
+    .map((l) => ({ sku: l.seller_sku, quantity: l.quantity }));
   return {
     id: String(r._id),
     failedDelivery: r.type === ReturnType.FAILED_DELIVERY,
@@ -706,10 +840,8 @@ function toGoodsReturn(r: RmaLean, cost: ReturnCost | undefined, picked: Readonl
     closed: r.status === ReturnStatus.CLOSED,
     ready: cost?.status === 'ready',
     sourceOrderId: r.source_order_id ? String(r.source_order_id) : null,
-    // Phiếu cũ còn kết quả cách ly: chỉ cộng lại khi món đó đã được nhập lại kho.
-    restocked: arr(r.inspection)
-      .filter((l) => l.result === InspectionResult.RESTOCK || (l.result === InspectionResult.QUARANTINE && l.disposition === 'restocked'))
-      .map((l) => ({ sku: l.seller_sku, quantity: l.quantity })),
+    restocked,
+    gone: goneOf(r, orders, restocked),
     replacement:
       exchange && r.replacement_group_id
         ? {
@@ -724,7 +856,7 @@ function isProfitLine(line: MoneyLine | ProfitLine): line is ProfitLine {
   return (PROFIT_LINES as readonly string[]).includes(line);
 }
 
-function paged<T extends { amountVnd: number }, V>(rows: readonly T[], query: { page?: number; limit?: number }, view: (row: T) => V): { items: V[]; total: number; page: number; limit: number; totalVnd: number } {
+function paged<T, V>(rows: readonly T[], query: { page?: number; limit?: number }, view: (row: T) => V, amount: (row: T) => number): { items: V[]; total: number; page: number; limit: number; totalVnd: number } {
   const page = query.page ?? 1;
   const limit = query.limit ?? 20;
   return {
@@ -732,7 +864,7 @@ function paged<T extends { amountVnd: number }, V>(rows: readonly T[], query: { 
     total: rows.length,
     page,
     limit,
-    totalVnd: rows.reduce((total, e) => total + e.amountVnd, 0),
+    totalVnd: rows.reduce((total, e) => total + amount(e), 0),
   };
 }
 
