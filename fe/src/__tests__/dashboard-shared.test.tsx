@@ -28,6 +28,15 @@ describe('4 ô đầu trang', () => {
   it('trung bình mỗi đơn chia cho đơn hợp lệ, không chia cho đơn hủy', () => {
     expect(tiles.average).toEqual({ key: 'average', value: 400_000, before: 200_000, ownStores: 375_000, marketplaces: 500_000 })
   })
+  it('chỉ tính AURELLE, Chợ Phiên: số lớn và kỳ trước cùng bỏ Lazada, Tiki', () => {
+    const both = mapOrdersByDay({
+      total: { ordersCounted: 6, receivedVnd: 3_000_000, unitsSold: 0, revenueNetVnd: 0, byPlatform: [row('aurelle', 4, 2_000_000, 0, 0), row('tiki', 2, 1_000_000, 0, 0)] },
+      previous: { ordersCounted: 3, receivedVnd: 900_000, unitsSold: 0, revenueNetVnd: 0, byPlatform: [row('aurelle', 2, 400_000, 0, 0), row('lazada', 1, 500_000, 0, 0)] },
+    })
+    const own = Object.fromEntries(salesTiles(both, { ownStoresOnly: true }).map((tile) => [tile.key, tile]))
+    expect(own.placed).toMatchObject({ value: 2_000_000, before: 400_000, marketplaces: 1_000_000 })
+    expect(own.average).toMatchObject({ value: 500_000, before: 200_000 })
+  })
   it('chưa có đơn thì ra 0, không chia cho 0', () => {
     expect(salesTiles(mapOrdersByDay({})).map((tile) => tile.value)).toEqual([0, 0, 0, 0])
   })

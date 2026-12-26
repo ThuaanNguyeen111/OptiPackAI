@@ -37,6 +37,13 @@ export interface ParcelContent {
   quantity: number;
 }
 
+/** Tiền bao bì của 1 kiện: thùng (hoặc bịch) + vật tư + túi zip, theo giá chụp lại. Mọi màn dùng chung hàm này. */
+export function packagingCostOf(parcel: Pick<PlanParcel, 'box' | 'materials_cost_vnd' | 'zip_bags'>): number {
+  // Bản ghi cũ đọc thô từ DB có thể thiếu trường tiền.
+  const vnd = (value: number | null | undefined): number => Math.round(value ?? 0);
+  return vnd(parcel.box.price_vnd) + vnd(parcel.materials_cost_vnd) + (parcel.zip_bags ?? []).reduce((sum, bag) => sum + vnd(bag.cost_vnd), 0);
+}
+
 /** Trường phiên đóng gói của 1 kiện MỚI (chưa quét, chưa niêm phong). */
 export function freshParcelSession(hasFragile: boolean): Pick<
   PlanParcel,

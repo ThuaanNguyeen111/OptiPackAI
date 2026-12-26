@@ -21,7 +21,7 @@ import { StockReservationService } from '../order-groups/stock-reservation.servi
 import { OrderStatus } from '../orders/enums/order-status.enum';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-plan.schema';
-import { packagingCostOf } from './return-cost.service';
+import { packagingCostOf } from '../packing/utils/parcels.util';
 import { LiveCarrierService } from '../shipping/live-carrier.service';
 import { ShippingService } from '../shipping/shipping.service';
 import { codAmountOf } from '../shipping/utils/cod.util';

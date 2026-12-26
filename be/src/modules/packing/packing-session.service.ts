@@ -666,6 +666,7 @@ export class PackingSessionService {
           bagByParcel.set(key, row);
         }
       }
+      let bagCosts: { parcelNo: number; code: string; name: string; quantity: number; costVnd: number }[] = [];
       if (bagByParcel.size > 0) {
         const bags = await this.bagService.consumeForParcels(
           session,
@@ -673,6 +674,7 @@ export class PackingSessionService {
           { groupId: plan.order_group_id, planId: plan._id },
           userId,
         );
+        bagCosts = bags.costs;
         consumedMaterials = [...consumedMaterials, ...bags.consumed];
         shortfalls = [...shortfalls, ...bags.shortfalls.map((s) => ({ ...s, planId: plan._id }))];
       }
@@ -693,6 +695,9 @@ export class PackingSessionService {
           scans: [...p.scans, ...bypass],
           status: abnormal ? 'held' : 'sealed',
           box_consumed: true,
+          ...(p.box_consumed
+            ? {}
+            : { zip_bags: bagCosts.filter((b) => b.parcelNo === p.parcel_no).map((b) => ({ code: b.code, name: b.name, quantity: b.quantity, cost_vnd: b.costVnd })) }),
           box_source_used: p.box_consumed ? p.box_source_used : (usedSource.get(p.parcel_no) ?? null),
           box_source_override: p.box_consumed ? p.box_source_override : (resolved.get(p.parcel_no)?.override ?? null),
           sealed_by: by,

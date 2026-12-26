@@ -9,11 +9,11 @@ import { OrderStatus } from '../../orders/enums/order-status.enum';
 import { Order, OrderDocument } from '../../orders/schemas/order.schema';
 import { NOT_DEMO } from '../../packing/packing-report.service';
 import { PackingPlan, PackingPlanDocument, type PlanParcel } from '../../packing/schemas/packing-plan.schema';
-import { parcelsOfPlan } from '../../packing/utils/parcels.util';
+import { packagingCostOf, parcelsOfPlan } from '../../packing/utils/parcels.util';
 import { carrierParcelOrderIds, mapGhnStatus } from '../../shipments/carrier-status.util';
 import { InspectionResult, RETURN_REASON_LABELS, ReturnReason, ReturnStatus, ReturnType } from '../../shipments/enums/return.enums';
 import { ShipmentStatus } from '../../shipments/enums/shipment-status.enum';
-import { packagingCostOf, parcelFeeOf, ReturnCostService, type RmaLean } from '../../shipments/return-cost.service';
+import { isQuotedFee, parcelFeeOf, ReturnCostService, type RmaLean } from '../../shipments/return-cost.service';
 import type { ReturnCost } from '../../shipments/return-cost.util';
 import { quoteReturnRefund } from '../../shipments/return-refund.util';
 import { ReturnRequest, ReturnRequestDocument } from '../../shipments/schemas/return-request.schema';
@@ -25,7 +25,7 @@ import { groupGoodsCost, PROFIT_LINES, profitOf, type GoodsReturn, type PickedGo
 import { resolveRange, returnsOfDelivered, vnDayKey, vnDaysBetween, type DashboardRange, type DeliveredOrder, type ReturnsOfDelivered } from '../utils/dashboard-metrics.util';
 import { expectedMoney, type ExpectedMoney, type PendingOrder } from './expected.util';
 import { groupLoss, lossOfWarehouse, lossTotals, type LossEntry, type LossKind, type LossTotals } from './loss.util';
-import { groupMoney, totalsOf, type MoneyEntry, type MoneyLine, type MoneyOrder, type MoneyParcel, type MoneyReturn, type MoneyTotals, type ParcelOutcome } from './order-money.util';
+import { groupMoney, operatingCostOf, totalsOf, type MoneyEntry, type MoneyLine, type MoneyOrder, type MoneyParcel, type MoneyReturn, type MoneyTotals, type OperatingCost, type ParcelOutcome } from './order-money.util';
 
 type OrderLean = Pick<
   Order,
@@ -80,6 +80,10 @@ export interface MoneyPeriod {
   profit: ProfitTotals;
   /** Các khoản mất gom lại để xem; đã nằm trong `totals` và `profit`, không trừ thêm. */
   loss: LossTotals;
+  /** Chi phí vận hành mỗi đơn, cùng phạm vi với khung tiền (AURELLE, Chợ Phiên, theo ngày giao). */
+  operating: OperatingCost;
+  /** Có dòng ship nào đang lấy giá báo trước vì hãng chưa trả phí thật. */
+  shippingEstimated: boolean;
   deliveredOrders: number;
   returnLoss: { totalVnd: number; count: number; estimatedCount: number; byReason: { reasonCode: string; label: string; totalVnd: number; count: number }[] };
 }
@@ -294,11 +298,14 @@ export class MoneyService {
     }
     const totals = totalsOf(entries);
     const inPeriod = (at: Date): boolean => at >= from && at < to;
+    const deliveredOrders = new Set(entries.filter((e) => e.line === 'revenue').flatMap((e) => e.orderIds.map((id) => rootOrderId(data.orders.get(id), id)))).size;
     return {
       totals,
       profit: profitOf(totals.remaining, data.profitEntries.filter((e) => inPeriod(e.at)), data.goodsNotComputed.filter(inPeriod).length),
       loss: lossTotals(data.lossEntries.filter((e) => inPeriod(e.at))),
-      deliveredOrders: new Set(entries.filter((e) => e.line === 'revenue').flatMap((e) => e.orderIds.map((id) => rootOrderId(data.orders.get(id), id)))).size,
+      operating: operatingCostOf(entries, totals, deliveredOrders),
+      shippingEstimated: entries.some((e) => e.estimated),
+      deliveredOrders,
       returnLoss: {
         totalVnd: losses.reduce((total, l) => total + l.lossVnd, 0),
         count: losses.length,
@@ -543,6 +550,7 @@ export class MoneyService {
         ...p,
         outcome: outcomeOf(s.status, cp),
         feeVnd: parcelFeeOf(cp, s, views.length),
+        feeEstimated: isQuotedFee(cp),
         packagingVnd: cost.get(p.parcelNo) ?? 0,
         lostAt: cp?.lost_confirmed_at ?? null,
         compensationVnd: cp?.compensation_vnd ?? null,

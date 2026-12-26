@@ -1,4 +1,4 @@
-import { itemsInParcels, parcelsOfPlan } from './parcels.util';
+import { itemsInParcels, parcelsOfPlan, packagingCostOf } from './parcels.util';
 
 describe('itemsInParcels — hàng thật nằm trong các kiện được hỏi', () => {
   const plan = {
@@ -41,5 +41,16 @@ describe('parcelsOfPlan — món trong kiện theo từng đơn', () => {
       [{ orderId: 'A', sku: 'QUAN', quantity: 1 }],
       [],
     ]);
+  });
+});
+
+describe('packagingCostOf', () => {
+  const box = { price_vnd: 5_000 };
+  it('thùng + vật tư + túi zip', () => {
+    expect(packagingCostOf({ box, materials_cost_vnd: 2_000, zip_bags: [{ code: 'ZIP-M', name: 'Túi', quantity: 2, cost_vnd: 1_600 }] } as never)).toBe(8_600);
+  });
+  it('kiện cũ không có túi zip, thiếu trường tiền: giữ số cũ, không ra NaN', () => {
+    expect(packagingCostOf({ box, materials_cost_vnd: 2_000 } as never)).toBe(7_000);
+    expect(packagingCostOf({ box: {}, materials_cost_vnd: undefined } as never)).toBe(0);
   });
 });

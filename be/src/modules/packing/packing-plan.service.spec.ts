@@ -245,7 +245,7 @@ describe('PackingPlanService', () => {
       clearPackingBlocked: jest.fn(() => Promise.resolve()),
     };
     settings = { ...DEFAULT_PACKING_SETTINGS };
-    bagService = { consumeForParcels: jest.fn(() => Promise.resolve({ consumed: [], shortfalls: [] })) };
+    bagService = { consumeForParcels: jest.fn(() => Promise.resolve({ consumed: [], shortfalls: [], costs: [] })) };
     materialsService = {
       recoverFromUnpack: jest.fn((lines: { code: string; quantity: number }[]) =>
         Promise.resolve(lines.map((l) => ({ code: l.code, quantity: l.quantity, outcome: 'reused' }))),
@@ -1637,12 +1637,14 @@ describe('PackingPlanService', () => {
         bagService.consumeForParcels.mockResolvedValueOnce({
           consumed: [],
           shortfalls: [{ parcelNo: parcel.parcel_no, code: 'ZIP-M', missing: 2 }],
+          costs: [{ parcelNo: parcel.parcel_no, code: 'ZIP-M', name: 'Túi M', quantity: 2, costVnd: 1_600 }],
         });
         plan = await scanAll(parcel.parcel_no);
         plan = (await session.seal(groupId, parcel.parcel_no, { weight_kg: weightOf(plan, parcel.parcel_no), expected_version: plan.version }, userId)).plan;
         const sealed = plan.parcels.find((p) => p.parcel_no === parcel.parcel_no);
         expect(sealed?.status).toBe('sealed');
         expect(sealed?.materials_shortfall).toEqual([{ code: 'ZIP-M', missing: 2 }]);
+        expect(sealed?.zip_bags).toEqual([{ code: 'ZIP-M', name: 'Túi M', quantity: 2, cost_vnd: 1_600 }]);
         expect(
           notificationsService.notify.mock.calls.some((c) => ((c as unknown[])[0] as { title: string }).title.includes('Thiếu vật tư ZIP-M')),
         ).toBe(true);

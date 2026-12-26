@@ -25,7 +25,7 @@ import { PackingReportService, type PackingReport } from './packing-report.servi
 import { PackingFeedbackService, type FeedbackReport } from './packing-feedback.service';
 import { PackerAssignmentService } from './packer-assignment.service';
 import { PackingGuideMemoryService, type GuideFeedbackView } from './packing-guide-memory.service';
-import { effectiveParcelStatus } from './utils/parcels.util';
+import { effectiveParcelStatus, packagingCostOf } from './utils/parcels.util';
 import { orderIdsOf } from './utils/shared-parcel.util';
 import { PackingQueueService, type GroupQueueInfo } from './packing-queue.service';
 import { averageFill } from './utils/stock-suggestion.util';
@@ -895,7 +895,7 @@ export function toPlanResponse(
       const live = plan.parcels.filter((p) => p.status !== 'to_unpack' && p.status !== 'voided');
       return {
         parcels: live.length,
-        packagingCostVnd: live.reduce((s, p) => s + (p.box.price_vnd ?? 0) + p.materials_cost_vnd, 0),
+        packagingCostVnd: live.reduce((s, p) => s + packagingCostOf(p), 0),
         estimatedWeightG: live.reduce((s, p) => s + p.estimated_weight_g, 0),
         avgFill: averageFill(live.map((p) => ({ box: { inner: p.box.inner_mm }, placements: p.placements }))),
       };

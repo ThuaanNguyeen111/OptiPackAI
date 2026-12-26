@@ -128,6 +128,7 @@ describe('Storefront nhiều shop (e2e)', () => {
     const admin = (method: 'get' | 'put' | 'patch', url: string): request.Test =>
       request(app.getHttpServer())[method](url).set('x-store-code', 'chophien').set('Cookie', cookie).set('Origin', 'http://localhost:3002');
     const lot = { warehouse_id: new Types.ObjectId(), assignment_id: new Types.ObjectId(), bin_location_id: new Types.ObjectId(), platform: 'lazada', shop_id: 'e2e', seller_sku: 'KHO-01', master_sku: 'E2E-MASTER', quantity_received: 5, quantity_remaining: 0, unit_cost_source: 'receipt' };
+    await storeDb(db, 'chophien').collection('storefront_settings').deleteMany({});
     await db.collection('stock_lots').deleteMany({ master_sku: 'E2E-MASTER' });
     await db.collection('stock_lots').insertMany([
       { ...lot, lot_code: 'CU', source: 'receipt', received_at: new Date('2026-11-01'), unit_cost_vnd: 90_000 },
@@ -138,7 +139,11 @@ describe('Storefront nhiều shop (e2e)', () => {
     await db.collection('marketplace_sku_mappings').insertOne({ platform: 'chophien', shop_id: 'e2e', seller_sku: SKU, seller_sku_normalized: SKU, master_sku: 'E2E-MASTER', created_by: 'e2e' });
 
     interface Row { id: string; name: string; description?: string; variants: { id: string; price: number; importCostVnd: number | null; suggestedPrice: number | null; quantityOnHand: number }[] }
-    const first = async (): Promise<Row> => ((await admin('get', '/storefront/admin/products').expect(200)).body as Row[])[0]!;
+    const first = async (): Promise<Row> => {
+      const [row] = (await admin('get', '/storefront/admin/products').expect(200)).body as Row[];
+      if (!row) throw new Error('thiếu sản phẩm');
+      return row;
+    };
     // Chưa đặt % thì chưa gợi ý, vẫn thấy giá nhập.
     expect((await first()).variants[0]).toMatchObject({ price: 200_000, importCostVnd: 200_000, suggestedPrice: null });
     await admin('put', '/storefront/admin/sale-price').send({ markupPercent: 50 }).expect(200);

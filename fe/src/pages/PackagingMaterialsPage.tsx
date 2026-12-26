@@ -97,7 +97,7 @@ import { Select } from '../components/ui/Select'
 import { listWarehouses } from '../api/warehouse.api'
 import { Modal } from '../components/ui/Modal'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
-import { Input } from '../components/ui/Input'
+import { Input, MoneyInput } from '../components/ui/Input'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
 import { formatApiError } from '../lib/api'
@@ -1325,12 +1325,17 @@ function CreateMaterialDialog({
       setError(tx(vi, 'Tải tối đa (kg) phải lớn hơn 0.', 'Max load (kg) must be greater than 0.'))
       return
     }
+    const price = readPrice(data, PACKAGE_MAX_PRICE_VND)
+    if (price === undefined) {
+      setError(priceTooHigh(vi, PACKAGE_MAX_PRICE_VND))
+      return
+    }
     setBusy(true)
     void createPackagingMaterial({
       code,
       name,
       kind: 'mailer',
-      unitCostVnd: 0,
+      unitCostVnd: price ?? 0,
       maxReuseCycles: 1,
       reusable: false,
       // BE nhận cm cho kích thước túi (số thực), nên gửi lại giá trị cm đã làm tròn theo mm.
@@ -1368,6 +1373,7 @@ function CreateMaterialDialog({
             <Input name="maxLoad" inputMode="decimal" />
           </Field>
         </div>
+        <PriceField vi={vi} />
         <FormActions>
           <Button type="submit" disabled={busy}>
             {tx(vi, 'Lưu', 'Save')}
@@ -1400,9 +1406,15 @@ function EditMaterialDialog({
       setError(tx(vi, 'Tên chưa hợp lệ.', 'Name is invalid.'))
       return
     }
+    const price = readPrice(data, PACKAGE_MAX_PRICE_VND)
+    if (price === undefined) {
+      setError(priceTooHigh(vi, PACKAGE_MAX_PRICE_VND))
+      return
+    }
     setBusy(true)
     void updatePackagingMaterial(item.code, {
       name,
+      unitCostVnd: price ?? 0,
       reusable: data.get('reusable') === 'on',
     })
       .then(() => onDone(tx(vi, 'Đã cập nhật.', 'Updated.')))
@@ -1417,6 +1429,7 @@ function EditMaterialDialog({
         <Field label={tx(vi, 'Tên', 'Name')}>
           <Input name="name" defaultValue={item.name} required />
         </Field>
+        <PriceField vi={vi} value={item.unitCostVnd || undefined} />
         <Checkbox name="reusable" defaultChecked={item.reusable} label={tx(vi, 'Cho phép tái sử dụng', 'Reusable')} />
         <FormActions>
           <Button type="submit" disabled={busy}>
@@ -3144,6 +3157,35 @@ function CartonSpecFields({ vi, fefco, ply }: { vi: boolean; fefco: string; ply:
   )
 }
 
+/** Trần đơn giá, khớp BE (packaging catalog caps). */
+const PACKAGE_MAX_PRICE_VND = 1_000_000
+const CUSHION_MAX_PRICE_VND = 100_000
+
+/** Ô đơn giá trong form đọc bằng `FormData`; bảng danh sách không hiện giá. */
+function PriceField({ vi, value, perUnit = false }: { vi: boolean; value?: number | null; perUnit?: boolean }) {
+  const [price, setPrice] = useState<number | undefined>(value ?? undefined)
+  return (
+    <Field
+      label={perUnit ? tx(vi, 'Đơn giá / đơn vị', 'Price / unit') : tx(vi, 'Đơn giá', 'Unit price')}
+      hint={tx(vi, 'Dùng để chọn thùng rẻ và tính tiền bao bì. Để trống = chưa có giá.', 'Used to pick the cheaper pack and to cost packaging. Blank = no price yet.')}
+    >
+      <MoneyInput name="price" value={price} onValueChange={setPrice} />
+    </Field>
+  )
+}
+
+/** null = để trống; undefined = vượt trần. */
+function readPrice(data: FormData, max: number): number | null | undefined {
+  const digits = String(data.get('price') ?? '').replace(/\D/g, '')
+  if (!digits) return null
+  const price = Number(digits)
+  return price <= max ? price : undefined
+}
+
+function priceTooHigh(vi: boolean, max: number): string {
+  return tx(vi, `Đơn giá tối đa ${max.toLocaleString('vi-VN')} đ.`, `Price up to ${max.toLocaleString('en-US')} đ.`)
+}
+
 /** Đọc 2 ô FEFCO / số lớp; chuỗi rỗng = null (xoá giá trị cũ khi sửa). */
 function readCartonSpec(data: FormData): { fefcoCode: string | null; ply: number | null } | null {
   const fefco = String(data.get('fefco') ?? '').trim()
@@ -3208,6 +3250,11 @@ function BoxForm({
       )
       return
     }
+    const price = readPrice(data, PACKAGE_MAX_PRICE_VND)
+    if (price === undefined) {
+      setError(priceTooHigh(vi, PACKAGE_MAX_PRICE_VND))
+      return
+    }
     setBusy(true)
     void createPackagingBox({
       code: String(data.get('code') ?? ''),
@@ -3216,6 +3263,7 @@ function BoxForm({
       outer,
       tareG: tare,
       maxLoadG: load,
+      priceVnd: price,
       reorderLevel: positiveInt(String(data.get('reorder') ?? '')) ?? undefined,
       ...spec,
     })
@@ -3272,6 +3320,7 @@ function BoxForm({
             <Input name="load" inputMode="decimal" required placeholder="VD: 20" value={loadText} onChange={(event) => setLoadText(event.target.value)} />
           </Field>
         </div>
+        <PriceField vi={vi} />
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue="10" />
         </Field>
@@ -3312,10 +3361,16 @@ function BoxEditForm({
       setError(tx(vi, 'Mã FEFCO là 4 chữ số, VD 0201.', 'FEFCO code is 4 digits, e.g. 0201.'))
       return
     }
+    const price = readPrice(data, PACKAGE_MAX_PRICE_VND)
+    if (price === undefined) {
+      setError(priceTooHigh(vi, PACKAGE_MAX_PRICE_VND))
+      return
+    }
     setBusy(true)
     void updatePackagingBox(item.id, {
       ...spec,
       name: String(data.get('name') ?? ''),
+      priceVnd: price,
       reorderLevel: reorder,
       isActive: data.get('active') === 'on',
     })
@@ -3332,6 +3387,7 @@ function BoxEditForm({
           <Input name="name" defaultValue={item.name} required />
         </Field>
         <CartonSpecFields vi={vi} fefco={item.fefcoCode ?? ''} ply={item.ply} />
+        <PriceField vi={vi} value={item.priceVnd} />
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
@@ -3369,12 +3425,18 @@ function BagForm({
       )
       return
     }
+    const price = readPrice(data, PACKAGE_MAX_PRICE_VND)
+    if (price === undefined) {
+      setError(priceTooHigh(vi, PACKAGE_MAX_PRICE_VND))
+      return
+    }
     setBusy(true)
     void createPackagingBag({
       code: String(data.get('code') ?? ''),
       name: String(data.get('name') ?? ''),
       widthMm: width,
       lengthMm: length,
+      priceVnd: price,
       reorderLevel: positiveInt(String(data.get('reorder') ?? '')) ?? undefined,
     })
       .then(() => onDone(tx(vi, 'Đã thêm túi.', 'Bag added.')))
@@ -3400,6 +3462,7 @@ function BagForm({
             <Input name="length" required />
           </Field>
         </div>
+        <PriceField vi={vi} />
         <Field label={tx(vi, 'Ngưỡng cảnh báo', 'Reorder level')}>
           <Input name="reorder" defaultValue="10" />
         </Field>
@@ -3439,11 +3502,17 @@ function BagEditForm({
       )
       return
     }
+    const price = readPrice(data, PACKAGE_MAX_PRICE_VND)
+    if (price === undefined) {
+      setError(priceTooHigh(vi, PACKAGE_MAX_PRICE_VND))
+      return
+    }
     setBusy(true)
     void updatePackagingBag(item.id, {
       name: String(data.get('name') ?? ''),
       widthMm: width,
       lengthMm: length,
+      priceVnd: price,
       reorderLevel: reorder,
       isActive: data.get('active') === 'on',
     })
@@ -3473,6 +3542,7 @@ function BagEditForm({
             />
           </Field>
         </div>
+        <PriceField vi={vi} value={item.priceVnd} />
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>
@@ -3508,6 +3578,11 @@ function CushionForm({
       setError(tx(vi, 'Khối lượng mỗi đơn vị tối đa 1.000 g; kiểm lại loại.', 'Unit weight up to 1,000 g; check the type.'))
       return
     }
+    const price = readPrice(data, CUSHION_MAX_PRICE_VND)
+    if (price === undefined) {
+      setError(priceTooHigh(vi, CUSHION_MAX_PRICE_VND))
+      return
+    }
     setBusy(true)
     void createCushionMaterial({
       code: String(data.get('code') ?? ''),
@@ -3515,7 +3590,7 @@ function CushionForm({
       type,
       unit: String(data.get('unit') ?? 'cái'),
       weightGPerUnit: weight,
-      priceVndPerUnit: 0,
+      priceVndPerUnit: price ?? 0,
       reorderLevel: positiveInt(String(data.get('reorder') ?? '')) ?? undefined,
       reusable: data.get('reusable') === 'on',
     })
@@ -3548,6 +3623,7 @@ function CushionForm({
         <Field label={tx(vi, 'Khối lượng / đơn vị (g)', 'Weight / unit (g)')}>
           <Input name="weight" inputMode="decimal" defaultValue="0,001" />
         </Field>
+        <PriceField vi={vi} perUnit />
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
           <Input name="reorder" defaultValue="10" />
         </Field>
@@ -3585,11 +3661,17 @@ function CushionEditForm({
       setError(tx(vi, 'Số liệu chưa hợp lệ. Khối lượng mỗi đơn vị tối đa 1.000 g.', 'Numbers are invalid. Unit weight up to 1,000 g.'))
       return
     }
+    const price = readPrice(data, CUSHION_MAX_PRICE_VND)
+    if (price === undefined) {
+      setError(priceTooHigh(vi, CUSHION_MAX_PRICE_VND))
+      return
+    }
     setBusy(true)
     void updateCushionMaterial(item.id, {
       name: String(data.get('name') ?? ''),
       unit: String(data.get('unit') ?? ''),
       weightGPerUnit: weight,
+      priceVndPerUnit: price ?? 0,
       reorderLevel: reorder,
       reusable: data.get('reusable') === 'on',
       isActive: data.get('active') === 'on',
@@ -3616,6 +3698,7 @@ function CushionEditForm({
             defaultValue={String(item.weightGPerUnit)}
           />
         </Field>
+        <PriceField vi={vi} perUnit value={item.priceVndPerUnit || undefined} />
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>

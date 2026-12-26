@@ -60,6 +60,8 @@ describe('PackagingBagService.consumeForParcels', () => {
     const out = await service.consumeForParcels({} as never, [{ code: 'ZIP-M', quantity: 3, parcelNo: 1 }], ref, 'u1');
     expect(stock['ZIP-M']).toBe(0);
     expect(out.shortfalls).toEqual([{ parcelNo: 1, code: 'ZIP-M', missing: 2 }]);
+    // Tiền túi tính theo số món cần, không theo tồn ghi trong máy; chưa có giá thì 0.
+    expect(out.costs).toEqual([{ parcelNo: 1, code: 'ZIP-M', name: 'Túi ZIP-M', quantity: 3, costVnd: 0 }]);
   });
 
   it('mã túi không còn trong danh mục: ghi thiếu toàn bộ, không lỗi', async () => {

@@ -255,7 +255,13 @@ export type SalesTile = {
  * 4 ô đầu trang Tổng quan, tính cho mọi sàn (Thuận chốt 25/12/2026).
  * `placed`, `delivered`, `units`: hai phần cộng lại bằng `value`. `average` là trung bình nên không cộng.
  */
-export function salesTiles(orders: Pick<OrdersByDay, 'total' | 'previous'>): SalesTile[] {
+export function salesTiles(orders: Pick<OrdersByDay, 'total' | 'previous'>, { ownStoresOnly = false } = {}): SalesTile[] {
+  // Số lớn chỉ tính AURELLE, Chợ Phiên; phần Lazada, Tiki vẫn trả ở `marketplaces` để hiện riêng.
+  if (ownStoresOnly) {
+    const ownOf = ({ byPlatform }: Pick<OrdersBucket, 'byPlatform'>): PlatformOrders[] => byPlatform.filter((row) => isStorefrontPlatform(row.platform))
+    const before = salesTiles({ total: { ...orders.previous, byPlatform: ownOf(orders.previous) }, previous: orders.previous })
+    return salesTiles(orders).map((tile, i) => ({ ...tile, value: tile.ownStores, before: before[i]?.ownStores ?? 0 }))
+  }
   const own = orders.total.byPlatform.filter((row) => isStorefrontPlatform(row.platform))
   const rest = orders.total.byPlatform.filter((row) => !isStorefrontPlatform(row.platform))
   const sum = (rows: PlatformOrders[], key: Exclude<keyof PlatformOrders, 'platform'>): number =>

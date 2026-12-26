@@ -218,9 +218,12 @@ export class PackagingBagService {
   ): Promise<{
     consumed: { code: string; name: string; before: number; after: number; reorderLevel: number }[];
     shortfalls: { parcelNo: number; code: string; missing: number }[];
+    /** Tiền túi của từng kiện theo giá trong danh mục lúc này (chưa có giá thì 0). */
+    costs: { parcelNo: number; code: string; name: string; quantity: number; costVnd: number }[];
   }> {
     const consumed = new Map<string, { code: string; name: string; before: number; after: number; reorderLevel: number }>();
     const shortfalls: { parcelNo: number; code: string; missing: number }[] = [];
+    const costs: { parcelNo: number; code: string; name: string; quantity: number; costVnd: number }[] = [];
     // AOFP-373 — trừ túi ở kho đang đóng gói nhóm này.
     const warehouseId = this.ledger && needs.some((n) => n.quantity > 0) ? await this.ledger.warehouseOfGroup(ref.groupId, session) : null;
     for (const need of needs) {
@@ -230,6 +233,7 @@ export class PackagingBagService {
         shortfalls.push({ parcelNo: need.parcelNo, code: need.code, missing: need.quantity });
         continue;
       }
+      costs.push({ parcelNo: need.parcelNo, code: bag.code, name: bag.name, quantity: need.quantity, costVnd: (bag.price_vnd ?? 0) * need.quantity });
       // lần đọc nào cũng thấy số đã trừ ở các dòng trước (cùng giao dịch)
       const onHand = this.ledger && warehouseId ? (await this.ledger.counts(warehouseId, bag.code, session)).qty_new : bag.quantity_on_hand;
       const take = Math.min(need.quantity, onHand);
@@ -279,6 +283,6 @@ export class PackagingBagService {
       }
       if (taken < need.quantity) shortfalls.push({ parcelNo: need.parcelNo, code: bag.code, missing: need.quantity - taken });
     }
-    return { consumed: [...consumed.values()], shortfalls };
+    return { consumed: [...consumed.values()], shortfalls, costs };
   }
 }

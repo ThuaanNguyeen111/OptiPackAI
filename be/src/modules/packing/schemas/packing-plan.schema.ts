@@ -112,6 +112,16 @@ export class PlanMaterial {
 }
 export const PlanMaterialSchema = SchemaFactory.createForClass(PlanMaterial);
 
+/** Túi zip bọc món trong kiện, chụp giá lúc niêm phong để tính tiền bao bì. */
+@Schema({ _id: false })
+export class PlanZipBag {
+  @Prop({ required: true }) code!: string;
+  @Prop({ required: true }) name!: string;
+  @Prop({ type: Number, required: true }) quantity!: number;
+  @Prop({ type: Number, required: true }) cost_vnd!: number;
+}
+export const PlanZipBagSchema = SchemaFactory.createForClass(PlanZipBag);
+
 /** (17/11/2026) Kiện đầy thấp vì danh mục thiếu cỡ: lòng thùng nhỏ nhất xếp vừa kiện. */
 @Schema({ _id: false })
 export class PlanFillHint {
@@ -331,6 +341,8 @@ export class PlanParcel {
   @Prop({ type: [PlanMaterialSchema], default: [] }) materials!: PlanMaterial[];
   @Prop({ type: Number, default: 0 }) materials_weight_g!: number;
   @Prop({ type: Number, default: 0 }) materials_cost_vnd!: number;
+  /** Kiện niêm phong trước khi có trường này thì trống: tiền bao bì của ngày cũ không đổi. */
+  @Prop({ type: [PlanZipBagSchema], default: [] }) zip_bags?: PlanZipBag[];
   /** Cước ước tính khi đã báo giá vận chuyển (module shipping). */
   @Prop({ type: Number, default: null }) shipping_cost_vnd!: number | null;
   @Prop({ type: PlanGuideSchema, default: null }) guide!: PlanGuide | null;
