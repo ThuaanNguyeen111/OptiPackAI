@@ -11,7 +11,8 @@ import { cn } from '@/lib/cn';
 import { platformName } from '@/lib/platforms';
 import { useTheme } from '@/theme/theme';
 import type { DashboardActionQueue, DashboardSummary } from '@optipack/ops-core/dashboard';
-import { change, money as amount, num, percent as share, signed, vnd } from '@optipack/ops-core/dashboard-format';
+import { beforeText, compare, comparedDays, comparisonText, sentence } from '@optipack/ops-core/dashboard-compare';
+import { money as amount, num, percent as share, signed, vnd } from '@optipack/ops-core/dashboard-format';
 import {
   operatingCosts, orderSteps, salesTiles, type DashboardMoney, type OrdersByDay, type OrderStep, type SalesTileKey, type TopProduct,
 } from '@optipack/ops-core/dashboard-money';
@@ -66,10 +67,8 @@ function Meter({ part }: { part: number }): React.JSX.Element {
   );
 }
 
-const versus = (now: number, before: number): string => {
-  const c = change(now, before, true);
-  return c.versusPrevious ? `${c.text} so với kỳ trước` : c.text;
-};
+/** `days`: tên khoảng ngày so sánh, lấy từ `comparedDays`. */
+const versus = (now: number, before: number, days: string, show = num): string => comparisonText(compare(now, before, show(before), days, true));
 
 // ---------------------------------------------------------------- việc gấp
 
@@ -108,6 +107,7 @@ const TILE_LABELS: Record<SalesTileKey, string> = {
 
 export function SalesTiles({ orders, split }: { orders: OrdersByDay; split: boolean }): React.JSX.Element {
   const { total } = orders;
+  const days = comparedDays(orders.range, true);
   const notes: Record<SalesTileKey, string> = {
     placed: `${num(total.ordersCounted)} đơn hợp lệ, có thể chưa giao`,
     delivered: `${num(total.ordersDelivered)} đơn đã giao, đã trừ tiền hoàn`,
@@ -118,13 +118,12 @@ export function SalesTiles({ orders, split }: { orders: OrdersByDay; split: bool
     <View className="flex-row flex-wrap gap-3">
       {salesTiles(orders).map((tile) => {
         const text = (value: number) => (tile.key === 'units' ? num(value) : vnd(value));
-        const c = change(tile.value, tile.before, true);
-        const down = c.versusPrevious && tile.value < tile.before;
+        const c = compare(tile.value, tile.before, text(tile.before), days, true);
         return (
           <Card key={tile.key} className="basis-[46%] grow gap-1 p-3">
             <Text className="text-sm font-medium text-ink-muted">{TILE_LABELS[tile.key]}</Text>
             <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} className="text-xl font-bold tabular-nums">{text(tile.value)}</Text>
-            <Text className={cn('text-sm font-medium', c.versusPrevious ? (down ? 'text-status-danger' : 'text-status-good') : 'text-ink-subtle')}>{c.text}</Text>
+            <Text className={cn('text-sm font-medium', c.way === 'down' ? 'text-status-danger' : c.way === 'up' ? 'text-status-good' : 'text-ink-subtle')}>{sentence(comparisonText(c))}</Text>
             <Text className="text-xs text-ink-subtle">{notes[tile.key]}</Text>
             {split ? (
               <View className="mt-auto gap-1 border-t border-line pt-1.5">
@@ -145,7 +144,7 @@ export function SalesTiles({ orders, split }: { orders: OrdersByDay; split: bool
 
 // ---------------------------------------------------------------- khung tiền
 
-export function MoneyCard({ money, platform }: { money: DashboardMoney; platform: string }): React.JSX.Element {
+export function MoneyCard({ money, platform, days }: { money: DashboardMoney; platform: string; days: string }): React.JSX.Element {
   const { hex } = useTheme();
   const title = 'Doanh thu và chi phí trong kỳ';
   if (money.platforms.length === 0) {
@@ -180,9 +179,9 @@ export function MoneyCard({ money, platform }: { money: DashboardMoney; platform
         <Text className="font-semibold text-[#152d35]">Còn lại sau phí vận chuyển và bao bì</Text>
         <Text numberOfLines={1} adjustsFontSizeToFit className="text-3xl font-bold tabular-nums text-[#152d35]">{vnd(current.totals.remaining)}</Text>
         <Text className="text-sm text-[#2f2a1c]">Chưa trừ giá nhập hàng và chi phí khác</Text>
-        <Text className="text-sm text-[#2f2a1c]">Kỳ trước {vnd(previous.totals.remaining)}</Text>
+        <Text className="text-sm text-[#2f2a1c]">{sentence(beforeText(vnd(previous.totals.remaining), days, true))}</Text>
       </View>
-      <Line strong label={MONEY_NAMES.revenue} value={amount(current.totals.revenue)} note={`${num(current.deliveredOrders)} đơn đã giao, ${versus(current.totals.revenue, previous.totals.revenue)}`} />
+      <Line strong label={MONEY_NAMES.revenue} value={amount(current.totals.revenue)} note={`${num(current.deliveredOrders)} đơn đã giao, ${versus(current.totals.revenue, previous.totals.revenue, days, vnd)}`} />
       {side('Chi phí', sides.costTotal, sides.costs)}
       {side('Khoản bù đắp', sides.offsetTotal, sides.offsets)}
       {pending ? <Text className="text-sm text-ink-muted">Chưa ghi nhận: {pending}</Text> : null}
@@ -202,10 +201,11 @@ export function OrdersCard({ orders, chart, summary, report, today }: {
   today: string;
 }): React.JSX.Element {
   const { total, previous } = orders;
+  const days = comparedDays(orders.range, true);
   const steps = orderSteps(total);
   return (
     <>
-      <Block title="Đơn và doanh thu theo ngày" note={`${num(total.ordersReceived)} đơn nhận (${versus(total.ordersReceived, previous.ordersReceived)}), ${num(total.ordersDelivered)} đơn đã giao (${versus(total.ordersDelivered, previous.ordersDelivered)})`}>
+      <Block title="Đơn và doanh thu theo ngày" note={`${num(total.ordersReceived)} đơn nhận (${versus(total.ordersReceived, previous.ordersReceived, days)}), ${num(total.ordersDelivered)} đơn đã giao (${versus(total.ordersDelivered, previous.ordersDelivered, days)})`}>
         <OrdersChart days={chart.days} today={today} />
       </Block>
       <Block title="Đơn nhận trong kỳ đã đi tới đâu" note="Chỉ theo dõi các đơn nhận trong kỳ, tính tới lúc xem">
@@ -256,13 +256,14 @@ export function PlatformsCard({ orders }: { orders: OrdersByDay }): React.JSX.El
 
 export function CostsCard({ orders, costs }: { orders: OrdersByDay; costs: DashboardSummary['costs'] }): React.JSX.Element {
   const { shippingPerOrder, packagingPerOrder, rate } = operatingCosts(costs, orders);
+  const days = comparedDays(orders.range, true);
   const text = (value: number | null) => (value === null ? 'Chưa có' : vnd(value));
-  const before = (value: number | null, show: (v: number) => string) => (value === null ? 'kỳ trước chưa có' : `kỳ trước ${show(value)}`);
+  const before = (value: number | null, show: (v: number) => string) => beforeText(value === null ? null : show(value), days, true);
   return (
     <Block title="Chi phí vận hành mỗi đơn" note="Mọi sàn đang xem, tính theo ngày gửi và ngày đóng xong">
       <Line label="Phí vận chuyển hãng thu mỗi đơn" value={text(shippingPerOrder.value)} note={`${num(costs.ordersShipped)} đơn đã gửi, ${before(shippingPerOrder.before, vnd)}`} />
       <Line label="Bao bì mỗi đơn" value={text(packagingPerOrder.value)} note={`${num(costs.ordersPacked)} đơn đã đóng, ${before(packagingPerOrder.before, vnd)}`} />
-      <Line label="Tỷ lệ chi phí trên doanh thu đặt hàng" value={percent(rate.value)} note={before(rate.before, (value) => percent(value))} />
+      <Line label="Tỷ lệ chi phí trên doanh thu đặt hàng" value={percent(rate.value)} note={sentence(before(rate.before, (value) => percent(value)))} />
     </Block>
   );
 }
