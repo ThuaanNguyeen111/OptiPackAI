@@ -22,10 +22,11 @@ describe('dashboard-metrics.util (28/10/2026)', () => {
     expect(iso(resolveRange('2026-11-30T17:00:00.000Z', '2026-12-05T17:00:00.000Z', at))).toEqual(['2026-11-25T17:00:00.000Z', '2026-11-30T17:00:00.000Z']);
   });
 
-  it('resolveRange: sai định dạng, from >= to, dài quá 366 ngày → null', () => {
+  it('resolveRange: sai định dạng, from >= to, dài quá 1.830 ngày → null', () => {
     expect(resolveRange('abc', undefined, now)).toBeNull();
     expect(resolveRange('2026-10-28T00:00:00Z', '2026-10-27T00:00:00Z', now)).toBeNull();
-    expect(resolveRange('2025-01-01T00:00:00Z', '2026-10-28T00:00:00Z', now)).toBeNull();
+    expect(resolveRange('2025-09-23T00:00:00Z', '2026-10-28T00:00:00Z', now)).not.toBeNull(); // 400 ngày
+    expect(resolveRange('2021-10-01T00:00:00Z', '2026-10-28T00:00:00Z', now)).toBeNull();
   });
 
   it('ratio / changeRate: mẫu số 0 → null', () => {

@@ -669,6 +669,37 @@ export class MoneyService {
     };
   }
 
+  /**
+   * 26/12/2026 — các đơn giao xong trong khoảng, đúng tập đơn đã giao của `ordersByDay` (đơn gốc và đơn gửi lại là
+   * 1 đơn), kèm giờ tạo vận đơn. Dùng để tính thời gian hoàn thành đơn.
+   */
+  async deliveredOrders(from?: string, to?: string, platformRaw?: string, now: Date = new Date()): Promise<{ orderId: string; groupId: string; at: Date; shipmentCreatedAt: Date | null }[]> {
+    const range = this.range(from, to, now);
+    const platform = this.platform(platformRaw);
+    const [money, others] = await Promise.all([
+      this.collect(platform ? (isStorefrontPlatform(platform) ? [platform] : []) : WEB_PLATFORMS, range.from),
+      this.otherPlatformsDelivered(range, platform),
+    ]);
+    const seen = new Set<string>();
+    const rows = [
+      ...money.entries
+        .filter((e) => e.line === 'revenue' && e.at >= range.from && e.at < range.to)
+        .map((e) => ({ orderId: e.orderIds[0] ?? '', groupId: e.groupId, at: e.at, order: money.orders.get(e.orderIds[0] ?? '') })),
+      ...others.map(({ order, at }) => ({ orderId: String(order._id), groupId: String(order.consolidated_group_id), at, order })),
+    ].filter((row) => {
+      const root = rootOrderId(row.order, row.orderId);
+      if (seen.has(root)) return false;
+      seen.add(root);
+      return true;
+    });
+    const shipments = await this.shipmentModel
+      .find({ order_group_id: { $in: [...new Set(rows.map((r) => r.groupId))].map((id) => new Types.ObjectId(id)) }, direction: 'forward', status: { $ne: ShipmentStatus.CANCELLED } })
+      .select('order_group_id created_at')
+      .lean<{ order_group_id: Types.ObjectId; created_at?: Date }[]>();
+    const createdAt = new Map(shipments.map((s) => [String(s.order_group_id), s.created_at ?? null]));
+    return rows.map(({ orderId, groupId, at }) => ({ orderId, groupId, at, shipmentCreatedAt: createdAt.get(groupId) ?? null }));
+  }
+
   /** Lazada, Tiki: đơn thuộc vận đơn giao thành công trong kỳ. */
   private async otherPlatformsDelivered(range: DashboardRange, platform: MarketplacePlatform | null): Promise<{ order: OrderLean; at: Date }[]> {
     if (platform && isStorefrontPlatform(platform)) return [];
@@ -730,12 +761,12 @@ export class MoneyService {
 
   // ------------------------------------------------------------ tham số
 
-  private range(from: string | undefined, to: string | undefined, now: Date): DashboardRange {
+  range(from: string | undefined, to: string | undefined, now: Date): DashboardRange {
     const range = resolveRange(from, to, now);
     if (!range) {
       throw new AppException(
         DASHBOARD_ERROR_CODES.INVALID_DATE_RANGE,
-        'Khoảng ngày không hợp lệ: from phải trước to, định dạng ISO, dài tối đa 366 ngày.',
+        'Khoảng ngày không hợp lệ: from phải trước to, định dạng ISO, dài tối đa 1.830 ngày.',
         HttpStatus.BAD_REQUEST,
         { from: from ?? null, to: to ?? null },
       );
@@ -743,7 +774,7 @@ export class MoneyService {
     return range;
   }
 
-  private platform(raw: string | undefined): MarketplacePlatform | null {
+  platform(raw: string | undefined): MarketplacePlatform | null {
     if (!raw) return null;
     const values = Object.values(MarketplacePlatform);
     const found = values.find((p) => (p as string) === raw);

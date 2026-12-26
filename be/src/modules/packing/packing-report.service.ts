@@ -51,8 +51,13 @@ const MINUTE = 60_000;
 export const NOT_DEMO = { is_demo: { $ne: true } } as const;
 /** Điều kiện `order_group_id` của báo cáo: chỉ các nhóm này, hoặc trừ các nhóm này. */
 export type GroupScope = { $in: Types.ObjectId[] } | { $nin: Types.ObjectId[] };
-/** Báo cáo đọc tối đa ngần này kế hoạch (quy mô đồ án); vượt thì thu hẹp khoảng ngày. */
-const MAX_PLANS = 5_000;
+/** Chỉ các trường báo cáo dùng: đọc đủ mọi kế hoạch trong khoảng, không kéo theo tọa độ xếp và hướng dẫn. */
+const PLAN_FIELDS = [
+  'orders.order_id', 'orders.status', 'orders.lower_bound_parcels', 'adjustments.kind',
+  'approved_at', 'packing_started_at', 'packed_at', 'packed_by', 'pack_mode',
+  'parcels.status', 'parcels.order_id', 'parcels.order_ids', 'parcels.box.price_vnd', 'parcels.materials_cost_vnd', 'parcels.zip_bags',
+  'parcels.seal_photo_urls', 'parcels.weighings.is_abnormal', 'parcels.is_abnormal', 'parcels.reviews.action',
+].join(' ');
 
 const average = (values: number[]): number | null =>
   values.length === 0 ? null : Math.round((values.reduce((s, v) => s + v, 0) / values.length) * 10) / 10;
@@ -97,9 +102,7 @@ export class PackingReportService {
     filter.order_group_id = scope;
     const plans = await this.planModel
       .find(filter)
-      .select('orders parcels adjustments approved_at packing_started_at packed_at packed_by pack_mode')
-      .sort({ packed_at: -1 })
-      .limit(MAX_PLANS)
+      .select(PLAN_FIELDS)
       .lean();
 
     const waits: number[] = [];

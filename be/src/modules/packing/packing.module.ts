@@ -89,6 +89,6 @@ import { ChoiceExplanationService } from './choice-explanation.service';
     PackingGuideMemoryService,
     ChoiceExplanationService, // AOFP-597 — giải thích chọn thùng bằng lời (AI diễn đạt, số từ bộ giải)
   ],
-  exports: [PackingPlanService, PackingReportService], // 28/10/2026 — Bảng điều khiển đọc chi phí bao bì
+  exports: [PackingPlanService, PackingReportService, PackingFeedbackService], // 28/10/2026 — Bảng điều khiển đọc chi phí bao bì
 })
 export class PackingModule {}

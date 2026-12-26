@@ -1,5 +1,6 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -7,6 +8,8 @@ import { UserRole } from '../../common/enums/user-role.enum';
 import { MoneyEntriesQueryDto, MoneyLossesQueryDto } from './money/money-query.dto';
 import { MoneyService, type MoneySummary } from './money/money.service';
 import { DashboardService, type DashboardSummary } from './dashboard.service';
+import { OperationsService, type OperationsReport } from './operations/operations.service';
+import { ReportExportService } from './report/report-export.service';
 import { Features } from '../role-permissions/feature-scope';
 
 /** 28/10/2026 — Số liệu Bảng điều khiển (chỉ đọc). FE tự chọn cách hiển thị. */
@@ -19,13 +22,64 @@ export class DashboardController {
   constructor(
     private readonly dashboard: DashboardService,
     private readonly moneyService: MoneyService,
+    private readonly operationsService: OperationsService,
+    private readonly reportExport: ReportExportService,
   ) {}
 
+  @Get('bounds')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Features('analytics', 'dashboard') // trang Báo cáo mở được mà không cần quyền Tổng quan
+  @ApiOperation({ summary: 'Ngày (giờ VN) của đơn thật đầu tiên trong hệ thống, cho nút "Tất cả". Chưa có đơn → null. Không lọc theo sàn.' })
+  async bounds(): Promise<{ firstOrderDay: string | null }> {
+    return { firstOrderDay: await this.operationsService.firstOrderDay() };
+  }
+
+  @Get('operations')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Features('analytics', 'dashboard')
+  @ApiOperation({
+    summary:
+      'Số vận hành: thời gian hoàn thành đơn theo 3 chặng, vật liệu đã dùng (cộng `costVnd` = `costs.packagingCostVnd` của summary), năng suất từng nhân viên, kết quả đóng gói, sự cố, tiền bao bì theo ngày. ?from&to&platform như summary. Lưu tạm 5 giây.',
+  })
+  async operations(
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('platform') platform?: string,
+  ): Promise<{ operations: OperationsReport }> {
+    return { operations: await this.operationsService.cachedReport(from, to, platform) };
+  }
+
+  @Get('report/export')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Features('analytics', 'dashboard')
+  @ApiOperation({
+    summary:
+      'Tải trang Báo cáo. ?format=xlsx|pdf|csv (bắt buộc); ?sections=channels,handling,shipping,packaging,warehouse (bỏ trống = cả 5); ?from&to&platform như summary. CSV: mỗi bảng một file, nhiều bảng thì nén zip. Khoảng không có đơn → 409 DASH_REPORT_EMPTY.',
+  })
+  async exportReport(
+    @Res() res: Response,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('platform') platform?: string,
+    @Query('sections') sections?: string,
+    @Query('format') format?: string,
+  ): Promise<void> {
+    const file = await this.reportExport.export({ from, to, platform, sections, format });
+    res.set({
+      'Content-Type': file.contentType,
+      'Content-Disposition': `attachment; filename="${file.filename}"`,
+      'Content-Length': String(file.body.length),
+      'Access-Control-Expose-Headers': 'Content-Disposition', // web đọc tên file
+    });
+    res.end(file.body);
+  }
+
   @Get('summary')
+  @Features('analytics', 'dashboard')
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'Bảng điều khiển: việc cần xử lý ngay, doanh thu (đặt hàng + đã giao, so kỳ trước, theo sàn, theo ngày giờ VN), số món đã bán, 10 sản phẩm bán chạy, giao hàng, chi phí ship + bao bì (kèm kỳ trước ở `costs.previous`), trả hàng của đơn giao trong kỳ, đơn hỏa tốc đúng hạn, kho thiếu/hết hàng, vật tư dưới mức đặt lại. ?from&to ISO (mặc định 30 ngày, tối đa 366), ?platform (lazada | aurelle | …). Kết quả được lưu tạm 5 giây theo bộ tham số (xem range.generatedAt).',
+      'Bảng điều khiển: việc cần xử lý ngay, doanh thu (đặt hàng + đã giao, so kỳ trước, theo sàn, theo ngày giờ VN), số món đã bán, 10 sản phẩm bán chạy, giao hàng, chi phí ship + bao bì (kèm kỳ trước ở `costs.previous`), trả hàng của đơn giao trong kỳ, đơn hỏa tốc đúng hạn, kho thiếu/hết hàng, vật tư dưới mức đặt lại. ?from&to ISO (mặc định 30 ngày, tối đa 1.830), ?platform (lazada | aurelle | …). Kết quả được lưu tạm 5 giây theo bộ tham số (xem range.generatedAt).',
   })
   async summary(
     @Query('from') from?: string,
@@ -66,6 +120,7 @@ export class DashboardController {
   }
 
   @Get('orders-by-day')
+  @Features('analytics', 'dashboard')
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({ summary: 'Đơn nhận và đơn đã giao theo ngày (giờ VN) và cả kỳ: số đơn, tiền hàng, tiền hoàn, theo sàn, đơn đang ở đâu, đơn nhận từ mấy ngày trước, số món đã bán; `previous` là kỳ trước, `topProducts` là 10 sản phẩm bán chạy, `returns.rate` = số đơn có phiếu trả / đơn giao trong đúng kỳ (không vượt 100%).' })
   ordersByDay(@Query('from') from?: string, @Query('to') to?: string, @Query('platform') platform?: string) {
