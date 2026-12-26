@@ -94,6 +94,8 @@ API ở `API_LIST.md` mục 58. Nháp giao diện: `_to_delete/xem-thu-bao-cao/`
 - [ ] Trang Báo cáo: 5 mục, quyền `analytics`.
 - [ ] Số `null` ghi "Chưa có"; riêng túi zip `costVnd: null` ghi "Chưa tính". Dòng nhân viên `id: ''` ghi "Không rõ người".
 - [ ] Nút xuất: `apiRequestBlob('/dashboard/report/export?…')`, tên file đọc ở header `Content-Disposition`. CSV có thể trả về `.csv` hoặc `.zip`. Hiện `message` khi 409 `DASH_REPORT_EMPTY`.
+- [ ] 🆕 27/12 (AOFP-849): Báo cáo dùng `operations.shipping.byCarrier[]`, `shipping.trend[]` (vận đơn, phí, giao xong theo hãng và theo ngày) và `operations.trend[].parcels`, `units` (kiện, món theo ngày đóng xong).
+- [ ] 🆕 27/12 (AOFP-848): trang Lấy hàng hiện `name`, `variation` của từng món; thêm hai trường vào `WarehousePickingListItem`. `null` thì chỉ hiện SKU.
 
 ---
 
