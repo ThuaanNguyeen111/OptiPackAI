@@ -90,13 +90,11 @@ describe('tryView (AOFP-790)', () => {
   })
 })
 
-const task = (key: string, temperature: number, locked: boolean) => ({
+const task = (key: string, temperature: number, machineRead: boolean) => ({
   task: key,
   temperature,
   maxTokens: null,
-  locked,
-  unlockable: key === 'consolidation_rule',
-  unlocked: false,
+  machineRead,
   defaultTemperature: temperature,
   defaultMaxTokens: null,
   customized: false,
@@ -115,14 +113,13 @@ describe('AiTaskParamsCard (AOFP-790)', () => {
     update.mockReset()
   })
 
-  it('việc bị khoá vẫn có thanh kéo nhưng không kéo được; đổi thanh kéo → Đã đổi + nút về mặc định', async () => {
+  it('số 0 hiện ở dạng khoá ở mọi việc, kể cả đọc ảnh phiếu; đổi thanh kéo → Đã đổi + nút về mặc định', async () => {
     get.mockResolvedValue(settings('db'))
     render(<AiTaskParamsCard vi />)
     const sliders = (await screen.findAllByRole('slider')) as HTMLInputElement[]
     expect(sliders.map((s) => [s.value, s.disabled])).toEqual([['0.3', false], ['0', true], ['0', true]])
-    expect(screen.getByText('Khoá ở 0', { selector: 'span' })).toBeTruthy()
-    expect(screen.getByText('Luôn khoá ở 0')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: 'Mở khoá' })).toHaveLength(1) // đọc ảnh phiếu không có nút
+    expect(screen.getAllByRole('button', { name: 'Mở khoá để chỉnh' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Khoá ở 0' })).toHaveLength(1)
     expect(screen.queryByText('Đã đổi')).toBeNull()
 
     fireEvent.change(sliders[0], { target: { value: '0.7' } })
@@ -132,19 +129,20 @@ describe('AiTaskParamsCard (AOFP-790)', () => {
     expect(screen.queryByText('Đã đổi')).toBeNull()
   })
 
-  it('việc thường cũng có nút Khoá ở 0: bấm thì thanh kéo đứng ở 0, Mở khoá trả về mặc định', async () => {
+  it('nút khoá: bấm thì thanh kéo đứng ở 0; mở lại thì kéo được, chạm 0 khi đang kéo không tự khoá', async () => {
     get.mockResolvedValue(settings('db'))
     render(<AiTaskParamsCard vi />)
+    const first = (): HTMLInputElement => screen.getAllByRole('slider')[0] as HTMLInputElement
     await screen.findAllByRole('slider')
     fireEvent.click(screen.getByRole('button', { name: 'Khoá ở 0' }))
-    const locked = screen.getAllByRole('slider')[0] as HTMLInputElement
-    expect([locked.value, locked.disabled]).toEqual(['0', true])
+    expect([first().value, first().disabled]).toEqual(['0', true])
     expect(screen.getByText('Đã đổi')).toBeTruthy()
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Mở khoá' })[0]) // việc thường: không hỏi xác nhận
-    const open = screen.getAllByRole('slider')[0] as HTMLInputElement
-    expect([open.value, open.disabled]).toEqual(['0.3', false])
-    expect(screen.queryByText('Đã đổi')).toBeNull()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mở khoá để chỉnh' })[0])
+    expect([first().value, first().disabled]).toEqual(['0', false])
+    fireEvent.change(first(), { target: { value: '0.5' } })
+    fireEvent.change(first(), { target: { value: '0' } })
+    expect(first().disabled).toBe(false)
   })
 
   it('Chạy thử hiện các bước thành lời, kèm token so với trần', async () => {
@@ -159,32 +157,30 @@ describe('AiTaskParamsCard (AOFP-790)', () => {
     expect(screen.getByText('Xem dữ liệu gốc (JSON)')).toBeTruthy()
   })
 
-  it('AOFP-791 — Mở khoá hỏi xác nhận; đồng ý thì kéo được và lưu kèm unlocked; Khoá lại đưa về 0', async () => {
+  it('AOFP-791 — việc cho máy đọc cũng chỉnh tự do: mở khoá, kéo khác 0 thì có cảnh báo và lưu đúng số; về mặc định thì khoá lại', async () => {
     get.mockResolvedValue(settings('db'))
     update.mockImplementation(() => new Promise(() => undefined))
     render(<AiTaskParamsCard vi />)
-    const locked = (): HTMLInputElement => screen.getAllByRole('slider')[1] as HTMLInputElement
+    const ocr = (): HTMLInputElement => screen.getAllByRole('slider')[2] as HTMLInputElement
     await screen.findAllByRole('slider')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Mở khoá' }))
-    fireEvent.click(screen.getAllByRole('button', { name: 'Huỷ' }).at(-1) as HTMLElement)
-    expect(locked().disabled).toBe(true)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Mở khoá' }))
-    fireEvent.click(screen.getAllByRole('button', { name: 'Mở khoá' }).at(-1) as HTMLElement) // nút trong hộp xác nhận
-    await waitFor(() => expect(locked().disabled).toBe(false))
-    fireEvent.change(locked(), { target: { value: '0.4' } })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mở khoá để chỉnh' })[1]) // đọc ảnh phiếu, không hỏi xác nhận
+    expect(ocr().disabled).toBe(false)
+    expect(screen.queryByText(/Đang khác 0/)).toBeNull()
+    fireEvent.change(ocr(), { target: { value: '0.4' } })
+    expect(screen.getByText(/Đang khác 0/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Lưu tham số' }))
     expect(update).toHaveBeenCalledWith({
       tasks: [
         { task: 'packing_guide', temperature: 0.3, max_tokens: null },
-        { task: 'consolidation_rule', temperature: 0.4, max_tokens: null, unlocked: true },
-        { task: 'receipt_ocr', temperature: 0, max_tokens: null },
+        { task: 'consolidation_rule', temperature: 0, max_tokens: null },
+        { task: 'receipt_ocr', temperature: 0.4, max_tokens: null },
       ],
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Khoá lại' }))
-    expect([locked().value, locked().disabled]).toEqual(['0', true])
+    fireEvent.click(screen.getByRole('button', { name: /Về mặc định \(0 ·/ }))
+    expect([ocr().value, ocr().disabled]).toEqual(['0', true])
+    expect(screen.queryByText(/Đang khác 0/)).toBeNull()
   })
 
   it('chưa có API key → nút Chạy thử tắt và có dòng báo', async () => {

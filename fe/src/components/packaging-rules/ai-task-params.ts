@@ -4,8 +4,7 @@ import type { AiTaskKey } from '../../api/ai-settings.api'
 export const MAX_TOKENS_MIN = 200
 export const MAX_TOKENS_MAX = 8000
 
-/** `unlocked` (AOFP-791): Admin đã mở khoá temperature của việc trả kết quả cho máy đọc. */
-export type Row = { temperature: string; maxTokens: string; unlocked?: boolean }
+export type Row = { temperature: string; maxTokens: string }
 
 /** undefined = không đọc được (bị cắt giữa chừng hoặc sai khung). Chịu được khối ```json bao quanh như BE. */
 function parseJson(content: string | null): unknown {

@@ -46,11 +46,6 @@ export class AiTaskParamsDto {
   @Min(AI_MAX_TOKENS_MIN)
   @Max(AI_MAX_TOKENS_MAX)
   max_tokens?: number | null;
-
-  @ApiPropertyOptional({ description: 'AOFP-791 — true = Admin mở khoá temperature của việc bị khoá (chỉ việc `unlockable`).' })
-  @IsOptional()
-  @IsBoolean()
-  unlocked?: boolean;
 }
 
 export class AiTaskSettingsDto extends AiTaskParamsDto {

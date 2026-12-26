@@ -198,7 +198,7 @@ describe('AiSettingsService — tham số theo từng việc (AOFP-765)', () => 
     const tasks = (await service.view()).tasks;
     expect(tasks.map((t) => t.task)).toEqual(['packing_guide', 'choice_explanation', 'consolidation_rule', 'model_prompt', 'receipt_ocr']);
     expect(tasks.every((t) => !t.customized)).toBe(true);
-    expect(tasks.filter((t) => t.locked).map((t) => t.task)).toEqual(['consolidation_rule', 'model_prompt', 'receipt_ocr']);
+    expect(tasks.filter((t) => t.machineRead).map((t) => t.task)).toEqual(['consolidation_rule', 'model_prompt', 'receipt_ocr']);
   });
 
   it('lưu số riêng → lượt gọi sau dùng số mới; gửi lại số mặc định → quay về mặc định', async () => {
@@ -216,28 +216,15 @@ describe('AiSettingsService — tham số theo từng việc (AOFP-765)', () => 
     expect((stored?.tasks as { task: string }[]).map((t) => t.task)).toEqual(['receipt_ocr']);
   });
 
-  it('việc trả dữ liệu cho máy: temperature khác 0 bị từ chối, kể cả khi chạy thử', async () => {
+  it('AOFP-791 — không còn khoá cứng: việc trả dữ liệu cho máy cũng nhận temperature khác 0, kể cả đọc phiếu', async () => {
     const service = make();
-    const locked = { response: expect.objectContaining({ error_code: 'AI_TASK_TEMPERATURE_LOCKED' }) as unknown };
-    await expect(service.update({ tasks: [{ task: 'consolidation_rule', temperature: 0.5 }] }, actor)).rejects.toMatchObject(locked);
-    await expect(service.tryTask('model_prompt', { temperature: 0.4 })).rejects.toMatchObject(locked);
-    expect(stored).toBeNull();
-  });
-
-  it('AOFP-791 — Admin mở khoá: việc mở được nhận temperature khác 0, khoá lại thì về 0; đọc phiếu không mở được', async () => {
-    const service = make();
-    const locked = { response: expect.objectContaining({ error_code: 'AI_TASK_TEMPERATURE_LOCKED' }) as unknown };
-    await service.update({ tasks: [{ task: 'consolidation_rule', temperature: 0.4, unlocked: true }] }, actor);
+    await service.update({ tasks: [{ task: 'consolidation_rule', temperature: 0.4 }, { task: 'receipt_ocr', temperature: 0.2 }] }, actor);
     expect(await service.getTaskParams('consolidation_rule')).toEqual({ temperature: 0.4, maxTokens: null });
-    expect((await service.view()).tasks[2]).toMatchObject({ locked: true, unlockable: true, unlocked: true, temperature: 0.4 });
-    expect((await service.view()).tasks[4]).toMatchObject({ task: 'receipt_ocr', locked: true, unlockable: false, unlocked: false });
+    expect(await service.getTaskParams('receipt_ocr')).toEqual({ temperature: 0.2, maxTokens: null });
+    expect((await service.view()).tasks[2]).toMatchObject({ machineRead: true, temperature: 0.4, customized: true });
 
-    await service.update({ tasks: [{ task: 'consolidation_rule', temperature: 0 }] }, actor); // khoá lại = gửi 0 không kèm unlocked
-    expect(stored?.tasks).toEqual([]);
-    expect((await service.view()).tasks[2]).toMatchObject({ unlocked: false, temperature: 0, customized: false });
-
-    await expect(service.update({ tasks: [{ task: 'receipt_ocr', temperature: 0, unlocked: true }] }, actor)).rejects.toMatchObject(locked);
-    await expect(service.tryTask('receipt_ocr', { temperature: 0, unlocked: true })).rejects.toMatchObject(locked);
+    await service.update({ tasks: [{ task: 'consolidation_rule', temperature: 0 }, { task: 'receipt_ocr', temperature: 0 }] }, actor);
+    expect(stored?.tasks).toEqual([]); // về 0 = về mặc định, bỏ dòng
   });
 
   it('chạy thử gửi prompt thật của việc đã đăng ký + khung JSON + tham số đang nhập, không lưu gì, đọc được bị cắt + số token', async () => {

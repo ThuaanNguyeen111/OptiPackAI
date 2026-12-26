@@ -32,12 +32,12 @@ Admin chỉnh ở **Cài đặt đóng gói & AI → Tham số AI theo từng vi
 |---|---|---|---|---|
 | Viết hướng dẫn đóng gói | `packaging/packing-guide-ai.service.ts` | 0,3 | không gửi | 0–1 |
 | Giải thích "Vì sao chọn" | `packing/choice-explanation.service.ts` | 0,2 | không gửi | 0–1 |
-| Dịch quy tắc gộp đơn | `orders/consolidation-rule-ai.service.ts` | 0 | không gửi | khoá 0, Admin mở khoá được |
-| Dựng khung 3D | `product-models/model-prompt-ai.service.ts` | 0 | không gửi | khoá 0, Admin mở khoá được |
-| Đọc ảnh phiếu NCC | `receipt-ocr/receipt-ocr.service.ts` | 0 | 950 với Groq | luôn khoá 0 |
+| Dịch quy tắc gộp đơn | `orders/consolidation-rule-ai.service.ts` | 0 | không gửi | 0–1, nên để 0 |
+| Dựng khung 3D | `product-models/model-prompt-ai.service.ts` | 0 | không gửi | 0–1, nên để 0 |
+| Đọc ảnh phiếu NCC | `receipt-ocr/receipt-ocr.service.ts` | 0 | 950 với Groq | 0–1, nên để 0 |
 
 - `max_tokens` chỉnh được ở mọi việc (để trống hoặc 200–8000); với Groq, đọc phiếu luôn ≤ 950 vì trần OTPM 1.000 token/phút.
-- Việc trả dữ liệu cho máy xử lý khoá `temperature = 0` để cùng đầu vào luôn ra cùng kết quả. Từ 25/12/2026 (AOFP-791) Admin tự mở khoá được hai việc có BE kiểm lại kết quả (dịch quy tắc gộp đơn, dựng khung 3D); đọc ảnh phiếu luôn khoá vì số đọc từ ảnh không có gì để đối chiếu tự động. Mỗi lần mở khoá được ghi vào Lịch sử thao tác.
+- Việc trả dữ liệu cho máy xử lý mặc định `temperature = 0` để cùng đầu vào luôn ra cùng kết quả. Từ 26/12/2026 (AOFP-791) không còn khoá cứng: Admin đặt 0–1 cho cả năm việc, kể cả đọc ảnh phiếu. Trên web, số 0 hiện ở dạng khoá (bấm ổ khoá mới kéo được) và việc loại này khác 0 thì có dòng cảnh báo; số đọc từ ảnh phiếu không có gì để đối chiếu tự động nên đặt khác 0 là Admin tự chịu. Mỗi lần lưu ghi số mới vào Lịch sử thao tác.
 - `response_format` luôn là JSON schema (lỗi 400 thì lùi về `json_object`), không chỉnh được.
 - `top_p`, `seed`, `penalty` không dùng: không phải nhà cung cấp nào cũng hỗ trợ, và `temperature` đã đủ.
 - Đổi các tham số này **không đổi kết quả đóng gói**, vì bộ giải không dùng LLM.
