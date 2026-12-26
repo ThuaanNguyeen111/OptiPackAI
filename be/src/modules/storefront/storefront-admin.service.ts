@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
+import { StorefrontSalePriceService, suggestedPrice } from './storefront-sale-price.service';
 import { CatalogService } from './catalog.service';
 import { AurelleWebhookPublisher } from './aurelle-webhook.publisher';
 import { Category, CategoryDocument } from '../categories/schemas/category.schema';
@@ -12,7 +13,17 @@ import {
   StorefrontProduct, StorefrontProductDocument, StorefrontProductVariant, StorefrontProductVariantDocument,
 } from './schemas/storefront.schema';
 
-export type AdminCatalogProduct = Awaited<ReturnType<CatalogService['shape']>>;
+type CatalogProduct = Awaited<ReturnType<CatalogService['shape']>>;
+
+/** Giá nhập và giá gợi ý, chỉ có ở API quản trị. */
+export interface VariantSalePrice {
+  /** Giá nhập của lô mới nhất; null = chưa nhập lô nào có giá. */
+  importCostVnd: number | null;
+  importCostEstimated: boolean;
+  suggestedPrice: number | null;
+}
+
+export type AdminCatalogProduct = Omit<CatalogProduct, 'variants'> & { variants: (CatalogProduct['variants'][number] & VariantSalePrice)[] };
 
 /** 22/10/2026 — lựa chọn để ghép SKU theo quy tắc OptiPack trên form Admin website. */
 export interface AdminCategory {
@@ -71,6 +82,7 @@ export class StorefrontAdminService {
     @InjectModel(Category.name) private readonly skuCategories: Model<CategoryDocument>,
     @InjectModel(Color.name) private readonly skuColors: Model<ColorDocument>,
     @Optional() private readonly publisher?: AurelleWebhookPublisher,
+    @Optional() private readonly salePrice?: StorefrontSalePriceService,
   ) {}
 
   /** 22/10/2026 — danh mục cấp 2 đang dùng (kèm thang size) + màu đang dùng của OptiPack. */
@@ -97,16 +109,37 @@ export class StorefrontAdminService {
       this.categories.find().lean(),
     ]);
     const categoryNames = new Map(categories.map((category) => [category._id.toString(), category.name]));
-    return Promise.all(products.map((product) => this.catalog.shape(
+    return this.withSalePrice(await Promise.all(products.map((product) => this.catalog.shape(
       product, categoryNames.get(product.category_id?.toString() ?? ''), true,
-    )));
+    ))));
+  }
+
+  /** Gắn giá nhập mới nhất và giá bán gợi ý. Làm ở đây chứ không ở CatalogService để API khách không thể trả nhầm giá nhập. */
+  private async withSalePrice(products: CatalogProduct[]): Promise<AdminCatalogProduct[]> {
+    const [settings, costs] = await Promise.all([
+      this.salePrice?.settings(),
+      this.salePrice?.latestCosts(products.flatMap((product) => product.variants.map((variant) => variant.sku))),
+    ]);
+    return products.map((product) => ({
+      ...product,
+      variants: product.variants.map((variant) => {
+        const cost = costs?.get(variant.sku);
+        const importCostVnd = cost?.unitCostVnd ?? null;
+        return {
+          ...variant, importCostVnd, importCostEstimated: cost?.estimated ?? false,
+          suggestedPrice: suggestedPrice(importCostVnd, variant.markupPercent ?? settings?.markupPercent ?? null),
+        };
+      }),
+    }));
   }
 
   async findOne(id: string): Promise<AdminCatalogProduct> {
     const product = await this.products.findOne({ _id: this.objectId(id), deleted_at: null });
     if (!product) throw new NotFoundException('Không tìm thấy sản phẩm');
     const category = product.category_id ? await this.categories.findById(product.category_id).lean() : null;
-    return this.catalog.shape(product, category?.name, true);
+    const [shaped] = await this.withSalePrice([await this.catalog.shape(product, category?.name, true)]);
+    if (!shaped) throw new NotFoundException('Không tìm thấy sản phẩm');
+    return shaped;
   }
 
   private validate(dto: SaveAdminProductDto): void {
@@ -213,6 +246,7 @@ export class StorefrontAdminService {
             price: input.price, is_default: defaultId ? variant.id === defaultId : index === 0,
           });
           // 22/10/2026 — kích thước kiện (undefined = giữ nguyên, null = xoá).
+          if (input.markupPercent !== undefined) variant.set('markup_percent', input.markupPercent);
           if (input.weightKg !== undefined) variant.set('weight_kg', input.weightKg);
           if (input.lengthCm !== undefined) variant.set('length_cm', input.lengthCm);
           if (input.widthCm !== undefined) variant.set('width_cm', input.widthCm);

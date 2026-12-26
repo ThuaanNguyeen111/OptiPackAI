@@ -4,12 +4,15 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import {
-  ApiError, deleteAdminProduct, getAdminCategories, getAdminProduct, getAdminProducts, getAdminSkuOptions,
+  ApiError, deleteAdminProduct, getAdminCategories, getAdminProduct, getAdminProducts, getAdminSalePrice, getAdminSkuOptions,
   getCurrentAdmin, logoutAdmin, saveAdminProduct, uploadAdminImage,
 } from '@optipack/storefront-core/api-client'
 import { siteConfig } from '@/lib/site-config'
 import { CategoryManager } from '@/components/admin/category-manager'
 import { SkuList } from '@/components/admin/sku-list'
+import { SalePriceManager } from '@/components/admin/sale-price-manager'
+import { VariantPrice } from '@/components/admin/variant-price'
+import { suggestedPrice } from '@optipack/storefront-core/product-pricing'
 import { ExpressManager } from '@/components/admin/express-manager'
 import { NumberField } from '@/components/ui/number-field'
 import type { AdminCategory, AdminProduct, SaveAdminProduct, SkuOptions } from '@optipack/storefront-core/types'
@@ -41,6 +44,7 @@ export default function AdminPage() {
   const [products, setProducts] = useState<AdminProduct[]>([])
   const [categories, setCategories] = useState<AdminCategory[]>([])
   const [skuOptions, setSkuOptions] = useState<SkuOptions | null>(null)
+  const [sharedMarkup, setSharedMarkup] = useState<number | null>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const [draft, setDraft] = useState<SaveAdminProduct | null>(null)
@@ -62,7 +66,8 @@ export default function AdminPage() {
     try {
       const admin = await getCurrentAdmin()
       setEmail(admin.email)
-      const [items, categories, options] = await Promise.all([getAdminProducts(), getAdminCategories(), getAdminSkuOptions()])
+      const [items, categories, options, salePrice] = await Promise.all([getAdminProducts(), getAdminCategories(), getAdminSkuOptions(), getAdminSalePrice()])
+      setSharedMarkup(salePrice.markupPercent)
       setProducts(items); setCategories(categories); setSkuOptions(options)
     } catch (error) { report(error) }
     finally { setLoading(false) }
@@ -87,7 +92,7 @@ export default function AdminPage() {
         skuCategoryCode: current.skuCategoryCode ?? undefined, skuModelNo: current.skuModelNo ?? undefined,
         variants: current.variants.map((variant) => ({
           id: variant.id, color: variant.color ?? '', size: variant.size ?? '', colorCode: variant.colorCode ?? undefined,
-          price: variant.price, quantityOnHand: variant.quantityOnHand,
+          price: variant.price, quantityOnHand: variant.quantityOnHand, markupPercent: variant.markupPercent ?? null,
           weightKg: variant.weightKg ?? null, lengthCm: variant.lengthCm ?? null,
           widthCm: variant.widthCm ?? null, heightCm: variant.heightCm ?? null,
         })),
@@ -147,6 +152,16 @@ export default function AdminPage() {
     try { await logoutAdmin(); router.replace('/admin/login') }
     catch (error) { report(error); setBusy(false) }
   }
+
+  /** Giá gợi ý của một biến thể theo % đang có trên màn hình; null = chưa gợi ý được. */
+  function suggestionOf(importCostVnd: number | null | undefined, markupPercent: number | null | undefined) {
+    return suggestedPrice(importCostVnd ?? null, markupPercent ?? sharedMarkup)
+  }
+  const importCostOf = (id?: string) => editing?.variants.find((item) => item.id === id)?.importCostVnd
+  const draftOffPrice = draft?.variants.filter((item) => {
+    const suggestion = suggestionOf(importCostOf(item.id), item.markupPercent)
+    return suggestion !== null && suggestion !== item.price
+  }).length ?? 0
 
   const locked = busy || uploading
   const visible = products.filter((product) =>
@@ -239,7 +254,9 @@ export default function AdminPage() {
                   : original.colorCode
                     ? <span title="Size nằm trong SKU — không đổi được">{original.size}</span>
                     : <input aria-label={`Size biến thể ${index + 1}`} maxLength={100} value={variant.size} onChange={(event) => change({ size: event.target.value })} />}</td>
-                <td><NumberField aria-label={`Giá biến thể ${index + 1}`} required thousands min={0} value={variant.price} onChange={(next) => change({ price: next ?? 0 })} /></td>
+                <td><VariantPrice label={`biến thể ${index + 1}`} price={variant.price} onPrice={(price) => change({ price })}
+                  importCostVnd={original?.importCostVnd} importCostEstimated={original?.importCostEstimated}
+                  markupPercent={variant.markupPercent ?? null} onMarkup={(markupPercent) => change({ markupPercent })} sharedMarkup={sharedMarkup} /></td>
                 <td>{original?.stockSource === 'optipack'
                   // 21/10/2026 (phương án A) — tồn do kho OptiPack đẩy sang; BE bỏ qua số nhập ở đây.
                   ? <span className="admin-stock-managed" title={original.stockSyncedAt ? `Cập nhật ${new Date(original.stockSyncedAt).toLocaleString('vi-VN')}` : undefined}>{original.quantityOnHand}<small>Kho OptiPack</small></span>
@@ -261,6 +278,9 @@ export default function AdminPage() {
                 <td><button type="button" className="admin-danger" disabled={draft.variants.length === 1} aria-label={`Bỏ biến thể ${index + 1}`} onClick={() => updateDraft({ variants: draft.variants.filter((_, row) => row !== index) })}>Bỏ</button></td>
               </tr>
             })}</tbody></table></div>
+          {draftOffPrice > 1 && <button type="button" className="admin-secondary" onClick={() => updateDraft({
+            variants: draft.variants.map((item) => ({ ...item, price: suggestionOf(importCostOf(item.id), item.markupPercent) ?? item.price })),
+          })}>Dùng giá gợi ý cho {draftOffPrice} biến thể</button>}
           <button type="button" className="admin-secondary" disabled={draft.variants.length >= 100} onClick={() => updateDraft({ variants: [...draft.variants, newVariant()] })}>+ Thêm biến thể</button>
         </fieldset>
         <div className="admin-actions"><button className="button" disabled={locked}>{uploading ? 'Đang tải ảnh…' : busy ? 'Đang lưu…' : 'Lưu sản phẩm'}</button>
@@ -277,11 +297,19 @@ export default function AdminPage() {
         <div className="admin-toolbar"><label className="form-field">Tìm sản phẩm<input type="search" placeholder="Tên hoặc SKU…" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
           <label className="form-field">Trạng thái<select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Tất cả</option>{Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         </div>
+        {!loading && <SalePriceManager markupPercent={sharedMarkup} disabled={locked} onSaved={setSharedMarkup} onUnauthorized={() => router.replace('/admin/login')} />}
         {loading ? <p role="status">Đang tải sản phẩm…</p> : <div className="admin-table-wrap"><table className="admin-products"><thead><tr><th>Sản phẩm</th><th>Mã SKU</th><th>Giá từ</th><th>Tồn bán được</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
           {visible.map((product) => <tr key={product.id}>
             <td><div className="admin-product-cell"><img src={product.thumbnailUrl} alt="" width={56} height={70} /><div><strong>{product.name}</strong><span>{product.categoryName ?? 'Chưa phân loại'} · {product.variants.length} biến thể</span></div></div></td>
             <td><SkuList skus={product.variants.map((variant) => variant.sku)} /></td>
-            <td>{product.variants.length ? `${Math.min(...product.variants.map((variant) => variant.price)).toLocaleString('en-US')}₫` : '—'}</td>
+            <td>{product.variants.length ? `${Math.min(...product.variants.map((variant) => variant.price)).toLocaleString('en-US')}₫` : '—'}
+              {(() => {
+                const off = product.variants.filter((variant) => {
+                  const suggestion = suggestionOf(variant.importCostVnd, variant.markupPercent)
+                  return suggestion !== null && suggestion !== variant.price
+                }).length
+                return off > 0 && <small className="admin-price-off">{off} biến thể khác giá gợi ý</small>
+              })()}</td>
             <td>{product.variants.reduce((sum, variant) => sum + variant.availableQuantity, 0)}</td>
             <td><span className={`admin-status ${product.status}`}>{statusLabels[product.status]}</span></td>
             <td><div className="admin-actions"><button className="admin-secondary" disabled={locked} onClick={() => void edit(product)}>Sửa</button><button className="admin-danger" disabled={locked} onClick={() => { setPendingDelete(product); setError(''); setNotice('') }}>Xóa</button></div></td>

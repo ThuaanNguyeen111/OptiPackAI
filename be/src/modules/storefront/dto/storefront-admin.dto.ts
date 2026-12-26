@@ -4,6 +4,17 @@ import {
   IsMongoId, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested,
 } from 'class-validator';
 
+/** Trần % lời: chặn gõ nhầm thêm số 0. */
+const MARKUP_MAX_PERCENT = 500;
+const MARKUP_MESSAGE = `% lời từ 0 đến ${String(MARKUP_MAX_PERCENT)}, tối đa 1 chữ số thập phân`;
+
+/** % lời chung của shop; null = bỏ gợi ý. */
+export class UpdateSalePriceDto {
+  @ValidateIf((_o, v) => v !== null)
+  @IsNumber({ maxDecimalPlaces: 1 }, { message: MARKUP_MESSAGE }) @Min(0, { message: MARKUP_MESSAGE }) @Max(MARKUP_MAX_PERCENT, { message: MARKUP_MESSAGE })
+  markupPercent!: number | null;
+}
+
 export class AdminVariantDto {
   @IsOptional() @IsMongoId() id?: string;
   @IsOptional() @IsString() @MaxLength(100) color?: string | null;
@@ -12,6 +23,10 @@ export class AdminVariantDto {
   @IsOptional() @Matches(/^[A-Z]{2,10}$/, { message: 'colorCode là mã màu OptiPack 2-10 chữ hoa' }) colorCode?: string;
   @IsInt() @Min(0) price!: number;
   @IsInt() @Min(0) quantityOnHand!: number;
+  /** % lời riêng của SKU; null = theo % chung của shop, bỏ trống = giữ nguyên. */
+  @IsOptional() @ValidateIf((_o, v) => v !== null)
+  @IsNumber({ maxDecimalPlaces: 1 }, { message: MARKUP_MESSAGE }) @Min(0, { message: MARKUP_MESSAGE }) @Max(MARKUP_MAX_PERCENT, { message: MARKUP_MESSAGE })
+  markupPercent?: number | null;
   /** 22/10/2026 — kích thước/khối lượng kiện (OptiPack kéo về làm số đo tham khảo). null = xoá. */
   @IsOptional() @ValidateIf((_o, v) => v !== null) @IsNumber({ maxDecimalPlaces: 3 }) @Min(0) @Max(1000) weightKg?: number | null;
   @IsOptional() @ValidateIf((_o, v) => v !== null) @IsNumber({ maxDecimalPlaces: 1 }) @Min(0) @Max(500) lengthCm?: number | null;

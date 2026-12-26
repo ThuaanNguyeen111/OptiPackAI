@@ -82,6 +82,8 @@ export class StorefrontProductVariant {
   @Prop({ required: true, min: 0 }) price!: number;
   @Prop({ type: Number, default: null, min: 0 }) compare_at_price!: number | null;
   @Prop({ type: Number, default: null, min: 0 }) cost_price!: number | null;
+  /** % lời riêng của SKU để gợi ý giá bán; null = theo % chung của shop. */
+  @Prop({ type: Number, default: null, min: 0 }) markup_percent?: number | null;
   @Prop({ type: Number, default: null, min: 0 }) weight_kg!: number | null;
   @Prop({ type: Number, default: null, min: 0 }) length_cm!: number | null;
   @Prop({ type: Number, default: null, min: 0 }) width_cm!: number | null;
@@ -321,6 +323,8 @@ StorefrontOrderSchema.index({ updated_at: 1 });
 export class StorefrontSetting {
   @Prop({ type: String, required: true }) _id!: string;
   @Prop({ type: [String], default: undefined }) express_wards?: string[];
+  /** `_id = 'sale_price'`: % lời chung của shop để gợi ý giá bán. */
+  @Prop({ type: Number, default: undefined, min: 0 }) markup_percent?: number | null;
   created_at?: Date;
   updated_at?: Date;
 }

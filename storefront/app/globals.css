@@ -289,6 +289,16 @@ body { font-family:'Be Vietnam Pro', Arial, sans-serif; font-weight:400; letter-
 .order-shared-notice { border-color:#d9d4cc; background:#f6f4f0; color:#222; }
 .order-item-short { color:#a2482a !important; font-size:12px; }
 .admin-warning { margin:6px 0 0; color:#a2482a; font-size:12px; line-height:1.5; }
+.admin-price { display:grid; gap:6px; min-width:150px; }
+.admin-price small, .admin-price-off { display:block; color:var(--muted); font-size:12px; line-height:1.4; }
+.admin-markup { display:flex; align-items:center; gap:8px; font-size:12px; white-space:nowrap; }
+.admin-markup input { width:72px; min-width:0; }
+.admin-suggest { padding:6px 8px; border:1px solid currentColor; background:none; color:inherit; font-size:12px; line-height:1.4; text-align:left; cursor:pointer; }
+.admin-sale-price { display:flex; flex-wrap:wrap; align-items:end; gap:10px 14px; margin-bottom:18px; }
+.admin-sale-price .form-field { width:140px; margin:0; }
+.admin-sale-price .admin-hint { flex:1 1 320px; margin:0; }
+.admin-sale-price [role=status] { flex:0 0 auto; margin:0; }
+.admin-sale-price [role=status]:empty { display:none; }
 .admin-dim-grid { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; }
 .admin-categories { margin-top:32px; }
 @media (max-width: 720px) { .admin-dim-grid { grid-template-columns:repeat(2, minmax(0,1fr)); } }
