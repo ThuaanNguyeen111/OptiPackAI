@@ -697,6 +697,7 @@ Trả `application/pdf` (font DejaVu nhúng nên đủ tiếng Việt). FE cần
 | ------ | ----- | ---- | -------- |
 | GET | `/documents/packing-slip/:groupId` | Warehouse, Packaging, Store Owner, Admin | Phiếu đóng gói — mỗi đơn 1 trang A5: tên sàn + mã đơn (kèm mã vạch mã đơn), người nhận, hàng (ô tích), các kiện/thùng, barcode nhóm. 🆕 AOFP-474: `?parcel=N` chỉ in các đơn có hàng trong kiện N (404 `DOC_PARCEL_NOT_FOUND`) |
 | GET | `/documents/shipping-label/:groupId` | Packaging, Admin (🔄 05/12/2026 — chỉ bên đóng gói in) | Nhãn 100×150 mm — **mỗi kiện 1 nhãn** (k/n), barcode Code128 + QR mã vận đơn, hãng, ETA. Cần đã có vận đơn |
+| GET | `/documents/shipping-labels?group_ids=a,b` | Packaging, Shipping, Admin | 🆕 26/12/2026 — nhãn của nhiều nhóm trong một file PDF, đúng thứ tự gửi lên. Tối đa 100 nhóm, 500 nhãn. Một nhóm chưa có vận đơn → 404 `DOC_SHIPMENT_NOT_FOUND`. Dùng sau khi tạo vận đơn hàng loạt ở trang Giao hàng |
 | GET | `/documents/shipping-label/:groupId/codes` | Packaging, Admin | Mã in trên nhãn: `{ trackingCode, parcels: [{ parcelNo, trackingCode }] }`; `null` khi nhóm chưa có vận đơn |
 | GET | `/documents/manifest/:tripCode` | Shipping, Store Owner, Admin | Bảng kê chuyến A4 — mọi vận đơn cùng mã chuyến, tổng kiện/cân/cước, chỗ ký giao nhận |
 | GET | 🆕 `/documents/bin-labels/:warehouseId` | Warehouse, Store Owner, Admin | Tem ô kệ 70×40 mm — mã ô + Code128 `bin_code`. Query `zone_id?`, `bin_ids?` (id cách dấu phẩy), `copies?` 1–10. Tối đa 500 tem/lần |
