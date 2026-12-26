@@ -465,8 +465,9 @@ export class ReceiptOcrService {
   }
 
   private async callProvider(provider: AiProviderConfig, model: string, photoUrls: string[]): Promise<unknown> {
-    // AOFP-765 — max_tokens Admin đặt cho việc đọc phiếu; Groq vẫn kẹp dưới trần OTPM. Temperature của việc này khoá 0.
-    const configured = (await this.aiSettings.getTaskParams('receipt_ocr')).maxTokens;
+    // AOFP-765 — max_tokens Admin đặt cho việc đọc phiếu; Groq vẫn kẹp dưới trần OTPM.
+    // AOFP-791 — temperature cũng theo số Admin đặt (mặc định 0).
+    const { maxTokens: configured, temperature } = await this.aiSettings.getTaskParams('receipt_ocr');
     const initialMaxTokens = isGroqProvider(provider)
       ? Math.min(configured ?? GROQ_VISION_MAX_TOKENS, GROQ_VISION_MAX_TOKENS)
       : (configured ?? undefined);
@@ -485,7 +486,7 @@ export class ReceiptOcrService {
         `${provider.baseUrl}/chat/completions`,
         {
           model,
-          temperature: 0,
+          temperature,
           ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
           messages,
           response_format: responseFormat,

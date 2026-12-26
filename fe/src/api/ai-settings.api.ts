@@ -22,8 +22,8 @@ export type AiTaskSettings = {
   temperature: number
   /** null = không gửi max_tokens. */
   maxTokens: number | null
-  /** true = temperature khoá ở 0. */
-  locked: boolean
+  /** true = việc trả kết quả cho máy đọc: mặc định temperature 0, nên giữ 0 (AOFP-791: vẫn đổi được). */
+  machineRead: boolean
   defaultTemperature: number
   defaultMaxTokens: number | null
   customized: boolean
@@ -114,7 +114,10 @@ export async function revealAiKey(password: string): Promise<RevealedAiKey> {
 }
 
 /** Chạy 1 ca mẫu của việc AI với tham số đang nhập (chưa lưu). */
-export async function tryAiTask(task: AiTaskKey, body: { temperature: number; max_tokens: number | null }): Promise<AiTaskTry> {
+export async function tryAiTask(
+  task: AiTaskKey,
+  body: { temperature: number; max_tokens: number | null },
+): Promise<AiTaskTry> {
   const res = await apiRequest<{ result: AiTaskTry }>(`/ai-settings/tasks/${task}/try`, {
     method: 'POST',
     auth: true,
