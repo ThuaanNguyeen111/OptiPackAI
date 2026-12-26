@@ -396,7 +396,7 @@ export class MoneyService {
     const seen = new Map<OrdersBucket, Set<string>>();
     const into = (at: Date, apply: (bucket: OrdersBucket) => void): void => {
       if (at < range.from) {
-        apply(previous);
+        if (at < range.previousTo) apply(previous); // sau `previousTo` là phần không thuộc khoảng nào
         return;
       }
       apply(total);

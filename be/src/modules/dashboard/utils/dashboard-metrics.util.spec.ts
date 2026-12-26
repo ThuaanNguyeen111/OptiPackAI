@@ -11,6 +11,17 @@ describe('dashboard-metrics.util (28/10/2026)', () => {
     expect(r?.previousFrom.toISOString()).toBe('2026-08-29T10:00:00.000Z');
   });
 
+  it('resolveRange: chưa hết ngày thì so cùng khung giờ, không so sáng với chiều tối', () => {
+    const at = new Date('2026-12-26T04:26:00.000Z'); // 11:26 giờ Việt Nam
+    const iso = (r: ReturnType<typeof resolveRange>): string[] => (r ? [r.previousFrom.toISOString(), r.previousTo.toISOString()] : []);
+    // Hôm nay → 0:00–11:26 ngày 25/12
+    expect(iso(resolveRange('2026-12-25T17:00:00.000Z', at.toISOString(), at))).toEqual(['2026-12-24T17:00:00.000Z', '2026-12-25T04:26:00.000Z']);
+    // 7 ngày 20/12 – 26/12 → 13/12 0:00 đến 19/12 11:26
+    expect(iso(resolveRange('2026-12-19T17:00:00.000Z', at.toISOString(), at))).toEqual(['2026-12-12T17:00:00.000Z', '2026-12-19T04:26:00.000Z']);
+    // Tự chọn 1/12 – 5/12, trọn ngày → 26/11 – 30/11, nối liền
+    expect(iso(resolveRange('2026-11-30T17:00:00.000Z', '2026-12-05T17:00:00.000Z', at))).toEqual(['2026-11-25T17:00:00.000Z', '2026-11-30T17:00:00.000Z']);
+  });
+
   it('resolveRange: sai định dạng, from >= to, dài quá 366 ngày → null', () => {
     expect(resolveRange('abc', undefined, now)).toBeNull();
     expect(resolveRange('2026-10-28T00:00:00Z', '2026-10-27T00:00:00Z', now)).toBeNull();

@@ -54,12 +54,12 @@ import { displayRef } from '../utils/displayRef'
 import { useLocalQueuePagination } from '../hooks/useLocalQueuePagination'
 import { Pagination } from '../components/ui/Pagination'
 import { GroupOpsPanel } from './order-groups/GroupOpsPanel'
-import { ConsolidationReasonBox, OrderCountCell } from './order-groups/GroupConsolidation'
+import { GroupReason, OrderCountCell } from './order-groups/GroupConsolidation'
+import { GroupDetailBody } from './order-groups/GroupDetailBody'
 import { groupPlatformsLabel } from './order-groups/group-platforms'
 import { GroupSummaryCards } from './order-groups/GroupSummaryCards'
 import { NO_FILTER, isExpressPackOverdue, type GroupFilter } from './order-groups/group-summary'
 import { AssignPickerDialog } from './order-groups/AssignPickerDialog'
-import { GroupPickupShift } from './order-groups/GroupPickupShift'
 import { GroupNextStep } from './order-groups/GroupNextStep'
 import { GroupStageTabs } from './order-groups/GroupStageTabs'
 import { isGroupStageId, isKnownGroupStatus, stageById } from './order-groups/group-stages'
@@ -165,38 +165,15 @@ function CancelBadges({ group, vi }: { group: OrderGroup; vi: boolean }) {
   )
 }
 
-/** Dòng "Số đơn" trong khung chi tiết, viết thành câu thay vì "0/1 (hủy 1)". */
-function OrderCountSummary({ group, vi }: { group: OrderGroup; vi: boolean }) {
-  const { activeOrderCount: active, orderCount: total, canceledOrderCount: canceled } = group
-  if (canceled <= 0) {
-    return <span className="text-sm font-medium tabular-nums text-ink">{vi ? `${String(total)} đơn` : `${String(total)} orders`}</span>
-  }
-  if (active === 0) {
-    return (
-      <span className="text-sm font-medium text-danger">
-        {vi ? (total === 1 ? 'Đã hủy cả đơn' : `Đã hủy cả ${String(total)} đơn`) : `All ${String(total)} orders canceled`}
-      </span>
-    )
-  }
-  return (
-    <span className="flex flex-col items-end leading-snug">
-      <span className="text-sm font-medium tabular-nums text-ink">
-        {vi ? `${String(active)}/${String(total)} đơn còn xử lý` : `${String(active)}/${String(total)} orders active`}
-      </span>
-      <span className="text-xs text-danger">{vi ? `${String(canceled)} đơn đã hủy` : `${String(canceled)} canceled`}</span>
-    </span>
-  )
-}
-
 /** Nhóm còn ở bước lấy hàng thì mới giao / đổi được người lấy. */
 const PICKER_REASSIGNABLE = ['awaiting_packaging', 'picking', 'partial_needs_review']
 
 /** Hai dòng "Lấy: …" và "Đóng: …" trong cột Người làm của bảng. */
 function AssigneeLines({ group, vi }: { group: OrderGroup; vi: boolean }) {
   const line = (label: string, name: string | null) => (
-    <p className="flex items-baseline gap-1 whitespace-nowrap">
-      <span className="text-ink-subtle">{label}</span>
-      <span className={name ? 'text-ink' : 'text-ink-subtle italic'}>{name ?? (vi ? 'Chưa giao' : 'Unassigned')}</span>
+    <p className="flex w-max max-w-[8.5rem] items-baseline gap-1 max-sm:max-w-full">
+      <span className="shrink-0 text-ink-subtle">{label}</span>
+      <span className={name ? 'text-ink' : 'text-ink-subtle italic'}>{name ?? (vi ? 'Chưa phân công' : 'Unassigned')}</span>
     </p>
   )
   return (
@@ -666,7 +643,7 @@ export function OrderGroupsPage() {
                     />
                   )
                 ) : (
-                  <Table containerClassName="" className="[&_td]:px-2.5 [&_th]:px-2.5">
+                  <Table containerClassName="" className="[&_td]:px-2 [&_th]:px-2">
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
                         <TableHead>{vi ? 'Nhóm' : 'Group'}</TableHead>
@@ -727,34 +704,36 @@ export function OrderGroupsPage() {
                             <TableCell>
                               <AssigneeLines group={g} vi={vi} />
                             </TableCell>
-                            <TableCell>
+                            <TableCell className="min-w-31">
                               {/* 21/12/2026 — nhãn trạng thái luôn dòng 1, nhãn phụ (hủy, gộp người nhận, liên kết) luôn dòng 2. */}
-                              <StatusBadge domain="group" status={g.fulfillmentStatus} locale={locale} />
+                              <StatusBadge domain="group" status={g.fulfillmentStatus} locale={locale} className="whitespace-normal" />
                               <div className="mt-1 flex flex-wrap items-center gap-1 empty:hidden">
                                 <CancelBadges group={g} vi={vi} />
                                 {g.recipientNamesDiffer ? (
-                                  <Badge tone="info">
+                                  <Badge tone="info" className="whitespace-normal">
                                     {vi ? `Gộp ${g.recipientNames.length} người nhận` : `Merged ${g.recipientNames.length} recipients`}
                                   </Badge>
                                 ) : null}
                                 <RegroupLinkChips group={g} vi={vi} onOpen={ownOnly ? undefined : setSelectedId} />
                               </div>
                             </TableCell>
-                            <TableCell className="whitespace-nowrap">
+                            <TableCell>
                               {filter.shortage ? (
                                 <div className="space-y-0.5 text-xs">
                                   {g.fulfillmentStatus === AWAITING_REVIEW ? (
                                     <p className="font-semibold text-danger">{vi ? 'Chờ duyệt lấy thiếu' : 'Awaiting review'}</p>
                                   ) : null}
                                   {g.stockShortageItems.map((item) => (
-                                    <p key={item.sku} className="font-mono whitespace-nowrap">
+                                    <p key={item.sku} className="font-mono">
                                       {item.sku} × {item.shortage}
                                     </p>
                                   ))}
                                 </div>
                               ) : filter.express ? (
-                                <span className={cn('text-xs whitespace-nowrap tabular-nums', late && 'font-semibold text-danger')}>
-                                  {toIso(g.packagingDeadline) ? formatCompactDateTime(toIso(g.packagingDeadline)!) : '—'}
+                                <span className={cn('text-xs tabular-nums', late && 'font-semibold text-danger')}>
+                                  <span className="whitespace-nowrap">
+                                    {toIso(g.packagingDeadline) ? formatCompactDateTime(toIso(g.packagingDeadline)!) : '—'}
+                                  </span>
                                   {late ? (vi ? ' · Quá hạn' : ' · Overdue') : ''}
                                 </span>
                               ) : late ? (
@@ -769,17 +748,17 @@ export function OrderGroupsPage() {
                                       ? 'danger'
                                       : 'warning'
                                   }
-                                  className="gap-1"
+                                  className="gap-1 whitespace-normal"
                                 >
-                                  <Clock3 aria-hidden className="size-3.5" />
+                                  <Clock3 aria-hidden className="size-3.5 shrink-0" />
                                   {vi
-                                    ? `Chờ khách · ${formatExpressWaitRemaining(g.customerConfirmation!.deadlineAt, true, waitingExpressTick)}`
-                                    : `Waiting · ${formatExpressWaitRemaining(g.customerConfirmation!.deadlineAt, false, waitingExpressTick)}`}
+                                    ? `Chờ khách, ${formatExpressWaitRemaining(g.customerConfirmation!.deadlineAt, true, waitingExpressTick)}`
+                                    : `Waiting, ${formatExpressWaitRemaining(g.customerConfirmation!.deadlineAt, false, waitingExpressTick)}`}
                                 </Badge>
                               ) : isWaitingCustomer(g.customerConfirmation) ? (
-                                <Badge tone="warning" className="gap-1 max-w-[11rem]">
+                                <Badge tone="warning" className="gap-1 whitespace-normal">
                                   <Clock3 aria-hidden className="size-3.5 shrink-0" />
-                                  <span className="truncate">
+                                  <span>
                                     {vi ? 'Chờ khách xác nhận' : 'Awaiting customer'}
                                     {g.customerConfirmation?.deadlineAt
                                       ? ` · ${formatCompactDateTime(g.customerConfirmation.deadlineAt)}`
@@ -846,7 +825,7 @@ export function OrderGroupsPage() {
                   {detail ? (
                     <>
                       <div className="flex items-center gap-1">
-                        <h2 className="truncate font-mono text-sm font-semibold text-ink select-all">
+                        <h2 className="min-w-0 font-mono text-base leading-snug font-semibold break-all text-ink select-all">
                           {displayRef(detail.groupCode)}
                         </h2>
                         <Button
@@ -886,8 +865,8 @@ export function OrderGroupsPage() {
                           >
                             <Clock3 aria-hidden className="size-3" />
                             {vi
-                              ? `Chờ khách · ${formatExpressWaitRemaining(detail.customerConfirmation!.deadlineAt, true, waitingExpressTick)}`
-                              : `Waiting · ${formatExpressWaitRemaining(detail.customerConfirmation!.deadlineAt, false, waitingExpressTick)}`}
+                              ? `Chờ khách, ${formatExpressWaitRemaining(detail.customerConfirmation!.deadlineAt, true, waitingExpressTick)}`
+                              : `Waiting, ${formatExpressWaitRemaining(detail.customerConfirmation!.deadlineAt, false, waitingExpressTick)}`}
                           </Badge>
                         ) : isWaitingCustomer(detail.customerConfirmation) ? (
                           <Badge tone="warning" className="gap-1">
@@ -920,166 +899,209 @@ export function OrderGroupsPage() {
                     }
                   />
                 ) : (
-                  <div className="space-y-4">
-                    <GroupNextStep status={detail.fulfillmentStatus} groupId={detail.id} vi={vi} />
-
-                    {detail.isOverdue ? (
-                      <Alert tone="danger" title={vi ? 'Đã quá hạn giao' : 'Past the deadline'}>
-                        {toIso(detail.packagingDeadline) ? formatDateTime(toIso(detail.packagingDeadline)!) : null}
-                      </Alert>
-                    ) : null}
-
-                    {isWaitingCustomer(detail.customerConfirmation) ? (
-                      <Alert
-                        tone={
-                          isWaitingExpressCustomer(detail.customerConfirmation) &&
-                          expressWaitUrgent(detail.customerConfirmation!.deadlineAt, waitingExpressTick)
-                            ? 'danger'
-                            : 'warning'
-                        }
-                        title={
-                          isWaitingExpressCustomer(detail.customerConfirmation)
-                            ? vi
-                              ? `Đang chờ khách — ${formatExpressWaitRemaining(detail.customerConfirmation!.deadlineAt, true, waitingExpressTick)}`
-                              : `Waiting for customer — ${formatExpressWaitRemaining(detail.customerConfirmation!.deadlineAt, false, waitingExpressTick)}`
-                            : vi
-                              ? 'Đang chờ khách xác nhận nhận thiếu'
-                              : 'Waiting for the customer to accept a short delivery'
-                        }
-                      >
-                        {detail.customerConfirmation!.shortItems.length > 0 ? (
-                          <ul className="mt-1.5 space-y-0.5 font-mono text-xs text-ink">
-                            {detail.customerConfirmation!.shortItems.map((item) => (
-                              <li key={`${item.orderId}-${item.sku}`}>
-                                {formatShortItemLine(item, detail.orders)}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                        <p className="mt-1.5 text-xs">
-                          {isWaitingExpressCustomer(detail.customerConfirmation)
-                            ? vi
-                              ? `Hạn ${formatDateTime(detail.customerConfirmation!.deadlineAt)}. Quá hạn hệ thống tự hủy đơn thiếu (hỏa tốc ~30 phút). Không Giao phần có sẵn / Lấy lại trong lúc chờ.`
-                              : `Deadline ${formatDateTime(detail.customerConfirmation!.deadlineAt)}. Past it, short express orders cancel (~30 min). Ship-available / pick-again stay off while waiting.`
-                            : vi
-                              ? `Hạn ${formatDateTime(detail.customerConfirmation!.deadlineAt)}. Quá hạn hệ thống tự giao phần có sẵn (thường ~24 giờ). Quyết định Giao phần / Lấy lại ở màn Đóng gói sau khi hết chờ hoặc khách trả lời.`
-                              : `Deadline ${formatDateTime(detail.customerConfirmation!.deadlineAt)}. Past it, the system ships what is available (~24h). Packing decides ship-available / pick-again after the wait ends or the customer replies.`}
-                        </p>
-                      </Alert>
-                    ) : detail.fulfillmentStatus === AWAITING_REVIEW ? (
-                      <Alert tone="danger">
-                        {vi
-                          ? 'Nhóm đang chờ quyết định "Giao phần có sẵn" hoặc "Lấy lại". Nhân viên đóng gói hoặc Admin quyết định ở màn Đóng gói.'
-                          : 'Awaiting "ship available" or "pick again". Packaging Staff or Admin decide on the Packing screen.'}
-                      </Alert>
-                    ) : null}
-
-                    {detail.shortAllowance && detail.shortAllowance.items.length > 0 ? (
-                      <Alert
-                        tone="info"
-                        title={vi ? 'Khách đã đồng ý nhận thiếu' : 'Customer accepted a short delivery'}
-                      >
-                        <ul className="mt-1.5 space-y-0.5 font-mono text-xs text-ink">
-                          {detail.shortAllowance.items.map((item) => (
-                            <li key={`allow-${item.orderId}-${item.sku}`}>
-                              {formatShortItemLine(item, detail.orders)}
-                            </li>
-                          ))}
-                        </ul>
-                        <p className="mt-1.5 text-xs">
-                          {vi
-                            ? 'Kho lấy nốt các món còn lại. «Hoàn tất lấy hàng» được thiếu đúng các món trên.'
-                            : 'Warehouse finishes the remaining items. Complete picking may omit exactly these lines.'}
-                        </p>
-                      </Alert>
-                    ) : null}
-
-                    <dl className="grid gap-3 rounded-lg border border-line bg-surface-1 p-3.5 text-sm">
-                      <div className="flex items-start justify-between gap-2">
-                        <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Kênh' : 'Channel'}</dt>
-                        <dd className="min-w-0 text-right font-medium text-ink">{groupPlatformsLabel(detail)}</dd>
-                      </div>
-                      <div className="flex items-start justify-between gap-2">
-                        <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Người lấy hàng' : 'Picker'}</dt>
-                        <dd className="flex min-w-0 flex-wrap items-center justify-end gap-2 text-right">
-                          <span className={detail.assignedStaffName ? 'font-medium text-ink' : 'text-ink-subtle italic'}>
-                            {detail.assignedStaffName ?? (vi ? 'Chưa giao' : 'Unassigned')}
-                          </span>
-                          {role === UserRole.ADMIN && PICKER_REASSIGNABLE.includes(detail.fulfillmentStatus) ? (
-                            <Button variant="secondary" size="sm" onClick={() => setAssignOpen(true)}>
-                              {detail.assignedStaffName
-                                ? vi ? 'Đổi người' : 'Change'
-                                : vi ? 'Giao người' : 'Assign'}
-                            </Button>
+                  <>
+                    <GroupDetailBody
+                      detail={detail}
+                      vi={vi}
+                      canAssign={role === UserRole.ADMIN && PICKER_REASSIGNABLE.includes(detail.fulfillmentStatus)}
+                      onAssign={() => setAssignOpen(true)}
+                      next={<GroupNextStep status={detail.fulfillmentStatus} groupId={detail.id} vi={vi} />}
+                      alerts={
+                        <>
+                          {detail.isOverdue ? (
+                            <Alert
+                              tone="danger"
+                              title={
+                                toIso(detail.packagingDeadline)
+                                  ? vi ? 'Đã quá hạn đóng gói' : 'Past the packing deadline'
+                                  : vi ? 'Đã quá hạn giao' : 'Past the deadline'
+                              }
+                            >
+                              {toIso(detail.packagingDeadline) ? formatDateTime(toIso(detail.packagingDeadline)!) : null}
+                            </Alert>
                           ) : null}
-                        </dd>
-                      </div>
-                      <div className="flex items-start justify-between gap-2">
-                        <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Người đóng gói' : 'Packer'}</dt>
-                        <dd className={cn('min-w-0 text-right', detail.assignedPackerName ? 'font-medium text-ink' : 'text-ink-subtle italic')}>
-                          {detail.assignedPackerName ?? (vi ? 'Chưa giao' : 'Unassigned')}
-                        </dd>
-                      </div>
-                      <div className="flex items-start justify-between gap-2">
-                        <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Ưu tiên' : 'Priority'}</dt>
-                        <dd>
-                          {detail.orderPriority === 'express' ? (
-                            <span className="inline-flex items-center gap-1 font-medium text-warning">
-                              <Zap aria-hidden className="size-3.5" />
-                              {vi ? 'Hỏa tốc' : 'Express'}
-                            </span>
-                          ) : (
-                            <span className="text-ink">{vi ? 'Thường' : 'Normal'}</span>
-                          )}
-                        </dd>
-                      </div>
-                      <div className="flex items-start justify-between gap-2">
-                        <dt className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-ink-subtle">
-                          <Clock3 aria-hidden className="size-3.5" />
-                          {vi ? 'Hạn đóng gói' : 'Deadline'}
-                        </dt>
-                        <dd className={cn('text-right text-xs tabular-nums', detail.isOverdue && 'font-semibold text-danger')}>
-                          {toIso(detail.packagingDeadline) ? formatDateTime(toIso(detail.packagingDeadline)!) : '—'}
-                        </dd>
-                      </div>
-                      <GroupPickupShift groupId={detail.id} status={detail.fulfillmentStatus} vi={vi} />
-                      <div className="flex items-start justify-between gap-2">
-                        <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Số đơn' : 'Orders'}</dt>
-                        <dd className="min-w-0 text-right">
-                          <OrderCountSummary group={detail} vi={vi} />
-                        </dd>
-                      </div>
-                      {detail.activeOrderCount >= 2 ? (
-                        <ConsolidationReasonBox group={detail} vi={vi}>
+                          {isWaitingCustomer(detail.customerConfirmation) ? (
+                            <Alert
+                              tone={
+                                isWaitingExpressCustomer(detail.customerConfirmation) &&
+                                expressWaitUrgent(detail.customerConfirmation!.deadlineAt, waitingExpressTick)
+                                  ? 'danger'
+                                  : 'warning'
+                              }
+                              title={
+                                isWaitingExpressCustomer(detail.customerConfirmation)
+                                  ? vi
+                                    ? `Đang chờ khách, ${formatExpressWaitRemaining(detail.customerConfirmation!.deadlineAt, true, waitingExpressTick)}`
+                                    : `Waiting for customer, ${formatExpressWaitRemaining(detail.customerConfirmation!.deadlineAt, false, waitingExpressTick)}`
+                                  : vi
+                                    ? 'Đang chờ khách xác nhận nhận thiếu'
+                                    : 'Waiting for the customer to accept a short delivery'
+                              }
+                            >
+                              {detail.customerConfirmation!.shortItems.length > 0 ? (
+                                <ul className="mt-1.5 space-y-0.5 font-mono text-xs text-ink">
+                                  {detail.customerConfirmation!.shortItems.map((item) => (
+                                    <li key={`${item.orderId}-${item.sku}`}>
+                                      {formatShortItemLine(item, detail.orders).replaceAll(' · ', ', ')}
+                                    </li>
+                                  ))}
+                                </ul>
+                              ) : null}
+                              <p className="mt-1.5 text-xs">
+                                {isWaitingExpressCustomer(detail.customerConfirmation)
+                                  ? vi
+                                    ? `Hạn ${formatDateTime(detail.customerConfirmation!.deadlineAt)}. Quá hạn hệ thống tự hủy đơn thiếu (hỏa tốc ~30 phút). Không Giao phần có sẵn / Lấy lại trong lúc chờ.`
+                                    : `Deadline ${formatDateTime(detail.customerConfirmation!.deadlineAt)}. Past it, short express orders cancel (~30 min). Ship-available / pick-again stay off while waiting.`
+                                  : vi
+                                    ? `Hạn ${formatDateTime(detail.customerConfirmation!.deadlineAt)}. Quá hạn hệ thống tự giao phần có sẵn (thường ~24 giờ). Quyết định Giao phần / Lấy lại ở màn Đóng gói sau khi hết chờ hoặc khách trả lời.`
+                                    : `Deadline ${formatDateTime(detail.customerConfirmation!.deadlineAt)}. Past it, the system ships what is available (~24h). Packing decides ship-available / pick-again after the wait ends or the customer replies.`}
+                              </p>
+                            </Alert>
+                          ) : detail.fulfillmentStatus === AWAITING_REVIEW ? (
+                            <Alert tone="danger">
+                              {vi
+                                ? 'Nhóm đang chờ quyết định "Giao phần có sẵn" hoặc "Lấy lại". Nhân viên đóng gói hoặc Admin quyết định ở màn Đóng gói.'
+                                : 'Awaiting "ship available" or "pick again". Packaging Staff or Admin decide on the Packing screen.'}
+                            </Alert>
+                          ) : null}
+                          {detail.shortAllowance && detail.shortAllowance.items.length > 0 ? (
+                            <Alert
+                              tone="info"
+                              title={vi ? 'Khách đã đồng ý nhận thiếu' : 'Customer accepted a short delivery'}
+                            >
+                              <ul className="mt-1.5 space-y-0.5 font-mono text-xs text-ink">
+                                {detail.shortAllowance.items.map((item) => (
+                                  <li key={`allow-${item.orderId}-${item.sku}`}>
+                                    {formatShortItemLine(item, detail.orders).replaceAll(' · ', ', ')}
+                                  </li>
+                                ))}
+                              </ul>
+                              <p className="mt-1.5 text-xs">
+                                {vi
+                                  ? 'Kho lấy nốt các món còn lại. «Hoàn tất lấy hàng» được thiếu đúng các món trên.'
+                                  : 'Warehouse finishes the remaining items. Complete picking may omit exactly these lines.'}
+                              </p>
+                            </Alert>
+                          ) : null}
+                            {detail.stockShortage ? (
+                              <Alert tone="warning" title={vi ? 'Thiếu hàng trong kho' : 'Warehouse shortage'}>
+                                {detail.stockShortageItems.length > 0 ? (
+                                  <ul className="mt-1 space-y-0.5 font-mono text-xs">
+                                    {detail.stockShortageItems.map((item) => (
+                                      <li key={item.sku}>
+                                        {item.sku}: {vi ? 'cần' : 'need'} {item.needed}, {vi ? 'giữ' : 'reserved'} {item.reserved},{' '}
+                                        {vi ? 'thiếu' : 'short'} {item.shortage}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                ) : null}
+                              </Alert>
+                            ) : null}
+                        </>
+                      }
+                      reason={
+                        <GroupReason group={detail} vi={vi}>
                           <RegroupLinkChips group={detail} vi={vi} onOpen={ownOnly ? undefined : setSelectedId} />
-                        </ConsolidationReasonBox>
-                      ) : detail.recipientNames.length > 0 ? (
-                        <div className="flex items-start justify-between gap-2">
-                          <dt className="shrink-0 whitespace-nowrap text-ink-subtle">{vi ? 'Người nhận' : 'Recipient'}</dt>
-                          <dd className="text-right text-xs text-ink">
-                            {detail.recipientNames.join(' · ')}
-                            <div className="mt-1 flex flex-wrap justify-end gap-1">
-                              <RegroupLinkChips group={detail} vi={vi} onOpen={ownOnly ? undefined : setSelectedId} />
+                        </GroupReason>
+                      }
+                      orders={
+                        <GroupOpsPanel
+                          detail={detail}
+                          vi={vi}
+                          canRegroup={canRegroupRoles}
+                          onOpenGroup={setSelectedId}
+                          onChanged={async () => {
+                            await load()
+                            const full = await getOrderGroupById(detail.id)
+                            setDetail(full)
+                          }}
+                        />
+                      }
+                      history={
+                        <div className="nt-history">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              icon={<History aria-hidden />}
+                              onClick={() => setInlineTimelineOpen((open) => !open)}
+                            >
+                              {inlineTimelineOpen
+                                ? vi ? 'Ẩn lịch sử nhanh' : 'Hide quick history'
+                                : vi ? 'Lịch sử nhanh' : 'Quick history'}
+                            </Button>
+                            <div className="flex items-center gap-2">
+                              {inlineTimelineOpen ? (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setTimelineTick((tick) => tick + 1)}
+                                >
+                                  {vi ? 'Tải lại' : 'Reload'}
+                                </Button>
+                              ) : null}
+                              <Link
+                                to={
+                                  role === UserRole.ADMIN
+                                    ? `/app/admin/history?group=${encodeURIComponent(detail.id)}`
+                                    : `/app/history?group=${encodeURIComponent(detail.id)}`
+                                }
+                                className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
+                              >
+                                {vi ? 'Mở lịch sử' : 'Full history'}
+                                <ExternalLink aria-hidden className="size-3.5" />
+                              </Link>
                             </div>
-                          </dd>
-                        </div>
-                      ) : null}
-                      {detail.stockShortage ? (
-                        <Alert tone="warning" className="col-span-full" title={vi ? 'Thiếu hàng trong kho' : 'Warehouse shortage'}>
-                          {detail.stockShortageItems.length > 0 ? (
-                            <ul className="mt-1 space-y-0.5 font-mono text-xs">
-                              {detail.stockShortageItems.map((item) => (
-                                <li key={item.sku}>
-                                  {item.sku}: {vi ? 'cần' : 'need'} {item.needed}, {vi ? 'giữ' : 'reserved'} {item.reserved},{' '}
-                                  {vi ? 'thiếu' : 'short'} {item.shortage}
-                                </li>
-                              ))}
-                            </ul>
+                          </div>
+                          {inlineTimelineOpen ? (
+                            <div className="max-h-56 overflow-auto rounded-md border border-line bg-surface-alt p-2.5">
+                              {inlineTimelineLoading ? (
+                                <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={2} />
+                              ) : inlineTimeline.length === 0 ? (
+                                <p className="text-xs text-ink-subtle">{vi ? 'Chưa có mốc.' : 'No events yet.'}</p>
+                              ) : (
+                                // 21/12/2026 — dòng thời gian có chấm: giờ · người làm dòng 1, nội dung dòng 2, mỗi mã hàng 1 dòng.
+                                <ol>
+                                  {inlineTimeline.map((item, index) => (
+                                    <li key={item.id} className="relative pb-3 pl-4 text-xs last:pb-0">
+                                      {index < inlineTimeline.length - 1 ? (
+                                        <span aria-hidden className="absolute top-2.5 bottom-0 left-[3px] w-px bg-line" />
+                                      ) : null}
+                                      <span aria-hidden className="absolute top-1 left-0 size-[7px] rounded-full bg-primary" />
+                                      <p className="text-ink-subtle tabular-nums">
+                                        {formatDateTime(item.occurredAt)}
+                                        {item.actor?.name ? ` · ${item.actor.name}` : ''}
+                                      </p>
+                                      <p className="mt-0.5 font-medium text-ink">
+                                        {item.lines?.length && item.headline ? item.headline : item.summary || item.action}
+                                      </p>
+                                      {item.lines?.length && item.headline ? (
+                                        <ul className="mt-1 space-y-0.5">
+                                          {item.lines.map((line) => (
+                                            <li key={line.sku} className="flex items-baseline justify-between gap-2 font-mono text-ink-muted">
+                                              <span className="min-w-0 break-all">{line.sku}</span>
+                                              <span className="shrink-0 tabular-nums text-ink">×{line.quantity}</span>
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      ) : null}
+                                      {historyShippingLine(item) ? (
+                                        <p className="text-ink-subtle">{historyShippingLine(item)}</p>
+                                      ) : null}
+                                      {item.photoUrls?.length ? (
+                                        <div className="mt-1">
+                                          <PhotoThumbs urls={item.photoUrls} alt={vi ? 'Ảnh kiện' : 'Parcel photo'} size="h-12 w-12" />
+                                        </div>
+                                      ) : null}
+                                    </li>
+                                  ))}
+                                </ol>
+                              )}
+                            </div>
                           ) : null}
-                        </Alert>
-                      ) : null}
-                    </dl>
-
+                        </div>
+                      }
+                    />
                     <AssignPickerDialog
                       group={detail}
                       vi={vi}
@@ -1090,102 +1112,7 @@ export function OrderGroupsPage() {
                         setDetail(await getOrderGroupById(detail.id))
                       }}
                     />
-
-                    <GroupOpsPanel
-                      detail={detail}
-                      vi={vi}
-                      canRegroup={canRegroupRoles}
-                      onOpenGroup={setSelectedId}
-                      onChanged={async () => {
-                        await load()
-                        const full = await getOrderGroupById(detail.id)
-                        setDetail(full)
-                      }}
-                    />
-
-                    <div className="space-y-2 border-t border-line pt-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          icon={<History aria-hidden />}
-                          onClick={() => setInlineTimelineOpen((open) => !open)}
-                        >
-                          {inlineTimelineOpen
-                            ? vi ? 'Ẩn lịch sử nhanh' : 'Hide quick history'
-                            : vi ? 'Lịch sử nhanh' : 'Quick history'}
-                        </Button>
-                        <div className="flex items-center gap-2">
-                          {inlineTimelineOpen ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setTimelineTick((tick) => tick + 1)}
-                            >
-                              {vi ? 'Tải lại' : 'Reload'}
-                            </Button>
-                          ) : null}
-                          <Link
-                            to={
-                              role === UserRole.ADMIN
-                                ? `/app/admin/history?group=${encodeURIComponent(detail.id)}`
-                                : `/app/history?group=${encodeURIComponent(detail.id)}`
-                            }
-                            className="inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
-                          >
-                            {vi ? 'Mở lịch sử' : 'Full history'}
-                            <ExternalLink aria-hidden className="size-3.5" />
-                          </Link>
-                        </div>
-                      </div>
-                      {inlineTimelineOpen ? (
-                        <div className="max-h-56 overflow-auto rounded-md border border-line bg-surface-alt p-2.5">
-                          {inlineTimelineLoading ? (
-                            <LoadingSkeleton label={vi ? 'Đang tải…' : 'Loading…'} rows={2} />
-                          ) : inlineTimeline.length === 0 ? (
-                            <p className="text-xs text-ink-subtle">{vi ? 'Chưa có mốc.' : 'No events yet.'}</p>
-                          ) : (
-                            // 21/12/2026 — dòng thời gian có chấm: giờ · người làm dòng 1, nội dung dòng 2, mỗi mã hàng 1 dòng.
-                            <ol>
-                              {inlineTimeline.map((item, index) => (
-                                <li key={item.id} className="relative pb-3 pl-4 text-xs last:pb-0">
-                                  {index < inlineTimeline.length - 1 ? (
-                                    <span aria-hidden className="absolute top-2.5 bottom-0 left-[3px] w-px bg-line" />
-                                  ) : null}
-                                  <span aria-hidden className="absolute top-1 left-0 size-[7px] rounded-full bg-primary" />
-                                  <p className="text-ink-subtle tabular-nums">
-                                    {formatDateTime(item.occurredAt)}
-                                    {item.actor?.name ? ` · ${item.actor.name}` : ''}
-                                  </p>
-                                  <p className="mt-0.5 font-medium text-ink">
-                                    {item.lines?.length && item.headline ? item.headline : item.summary || item.action}
-                                  </p>
-                                  {item.lines?.length && item.headline ? (
-                                    <ul className="mt-1 space-y-0.5">
-                                      {item.lines.map((line) => (
-                                        <li key={line.sku} className="flex items-baseline justify-between gap-2 font-mono text-ink-muted">
-                                          <span className="min-w-0 break-all">{line.sku}</span>
-                                          <span className="shrink-0 tabular-nums text-ink">×{line.quantity}</span>
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  ) : null}
-                                  {historyShippingLine(item) ? (
-                                    <p className="text-ink-subtle">{historyShippingLine(item)}</p>
-                                  ) : null}
-                                  {item.photoUrls?.length ? (
-                                    <div className="mt-1">
-                                      <PhotoThumbs urls={item.photoUrls} alt={vi ? 'Ảnh kiện' : 'Parcel photo'} size="h-12 w-12" />
-                                    </div>
-                                  ) : null}
-                                </li>
-                              ))}
-                            </ol>
-                          )}
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
+                  </>
                 )}
               </div>
             </Card>

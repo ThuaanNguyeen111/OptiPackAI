@@ -120,7 +120,7 @@ export function ReturnCostSection({
   return (
     <section>
       {title}
-      <div className="ov-carton carton ret-loss">
+      <div className="ov-carton ret-loss">
         <div>
           <h4><HelpLabel help={help.totalLoss} label={vi ? 'Giải thích' : 'Explain'}>{vi ? 'Tổng lỗ' : 'Total loss'}</HelpLabel></h4>
           {missing ? (

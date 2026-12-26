@@ -212,7 +212,7 @@ function OrdersDetail({
           </span>
           <div className="ov-detail-nav">
             {selected !== null && !singleDay ? (
-              <Button size="sm" variant="secondary" onClick={() => onDay(null)}>{t('Xem cả kỳ', 'Whole period')}</Button>
+              <Button size="sm" variant="secondary" onClick={() => onDay(null)}>{t('Xem tất cả ngày', 'All days')}</Button>
             ) : null}
             <Button size="sm" variant="secondary" disabled={selected === 0 || count === 0} onClick={() => move(-1)}>{t('Ngày trước', 'Previous day')}</Button>
             <Button size="sm" variant="secondary" disabled={selected === count - 1 || count === 0} onClick={() => move(1)}>{t('Ngày sau', 'Next day')}</Button>
@@ -230,7 +230,7 @@ function OrdersDetail({
                   <TableHead numeric>{t('Đơn hủy, tỷ lệ', 'Canceled, rate')}</TableHead>
                   <TableHead numeric>{t('Đơn giao', 'Delivered')}</TableHead>
                   <TableHead numeric>{t('Số món', 'Units')}</TableHead>
-                  <TableHead numeric>{t('Doanh thu (₫)', 'Revenue (₫)')}</TableHead>
+                  <TableHead numeric>{label('platformRevenue', t('Doanh thu (₫)', 'Revenue (₫)'))}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -279,12 +279,6 @@ function OrdersDetail({
                 )}
               </TableFooter>
             </Table>
-            <p className="ov-note">
-              {t(
-                'Doanh thu sau hoàn trả. AURELLE và Chợ Phiên tính tiền hàng, không gồm phí vận chuyển. Lazada và Tiki tính tổng tiền đơn.',
-                'Revenue after refunds. AURELLE and Chợ Phiên count goods only, without shipping. Lazada and Tiki count the full order total.',
-              )}
-            </p>
             {platform ? (
               <Button variant="ghost" className="ov-link" onClick={() => onPlatform('')}>{t('Xem lại tất cả sàn', 'Show all platforms')}</Button>
             ) : (
@@ -350,7 +344,7 @@ function Quality({
     <section className="ov-card" aria-busy={summary.loading}>
       <div className="ov-head">
         <h2>{t('Chất lượng đóng gói và giao hàng', 'Packing and delivery quality')}</h2>
-        <span className="ov-muted">{t('Cả kỳ', 'Whole period')} {dayRange(range.firstDay, range.lastDay)}</span>
+        <span className="ov-muted">{t('Tất cả ngày', 'All days')} {dayRange(range.firstDay, range.lastDay)}</span>
       </div>
       {express && delivery ? (
         <dl className="ov-quality">

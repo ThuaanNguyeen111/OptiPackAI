@@ -13,7 +13,10 @@ export const DEFAULT_RANGE_DAYS = 30;
 export interface DashboardRange {
   from: Date;
   to: Date;
-  /** Kỳ trước cùng độ dài, kết thúc đúng lúc kỳ này bắt đầu (để so sánh tăng/giảm). */
+  /**
+   * Khoảng để so sánh tăng, giảm: lùi nguyên số ngày nên cùng khung giờ. Xem Hôm nay lúc 11:26 thì so với
+   * 0:00–11:26 hôm qua. Khoảng đang xem chưa trọn ngày thì giữa `previousTo` và `from` có phần không thuộc khoảng nào.
+   */
   previousFrom: Date;
   previousTo: Date;
 }
@@ -28,7 +31,8 @@ export function resolveRange(fromIso: string | undefined, toIso: string | undefi
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || from >= to) return null;
   const length = to.getTime() - from.getTime();
   if (length > MAX_RANGE_DAYS * DAY_MS) return null;
-  return { from, to, previousFrom: new Date(from.getTime() - length), previousTo: from };
+  const shift = Math.ceil(length / DAY_MS) * DAY_MS;
+  return { from, to, previousFrom: new Date(from.getTime() - shift), previousTo: new Date(to.getTime() - shift) };
 }
 
 /** Tỷ lệ 0..1 làm tròn 3 chữ số; mẫu số 0 → null (FE hiện "—", không hiện 0%). */

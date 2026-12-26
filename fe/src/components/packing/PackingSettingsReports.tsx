@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { getPackingFeedback } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
 import { type PackingFeedbackReport, type PackingReport } from '../../types/packing-plan'
+import { vnToday } from '../../lib/dashboard-range'
+import { dayRange } from '../dashboard/overview-format'
 import { Spinner } from '../ui/Spinner'
 
 function pct(value: number | null): string {
@@ -35,7 +37,10 @@ export function PackingReportsPanel({
   return (
     <section className="space-y-3">
       <h2 className="dash-section-title">
-        {vi ? 'Kết quả đóng gói trong kỳ' : 'Packing results in range'}
+        {vi ? 'Kết quả đóng gói' : 'Packing results'}{' '}
+        <span className="text-xs font-normal text-ink-muted">
+          {dayRange(vnToday(new Date(from)), vnToday(new Date(Date.parse(to) - 1)))}
+        </span>
       </h2>
       {error ? <p className="text-xs text-danger">{error}</p> : null}
       {!report ? (

@@ -113,18 +113,16 @@ describe('danh sách đơn và món trong nhóm', () => {
     ],
   } as unknown as OrderGroup
 
-  it('hiện mã đơn sàn, tên, phân loại, số lượng; đơn hủy mờ đi; có link Mở đơn', () => {
+  it('hiện mã đơn sàn, tên, phân loại, số lượng; đơn hủy được đánh dấu; có link Mở đơn', () => {
     render(
       <MemoryRouter>
         <GroupOpsPanel detail={detail} vi canRegroup={false} onChanged={() => Promise.resolve()} />
       </MemoryRouter>,
     )
     expect(screen.getByText('720000052')).toBeTruthy()
-    expect(screen.getByText(/Áo thun/)).toBeTruthy()
-    expect(screen.getByText('(Trắng, M)')).toBeTruthy()
-    expect(screen.getByText('×2')).toBeTruthy()
+    expect(screen.getByText('Áo thun (Trắng, M)').closest('li')?.textContent).toMatch(/×\s*2/)
     const cancelledRow = screen.getByText('720000053').closest('li')
-    expect(cancelledRow?.className).toContain('opacity-60')
+    expect(cancelledRow?.getAttribute('data-canceled')).toBe('true')
     expect(screen.getAllByRole('link', { name: /Mở đơn/ })).toHaveLength(2)
   })
 })

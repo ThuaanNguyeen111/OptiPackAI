@@ -139,7 +139,7 @@ describe('Trang Nhóm đơn gộp: tab trạng thái và bộ lọc', () => {
     expect(screen.getByRole('button', { name: /^Đang lấy hàng/ }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('cột Người làm hiện người lấy và người đóng, chưa giao thì ghi rõ', async () => {
+  it('cột Người làm hiện người lấy và người đóng, chưa phân công thì ghi rõ', async () => {
     list.mockImplementation(() =>
       Promise.resolve([
         group('aaaaaaaaaaaaaaaaaaaa0010', { assignedStaffName: 'Nguyễn Kho', assignedPackerName: null }),
@@ -149,7 +149,7 @@ describe('Trang Nhóm đơn gộp: tab trạng thái và bộ lọc', () => {
     await waitFor(() => expect(rowCount()).toBe(1))
     expect(screen.getByRole('columnheader', { name: 'Người làm' })).toBeTruthy()
     expect(screen.getByText('Nguyễn Kho')).toBeTruthy()
-    expect(screen.getByText('Chưa giao')).toBeTruthy()
+    expect(screen.getByText('Chưa phân công')).toBeTruthy()
     expect(screen.queryByRole('columnheader', { name: 'Kênh' })).toBeNull()
   })
 
