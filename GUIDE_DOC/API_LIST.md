@@ -1540,3 +1540,109 @@ Chỉ thêm, không đổi trường hay tham số cũ. Không cần chạy lạ
 - `need_action`: phiếu chờ duyệt, hoặc phiếu đổi hàng chưa tạo được đơn thay thế. `warehouse`: chờ hàng về, kho đã nhận. `done`: còn lại. Mỗi phiếu nằm đúng một tab.
 - `timeline[].step`: `created`, `approved`, `rejected`, `canceled`, `received`, `inspected`, `replacement_shipped` (hãng lấy kiện hàng đổi). `at: null` = phiếu có trước sổ hoạt động (23/10/2026), biết ai làm nhưng không có giờ. Phiếu giao thất bại: giờ nhận = giờ tạo phiếu.
 - Vận đơn hãng đang hoàn chưa phải phiếu nên không nằm trong `counts`.
+
+## 58. 🆕 26/12/2026 — Giá nhập theo lô (AOFP-838)
+
+**Không có giá nhập thì không nhập kho được.** Giá là số nguyên, đơn vị đồng, từ 1 đến 50.000.000 cho **1 cái**. Thiếu, bằng 0, số lẻ → 400.
+
+| Method | Route | Role | Thay đổi |
+|---|---|---|---|
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/receipts` | như cũ | Mỗi dòng `lines[]` **bắt buộc** `unit_cost_vnd`. Cùng 1 mã có 2 giá trên cùng phiếu → 400 `WH_RECEIPT_PRICE_CONFLICT` (sửa cho giống hoặc lập 2 phiếu). Phần dư sang Khu lưu trữ giữ cùng giá |
+| 🔄 POST | `.../sku-bin-assignments/:assignmentId/restock` | như cũ | **Bắt buộc** `unit_cost_vnd` |
+| 🔄 POST | `.../sku-bin-assignments` | như cũ | **Bắt buộc** `unit_cost_vnd` khi `initial_quantity` > 0. Gán ô trống thì không cần |
+| 🔄 GET | `.../lots`, `.../sku-bin-assignments/:id/lots` | như cũ | Admin, Store Owner nhận thêm `unitCostVnd`, `unitCostSource` (`entered` = ghi trên phiếu, `estimated` = ước tính). `null` = chưa có giá |
+| 🔄 GET / POST | `.../receipts`, `.../receipts/:id` và mọi thao tác trên phiếu | như cũ | Admin, Store Owner nhận thêm `lines[].unitCostVnd` (phiếu cũ: `null`) |
+| 🔄 GET | `.../sku-bin-assignments/:id/movements` | như cũ | Admin, Store Owner nhận thêm `lots[].unitCostVnd`, `lots[].unitCostSource` |
+
+- 🆕 **Sửa giá:** `PATCH /warehouse/warehouses/:warehouseId/lots/:lotId/unit-cost` (chỉ **Admin**), body `{ unit_cost_vnd, reason }`, lý do 5–300 ký tự. Trả `{ lots }` là mọi lô vừa đổi giá. Không có lô → 404 `WH_LOT_NOT_FOUND`.
+  - `lotId` là lô bất kỳ, kể cả `TON-DAU-KY` và `HOAN-…`. Lấy `lotId` ở danh sách lô.
+  - Đổi luôn mọi bản ghi của cùng lần nhập (cất nhiều ô, đã chuyển ô, đã bán hết), dòng của phiếu nhập, và lô hàng hoàn lấy giá từ đó. Lô hoàn Admin đã sửa riêng thì giữ nguyên.
+  - Giá thành `entered`, hết dấu ước tính. Tiền lời của ngày cũ đổi theo ngay lần gọi sau.
+  - Danh sách lô trả thêm `costHistory[]` (`fromVnd`, `toVnd`, `reason`, `followsSourceLot`, `by`, `at`) cho Admin, Store Owner. Lịch sử thao tác có dòng `stock_lot.unit_cost_updated`, nhân viên khác không thấy.
+- Nhân viên kho vẫn gõ giá khi nhập nhưng **không nhận lại** field giá ở bất kỳ route nào, kể cả câu trả lời lúc vừa lưu phiếu.
+- Giá đi theo lô: chuyển ô, phần dư, trả kệ đều giữ giá. Mỗi lượt lấy hàng chụp lại giá lúc đó (`pick_events.lot_allocations[].unit_cost_vnd`).
+- Hàng khách trả nhập lại kho lấy giá bình quân của các lô nhóm đã lấy, và lô `HOAN-…` lưu danh sách lô gốc (`stock_lots.origin_lots`); không biết giá thì lấy giá lô mới nhất cùng mã, ghi `estimated`. Không có giá vẫn nhận hàng.
+- Lô `TON-DAU-KY` tự tạo cho tồn cũ thì chưa có giá (`null`), không đoán theo lô khác.
+- Lô có trước 26/12/2026: giá = 50% giá bán trên AURELLE, ghi `estimated` (`be/scripts/backfill-lot-unit-cost.ts`, chạy lại an toàn).
+- Giá in trên phiếu: `POST /receipt-ocr` trả thêm `lines[].unitPriceVnd` (đơn giá đọc được, `null` = phiếu không in hoặc đọc không rõ). Web chỉ điền sẵn ô giá, nhân viên vẫn sửa được. `unit` nay luôn `null`.
+
+## 59. 🆕 26/12/2026 — Giá vốn và tiền lời (AOFP-838)
+
+Chỉ AURELLE, Chợ Phiên. Chỉ Admin, Store Owner. Chỉ **thêm** field vào ba route tiền của mục 55, `totals` và "Còn lại" giữ nguyên.
+
+| Method | Route | Thêm |
+|---|---|---|
+| 🔄 GET | `/dashboard/money` | `current.profit`, `previous.profit` |
+| 🔄 GET | `/dashboard/money/entries` | `line` nhận thêm `goods_cost`, `goods_restocked`, `warehouse_loss` |
+| 🔄 GET | `/dashboard/money/order-groups/:groupId` | `profit`, `profitEntries[]` |
+
+```json
+"profit": {
+  "goodsCostVnd": -450000,
+  "goodsRestockedVnd": 90000,
+  "warehouseLossVnd": -90000,
+  "totalVnd": 520000,
+  "estimatedCostVnd": -120000,
+  "unitsWithoutCost": 2,
+  "groupsWithoutGoodsCost": 0
+}
+```
+
+- `totalVnd` = `totals.remaining` + ba khoản đầu. Khoản chi là số âm.
+- `estimatedCostVnd`: phần của `goodsCostVnd` lấy từ giá ước tính. Khác 0 thì ghi "ước tính".
+- `unitsWithoutCost`: số món đã rời kho mà lô chưa có giá. Khác 0 thì tiền lời đang cao hơn thật, phải hiện cảnh báo.
+- `groupsWithoutGoodsCost`: số nhóm đơn cũ thiếu dữ liệu nên chưa tính đủ giá vốn, cần cảnh báo như trên.
+- Dòng chi tiết có thêm `sku`, `quantity`, `unitCostVnd` (bình quân, `null` = chưa có giá), `unitsWithoutCost`, `estimatedVnd`, `lotCodes[]`; không có `parts`. `reason` của `warehouse_loss`: `damaged_on_shelf`, `damaged_after_pick`, `rejected_at_packing`.
+
+**Cách tính:** món rời kho thì trừ giá vốn, món nhập lại kho được thì cộng lại, món phải bỏ thì không cộng lại.
+
+| Trường hợp | Giá vốn | Cộng lại | Ngày |
+|---|---|---|---|
+| Giao thành công | trừ | | ngày giao |
+| Khách trả, kho kiểm xong | giữ nguyên | món nhập lại kho | ngày giao của đơn |
+| Đổi hàng, đã gửi hàng mới | trừ thêm hàng mới | hàng cũ nhập lại kho | ngày giao của đơn gốc |
+| Giao thất bại, **kho kiểm xong** | trừ | món nhập lại kho | ngày kho nhận |
+| Hãng làm mất | trừ | | ngày xác nhận mất |
+| Hỏng trong lúc lấy, đóng gói | trừ ở `warehouse_loss` | | ngày báo |
+
+- Giá đọc từ lô lúc gọi, không lưu sẵn. Một SKU lấy từ nhiều lô khác giá thì tính bình quân trong nhóm đơn.
+- Lô hàng hoàn có trước 26/12/2026 không ghi lô gốc nên không đổi theo khi sửa giá lô gốc, phải sửa riêng.
+
+## 60. 🆕 26/12/2026 — Dự kiến, các khoản lỗ, chi phí mỗi đơn (AOFP-838)
+
+Chỉ AURELLE, Chợ Phiên. Chỉ Admin, Store Owner. Thêm vào `GET /dashboard/money`, các field cũ giữ nguyên.
+
+```json
+"expected": {
+  "ordersPlaced": 10, "ordersDelivered": 6, "ordersPending": 3,
+  "revenue": { "doneVnd": 1800000, "ifAllDeliveredVnd": 2700000 },
+  "profit": { "doneVnd": 840000, "ifAllDeliveredVnd": 1269000 },
+  "pending": { "revenueVnd": 900000, "shippingDifferenceVnd": 0, "packagingVnd": -21000, "goodsCostVnd": -450000 },
+  "estimate": { "packagingPerOrderVnd": 7000, "ordersWithoutPacking": 1, "ordersWithEstimatedCost": 0, "unitsWithoutCost": 0 }
+},
+"current": {
+  "loss": { "totalVnd": 30000, "estimated": true, "unitsWithoutCost": 0, "byKind": [{ "kind": "return_shipping", "lossVnd": 30000, "count": 1 }] },
+  "operating": { "deliveredOrders": 6, "shippingVnd": 210000, "packagingVnd": 42000, "shippingPerOrderVnd": 35000, "packagingPerOrderVnd": 7000, "perOrderVnd": 42000, "rate": 0.14 },
+  "shippingEstimated": true
+}
+```
+
+- `expected` tính theo **ngày đặt**, còn `current` theo **ngày giao**, nên hai số không trừ được cho nhau. Đơn chưa đóng gói thì lấy bao bì bình quân; món chưa lấy thì lấy giá lô mới nhất.
+- `loss` chỉ gom lại để xem, đã nằm trong `totals` và `profit`, **không trừ thêm**. `kind`: `discarded_goods`, `lost_goods`, `warehouse_loss`, `return_shipping`, `failed_delivery`, `packaging`.
+- 🆕 `GET /dashboard/money/losses?kind&from&to&platform&page&limit`: từng khoản lỗ, `{ items, total, page, limit, totalVnd }`. Mỗi dòng có `date`, `kind`, `reason`, `lossVnd` (số dương), `estimated`, `groupCode`, `orders`, `rmaCode`.
+- `operating`: chi phí của đúng các đơn trong khung tiền. Khác `summary.costs` của `/dashboard/summary` (tính cả 4 sàn). `null` khi chưa giao đơn nào.
+- `shippingEstimated: true`: có phí ship đang lấy giá báo trước, hãng chưa trả phí thật. Dòng `shipping_difference` trong `entries` cũng có `estimated`.
+- 🔄 Tiền bao bì **cộng thêm túi zip**, ở mọi nơi tính bao bì. Giá túi chụp lúc niêm phong (`packing_plans.parcels[].zip_bags`); kiện niêm phong trước khi có field này không đổi số.
+
+## 61. 🆕 26/12/2026 — Gợi ý giá bán trên website (AOFP-838)
+
+Trang quản trị AURELLE, Chợ Phiên (đăng nhập riêng của website). Khách không thấy các field này.
+
+| Method | Route | Mô tả |
+|---|---|---|
+| 🆕 GET | `/storefront/admin/sale-price` | `{ markupPercent }`, `null` = chưa đặt |
+| 🆕 PUT | `/storefront/admin/sale-price` | Body `{ markupPercent }`: 0–500, tối đa 1 số lẻ, hoặc `null`. Mỗi website một mức |
+| 🔄 GET / POST / PATCH | `/storefront/admin/products` | Biến thể thêm `importCostVnd`, `importCostEstimated`, `markupPercent` (riêng SKU, `null` = theo mức chung), `suggestedPrice`. Gửi lên: `markupPercent` |
+
+- Giá gợi ý = giá nhập lô mới nhất (không tính lô hàng hoàn) cộng phần trăm lời, làm tròn lên 1.000 đ.
+- Giá bán **không tự đổi**, Admin phải bấm dùng giá gợi ý rồi lưu.

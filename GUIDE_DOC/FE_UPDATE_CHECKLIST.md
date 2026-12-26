@@ -29,6 +29,9 @@
 | 46 | 🆕 25/12 **Tiền của đơn** (BE `API_LIST.md` mục 55): khung tiền ở Tổng quan, tiền lỗ và sửa phí ship ở Trả hàng, tab "Kiện mất, hỏng", 3 lựa chọn thùng khi kiểm hàng, khách trả ship ở Vận chuyển, tiền ở chi tiết đơn | 46 | Lớn | Còn Vận chuyển và Chi tiết đơn |
 | 47 | 🆕 25/12 **Tổng quan thành bảng kinh doanh** (issue #650, BE `API_LIST.md` mục 56): 4 ô đầu trang, tỷ lệ giữa các bước, chi phí mỗi đơn, 10 sản phẩm bán chạy, đưa Việc theo bước xuống cuối | 47 | Vừa | ✅ 26/12 (AOFP-822, 829) |
 | 48 | 🆕 25/12 **Nối Trả hàng và Lịch sử vào web** (BE `API_LIST.md` mục 55, 57): tab và ô tìm do BE, ngăn chi tiết có chi phí và dòng thời gian, lựa chọn thùng hoàn về lúc kiểm hàng, Lịch sử có mã nhóm và nội dung phiếu | 48 | Lớn | ✅ 26/12 (AOFP-819, 820, 822) |
+| 49 | 26/12 **Ô giá nhập khi nhập kho** (BE `API_LIST.md` mục 58): web đã gửi giá. App không làm phần nhập kho nữa | 49 | Vừa | ✅ Web 26/12, phải lên main cùng BE |
+| 50 | 26/12 **Tiền lời ở Tổng quan, chi tiết đơn; nút Sửa giá lô** (BE `API_LIST.md` mục 58, 59) | 50 | Vừa | 🔴 BE xong, web chưa làm |
+| 51 | 26/12 **Tổng quan: ô dự kiến, ô lỗ, chi phí mỗi đơn, 4 ô đầu trang** (BE `API_LIST.md` mục 60), web và app | 51 | Vừa | 🔴 BE xong, giao diện chưa làm |
 
 **Quy ước chung** ở đầu file vẫn áp dụng. Chưa bấm thử trên dữ liệu thật — ô nghiệm thu ở phụ lục vẫn là việc của người test.
 
@@ -1642,3 +1645,30 @@ Code đã nối (25/10). Các ô dưới đây là **bấm thử với dữ li�
 | Checklist 25/10 | Đã nối nốt: ngừng dùng/dùng lại SKU sàn, chip tự nối, gập đôi chỉ quần áo, xác nhận ô thứ 2 (gán + kiểm hoàn + cách ly), "Chia theo đơn", ngắt kết nối Lazada/AURELLE, xoá form trả hàng giả và mã gọi route đóng gói cũ. `tsc -b` FE sạch. Chưa đụng khung 3D (1g bước 3) và mục 4 tuỳ chọn |
 
 </details>
+
+## 49. 🆕 26/12/2026 — Ô giá nhập khi nhập kho (dòng 49)
+
+⚠️ **Máy chủ bắt buộc giá nhập (`API_LIST.md` mục 58), nên web và BE phải lên main cùng lúc.**
+
+- [x] Lập phiếu nhập (`NewReceiptForm.tsx`, `receipt-form.ts`): ô "Giá nhập 1 cái (đ)" cho từng dòng, bắt buộc, chỉ số nguyên > 0; gửi `unit_cost_vnd`. Cùng một mã nhiều dòng thì một giá.
+- [x] Nhập thêm 1 mã (`AdminWarehousePage.tsx`, `warehouse.api.ts`): thêm ô giá, gửi `unit_cost_vnd`. Màn Gán SKU trên web chỉ gán ô trống, không nhập tồn, nên không cần giá.
+- [x] Danh sách lô, lô trong ô, chi tiết phiếu: hiện giá nhập **khi response có field**. `unitCostSource = estimated` thì ghi "ước tính"; `null` thì ghi "Chưa có giá".
+- [x] Hiện `WH_RECEIPT_PRICE_CONFLICT` ngay tại dòng bị lệch giá (form tự dùng chung một giá cho mọi ô của cùng một mã).
+
+## 50. 🆕 26/12/2026 — Tiền lời và Sửa giá lô (dòng 50)
+
+- [ ] Tổng quan, khung tiền: thêm Giá vốn, Hàng nhập lại kho, Hàng hỏng trong kho, Tiền lời từ `current.profit` / `previous.profit`. "Còn lại" giữ nguyên chỗ và cách tính.
+- [ ] Bấm ba khoản mới mở danh sách: `entries?line=goods_cost|goods_restocked|warehouse_loss`. Dòng này không có `parts`, thay bằng SKU, số lượng, giá, mã lô.
+- [ ] `unitsWithoutCost` hoặc `groupsWithoutGoodsCost` khác 0: ghi rõ tiền lời chưa đủ dữ liệu. `estimatedCostVnd` khác 0: ghi "ước tính".
+- [ ] Chi tiết đơn: thêm khối tiền lời từ `profit`, `profitEntries`.
+- [ ] Danh sách lô: nút "Sửa giá" (chỉ Admin), ô giá và ô lý do bắt buộc; hiện `costHistory`.
+
+## 51. 🆕 26/12/2026 — Tổng quan: ô dự kiến, ô lỗ, chi phí mỗi đơn, 4 ô đầu trang (dòng 51)
+
+API ở `API_LIST.md` mục 60. Làm cho cả web và app.
+
+- [ ] Ô "Nếu giao hết": doanh thu và tiền lời từ `expected` ("đã được" `doneVnd`, "nếu giao hết" `ifAllDeliveredVnd`). Ghi rõ là tính theo ngày đặt.
+- [ ] Ô "Các khoản lỗ": `current.loss`, so với `previous.loss`; bấm mở `GET /dashboard/money/losses`. Ghi rõ đã trừ sẵn trong tiền lời.
+- [ ] `estimated` hoặc `shippingEstimated` là `true`: ghi "ước tính". `unitsWithoutCost` khác 0: ghi chưa đủ giá nhập.
+- [ ] "Chi phí vận hành mỗi đơn" chuyển sang `current.operating`, `previous.operating`, để cùng phạm vi với khung tiền.
+- [ ] 4 ô đầu trang: gọi `salesTiles(orders, { ownStoresOnly: true })`. Số lớn chỉ còn AURELLE và Chợ Phiên; `marketplaces` là phần Lazada, Tiki, hiện riêng. **Khác luật cũ "4 ô tính cả 4 sàn"**, Thuận xác nhận trước khi đổi. Không truyền tham số thì chạy như cũ.
