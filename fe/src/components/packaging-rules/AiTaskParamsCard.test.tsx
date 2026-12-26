@@ -6,9 +6,11 @@ import { prettyJson, rowError, tryView } from './ai-task-params'
 const get = vi.fn()
 const tryTask = vi.fn()
 const update = vi.fn()
+const demo = vi.fn()
 vi.mock('../../api/ai-settings.api', () => ({
   getAiSettings: () => get() as unknown,
   tryAiTask: (...args: unknown[]) => tryTask(...args) as unknown,
+  runTemperatureDemo: () => demo() as unknown,
   updateAiSettings: (...args: unknown[]) => update(...args) as unknown,
 }))
 
@@ -181,6 +183,29 @@ describe('AiTaskParamsCard (AOFP-790)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Về mặc định \(0 ·/ }))
     expect([ocr().value, ocr().disabled]).toEqual(['0', true])
     expect(screen.queryByText(/Đang khác 0/)).toBeNull()
+  })
+
+  it('AOFP-837 — Xem minh hoạ đặt câu trả lời ở 0 và ở 1 cạnh nhau, kèm số câu khác nhau; lỗi thì báo lý do', async () => {
+    get.mockResolvedValue(settings('db'))
+    demo.mockResolvedValueOnce({
+      ok: true,
+      prompt: 'Đặt tên cho robot',
+      runs: [
+        { temperature: 0, outputs: ['Packy', 'Packy', 'Packy'] },
+        { temperature: 1, outputs: ['Boxi', 'GóiGọn', 'Packy'] },
+      ],
+      error: null,
+    })
+    render(<AiTaskParamsCard vi />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Xem minh hoạ' }))
+    expect(await screen.findByText('3 lần ra cùng một câu')).toBeTruthy()
+    expect(screen.getByText('3 lần ra 3 câu khác nhau')).toBeTruthy()
+    expect(screen.getByText('GóiGọn')).toBeTruthy()
+
+    demo.mockResolvedValueOnce({ ok: false, prompt: '', runs: [], error: 'Nhà cung cấp đang giới hạn số lần gọi, thử lại sau.' })
+    fireEvent.click(screen.getByRole('button', { name: 'Xem minh hoạ' }))
+    expect(await screen.findByText(/giới hạn số lần gọi/)).toBeTruthy()
+    expect(screen.queryByText('GóiGọn')).toBeNull()
   })
 
   it('chưa có API key → nút Chạy thử tắt và có dòng báo', async () => {

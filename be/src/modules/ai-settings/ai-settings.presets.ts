@@ -108,6 +108,14 @@ export interface AiTaskParams {
 }
 
 /** `{ temperature, max_tokens? }` để trải vào body; không có max_tokens thì không gửi trường đó. */
+/**
+ * AOFP-837 — minh hoạ tác dụng của temperature. Câu hỏi mở, câu trả lời rất ngắn: đo 26/12/2026 với gpt-oss-120b trên Groq,
+ * ở 0 ra cùng một tên cả 4 lần, ở 1 ra tên khác nhau. Ca mẫu của các việc thật trả lời dài và bị ràng buộc chặt nên không thấy rõ.
+ */
+export const AI_TEMPERATURE_DEMO_PROMPT = 'Đặt một cái tên ngắn, vui cho chú robot đóng gói của kho. Chỉ trả cái tên.';
+export const AI_TEMPERATURE_DEMO_LEVELS = [0, 1] as const;
+export const AI_TEMPERATURE_DEMO_RUNS = 3;
+
 export function samplingBody(params: AiTaskParams): { temperature: number; max_tokens?: number } {
   return params.maxTokens === null ? { temperature: params.temperature } : { temperature: params.temperature, max_tokens: params.maxTokens };
 }

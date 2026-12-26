@@ -12,6 +12,7 @@ import {
   AiSettingsService,
   type AiSettingsView,
   type AiTaskTryResult,
+  type AiTemperatureDemoResult,
   type RevealedAiKey,
 } from './ai-settings.service';
 import { AiTaskParamsDto, RevealAiKeyDto, TestAiSettingsDto, UpdateAiSettingsDto } from './dto/ai-settings.dto';
@@ -58,6 +59,14 @@ export class AiSettingsController {
     @Body() dto: AiTaskParamsDto,
   ): Promise<{ result: AiTaskTryResult }> {
     return { result: await this.service.tryTask(task, dto) };
+  }
+
+  @Post('temperature-demo')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 6, ttl: 60000 } })
+  @ApiOperation({ summary: 'AOFP-837 — minh hoạ temperature: hỏi cùng một câu ngắn 3 lần ở 0 và 3 lần ở 1, trả các câu trả lời để so.' })
+  async temperatureDemo(): Promise<{ result: AiTemperatureDemoResult }> {
+    return { result: await this.service.temperatureDemo() };
   }
 
   @Post('reveal-key')

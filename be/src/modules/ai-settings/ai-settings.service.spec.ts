@@ -249,6 +249,27 @@ describe('AiSettingsService — tham số theo từng việc (AOFP-765)', () => 
     });
   });
 
+  it('AOFP-837 — minh hoạ temperature: hỏi cùng một câu 3 lần ở 0 và 3 lần ở 1, trả câu trả lời theo từng mức; một lượt lỗi → ok:false', async () => {
+    const service = make();
+    const post = jest.spyOn(axios, 'post').mockImplementation((_url, body) => {
+      const { temperature } = body as { temperature: number };
+      return Promise.resolve({ data: { choices: [{ message: { content: temperature === 0 ? ' Packy ' : `Tên ${String(post.mock.calls.length)}` } }] } });
+    });
+    post.mockClear(); // spy dùng chung với test trước, bỏ các lượt gọi cũ
+    const result = await service.temperatureDemo();
+    expect(post.mock.calls.map((c) => (c[1] as { temperature: number }).temperature).sort()).toEqual([0, 0, 0, 1, 1, 1]);
+    expect(post.mock.calls[0]?.[1]).toMatchObject({ model: 'env-model', messages: [{ role: 'user', content: result.prompt }] });
+    expect(post.mock.calls[0]?.[1]).not.toHaveProperty('response_format');
+    expect(result.ok).toBe(true);
+    expect(result.runs[0]).toEqual({ temperature: 0, outputs: ['Packy', 'Packy', 'Packy'] });
+    expect(new Set(result.runs[1]?.outputs).size).toBe(3);
+    expect(stored).toBeNull();
+
+    post.mockRejectedValue(Object.assign(new Error('429'), { isAxiosError: true, response: { status: 429 } }));
+    expect(await service.temperatureDemo()).toMatchObject({ ok: false, runs: [], error: 'Nhà cung cấp đang giới hạn số lần gọi, thử lại sau.' });
+    post.mockRestore();
+  });
+
   it('chạy thử: model không nhận json_schema (HTTP 400) → gửi lại json_object, như lượt gọi thật', async () => {
     const service = make();
     service.registerTry('choice_explanation', () => Promise.resolve({ messages: [], schemaName: 'choice_explanation', schema: {} }));
