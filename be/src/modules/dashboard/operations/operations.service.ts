@@ -13,14 +13,16 @@ import { PackingFeedbackService } from '../../packing/packing-feedback.service';
 import { NOT_DEMO, PackingReportService, type GroupScope, type PackingReport } from '../../packing/packing-report.service';
 import { PackingPlan, PackingPlanDocument, type PlanParcel } from '../../packing/schemas/packing-plan.schema';
 import { isLiveParcel, packagingCostOf } from '../../packing/utils/parcels.util';
+import { ShipmentStatus } from '../../shipments/enums/shipment-status.enum';
+import { Shipment, ShipmentDocument } from '../../shipments/schemas/shipment.schema';
 import { StorefrontOrder, StorefrontOrderDocument } from '../../storefront/schemas/storefront.schema';
 import { User, UserDocument } from '../../users/schemas/user.schema';
 import { InventoryMovement, InventoryMovementDocument } from '../../warehouse/schemas/inventory-movement.schema';
 import { MoneyService } from '../money/money.service';
-import { vnDayKey, vnDaysBetween } from '../utils/dashboard-metrics.util';
+import { shippingCostOf, vnDayKey, vnDaysBetween } from '../utils/dashboard-metrics.util';
 import {
-  completionOf, materialsOf, planOutcomes, staffOf, trendOf,
-  type Completion, type MaterialKind, type MaterialUsage, type StaffRow,
+  completionOf, materialsOf, planOutcomes, shippingOf, staffOf, trendOf,
+  type Completion, type MaterialKind, type MaterialUsage, type PackedDay, type ShippingReport, type StaffRow,
 } from './operations.util';
 
 export interface OperationsReport {
@@ -37,7 +39,9 @@ export interface OperationsReport {
     suggestions: string[];
   };
   issues: PackingReport['issues'];
-  trend: { date: string; costVnd: number; orders: number }[];
+  /** Theo ngày đóng xong. */
+  trend: PackedDay[];
+  shipping: ShippingReport;
 }
 
 type PlanLean = Pick<PackingPlan, 'order_group_id' | 'packing_started_at' | 'packed_by' | 'orders'> & { _id: Types.ObjectId; packed_at: Date; parcels: PlanParcel[] };
@@ -52,6 +56,7 @@ const PICK_RESTARTED = 'order_group.pick_round_restarted';
 const SUGGESTION_LIMIT = 5;
 /** `.lean()` không điền giá trị mặc định: kế hoạch cũ thiếu mảng. */
 const arr = <T>(rows: T[] | null | undefined): T[] => rows ?? [];
+const HOUR_MS = 60 * 60_000;
 const CACHE_TTL_MS = 5_000;
 const CACHE_MAX_KEYS = 50;
 
@@ -75,6 +80,7 @@ export class OperationsService {
     private readonly packingReport: PackingReportService,
     private readonly packingFeedback: PackingFeedbackService,
     private readonly money: MoneyService,
+    @InjectModel(Shipment.name) private readonly shipmentModel: Model<ShipmentDocument>,
   ) {}
 
   private readonly cache = new Map<string, { expiresAt: number; value: Promise<OperationsReport> }>();
@@ -113,7 +119,8 @@ export class OperationsService {
     const from = range.from.toISOString();
     const to = range.to.toISOString();
 
-    const [plans, packing, created, feedback, completion] = await Promise.all([
+    const days = vnDaysBetween(range.from, range.to);
+    const [plans, packing, created, feedback, completion, shipping] = await Promise.all([
       this.planModel
         .find({ status: 'packed', packed_at: { $gte: range.from, $lt: range.to }, order_group_id: scope })
         .select(PLAN_FIELDS)
@@ -125,9 +132,12 @@ export class OperationsService {
         .lean<Pick<PackingPlan, 'rejected_at' | 'adjustments'>[]>(),
       this.packingFeedback.report(from, to, undefined, scope),
       this.completion(from, to, platformRaw, now),
+      this.shipping(range, scope, days),
     ]);
-    const [materials, people] = await Promise.all([this.materials(plans), this.staff(plans)]);
+    const [materials, { unitsByGroup, ...people }] = await Promise.all([this.materials(plans), this.staff(plans)]);
 
+    // Món của một nhóm ghi vào lần đóng xong gần nhất, để cộng các ngày không đếm hai lần.
+    const lastPlan = new Map([...plans].sort((a, b) => a.packed_at.getTime() - b.packed_at.getTime()).map((p) => [String(p.order_group_id), String(p._id)]));
     return {
       range: { from: range.from, to: range.to, platform, generatedAt: now },
       completion,
@@ -147,12 +157,45 @@ export class OperationsService {
         suggestions: feedback.suggestions.slice(0, SUGGESTION_LIMIT).map((s) => s.message),
       },
       issues: packing.issues,
-      trend: trendOf(vnDaysBetween(range.from, range.to), plans.map((p) => ({
-        at: p.packed_at,
-        costVnd: p.parcels.filter(isLiveParcel).reduce((sum, parcel) => sum + packagingCostOf(parcel), 0),
-        orders: p.orders.filter((o) => o.status !== 'canceled').length,
-      }))),
+      trend: trendOf(days, plans.map((p) => {
+        const live = p.parcels.filter(isLiveParcel);
+        return {
+          at: p.packed_at,
+          costVnd: live.reduce((sum, parcel) => sum + packagingCostOf(parcel), 0),
+          orders: p.orders.filter((o) => o.status !== 'canceled').length,
+          parcels: live.length,
+          units: lastPlan.get(String(p.order_group_id)) === String(p._id) ? (unitsByGroup.get(String(p.order_group_id)) ?? 0) : 0,
+        };
+      })),
+      shipping,
     };
+  }
+
+  // ------------------------------------------------------------ vận chuyển
+
+  /** Cùng điều kiện lọc với `DashboardService.deliveryAndCosts`. */
+  private async shipping(range: { from: Date; to: Date }, scope: GroupScope, days: readonly string[]): Promise<ShippingReport> {
+    const inRange = { $gte: range.from, $lt: range.to };
+    const [created, delivered] = await Promise.all([
+      this.shipmentModel
+        .find({ order_group_id: scope, created_at: inRange, status: { $ne: ShipmentStatus.CANCELLED } })
+        .select('carrier_code carrier_name created_at estimated_cost_vnd carrier_parcels')
+        .lean<(Pick<Shipment, 'carrier_code' | 'carrier_name' | 'estimated_cost_vnd' | 'carrier_parcels'> & { created_at: Date })[]>(),
+      this.shipmentModel
+        .find({ order_group_id: scope, status: ShipmentStatus.DELIVERED, delivered_at: inRange })
+        .select('carrier_code carrier_name created_at delivered_at attempt_count')
+        .lean<(Pick<Shipment, 'carrier_code' | 'carrier_name' | 'attempt_count'> & { created_at?: Date; delivered_at: Date })[]>(),
+    ]);
+    const carrier = (s: { carrier_code: string | null; carrier_name: string | null }): { carrier: string | null; carrierName: string | null } =>
+      ({ carrier: s.carrier_code, carrierName: s.carrier_name });
+    return shippingOf(
+      days,
+      created.map((s) => ({ ...carrier(s), at: s.created_at, feeVnd: shippingCostOf(s) })),
+      delivered.map((s) => ({
+        ...carrier(s), at: s.delivered_at, firstAttempt: s.attempt_count <= 1,
+        hours: s.created_at ? (s.delivered_at.getTime() - s.created_at.getTime()) / HOUR_MS : null,
+      })),
+    );
   }
 
   // ------------------------------------------------------------ thời gian hoàn thành đơn
@@ -234,7 +277,7 @@ export class OperationsService {
 
   // ------------------------------------------------------------ năng suất kho
 
-  private async staff(plans: readonly PlanLean[]): Promise<Pick<OperationsReport, 'staff' | 'pickMinutes' | 'packMinutes'>> {
+  private async staff(plans: readonly PlanLean[]): Promise<Pick<OperationsReport, 'staff' | 'pickMinutes' | 'packMinutes'> & { unitsByGroup: Map<string, number> }> {
     const groupIds = [...new Set(plans.map((p) => String(p.order_group_id)))];
     // `pick_events` không lưu ai quét nên người lấy đọc ở sổ kho.
     const [movements, starts] = groupIds.length === 0

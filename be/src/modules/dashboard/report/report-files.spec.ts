@@ -26,7 +26,8 @@ const DATA = {
     pickMinutes: 6.25, packMinutes: 11.5,
     packing: { parcels: 30, groups: 28, orders: 29, scanRate: 0.95, sealPhotoRate: null, plans: 30, followed: 24, adjusted: 5, rejected: 1, suggestions: [] },
     issues: { damaged: 1, missing: 2, wrongItem: 0 },
-    trend: Array.from({ length: 31 }, (_, i) => ({ date: `2026-12-${String(i + 1).padStart(2, '0')}`, orders: i % 4, costVnd: (i % 4) * 7_810 })),
+    trend: Array.from({ length: 31 }, (_, i) => ({ date: `2026-12-${String(i + 1).padStart(2, '0')}`, orders: i % 4, costVnd: (i % 4) * 7_810, parcels: i % 4, units: i % 5 })),
+    shipping: { byCarrier: [], trend: [] },
   },
 } as unknown as ReportData;
 const HEADING = { scope: 'Từ 01/12/2026 đến 31/12/2026, tất cả sàn', createdAt: '17:30 ngày 26/12/2026' };

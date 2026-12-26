@@ -229,7 +229,7 @@ export function staffOf(
   movements: readonly PickMovement[],
   starts: readonly PickStart[],
   plans: readonly PackedPlan[],
-): { staff: StaffRow[]; pickMinutes: number | null; packMinutes: number | null } {
+): { staff: StaffRow[]; pickMinutes: number | null; packMinutes: number | null; unitsByGroup: Map<string, number> } {
   interface Tally { units: number; pickGroups: number; pickTimes: number[]; pickDays: Set<string>; parcels: number; packGroups: number; packTimes: number[]; packDays: Set<string> }
   const people = new Map<string, Tally>();
   const person = (id: string | null): Tally => {
@@ -243,8 +243,10 @@ export function staffOf(
 
   const startsOf = groupBy(starts, (s) => s.groupId);
   const pickTimes: number[] = [];
+  const unitsByGroup = new Map<string, number>();
   for (const [groupId, rows] of groupBy(movements, (m) => m.groupId)) {
     const picks = livePicks(rows);
+    unitsByGroup.set(groupId, picks.reduce((sum, p) => sum + p.units, 0));
     for (const p of picks) {
       const who = person(p.actorId);
       who.units += p.units;
@@ -286,7 +288,7 @@ export function staffOf(
   }));
   // Phần không rõ người luôn đứng cuối.
   staff.sort((a, b) => Number(a.id === '') - Number(b.id === '') || b.units + b.parcels - (a.units + a.parcels) || a.id.localeCompare(b.id));
-  return { staff, pickMinutes: average(pickTimes), packMinutes: average(packTimes) };
+  return { staff, pickMinutes: average(pickTimes), packMinutes: average(packTimes), unitsByGroup };
 }
 
 // ------------------------------------------------------------ kế hoạch, tiền bao bì theo ngày
@@ -298,13 +300,78 @@ export function planOutcomes(plans: readonly { rejected: boolean; adjusted: bool
   return { plans: plans.length, followed: plans.length - rejected - adjusted, adjusted, rejected };
 }
 
-/** Tiền bao bì và số đơn theo ngày đóng xong, đủ mọi ngày. Cộng các ngày bằng đúng `packagingCostVnd`. */
-export function trendOf(days: readonly string[], packed: readonly { at: Date; costVnd: number; orders: number }[]): { date: string; costVnd: number; orders: number }[] {
+export interface PackedDay {
+  date: string;
+  costVnd: number;
+  orders: number;
+  /** Kiện đã đóng; cộng các ngày = `packing.parcels`. */
+  parcels: number;
+  /** Món đã lấy cho các nhóm đóng xong ngày đó; cộng các ngày = tổng `units` của nhân viên. */
+  units: number;
+}
+
+/** Bao bì, đơn, kiện, món theo ngày đóng xong, đủ mọi ngày. Cộng tiền các ngày bằng đúng `packagingCostVnd`. */
+export function trendOf(days: readonly string[], packed: readonly { at: Date; costVnd: number; orders: number; parcels: number; units: number }[]): PackedDay[] {
   const byDay = groupBy(packed, (p) => vnDayKey(p.at));
   const rows = days.map((date) => {
     const list = byDay.get(date) ?? [];
-    return { date, cost: list.reduce((sum, p) => sum + p.costVnd, 0), orders: list.reduce((sum, p) => sum + p.orders, 0) };
+    const sum = (pick: (p: (typeof list)[number]) => number): number => list.reduce((total, p) => total + pick(p), 0);
+    return { date, cost: sum((p) => p.costVnd), orders: sum((p) => p.orders), parcels: sum((p) => p.parcels), units: sum((p) => p.units) };
   });
   const costs = roundKeepingTotal(rows.map((r) => r.cost));
-  return rows.map(({ date, orders }, i) => ({ date, costVnd: costs[i] ?? 0, orders }));
+  return rows.map(({ date, orders, parcels, units }, i) => ({ date, costVnd: costs[i] ?? 0, orders, parcels, units }));
+}
+
+// ------------------------------------------------------------ vận chuyển
+
+/** Vận đơn tạo trong khoảng (không gồm vận đơn đã hủy ở hãng). */
+export interface CreatedShipment { carrier: string | null; carrierName: string | null; at: Date; feeVnd: number }
+/** Vận đơn giao xong trong khoảng. */
+export interface DeliveredShipment { carrier: string | null; carrierName: string | null; at: Date; firstAttempt: boolean; hours: number | null }
+
+export interface CarrierRow {
+  /** '' = vận đơn không ghi hãng. */
+  code: string;
+  name: string | null;
+  shipments: number;
+  feeVnd: number;
+  delivered: number;
+  firstAttempts: number;
+  /** Giờ, trung bình từ lúc tạo vận đơn tới lúc giao xong. */
+  avgDeliveryHours: number | null;
+}
+
+export interface ShippingReport {
+  byCarrier: CarrierRow[];
+  /** `shipments`, `feeVnd` theo ngày tạo vận đơn; `delivered` theo ngày giao xong. */
+  trend: { date: string; shipments: number; feeVnd: number; delivered: number }[];
+}
+
+/** Cùng tập vận đơn với `delivery`, `costs` của `/dashboard/summary`: cộng các hãng hoặc các ngày ra đúng số ở đó. */
+export function shippingOf(days: readonly string[], created: readonly CreatedShipment[], delivered: readonly DeliveredShipment[]): ShippingReport {
+  const total = <T>(rows: readonly T[], pick: (row: T) => number): number => rows.reduce((sum, row) => sum + pick(row), 0);
+  const codeOf = (s: { carrier: string | null }): string => s.carrier ?? '';
+  const [createdBy, deliveredBy] = [groupBy(created, codeOf), groupBy(delivered, codeOf)];
+  const codes = [...new Set([...createdBy.keys(), ...deliveredBy.keys()])];
+  const carrierFees = roundKeepingTotal(codes.map((code) => total(createdBy.get(code) ?? [], (s) => s.feeVnd)));
+  const byCarrier = codes.map((code, i): CarrierRow => {
+    const [made, done] = [createdBy.get(code) ?? [], deliveredBy.get(code) ?? []];
+    return {
+      code,
+      name: [...made, ...done].find((s) => s.carrierName)?.carrierName ?? null,
+      shipments: made.length,
+      feeVnd: carrierFees[i] ?? 0,
+      delivered: done.length,
+      firstAttempts: done.filter((s) => s.firstAttempt).length,
+      avgDeliveryHours: average(done.flatMap((s) => (s.hours === null ? [] : [s.hours]))),
+    };
+  });
+  byCarrier.sort((a, b) => Number(a.code === '') - Number(b.code === '') || b.shipments - a.shipments || a.code.localeCompare(b.code));
+
+  const [createdOn, deliveredOn] = [groupBy(created, (s) => vnDayKey(s.at)), groupBy(delivered, (s) => vnDayKey(s.at))];
+  const dayFees = roundKeepingTotal(days.map((date) => total(createdOn.get(date) ?? [], (s) => s.feeVnd)));
+  return {
+    byCarrier,
+    trend: days.map((date, i) => ({ date, shipments: createdOn.get(date)?.length ?? 0, feeVnd: dayFees[i] ?? 0, delivered: deliveredOn.get(date)?.length ?? 0 })),
+  };
 }
