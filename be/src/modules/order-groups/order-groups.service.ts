@@ -3104,7 +3104,7 @@ export class OrderGroupsService {
       .find({ platform: group.platform, shop_id: group.shop_id, seller_sku: { $in: skus } })
       .lean();
     const productMap = new Map(products.map((p) => [p.seller_sku, p]));
-    const allocationsBySku = await this.getOrderAllocationsBySku(group);
+    const { allocations: allocationsBySku, labels } = await this.getOrderAllocationsBySku(group);
     const pickedBins = await this.getPickedBinStocks(group);
     // Phần khách hỏa tốc đã đồng ý thiếu (chỉ lượt lấy hiện tại) để web mở "Hoàn tất lấy hàng".
     const allowed = new Map<string, number>();
@@ -3119,6 +3119,8 @@ export class OrderGroupsService {
       return {
         order_allocations: allocationsBySku.get(sku) ?? [],
         sku,
+        name: labels.get(sku)?.name ?? null,
+        variation: labels.get(sku)?.variation ?? null,
         quantity: ordered.get(sku) ?? 0,
         picked_quantity: picked.get(sku) ?? 0,
         picked_bins: pickedBins.get(sku) ?? [],
@@ -3143,7 +3145,7 @@ export class OrderGroupsService {
    */
   private async getOrderAllocationsBySku(
     group: OrderGroupDocument,
-  ): Promise<Map<string, NonNullable<PickableItem['order_allocations']>>> {
+  ): Promise<{ allocations: Map<string, NonNullable<PickableItem['order_allocations']>>; labels: Map<string, { name: string | null; variation: string | null }> }> {
     const orders = await this.orderModel
       .find({ consolidated_group_id: group._id, status: { $nin: notPackableStatuses() } })
       .select('_id platform_order_id recipient.full_name items created_at')
@@ -3151,9 +3153,11 @@ export class OrderGroupsService {
     // Sắp trong JS (đơn đặt trước lên trước) — cùng thứ tự với allocatePickedItemsToOrders.
     orders.sort((a, b) => (a.created_at?.getTime() ?? 0) - (b.created_at?.getTime() ?? 0));
     const result = new Map<string, NonNullable<PickableItem['order_allocations']>>();
+    const labels = new Map<string, { name: string | null; variation: string | null }>();
     for (const order of orders) {
       const recipientName = (order.recipient as { full_name?: string } | undefined)?.full_name ?? null;
       for (const item of aggregateOrderItems(order.items.filter((i) => i.status !== OrderStatus.CANCELED))) {
+        if (!labels.get(item.sku)?.name) labels.set(item.sku, { name: item.name || null, variation: item.variation ?? null });
         const list = result.get(item.sku) ?? [];
         const same = list.find((a) => a.order_id === order._id.toString());
         if (same) same.quantity += item.quantity;
@@ -3167,6 +3171,6 @@ export class OrderGroupsService {
         result.set(item.sku, list);
       }
     }
-    return result;
+    return { allocations: result, labels };
   }
 }

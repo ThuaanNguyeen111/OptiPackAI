@@ -87,7 +87,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
     });
   }
 
-  function mockOrderedItems(items: { sku: string; quantity: number }[]): void {
+  function mockOrderedItems(items: { sku: string; quantity: number; variation?: string }[]): void {
     orderModel.find.mockReturnValue({
       select: jest.fn().mockReturnValue({
         lean: jest.fn().mockResolvedValue([
@@ -477,7 +477,7 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
   it('picking-list KHÔNG chặn SKU chưa đo: trả số đặt + đã quét, số đo null, ready=false', async () => {
     mockGroup();
     mockOrderedItems([
-      { sku: 'AO', quantity: 2 },
+      { sku: 'AO', quantity: 2, variation: 'Đen, M' },
       { sku: 'GIAY', quantity: 1 },
     ]);
     mockPickedEvents([{ seller_sku: 'AO', scanned_quantity: 1 }]);
@@ -506,6 +506,8 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
     expect(items).toEqual([
       expect.objectContaining({
         sku: 'AO',
+        name: 'SP',
+        variation: 'Đen, M',
         quantity: 2,
         picked_quantity: 1,
         packaging_profile_ready: true,
@@ -513,6 +515,8 @@ describe('OrderGroupsService — luồng lấy hàng', () => {
       }),
       expect.objectContaining({
         sku: 'GIAY',
+        name: 'SP',
+        variation: null,
         quantity: 1,
         picked_quantity: 0,
         packaging_profile_ready: false,

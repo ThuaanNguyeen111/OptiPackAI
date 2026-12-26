@@ -39,6 +39,9 @@ export interface PackableItem {
  */
 export interface PickableItem {
   sku: string;
+  /** 27/12/2026 — tên hàng và phân loại trên đơn (đơn đặt trước đứng trước), để kho nhận ra món. null = đơn không ghi. */
+  name?: string | null;
+  variation?: string | null;
   /** Số lượng ĐẶT còn phải giao (đơn còn hiệu lực, item chưa hủy). */
   quantity: number;
   /** Đã quét trong LƯỢT LẤY hiện tại. */
