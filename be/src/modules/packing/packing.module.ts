@@ -19,6 +19,7 @@ import {
 import { PackingSessionService } from './packing-session.service';
 import { PackingSettingsService } from './packing-settings.service';
 import { PackingReportService } from './packing-report.service';
+import { PackingEstimateService } from './packing-estimate.service';
 import { PackingFeedbackService } from './packing-feedback.service';
 import { PackerAssignmentService } from './packer-assignment.service';
 import { PackingSettings, PackingSettingsSchema } from './schemas/packing-settings.schema';
@@ -84,6 +85,7 @@ import { ChoiceExplanationService } from './choice-explanation.service';
     PackingSessionService,
     PackingSettingsService,
     PackingReportService,
+    PackingEstimateService, // AOFP-763 — ước tính tiền bao bì bằng chạy thử bộ giải
     PackingFeedbackService,
     PackerAssignmentService,
     PackingGuideMemoryService,

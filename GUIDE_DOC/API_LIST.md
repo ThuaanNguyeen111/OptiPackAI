@@ -1668,3 +1668,35 @@ Trang quản trị AURELLE, Chợ Phiên (đăng nhập riêng của website). K
 
 - Giá gợi ý = giá nhập lô mới nhất (không tính lô hàng hoàn) cộng phần trăm lời, làm tròn lên 1.000 đ.
 - Giá bán **không tự đổi**, Admin phải bấm dùng giá gợi ý rồi lưu.
+
+## 63. 🆕 27/12/2026 — Ước tính tiền bao bì bằng chạy thử bộ giải (AOFP-763, lát 1)
+
+Bộ giải chạy thử với đúng danh mục, luật vật tư và cài đặt của lúc lập kế hoạch thật. **Không ghi gì vào CSDL**, không chạy CP-SAT.
+
+| Method | Route | Role | Mô tả |
+|---|---|---|---|
+| 🆕 POST | `/packing/estimate` | Warehouse, Store Owner, Admin | Body `{ items: [{ product_id, quantity }] }` (1–30 dòng, `quantity` 1–100; `product_id` là id `product_master`). Coi các sản phẩm này là **một đơn**, dùng toàn bộ thùng / túi đang bật, **không trừ tồn**. Trả 200 `{ estimate }`. `product_id` không tồn tại → 404 `PACKING_ESTIMATE_PRODUCT_NOT_FOUND` |
+| 🆕 GET | `/order-groups/:groupId/packing-plan/estimate` | mọi role nội bộ | Ước tính cho nhóm đơn theo **số đặt**, chia từng đơn như kế hoạch thật, theo tồn thùng thật của kho. Dùng khi nhóm chưa có kế hoạch |
+| 🔄 GET | `/order-groups/:groupId/packing-plan` | — | `totals.packagingCostVnd` của kiện **chưa niêm phong** giờ gồm cả túi zip dự kiến (mỗi món có túi = 1 túi, giá chụp lúc tính kế hoạch). Kiện đã niêm phong vẫn dùng giá túi chụp lúc niêm phong |
+
+`estimate`:
+
+```
+{
+  parcelCount, totalVnd,
+  parcels: [{
+    boxCode, boxName, boxKind: 'box' | 'mailer',
+    outerMm: { length_mm, width_mm, height_mm }, estimatedWeightG, billableWeightG,
+    items: [{ sku, quantity }],
+    lines: [{ kind: 'box' | 'mailer' | 'material' | 'zip_bag', code, name, quantity, costVnd }],
+    costVnd,
+    reasons: ('fragile' | 'box_required' | 'mailer' | 'zip_bag')[]
+  }],
+  notReady: string[],                 // SKU chưa có hồ sơ đóng gói được kho xác nhận: chưa ước tính, parcels rỗng
+  unplaced: [{ sku, reason }]         // món không thùng / túi nào chứa vừa
+}
+```
+
+- `costVnd` của kiện = tổng `lines`; `totalVnd` = tổng các kiện.
+- `reasons` là mã để FE tự dịch: `fragile` (có món dễ vỡ → thùng + vật tư chống sốc), `mailer` (hàng mềm đi túi niêm phong), `box_required` (quy cách bắt buộc thùng), `zip_bag` (có món bọc túi zip).
+- Kế hoạch tính từ nay lưu thêm `item_profiles[].zip_bag_price_vnd`. Kế hoạch cũ không có trường này nên túi zip dự kiến của chúng tính 0 đ như trước.

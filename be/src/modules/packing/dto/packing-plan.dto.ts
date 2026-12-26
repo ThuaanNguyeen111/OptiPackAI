@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsProofPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsBoolean,
@@ -347,4 +348,29 @@ export class PackPlanDto extends VersionedDto {
   @ValidateNested({ each: true })
   @Type(() => ParcelWeightDto)
   parcels!: ParcelWeightDto[];
+}
+
+/** AOFP-763 — một dòng cần ước tính tiền bao bì. */
+export class EstimateItemDto {
+  @ApiProperty({ description: 'Id bản ghi product_master (SKU của shop).' })
+  @IsMongoId({ message: 'product_id phải là ObjectId hợp lệ' })
+  product_id!: string;
+
+  @ApiProperty({ minimum: 1, maximum: 100 })
+  @Type(() => Number)
+  @IsInt({ message: 'quantity phải là số nguyên' })
+  @Min(1)
+  @Max(100)
+  quantity!: number;
+}
+
+/** AOFP-763 — chạy thử bộ giải cho một đơn giả định gồm các sản phẩm này (không ghi gì). */
+export class EstimatePackingDto {
+  @ApiProperty({ type: [EstimateItemDto] })
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Cần ít nhất 1 sản phẩm để ước tính' })
+  @ArrayMaxSize(30, { message: 'Tối đa 30 dòng sản phẩm mỗi lần ước tính' })
+  @ValidateNested({ each: true })
+  @Type(() => EstimateItemDto)
+  items!: EstimateItemDto[];
 }
