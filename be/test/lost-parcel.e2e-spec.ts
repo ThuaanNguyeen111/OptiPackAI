@@ -522,6 +522,11 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
       const summary762 = await app.get(DashboardService).summary(from.toISOString(), to.toISOString());
       expect(summary762.sales.topProducts).toEqual(topProducts);
       expect([summary762.sales.current.unitsSold, summary762.sales.previous.unitsSold]).toEqual([8, 7]);
+      // Khoảng chưa trọn ngày (6 ngày 12 giờ): khoảng so sánh cùng khung giờ, đơn nằm giữa hai khoảng không tính vào bên nào.
+      await col('orders').insertOne(copy('6', { created_at: new Date(to.getTime() - 6.7 * DAY), items: [item(TEE, 9, 100_000)] }));
+      const partial = await money().ordersByDay(new Date(to.getTime() - 6.5 * DAY).toISOString(), to.toISOString());
+      expect([partial.total.ordersReceived, partial.total.unitsSold]).toEqual([5, 8]);
+      expect([partial.previous.ordersReceived, partial.previous.unitsSold]).toEqual([1, 7]);
       // Lọc theo ngày đi qua index created_at, không quét cả bảng.
       const plan = await col('orders').find({ created_at: { $gte: from, $lt: to }, origin: { $ne: 'replacement' }, is_demo: { $ne: true } }).explain('queryPlanner');
       expect(JSON.stringify(plan)).toContain('IXSCAN');
