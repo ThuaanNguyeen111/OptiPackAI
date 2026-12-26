@@ -171,9 +171,9 @@ const PICKER_REASSIGNABLE = ['awaiting_packaging', 'picking', 'partial_needs_rev
 /** Hai dòng "Lấy: …" và "Đóng: …" trong cột Người làm của bảng. */
 function AssigneeLines({ group, vi }: { group: OrderGroup; vi: boolean }) {
   const line = (label: string, name: string | null) => (
-    <p className="flex items-baseline gap-1 whitespace-nowrap">
-      <span className="text-ink-subtle">{label}</span>
-      <span className={name ? 'text-ink' : 'text-ink-subtle italic'}>{name ?? (vi ? 'Chưa giao' : 'Unassigned')}</span>
+    <p className="flex w-max max-w-[8.5rem] items-baseline gap-1 max-sm:max-w-full">
+      <span className="shrink-0 text-ink-subtle">{label}</span>
+      <span className={name ? 'text-ink' : 'text-ink-subtle italic'}>{name ?? (vi ? 'Chưa phân công' : 'Unassigned')}</span>
     </p>
   )
   return (
@@ -643,7 +643,7 @@ export function OrderGroupsPage() {
                     />
                   )
                 ) : (
-                  <Table containerClassName="" className="[&_td]:px-2.5 [&_th]:px-2.5">
+                  <Table containerClassName="" className="[&_td]:px-2 [&_th]:px-2">
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
                         <TableHead>{vi ? 'Nhóm' : 'Group'}</TableHead>
@@ -704,34 +704,36 @@ export function OrderGroupsPage() {
                             <TableCell>
                               <AssigneeLines group={g} vi={vi} />
                             </TableCell>
-                            <TableCell>
+                            <TableCell className="min-w-31">
                               {/* 21/12/2026 — nhãn trạng thái luôn dòng 1, nhãn phụ (hủy, gộp người nhận, liên kết) luôn dòng 2. */}
-                              <StatusBadge domain="group" status={g.fulfillmentStatus} locale={locale} />
+                              <StatusBadge domain="group" status={g.fulfillmentStatus} locale={locale} className="whitespace-normal" />
                               <div className="mt-1 flex flex-wrap items-center gap-1 empty:hidden">
                                 <CancelBadges group={g} vi={vi} />
                                 {g.recipientNamesDiffer ? (
-                                  <Badge tone="info">
+                                  <Badge tone="info" className="whitespace-normal">
                                     {vi ? `Gộp ${g.recipientNames.length} người nhận` : `Merged ${g.recipientNames.length} recipients`}
                                   </Badge>
                                 ) : null}
                                 <RegroupLinkChips group={g} vi={vi} onOpen={ownOnly ? undefined : setSelectedId} />
                               </div>
                             </TableCell>
-                            <TableCell className="whitespace-nowrap">
+                            <TableCell>
                               {filter.shortage ? (
                                 <div className="space-y-0.5 text-xs">
                                   {g.fulfillmentStatus === AWAITING_REVIEW ? (
                                     <p className="font-semibold text-danger">{vi ? 'Chờ duyệt lấy thiếu' : 'Awaiting review'}</p>
                                   ) : null}
                                   {g.stockShortageItems.map((item) => (
-                                    <p key={item.sku} className="font-mono whitespace-nowrap">
+                                    <p key={item.sku} className="font-mono">
                                       {item.sku} × {item.shortage}
                                     </p>
                                   ))}
                                 </div>
                               ) : filter.express ? (
-                                <span className={cn('text-xs whitespace-nowrap tabular-nums', late && 'font-semibold text-danger')}>
-                                  {toIso(g.packagingDeadline) ? formatCompactDateTime(toIso(g.packagingDeadline)!) : '—'}
+                                <span className={cn('text-xs tabular-nums', late && 'font-semibold text-danger')}>
+                                  <span className="whitespace-nowrap">
+                                    {toIso(g.packagingDeadline) ? formatCompactDateTime(toIso(g.packagingDeadline)!) : '—'}
+                                  </span>
                                   {late ? (vi ? ' · Quá hạn' : ' · Overdue') : ''}
                                 </span>
                               ) : late ? (
@@ -746,17 +748,17 @@ export function OrderGroupsPage() {
                                       ? 'danger'
                                       : 'warning'
                                   }
-                                  className="gap-1"
+                                  className="gap-1 whitespace-normal"
                                 >
-                                  <Clock3 aria-hidden className="size-3.5" />
+                                  <Clock3 aria-hidden className="size-3.5 shrink-0" />
                                   {vi
                                     ? `Chờ khách, ${formatExpressWaitRemaining(g.customerConfirmation!.deadlineAt, true, waitingExpressTick)}`
                                     : `Waiting, ${formatExpressWaitRemaining(g.customerConfirmation!.deadlineAt, false, waitingExpressTick)}`}
                                 </Badge>
                               ) : isWaitingCustomer(g.customerConfirmation) ? (
-                                <Badge tone="warning" className="gap-1 max-w-[11rem]">
+                                <Badge tone="warning" className="gap-1 whitespace-normal">
                                   <Clock3 aria-hidden className="size-3.5 shrink-0" />
-                                  <span className="truncate">
+                                  <span>
                                     {vi ? 'Chờ khách xác nhận' : 'Awaiting customer'}
                                     {g.customerConfirmation?.deadlineAt
                                       ? ` · ${formatCompactDateTime(g.customerConfirmation.deadlineAt)}`
