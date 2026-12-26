@@ -24,6 +24,14 @@ export class BinLabelsQueryDto {
   copies?: number;
 }
 
+/** GET /documents/shipping-labels — in nhãn của nhiều nhóm đơn vào một file. */
+export class ShippingLabelsQueryDto {
+  @ApiProperty({ example: '6a8...,6a9...', description: 'Id các nhóm đơn, cách nhau dấu phẩy, tối đa 100 nhóm. Nhãn in theo đúng thứ tự này.' })
+  @IsString({ message: 'group_ids phải là chuỗi' })
+  @Matches(/^[0-9a-fA-F]{24}(,[0-9a-fA-F]{24}){0,99}$/, { message: 'group_ids là 1–100 id 24 ký tự hex, cách nhau dấu phẩy' })
+  group_ids!: string;
+}
+
 /** (21/10/2026) GET /documents/sku-labels — SKU cần in tem. */
 export class SkuLabelsQueryDto {
   @ApiProperty({ example: 'AOT-001-DEN-M,QUAN-002-XANH-L', description: 'Mã SKU nội bộ (hoặc SKU sàn), cách nhau dấu phẩy, tối đa 100 mã.' })

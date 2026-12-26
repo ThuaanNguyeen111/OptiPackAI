@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight, RefreshCw, Search, Settings2, X } from 'luci
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getPickupSchedule, handOverParcels, setExpressWarnMinutes } from '../api/pickup-schedule.api'
-import { changePickupShift, listPickupShifts, simulateCarrierStatus, syncCarrierShipment } from '../api/shipments.api'
+import { changePickupShift, listPickupShifts, syncCarrierShipment } from '../api/shipments.api'
 import { ScheduleShipmentCard } from '../components/shipping/ScheduleShipmentCard'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { Button } from '../components/ui/Button'
@@ -206,28 +206,6 @@ export function PickupSchedulePage() {
     if (!row || !shift) return
     const target = targetsFor(row).find((t) => t.carrierCode === shift.carrierCode && Date.parse(t.from) === Date.parse(shift.from))
     if (target) void move(row, target)
-  }
-
-  /** Giả lập hãng đã lấy các kiện ĐÃ BÀN GIAO trong cột — kiện còn thiếu không bị kéo theo. */
-  const simulatePickedUp = async (column: ScheduleColumn) => {
-    const handed = column.rows.flatMap((row) =>
-      row.parcels
-        .filter((p) => p.handedOverAt && p.atShop && p.carrierOrderCode)
-        .map((p) => ({ id: row.shipmentId, code: p.carrierOrderCode ?? '' })),
-    )
-    const accepted = await confirm({
-      title: vi ? 'Giả lập: hãng đã tới lấy' : 'Simulate: carrier picked up',
-      message: vi
-        ? `Đánh dấu ${String(handed.length)} kiện đã bàn giao là hãng đã lấy. Chỉ đổi trạng thái trong OptiPack.`
-        : `Mark ${String(handed.length)} handed-over parcels as picked up. Only OptiPack changes.`,
-      confirmLabel: vi ? 'Giả lập' : 'Simulate',
-      cancelLabel: vi ? 'Thôi' : 'Cancel',
-    })
-    if (!accepted) return
-    await run(async () => {
-      for (const parcel of handed) await simulateCarrierStatus(parcel.id, 'picked', { orderCode: parcel.code })
-      return vi ? `Đã giả lập hãng lấy ${String(handed.length)} kiện.` : `Simulated ${String(handed.length)} pickups.`
-    })
   }
 
   const saveWarn = () => {
@@ -488,7 +466,6 @@ export function PickupSchedulePage() {
               className={`grid grid-flow-col gap-3 overflow-x-auto pb-2 ${searching ? 'auto-cols-[minmax(17rem,24rem)]' : 'auto-cols-[minmax(17rem,1fr)]'}`}
             >
               {columns.map((column) => {
-                const canSimulate = !searching && canEdit && view.canSimulate && column.rows.some((r) => r.parcels.some((p) => p.handedOverAt && p.atShop))
                 const shiftName = column.shift ? shiftLabel(column.shift) : vi ? 'Chưa hẹn ca' : 'No shift'
                 const title = `${column.carrierName} · ${shiftName}`
                 const waiting = column.rows.flatMap((row) =>
@@ -539,11 +516,6 @@ export function PickupSchedulePage() {
                           }
                           aria-label={`${vi ? 'Chọn cả cột' : 'Select column'} ${title}`}
                         />
-                      ) : null}
-                      {canSimulate ? (
-                        <Button size="sm" variant="secondary" disabled={busy} onClick={() => void simulatePickedUp(column)}>
-                          {vi ? 'Demo: hãng đã tới lấy' : 'Demo: picked up'}
-                        </Button>
                       ) : null}
                     </header>
                     {column.rows.length === 0 ? (

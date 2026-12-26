@@ -40,6 +40,12 @@ describe('DocumentsService.buildShippingLabels — người nhận theo từng k
       trackingCode: 'SHP-1',
       parcels: [{ parcelNo: 2, trackingCode: 'GHN-2' }],
     });
+
+    // Nhiều nhóm: mỗi nhóm một bộ nhãn, đúng thứ tự.
+    render.mockClear();
+    await service.buildShippingLabelsFor([groupId.toString(), new Types.ObjectId().toString()]);
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(render.mock.calls[0]?.map((d) => d.parcels.length)).toEqual([2, 2]);
     render.mockRestore();
   });
 });

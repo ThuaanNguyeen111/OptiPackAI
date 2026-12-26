@@ -14,6 +14,7 @@ import {
   XCircle,
   X,
   CalendarClock,
+  ListChecks,
 } from 'lucide-react'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
@@ -68,6 +69,7 @@ import { QUEUE_PAGE_SIZE, useLocalQueuePagination } from '../hooks/useLocalQueue
 import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import { AddressAreaSelects } from '../components/shipping/AddressAreaSelects'
 import { PickupShiftPicker } from '../components/shipping/PickupShiftPicker'
+import { BulkShipmentDialog } from '../components/shipping/BulkShipmentDialog'
 import type { OrderGroup } from '../types/order-groups'
 import type { PackingPlan } from '../types/packing-plan'
 import { planWeightKg, planWeights } from '../types/packing-plan'
@@ -112,7 +114,7 @@ import {
   type ExpressClock,
   type QueueTab,
 } from '@optipack/ops-core/shipments'
-import { carrierBookingProblems, hasUnbookedParcels, humanCarrierError } from '../lib/carrier-display'
+import { carrierBookingProblems, hasBookingError, hasUnbookedParcels, humanCarrierError } from '../lib/carrier-display'
 
 type ModalMode = 'start' | 'deliver' | 'fail' | 'retry' | null
 
@@ -126,11 +128,6 @@ type ResultDialog = {
 type QueueRow =
   | { key: string; kind: 'packed'; group: OrderGroup }
   | { key: string; kind: 'shipment'; shipment: Shipment }
-
-/** Vận đơn đặt hãng lỗi: đúng cách Tổng quan đếm, cộng lỗi theo từng kiện. */
-function hasBookingError(shipment: Shipment): boolean {
-  return Boolean(shipment.carrierBookingError) || carrierBookingProblems(shipment, true).length > 0
-}
 
 function BarcodeLineIcon({ className = 'text-ink' }: { className?: string }) {
   return (
@@ -425,6 +422,7 @@ function rowGroupId(row: QueueRow): string {
 }
 
 const NO_PROOF_FILES: File[] = []
+const NO_IDS: string[] = []
 
 export function ShippingPage() {
   const { locale } = usePortal()
@@ -526,6 +524,12 @@ export function ShippingPage() {
   const [batchIds, setBatchIds] = useState<string[]>([])
   /** Chế độ chọn nhiều nhóm để giao chung một chuyến; ngoài chế độ này hàng đợi không có ô tích. */
   const [batchMode, setBatchMode] = useState(false)
+  /** Chọn nhiều nhóm để tạo vận đơn một lượt (mỗi nhóm một vận đơn riêng). Không chạy cùng lúc với giao chung chuyến. */
+  const [bulkMode, setBulkMode] = useState(false)
+  const [bulkIds, setBulkIds] = useState<string[]>([])
+  /** Nhóm đã có vận đơn nhưng nhãn chưa mở ra in được (đóng hộp kết quả, trình duyệt chặn cửa sổ…). */
+  const [unprinted, setUnprinted] = useDraft<string[]>('shipping-unprinted-labels', NO_IDS)
+  const [bulkRun, setBulkRun] = useState<{ key: number; groups: OrderGroup[] } | null>(null)
 
   const showToast = (
     msg: string,
@@ -1007,20 +1011,35 @@ export function ShippingPage() {
     scanInputRef.current?.focus()
   }
 
-  /** AOFP-518 — Điều phối in nhãn vận đơn (mỗi kiện một nhãn) ngay sau khi tạo vận đơn. */
-  const openDocument = (path: string) => {
-    void openShippingDocument(path).catch((err: unknown) => showToast(formatApiError(err)))
+  /** Nhóm đứng sau (hết thì đứng trước) trong hàng đợi, không tính bộ lọc: vừa quét tem thì bộ lọc chỉ còn đúng nhóm đó. */
+  const nextPackedAfter = (groupId: string): OrderGroup | null => {
+    const index = packedGroups.findIndex((group) => group.id === groupId)
+    return packedGroups[index + 1] ?? packedGroups[index - 1] ?? null
   }
-  const printLabel = (groupId: string) => openDocument(`/documents/shipping-label/${encodeURIComponent(groupId)}`)
 
+  /** AOFP-518 — Điều phối in nhãn vận đơn (mỗi kiện một nhãn) ngay sau khi tạo vận đơn. */
+  const printLabels = (groupIds: string[]) => {
+    // Máy chủ in tối đa 100 nhóm một file; phần dư vẫn nằm trong danh sách chưa in.
+    const ids = groupIds.slice(0, 100)
+    const path = ids.length === 1 ? `/documents/shipping-label/${ids[0]}` : `/documents/shipping-labels?group_ids=${ids.join(',')}`
+    void openShippingDocument(path)
+      .then(() => setUnprinted((current) => current.filter((id) => !ids.includes(id))))
+      .catch((err: unknown) => {
+        setUnprinted((current) => [...new Set([...current, ...ids])])
+        showToast(formatApiError(err), 'error')
+      })
+  }
+
+  const bulkPicking = bulkMode && tab === 'packed'
   const primaryAction = useMemo((): ModalMode => {
     if (!selected) return null
-    if (selected.kind === 'packed') return 'start'
+    // Đang tích nhiều nhóm: nút và Ctrl+Enter ở chân trang không tạo riêng nhóm đang xem.
+    if (selected.kind === 'packed') return bulkPicking ? null : 'start'
     if (selected.shipment.carrierManaged) return null
     if (selected.shipment.status === 'out_for_delivery') return 'deliver'
     if (selected.shipment.status === 'delivery_failed') return 'retry'
     return null
-  }, [selected])
+  }, [selected, bulkPicking])
 
   const closeModal = () => {
     setModalMode(null)
@@ -1085,8 +1104,16 @@ export function ShippingPage() {
             : `Started shipment ${created.shipmentCode}`,
         )
         // AOFP-518 — tạo xong in nhãn luôn; hãng từ chối thì chưa có mã hãng, chờ "Tạo lại ở hãng".
-        if (!created.carrierBookingError) printLabel(created.orderGroupId)
+        if (!created.carrierBookingError) printLabels([created.orderGroupId])
+        const nextGroup = nextPackedAfter(created.orderGroupId)
         focusShipment(created)
+        if (!hasBookingError(created)) {
+          // Làm tiếp nhóm kế ngay tại tab này; vận đơn bị hãng từ chối thì mới mở ra để sửa.
+          setTab('packed')
+          setSelectedKey(nextGroup ? `packed:${nextGroup.id}` : null)
+          setJumpKey(nextGroup ? `packed:${nextGroup.id}` : null)
+          clearSearch()
+        }
         setPackedGroups((rows) => rows.filter((row) => row.id !== created.orderGroupId))
         setSearchParams({}, { replace: true })
       } else if (selected.kind === 'shipment') {
@@ -1189,12 +1216,12 @@ export function ShippingPage() {
   // Hãng (webhook) hoặc shipper trên điện thoại đổi trạng thái: tab này tự thấy, không phải bấm làm mới.
   // shortcut: hỏi lại mỗi 10 s; nhiều Điều phối mở cùng lúc thì chuyển sang đẩy (SSE).
   useEffect(() => {
-    if (modalMode || actionBusy) return
+    if (modalMode || actionBusy || bulkRun) return
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void loadData()
     }, 10_000)
     return () => window.clearInterval(timer)
-  }, [loadData, modalMode, actionBusy])
+  }, [loadData, modalMode, actionBusy, bulkRun])
 
   const lastReason =
     selected?.kind === 'shipment'
@@ -1272,7 +1299,20 @@ export function ShippingPage() {
     [tab, packedGroups],
   )
   const canBatch = tripCandidates.length >= 2
-  const batching = batchMode && canBatch
+  const batching = batchMode && canBatch && !bulkPicking
+  const visiblePacked = visibleRows.flatMap((row) => (row.kind === 'packed' ? [row.group] : []))
+  // Nhóm vừa rời hàng đợi (người khác tạo xong) thì không tính nữa.
+  const bulkSelected = bulkPicking ? packedGroups.filter((group) => bulkIds.includes(group.id)) : []
+  const allPicked = visiblePacked.length > 0 && visiblePacked.every((group) => bulkIds.includes(group.id))
+  const picking = batching || bulkPicking
+  const toggleAllPicked = () => {
+    const shown = visiblePacked.map((group) => group.id)
+    setBulkIds((current) => (allPicked ? current.filter((id) => !shown.includes(id)) : [...new Set([...current, ...shown])]))
+  }
+  function leaveBulkMode(): void {
+    setBulkMode(false)
+    setBulkIds([])
+  }
   const batchableCount = batching
     ? batchIds.filter((id) => tripCandidates.some((group) => group.id === id)).length
     : 0
@@ -1624,6 +1664,23 @@ export function ShippingPage() {
             </div>
           )}
 
+          {unprinted.length > 0 ? (
+            <Alert
+              tone="warning"
+              title={vi ? `${String(unprinted.length)} vận đơn vừa tạo chưa in nhãn` : `${String(unprinted.length)} new shipments without printed labels`}
+              actions={
+                <>
+                  <Button size="sm" onClick={() => printLabels(unprinted)}>
+                    {vi ? 'In nhãn' : 'Print labels'}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setUnprinted([])}>
+                    {vi ? 'Bỏ qua' : 'Dismiss'}
+                  </Button>
+                </>
+              }
+            />
+          ) : null}
+
           {bookingOnly && tab === 'awaiting_pickup' ? (
             <Alert
               tone="info"
@@ -1642,16 +1699,34 @@ export function ShippingPage() {
                   <h3 className="text-sm font-bold text-ink">
                     {vi ? 'Hàng đợi' : 'Queue'}
                   </h3>
-                  {tab === 'packed' && canBatch ? (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      icon={<Users aria-hidden />}
-                      onClick={() => (batching ? leaveBatchMode() : setBatchMode(true))}
-                    >
-                      {batching ? (vi ? 'Thoát chọn nhiều' : 'Exit multi-select') : vi ? 'Giao chung chuyến' : 'Shared trip'}
-                    </Button>
-                  ) : null}
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {tab === 'packed' && packedGroups.length >= 2 && !picking ? (
+                      <Button size="sm" variant="secondary" icon={<ListChecks aria-hidden />} onClick={() => setBulkMode(true)}>
+                        {vi ? 'Tạo hàng loạt' : 'Create in bulk'}
+                      </Button>
+                    ) : null}
+                    {tab === 'packed' && canBatch && !bulkPicking ? (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        icon={<Users aria-hidden />}
+                        onClick={() => (batching ? leaveBatchMode() : setBatchMode(true))}
+                      >
+                        {batching ? (vi ? 'Thoát chọn nhiều' : 'Exit multi-select') : vi ? 'Giao chung chuyến' : 'Shared trip'}
+                      </Button>
+                    ) : null}
+                    {bulkPicking ? (
+                      // Màn hẹp ẩn tiêu đề bảng nên ô chọn tất cả nằm ở đây.
+                      <span className="flex items-center sm:hidden">
+                        <Checkbox checked={allPicked} disabled={visiblePacked.length === 0} onChange={toggleAllPicked} label={vi ? 'Chọn tất cả' : 'Select all'} />
+                      </span>
+                    ) : null}
+                    {bulkPicking ? (
+                      <Button size="sm" variant="secondary" onClick={leaveBulkMode}>
+                        {vi ? 'Thoát chọn nhiều' : 'Exit multi-select'}
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
 
                 {batching ? (
@@ -1693,6 +1768,20 @@ export function ShippingPage() {
                   <Table containerClassName="contents" className="min-w-[40rem] table-fixed text-left max-sm:min-w-0">
                     <TableHeader>
                       <TableRow className="border-b border-line bg-surface-alt text-xs uppercase hover:bg-surface-alt">
+                        {bulkPicking ? (
+                          <TableHead className="w-10 px-3.5 py-3">
+                            <Checkbox
+                              checked={allPicked}
+                              disabled={visiblePacked.length === 0}
+                              aria-label={
+                                vi
+                                  ? `Chọn tất cả ${String(visiblePacked.length)} nhóm`
+                                  : `Select all ${String(visiblePacked.length)} groups`
+                              }
+                              onChange={toggleAllPicked}
+                            />
+                          </TableHead>
+                        ) : null}
                         {batching ? (
                           <TableHead className="w-10 px-3.5 py-3">
                             <span className="sr-only">{vi ? 'Chọn giao chung chuyến' : 'Select for shared trip'}</span>
@@ -1708,13 +1797,13 @@ export function ShippingPage() {
                     <TableBody className="divide-y divide-line text-xs">
                       {loading ? (
                         <TableRow>
-                          <TableCell colSpan={batching ? 6 : 5} className="py-8 text-center text-ink-muted">
+                          <TableCell colSpan={picking ? 6 : 5} className="py-8 text-center text-ink-muted">
                             <LoadingSkeleton label={vi ? 'Đang tải hàng đợi…' : 'Loading queue…'} />
                           </TableCell>
                         </TableRow>
                       ) : visibleRows.length === 0 ? (
                         <TableRow>
-                          <TableCell colSpan={batching ? 6 : 5} className="py-8 text-center text-ink-muted">
+                          <TableCell colSpan={picking ? 6 : 5} className="py-8 text-center text-ink-muted">
                             {filterQuery.trim() ? (
                               <>
                                 <p>
@@ -1764,6 +1853,21 @@ export function ShippingPage() {
                               className="cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus"
                               title={vi ? 'Nhấp để chọn kiện này' : 'Click to select this package'}
                             >
+                              {bulkPicking && row.kind === 'packed' ? (
+                                <TableCell className="w-10 px-3.5 py-3">
+                                  <Checkbox
+                                    checked={bulkIds.includes(row.group.id)}
+                                    aria-label={vi ? `Chọn ${displayRef(row.group.groupCode)}` : `Select ${displayRef(row.group.groupCode)}`}
+                                    onClick={(event) => event.stopPropagation()}
+                                    onChange={() => {
+                                      const id = row.group.id
+                                      setBulkIds((current) =>
+                                        current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+                                      )
+                                    }}
+                                  />
+                                </TableCell>
+                              ) : null}
                               {batching ? (
                                 <TableCell className="w-10 px-3.5 py-3">
                                   {row.kind === 'packed' ? (
@@ -1942,7 +2046,7 @@ export function ShippingPage() {
                       </span>
                     ) : null}
                   </div>
-                  {tab === 'packed' && documentGroupId ? (
+                  {tab === 'packed' && documentGroupId && !bulkPicking ? (
                     <p className="mt-1 text-xs text-ink-muted">
                       {vi
                         ? 'Đối chiếu tem mã nhóm trên kiện, chọn hãng rồi tạo vận đơn: nhãn mở ra để in và dán.'
@@ -1990,7 +2094,14 @@ export function ShippingPage() {
 
               <div className="mt-4 flex min-h-0 flex-1 flex-col gap-4">
                 {/* Chọn hãng / cài đặt chỉ cần khi TẠO vận đơn mới (tab Chờ tạo vận đơn); vận đơn đã tạo có hãng cố định, thông tin ở cột phải. 19/12/2026: bỏ khung Tiki tới lấy + nút in nhãn Tiki. */}
-                {tab === 'packed' && selected?.kind === 'packed' ? (
+                {bulkPicking ? (
+                  <p className="border-t border-line pt-4 text-sm text-ink-muted">
+                    {vi
+                      ? 'Hệ thống tự chọn dịch vụ đề xuất và ca lấy sớm nhất cho từng nhóm. Nhóm cần sửa địa chỉ hoặc đổi ca thì tạo riêng.'
+                      : 'Each group gets the recommended service and the earliest pickup. Create a group on its own to change its address or pickup.'}
+                  </p>
+                ) : null}
+                {tab === 'packed' && selected?.kind === 'packed' && !bulkPicking ? (
                 <>
                 {expressCarrier ? (
                   <section className="space-y-2 border-t border-line pt-4">
@@ -2704,6 +2815,13 @@ export function ShippingPage() {
         {/* Điện thoại: nút phụ một hàng vuốt ngang, nút chính cả bề ngang bên dưới (không chồng 4 hàng che nội dung). */}
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
+            {bulkPicking ? (
+              <p className="text-sm text-ink-muted" role="status">
+                {vi
+                  ? `Đã chọn ${String(bulkSelected.length)}/${String(packedGroups.length)} nhóm`
+                  : `${String(bulkSelected.length)}/${String(packedGroups.length)} groups selected`}
+              </p>
+            ) : null}
             {primaryAction === 'start' && selected?.kind === 'packed' ? (
               <p className="min-w-0 truncate text-sm text-ink-muted">
                 <span className="font-mono font-semibold text-ink">{panelCode}</span>
@@ -2754,6 +2872,17 @@ export function ShippingPage() {
                 {vi ? 'Giao thất bại' : 'Mark failed'}
               </Button>
             ) : null}
+            {bulkPicking ? (
+              <Button
+                disabled={bulkSelected.length === 0 || actionBusy}
+                onClick={() => setBulkRun({ key: Date.now(), groups: bulkSelected })}
+                size="lg"
+                icon={<ListChecks />}
+                className="h-12 min-w-44 px-5 text-base"
+              >
+                {vi ? `Tạo ${String(bulkSelected.length)} vận đơn` : `Create ${String(bulkSelected.length)} shipments`}
+              </Button>
+            ) : (
             <Button
               disabled={
                 !primaryAction ||
@@ -2790,9 +2919,35 @@ export function ShippingPage() {
                         : 'No action'}
               {primaryAction ? <KbdHint onPrimary>Ctrl+Enter</KbdHint> : null}
             </Button>
+            )}
           </div>
         </div>
       </footer>
+
+      {bulkRun ? (
+        <BulkShipmentDialog
+          key={bulkRun.key}
+          groups={bulkRun.groups}
+          vi={vi}
+          precheck={(group) => {
+            const plan = packRecByGroupId[group.id]
+            return plan && boxWeightKg(plan) <= 0
+              ? vi ? 'Kiện chưa có cân nặng' : 'Parcel has no weight'
+              : null
+          }}
+          onFinished={(printable) => {
+            setUnprinted((current) => [...new Set([...current, ...printable])])
+            leaveBulkMode()
+            void loadData()
+          }}
+          onPrint={printLabels}
+          onOpenShipment={(shipment) => {
+            setBulkRun(null)
+            focusShipment(shipment)
+          }}
+          onClose={() => setBulkRun(null)}
+        />
+      ) : null}
 
       <Modal
         open={resultDialog !== null}
