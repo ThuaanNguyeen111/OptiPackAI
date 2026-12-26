@@ -202,7 +202,7 @@ describe('so sánh với ngày thật', () => {
     return comparedDays({ previousFrom: new Date(2 * start - Date.parse(range.to)).toISOString(), previousTo: range.from, generatedAt: now.toISOString() }, viText)
   }
 
-  it('máy chủ so cùng khung giờ (AOFP-827): xem Hôm nay lúc 11:26 thì mốc cuối là 11:26 hôm qua, vẫn ghi hôm qua', () => {
+  it('máy chủ so cùng khung giờ (AOFP-829): xem Hôm nay lúc 11:26 thì mốc cuối là 11:26 hôm qua, vẫn ghi hôm qua', () => {
     const range = { previousFrom: '2026-12-24T17:00:00.000Z', previousTo: '2026-12-25T04:26:00.000Z', generatedAt: '2026-12-26T04:26:00.000Z' }
     expect([comparedDays(range, true), comparedDays(range, false)]).toEqual(['hôm qua', 'yesterday'])
     expect(comparedDays({ ...range, previousFrom: '2026-12-12T17:00:00.000Z', previousTo: '2026-12-19T04:26:00.000Z' }, true)).toBe('13/12 – 19/12')
