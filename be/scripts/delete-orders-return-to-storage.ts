@@ -5,7 +5,7 @@ import type { MarketplacePlatform } from '../src/modules/marketplace-integration
 import { InventoryMovement, InventoryMovementSchema } from '../src/modules/warehouse/schemas/inventory-movement.schema';
 import { SkuBinAssignment, SkuBinAssignmentSchema } from '../src/modules/warehouse/schemas/sku-bin-assignment.schema';
 import { StockLotSchema, type LotAllocation } from '../src/modules/warehouse/schemas/stock-lot.schema';
-import { netLotsInHand, StockLotLedger } from '../src/modules/warehouse/stock-lot.ledger';
+import { netLotsInHand, StockLotLedger, unitCostOf } from '../src/modules/warehouse/stock-lot.ledger';
 import { storeCollectionName } from '../src/modules/storefront/store-collections';
 
 type Db = NonNullable<mongoose.Connection['db']>;
@@ -105,7 +105,7 @@ function lotsFor(events: PickEventRow[], qty: number): LotAllocation[] {
   for (const lot of netLotsInHand(events)) {
     if (left <= 0) break;
     const take = Math.min(left, lot.quantity);
-    out.push({ lot_id: lot.lot_id, lot_code: lot.lot_code, received_at: lot.received_at, quantity: take });
+    out.push({ lot_id: lot.lot_id, lot_code: lot.lot_code, received_at: lot.received_at, quantity: take, ...unitCostOf(lot) });
     left -= take;
   }
   return out;

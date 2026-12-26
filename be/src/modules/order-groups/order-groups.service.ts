@@ -15,7 +15,7 @@ import {
 import { Injectable, Logger, HttpStatus, Optional } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
-import { StockLot, StockLotDocument } from '../warehouse/schemas/stock-lot.schema';
+import { StockLot, StockLotDocument, type LotAllocation, type PickedLots } from '../warehouse/schemas/stock-lot.schema';
 import {
   MarketplaceStatusOutbox,
   MarketplaceStatusOutboxDocument,
@@ -27,7 +27,7 @@ import {
   writebackStatusForGroup,
 } from '../marketplace-writeback/status-outbox.util';
 import { notPackableStatuses, orderSyncPolicy } from '../orders/order-sync-policy';
-import { StockLotLedger, fifoDateOf, netLotsInHand, takeFromLots } from '../warehouse/stock-lot.ledger';
+import { StockLotLedger, averageUnitCost, fifoDateOf, netLotsInHand, takeFromLots, unitCostOf } from '../warehouse/stock-lot.ledger';
 import { OrderGroup, OrderGroupDocument } from './schemas/order-group.schema';
 import { GroupFulfillmentStatus } from './enums/group-fulfillment-status.enum';
 import { isValidStatusTransition } from './enums/allowed-status-transitions';
@@ -2235,6 +2235,34 @@ export class OrderGroupsService {
    */
   async getPickedQuantitiesForGroup(groupId: string): Promise<Map<string, number>> {
     return this.getPickedSkuQuantities(await this.loadGroupOrThrow(groupId));
+  }
+
+  // Chức năng: Các lô và giá nhập bình quân mỗi SKU của hàng nhóm đã lấy (dùng khi nhập lại hàng hoàn, tính giá vốn).
+  /**
+   * Lô của hàng nhóm đang giữ (đã lấy − đã trả kệ) theo SKU, kèm giá nhập bình quân 1 cái.
+   * Giá đọc ở lô để sửa giá thì số đúng theo; không còn lô thì dùng giá chụp lúc lấy.
+   * SKU có phần không rõ lô hoặc lô chưa có giá thì `cost` là null, không coi là 0 đồng.
+   */
+  async getPickedLots(groupId: string): Promise<Map<string, PickedLots>> {
+    const group = await this.loadGroupOrThrow(groupId);
+    const events = await this.pickEventModel.find({ order_group_id: group._id, ...this.roundFilter(group.pick_round), restocked_at: null }).lean();
+    const bySku = new Map<string, typeof events>();
+    for (const e of events) bySku.set(e.seller_sku, [...(bySku.get(e.seller_sku) ?? []), e]);
+    const inHand = [...bySku]
+      .map(([sku, rows]) => ({ sku, picked: rows.reduce((sum, e) => sum + e.scanned_quantity, 0), lots: netLotsInHand(rows) }))
+      .filter((x) => x.picked > 0);
+    const current = await this.lots.costsOf(inHand.flatMap((x) => x.lots.map((l) => l.lot_id)));
+    const out = new Map<string, PickedLots>();
+    for (const { sku, picked, lots } of inHand) {
+      const priced = lots.map((l): LotAllocation => {
+        const now = current.get(l.lot_id.toString());
+        const cost = now && now.unit_cost_vnd !== null ? now : unitCostOf(l);
+        return { lot_id: l.lot_id, lot_code: l.lot_code, received_at: l.received_at, quantity: l.quantity, ...cost };
+      });
+      const allLotsKnown = lots.reduce((sum, l) => sum + l.quantity, 0) === picked;
+      out.set(sku, { cost: allLotsKnown ? averageUnitCost(priced) : unitCostOf(null), lots: priced });
+    }
+    return out;
   }
 
   // Chức năng: Số lượng đặt theo SKU của nhóm (dùng khi nhận hàng hoàn).

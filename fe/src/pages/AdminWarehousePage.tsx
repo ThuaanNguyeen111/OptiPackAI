@@ -41,7 +41,7 @@ import {
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
-import { CountInput, Input } from '../components/ui/Input'
+import { CountInput, Input, MoneyInput } from '../components/ui/Input'
 import { PageHeader } from '../components/ui/PageHeader'
 import { displayRef } from '../utils/displayRef'
 import {
@@ -68,6 +68,7 @@ import { cn } from '../lib/cn'
 import { stockSkuLabel } from '../lib/stock-sku-label'
 import { useConfirm } from '../components/ui/use-confirm'
 import { formatApiError, getApiErrorCode, getApiErrorDetailList } from '../lib/api'
+import { MAX_UNIT_COST_VND, formatVnd, isValidUnitCost } from '../lib/unit-cost'
 import { describeBinPlacementBlock, overCapacityQuestion } from '../lib/bin-placement'
 import { OCCUPANCY_LABEL, occupancyTone, resolveBinOccupancy } from '../lib/bin-occupancy'
 import { Alert } from '../components/ui/Alert'
@@ -2916,6 +2917,7 @@ function StockTab({
   const [page, setPage] = useState(1)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [qtyById, setQtyById] = useState<Record<string, number>>({})
+  const [unitCostById, setUnitCostById] = useState<Record<string, number | undefined>>({})
   const [receivedAtById, setReceivedAtById] = useState<Record<string, string>>({})
   const [lotCodeById, setLotCodeById] = useState<Record<string, string>>({})
   const [noPhotoReasonById, setNoPhotoReasonById] = useState<Record<string, ReasonValue>>({})
@@ -3025,6 +3027,8 @@ function StockTab({
   async function submit(assignmentId: string, force = false) {
     const qty = qtyById[assignmentId] ?? 1
     if (qty < 1) return
+    const unitCost = unitCostById[assignmentId]
+    if (!isValidUnitCost(unitCost)) return
     const received = receivedAtById[assignmentId]?.trim()
     const parsed = received ? new Date(received) : null
     const lot = lotCodeById[assignmentId]?.trim()
@@ -3038,7 +3042,9 @@ function StockTab({
       no_photo_reason_note: reasonNote(noPhotoReason),
     }
     try {
-      await api.restock(assignmentId, qty, force, extra)
+      await api.restock(assignmentId, qty, unitCost, force, extra)
+      // Lô sau có thể giá khác: bắt nhập lại, không dùng lại giá cũ.
+      setUnitCostById((prev) => ({ ...prev, [assignmentId]: undefined }))
       setQtyById((prev) => ({ ...prev, [assignmentId]: 1 }))
       onNotice(vi ? `Đã nhập thêm ${qty} cái.` : `Added ${qty}.`, 'success')
     } catch (err: unknown) {
@@ -3256,7 +3262,7 @@ function StockTab({
 
                           {action === 'receive' ? (
                             <div className="space-y-3">
-                              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                              <div className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
                                 <CountInput
                                   label={vi ? 'Số lượng' : 'Quantity'}
                                   value={addQty}
@@ -3267,6 +3273,19 @@ function StockTab({
                                       [row.id]: Number(e.target.value),
                                     }))
                                   }
+                                />
+                                <MoneyInput
+                                  label={vi ? 'Giá nhập 1 cái' : 'Unit cost'}
+                                  placeholder={vi ? 'VD: 90.000' : 'e.g. 90.000'}
+                                  value={unitCostById[row.id]}
+                                  error={
+                                    unitCostById[row.id] !== undefined && !isValidUnitCost(unitCostById[row.id])
+                                      ? vi
+                                        ? `Từ 1 đến ${formatVnd(MAX_UNIT_COST_VND)}`
+                                        : `1 to ${formatVnd(MAX_UNIT_COST_VND)}`
+                                      : undefined
+                                  }
+                                  onValueChange={(next) => setUnitCostById((prev) => ({ ...prev, [row.id]: next }))}
                                 />
                                 <Input
                                   type="datetime-local"
@@ -3303,6 +3322,9 @@ function StockTab({
                                       {row.quantityOnHand + (Number.isFinite(addQty) ? addQty : 0)}
                                       {fill?.capacity != null ? ` / ${fill.capacity}` : ''}
                                     </strong>
+                                    {!isValidUnitCost(unitCostById[row.id])
+                                      ? ` · ${vi ? 'Điền giá để nhập.' : 'Enter the unit cost to receive.'}`
+                                      : ''}
                                     {!isReasonComplete(noPhotoReasonById[row.id] ?? EMPTY_REASON)
                                       ? ` · ${vi ? 'Chọn lý do để nhập.' : 'Choose a reason to receive.'}`
                                       : ''}
@@ -3317,6 +3339,7 @@ function StockTab({
                                   disabled={
                                     api.mutating ||
                                     receiveBlocked ||
+                                    !isValidUnitCost(unitCostById[row.id]) ||
                                     !isReasonComplete(noPhotoReasonById[row.id] ?? EMPTY_REASON)
                                   }
                                   onClick={() => void submit(row.id)}

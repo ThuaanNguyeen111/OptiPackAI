@@ -619,6 +619,7 @@ export function useAdminWarehouse() {
   async function handleRestock(
     assignmentId: string,
     quantity: number,
+    unitCostVnd: number,
     force = false,
     extra?: { received_at?: string; lot_code?: string; no_photo_reason_code?: string; no_photo_reason_note?: string },
   ): Promise<void> {
@@ -630,6 +631,7 @@ export function useAdminWarehouse() {
         selectedWarehouseId,
         assignmentId,
         quantity,
+        unitCostVnd,
         force,
         extra,
       )

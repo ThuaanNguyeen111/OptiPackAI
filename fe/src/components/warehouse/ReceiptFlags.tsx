@@ -10,10 +10,20 @@ const LABELS: Record<string, [string, string]> = {
 }
 
 /** Điểm cần chủ shop xem lại trên một phiếu nhập. */
-export function ReceiptFlags({ receipt, vi }: { receipt: StockReceiptRecord; vi: boolean }) {
+/** `inline`: các nhãn nằm chung hàng với nhãn đối chiếu (danh sách phiếu), mã ô vượt sức chứa chuyển vào chú thích. */
+export function ReceiptFlags({
+  receipt,
+  vi,
+  inline = false,
+}: {
+  receipt: StockReceiptRecord
+  vi: boolean
+  inline?: boolean
+}) {
+  const wrap = inline ? 'contents' : 'mt-1 flex flex-wrap gap-1'
   if (receipt.status === 'cancelled') {
     return (
-      <span className="mt-1 flex flex-wrap gap-1">
+      <span className={wrap}>
         <Badge tone="danger">{vi ? 'Đã huỷ' : 'Cancelled'}</Badge>
       </span>
     )
@@ -23,14 +33,14 @@ export function ReceiptFlags({ receipt, vi }: { receipt: StockReceiptRecord; vi:
   const bins = (receipt.overCapacityBins ?? []).join(', ')
   if (codes.size === 0 && !receipt.reviewedAt) return null
   return (
-    <span className="mt-1 flex flex-wrap gap-1">
+    <span className={wrap}>
       {[...codes].map((code) => {
         const label = LABELS[code]
         const text = label ? (vi ? label[0] : label[1]) : code
         return (
-          <Badge key={code} tone="warning">
-            {code === 'OVER_CAPACITY' && bins ? `${text} ${bins}` : text}
-          </Badge>
+          <span key={code} title={code === 'OVER_CAPACITY' && bins ? `${text} ${bins}` : undefined}>
+            <Badge tone="warning">{code === 'OVER_CAPACITY' && bins && !inline ? `${text} ${bins}` : text}</Badge>
+          </span>
         )
       })}
       {receipt.reviewedAt ? <Badge tone="success">{vi ? 'Đã kiểm' : 'Reviewed'}</Badge> : null}

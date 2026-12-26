@@ -12,6 +12,43 @@ export const STOCK_LOT_SOURCES = [
 export type StockLotSource = (typeof STOCK_LOT_SOURCES)[number];
 
 /**
+ * Giá nhập của lô đến từ đâu:
+ * - entered: người nhập kho ghi trên phiếu.
+ * - estimated: bổ sung sau cho lô cũ, hoặc suy từ lô khác cùng mã. Màn hình phải ghi là ước tính.
+ */
+export const UNIT_COST_SOURCES = ['entered', 'estimated'] as const;
+export type UnitCostSource = (typeof UNIT_COST_SOURCES)[number];
+
+/** Giá nhập 1 cái (đồng). null = CHƯA CÓ giá, không phải hàng giá 0. */
+export interface LotUnitCost {
+  unit_cost_vnd: number | null;
+  unit_cost_source: UnitCostSource | null;
+}
+
+/**
+ * Lô đã trừ/cộng cho 1 thao tác — lưu trên pick_events và inventory_movements để
+ * trả hàng về đúng lô và truy vết. `quantity` luôn dương. Giá nhập chụp lại lúc đó chỉ
+ * dùng khi không còn tìm thấy lô: bình thường đọc giá đang ghi ở lô, để sửa giá thì số tự đúng.
+ */
+@Schema({ _id: false })
+export class LotAllocation {
+  @Prop({ type: SchemaTypes.ObjectId, required: true }) lot_id!: Types.ObjectId;
+  @Prop({ type: String, required: true }) lot_code!: string;
+  @Prop({ type: Date, required: true }) received_at!: Date;
+  @Prop({ type: Number, required: true, min: 0 }) quantity!: number;
+  /** Lượt ghi trước khi có giá nhập không có 2 field này. */
+  @Prop({ type: Number, default: null }) unit_cost_vnd?: number | null;
+  @Prop({ type: String, enum: [...UNIT_COST_SOURCES, null], default: null }) unit_cost_source?: UnitCostSource | null;
+}
+export const LotAllocationSchema = SchemaFactory.createForClass(LotAllocation);
+
+/** Lô gốc và giá bình quân của hàng một nhóm đã lấy, theo 1 SKU. */
+export interface PickedLots {
+  cost: LotUnitCost;
+  lots: LotAllocation[];
+}
+
+/**
  * ===================================================================
  * stock_lots — LÔ HÀNG trên 1 dòng tồn (SKU × ô)
  * ===================================================================
@@ -58,6 +95,16 @@ export class StockLot {
 
   @Prop({ type: String, default: null }) note!: string | null;
 
+  /** Giá nhập 1 cái. Lô cũ không có field này = chưa có giá. Chỉ Admin, Chủ cửa hàng được xem. */
+  @Prop({ type: Number, default: null, min: 1 }) unit_cost_vnd?: number | null;
+  @Prop({ type: String, enum: [...UNIT_COST_SOURCES, null], default: null }) unit_cost_source?: UnitCostSource | null;
+
+  /**
+   * Chỉ lô hàng hoàn (`return`): các lô mà nhóm đơn đã lấy cho SKU này, kèm số lượng đã lấy.
+   * Không biết cái được trả thuộc lô nào nên giá là bình quân của cả danh sách. Rỗng = không rõ lô gốc.
+   */
+  @Prop({ type: [LotAllocationSchema], default: [] }) origin_lots?: LotAllocation[];
+
   created_at?: Date;
   updated_at?: Date;
 }
@@ -71,16 +118,3 @@ StockLotSchema.index({ warehouse_id: 1, lot_code: 1 });
 // Xem tồn theo SKU nội bộ / SKU sàn.
 StockLotSchema.index({ master_sku: 1, received_at: 1 }, { partialFilterExpression: { master_sku: { $type: 'string' } } });
 StockLotSchema.index({ warehouse_id: 1, seller_sku: 1, received_at: 1 });
-
-/**
- * Lô đã trừ/cộng cho 1 thao tác — lưu trên pick_events và inventory_movements để
- * trả hàng về đúng lô và truy vết. `quantity` luôn dương.
- */
-@Schema({ _id: false })
-export class LotAllocation {
-  @Prop({ type: SchemaTypes.ObjectId, required: true }) lot_id!: Types.ObjectId;
-  @Prop({ type: String, required: true }) lot_code!: string;
-  @Prop({ type: Date, required: true }) received_at!: Date;
-  @Prop({ type: Number, required: true, min: 0 }) quantity!: number;
-}
-export const LotAllocationSchema = SchemaFactory.createForClass(LotAllocation);

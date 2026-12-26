@@ -35,7 +35,7 @@ describe('lý do chọn từ danh sách (10.5)', () => {
   });
 
   it('dòng phiếu nhập: mã lạ / gõ chữ tự do → lỗi; "other" ghi "." → lỗi; "other" ghi rõ → qua', () => {
-    const line = { assignment_id: '66f0aaaaaaaaaaaaaaaaaaaa', quantity: 45 };
+    const line = { assignment_id: '66f0aaaaaaaaaaaaaaaaaaaa', quantity: 45, unit_cost_vnd: 90_000 };
     expect(errorsOf(StockReceiptLineDto, { ...line, mismatch_reason_code: 'NCC giao thiếu 5' })).toContain('mismatch_reason_code');
     expect(errorsOf(StockReceiptLineDto, { ...line, mismatch_reason_code: 'other', mismatch_reason_note: '.' })).toContain('mismatch_reason_code');
     expect(errorsOf(StockReceiptLineDto, { ...line, mismatch_reason_code: 'other' })).toContain('mismatch_reason_code');
@@ -47,6 +47,6 @@ describe('lý do chọn từ danh sách (10.5)', () => {
     expect(errorsOf(CreateStockReceiptDto, { lines: [], partial_reason_code: 'other', partial_reason_note: 'a b c d e' })).toContain('partial_reason_code');
     expect(errorsOf(CreateStockReceiptDto, { lines: [], partial_reason_code: 'ai_missed_line' })).not.toContain('partial_reason_code');
     expect(errorsOf(RestockSkuDto, { quantity: 5, no_photo_reason_code: 'other', no_photo_reason_note: 'aaaaaaaaaa' })).toContain('no_photo_reason_code');
-    expect(errorsOf(RestockSkuDto, { quantity: 5, no_photo_reason_code: 'opening_stock' })).toEqual([]);
+    expect(errorsOf(RestockSkuDto, { quantity: 5, unit_cost_vnd: 90_000, no_photo_reason_code: 'opening_stock' })).toEqual([]);
   });
 });

@@ -1540,3 +1540,22 @@ Chỉ thêm, không đổi trường hay tham số cũ. Không cần chạy lạ
 - `need_action`: phiếu chờ duyệt, hoặc phiếu đổi hàng chưa tạo được đơn thay thế. `warehouse`: chờ hàng về, kho đã nhận. `done`: còn lại. Mỗi phiếu nằm đúng một tab.
 - `timeline[].step`: `created`, `approved`, `rejected`, `canceled`, `received`, `inspected`, `replacement_shipped` (hãng lấy kiện hàng đổi). `at: null` = phiếu có trước sổ hoạt động (23/10/2026), biết ai làm nhưng không có giờ. Phiếu giao thất bại: giờ nhận = giờ tạo phiếu.
 - Vận đơn hãng đang hoàn chưa phải phiếu nên không nằm trong `counts`.
+
+## 58. 🆕 26/12/2026 — Giá nhập theo lô (AOFP-837)
+
+**Không có giá nhập thì không nhập kho được.** Giá là số nguyên, đơn vị đồng, từ 1 đến 50.000.000 cho **1 cái**. Thiếu, bằng 0, số lẻ → 400.
+
+| Method | Route | Role | Thay đổi |
+|---|---|---|---|
+| 🔄 POST | `/warehouse/warehouses/:warehouseId/receipts` | như cũ | Mỗi dòng `lines[]` **bắt buộc** `unit_cost_vnd`. Cùng 1 mã có 2 giá trên cùng phiếu → 400 `WH_RECEIPT_PRICE_CONFLICT` (sửa cho giống hoặc lập 2 phiếu). Phần dư sang Khu lưu trữ giữ cùng giá |
+| 🔄 POST | `.../sku-bin-assignments/:assignmentId/restock` | như cũ | **Bắt buộc** `unit_cost_vnd` |
+| 🔄 POST | `.../sku-bin-assignments` | như cũ | **Bắt buộc** `unit_cost_vnd` khi `initial_quantity` > 0. Gán ô trống thì không cần |
+| 🔄 GET | `.../lots`, `.../sku-bin-assignments/:id/lots` | như cũ | Admin, Store Owner nhận thêm `unitCostVnd`, `unitCostSource` (`entered` = ghi trên phiếu, `estimated` = ước tính). `null` = chưa có giá |
+| 🔄 GET / POST | `.../receipts`, `.../receipts/:id` và mọi thao tác trên phiếu | như cũ | Admin, Store Owner nhận thêm `lines[].unitCostVnd` (phiếu cũ: `null`) |
+| 🔄 GET | `.../sku-bin-assignments/:id/movements` | như cũ | Admin, Store Owner nhận thêm `lots[].unitCostVnd`, `lots[].unitCostSource` |
+
+- Nhân viên kho vẫn gõ giá khi nhập nhưng **không nhận lại** field giá ở bất kỳ route nào, kể cả câu trả lời lúc vừa lưu phiếu.
+- Giá đi theo lô: chuyển ô, phần dư, trả kệ đều giữ giá. Mỗi lượt lấy hàng chụp lại giá lúc đó (`pick_events.lot_allocations[].unit_cost_vnd`).
+- Hàng khách trả nhập lại kho lấy giá bình quân của các lô nhóm đã lấy, và lô `HOAN-…` lưu danh sách lô gốc (`stock_lots.origin_lots`); không biết giá thì lấy giá lô mới nhất cùng mã, ghi `estimated`. Không có giá vẫn nhận hàng.
+- Lô `TON-DAU-KY` tự tạo cho tồn cũ thì chưa có giá (`null`), không đoán theo lô khác.
+- Lô có trước 26/12/2026: giá = 50% giá bán trên AURELLE, ghi `estimated` (`be/scripts/backfill-lot-unit-cost.ts`, chạy lại an toàn).

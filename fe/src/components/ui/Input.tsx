@@ -117,6 +117,33 @@ export function CountInput({ className, onKeyDown, onChange, min = 1, ...props }
   )
 }
 
+/** Ô tiền (đồng): số nguyên, tự chấm hàng nghìn để dễ thấy gõ thừa số 0. */
+export function MoneyInput({
+  value,
+  onValueChange,
+  className,
+  ...props
+}: Omit<InputProps, 'value' | 'onChange' | 'type' | 'suffix'> & {
+  value: number | undefined
+  onValueChange: (value: number | undefined) => void
+}) {
+  return (
+    <Input
+      inputMode="numeric"
+      autoComplete="off"
+      className={cn('text-right tabular-nums', className)}
+      {...props}
+      suffix="đ"
+      value={value === undefined ? '' : value.toLocaleString('vi-VN')}
+      onChange={(e) => {
+        // Dán "90.000" vẫn ra 90000. Cắt 12 chữ số để không vượt số nguyên an toàn.
+        const digits = e.target.value.replace(/\D/g, '').slice(0, 12)
+        onValueChange(digits ? Number(digits) : undefined)
+      }}
+    />
+  )
+}
+
 export function Textarea({
   className,
   label,

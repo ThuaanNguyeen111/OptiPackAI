@@ -41,10 +41,10 @@ import { CreateRackDto, PurgeRackQueryDto } from './dto/create-rack.dto';
 import { UpdateBinDto } from './dto/update-bin.dto';
 import { CategoriesService } from '../categories/categories.service';
 import { ZONE_CODE_V2_REGEX, buildBinCodeV2, computePickSequence } from './warehouse-layout';
-import { LotAllocation, StockLot, StockLotDocument } from './schemas/stock-lot.schema';
+import { LotAllocation, LotUnitCost, PickedLots, StockLot, StockLotDocument } from './schemas/stock-lot.schema';
 import { RejectedReceiptLine, StockReceipt, StockReceiptDocument, StockReceiptLine } from './schemas/stock-receipt.schema';
 import type { RejectStockReceiptDto } from './dto/receipt-actions.dto';
-import { OldestLotInfo, StockLotLedger, fifoDateOf, generateLotCode, trimOrNull } from './stock-lot.ledger';
+import { OldestLotInfo, StockLotLedger, fifoDateOf, generateLotCode, trimOrNull, unitCostOf } from './stock-lot.ledger';
 import { CreateStockReceiptDto, ListStockLotsQueryDto } from './dto/stock-receipt.dto';
 import { ReceiptOcrService, type ResolvedOcrChecks } from '../receipt-ocr/receipt-ocr.service';
 import { RECEIPT_OCR_ERROR_CODES } from '../receipt-ocr/receipt-ocr.errors';
@@ -142,6 +142,20 @@ interface NewReceiptAssignment {
   shop_id: string;
   seller_sku: string;
   master_sku: string | null;
+}
+
+/** Phần hàng của phiếu nhập vào 1 dòng tồn (sau khi gộp dòng trùng ô và chia phần dư sang Khu lưu trữ). */
+interface ReceiptEntry {
+  doc: SkuBinAssignmentDocument | NewReceiptAssignment;
+  quantity: number;
+  isNew: boolean;
+  keepExtra?: boolean;
+  unitCostVnd?: number;
+}
+
+/** Giá người nhập kho ghi trên phiếu. */
+function enteredCost(unitCostVnd: number | undefined): LotUnitCost | undefined {
+  return unitCostVnd === undefined ? undefined : { unit_cost_vnd: unitCostVnd, unit_cost_source: 'entered' };
 }
 
 /** 06/12/2026 — 1 ô trong gợi ý chia lô (GET .../putaway-suggestions). */
@@ -894,7 +908,7 @@ export class WarehouseService {
         const [created] = await this.assignmentModel.create([{ ...filter, master_sku: master ?? null, quantity_on_hand: initial }], { session });
         if (!created) throw new Error('Tạo assignment không trả về document');
         if (initial > 0) {
-          const lotAllocations = await this.lots.add(created, { quantity: initial, receivedAt: new Date(), source: 'initial' }, 0, session);
+          const lotAllocations = await this.lots.add(created, { quantity: initial, receivedAt: new Date(), source: 'initial', cost: enteredCost(dto.unit_cost_vnd) }, 0, session);
           await this.recordMovement(created, 'assign_initial', initial, 0, actorId, session, { note: 'Tồn ban đầu khi gán SKU vào ô', lotAllocations });
           await this.receiptOcr?.markPhotosUsed(photoUrls, { kind: 'stock_receipt', ref: `assign:${created._id.toString()}` }, session);
         }
@@ -933,6 +947,7 @@ export class WarehouseService {
       supplier?: string; // 06/12/2026
       documentNo?: string; // 06/12/2026 — số phiếu NCC
       confirmNewStock?: boolean; // 06/12/2026 — khu dự trữ còn cùng mã: xác nhận đúng là hàng mới
+      unitCostVnd?: number; // giá nhập 1 cái (DTO bắt buộc)
     } = {},
   ): Promise<SkuBinAssignmentDocument> {
     await this.assertWarehouseActive(warehouseId); // K1
@@ -1000,7 +1015,7 @@ export class WarehouseService {
           { returnDocument: 'after', session },
         );
         if (doc) {
-          const line = await this.receiveIntoLot(doc, quantity, { receivedAt, lotCode, receiptId, clientEventId: lot.clientEventId }, actorId, session);
+          const line = await this.receiveIntoLot(doc, quantity, { receivedAt, lotCode, receiptId, clientEventId: lot.clientEventId, unitCostVnd: lot.unitCostVnd }, actorId, session);
           await this.receiptOcr?.markPhotosUsed(photoUrls, { kind: 'stock_receipt', ref: receiptId.toString() }, session);
           await this.saveReceipt(
             {
@@ -3075,7 +3090,7 @@ export class WarehouseService {
   }
 
   async restockReturnedItem(
-    params: { warehouseId: string; binLocationId: string; platform: MarketplacePlatform; shopId: string; sellerSku: string; quantity: number; returnRequestId: string; actorId: string; confirmOtherBin?: boolean },
+    params: { warehouseId: string; binLocationId: string; platform: MarketplacePlatform; shopId: string; sellerSku: string; quantity: number; returnRequestId: string; actorId: string; confirmOtherBin?: boolean; pickedLots?: PickedLots /* lô và giá lúc xuất; thiếu → lấy giá lô mới nhất cùng mã */ },
     session: ClientSession,
   ): Promise<void> {
     const bin = await this.assertBinExists(params.binLocationId);
@@ -3121,7 +3136,7 @@ export class WarehouseService {
   private async restockReturnedInto(
     bin: { _id: Types.ObjectId; warehouse_id: Types.ObjectId },
     master: string | undefined,
-    params: { platform: MarketplacePlatform; shopId: string; sellerSku: string; returnRequestId: string; actorId: string },
+    params: { platform: MarketplacePlatform; shopId: string; sellerSku: string; returnRequestId: string; actorId: string; pickedLots?: PickedLots },
     quantity: number,
     session: ClientSession,
   ): Promise<void> {
@@ -3139,7 +3154,7 @@ export class WarehouseService {
     // 15/10/2026 — hàng hoàn vào lô mới, ngày nhập = hôm nay (đứng cuối hàng đợi FIFO).
     const lotAllocations = await this.lots.add(
       doc,
-      { quantity, receivedAt: new Date(), source: 'return', lotCode: generateLotCode('HOAN'), note: `Phiếu trả ${params.returnRequestId}` },
+      { quantity, receivedAt: new Date(), source: 'return', cost: params.pickedLots?.cost, originLots: params.pickedLots?.lots, lotCode: generateLotCode('HOAN'), note: `Phiếu trả ${params.returnRequestId}` },
       doc.quantity_on_hand - quantity,
       session,
     );
@@ -3227,13 +3242,13 @@ export class WarehouseService {
   private async receiveIntoLot(
     doc: SkuBinAssignmentDocument,
     quantity: number,
-    lot: { receivedAt: Date; lotCode: string; receiptId: Types.ObjectId; clientEventId?: string },
+    lot: { receivedAt: Date; lotCode: string; receiptId: Types.ObjectId; clientEventId?: string; unitCostVnd?: number },
     actorId: string,
     session: ClientSession,
   ): Promise<StockReceiptLine> {
     const lotAllocations = await this.lots.add(
       doc,
-      { quantity, receivedAt: lot.receivedAt, source: 'receipt', lotCode: lot.lotCode, receiptId: lot.receiptId },
+      { quantity, receivedAt: lot.receivedAt, source: 'receipt', lotCode: lot.lotCode, receiptId: lot.receiptId, cost: enteredCost(lot.unitCostVnd) },
       doc.quantity_on_hand - quantity,
       session,
     );
@@ -3252,6 +3267,7 @@ export class WarehouseService {
       seller_sku: doc.seller_sku,
       master_sku: doc.master_sku ?? null,
       quantity,
+      unit_cost_vnd: lot.unitCostVnd ?? null,
     };
   }
 
@@ -3370,7 +3386,9 @@ export class WarehouseService {
 
     // 1. Tìm dòng tồn cho từng dòng phiếu; gộp các dòng trùng.
     // 06/12/2026 — dòng `assign_if_missing`: SKU chưa gán vào ô → dòng tồn MỚI, tạo trong transaction.
-    const perAssignment = new Map<string, { doc: SkuBinAssignmentDocument | NewReceiptAssignment; quantity: number; isNew: boolean; keepExtra?: boolean }>();
+    const perAssignment = new Map<string, ReceiptEntry>();
+    // 1 mã trên 1 phiếu chỉ có 1 giá: các dòng cùng ô được cộng dồn, phần dư còn sang Khu lưu trữ.
+    const costOfSku = new Map<string, number>();
     const pendingNew = new Map<string, NewReceiptAssignment>();
     const labels: string[] = [];
     for (const [index, line] of dto.lines.entries()) {
@@ -3378,7 +3396,20 @@ export class WarehouseService {
       const doc = resolved.doc;
       labels.push(doc.master_sku ?? doc.seller_sku);
       const key = doc._id.toString();
-      const cur = perAssignment.get(key) ?? { doc, quantity: 0, isNew: resolved.isNew };
+      const cur: ReceiptEntry = perAssignment.get(key) ?? { doc, quantity: 0, isNew: resolved.isNew, unitCostVnd: line.unit_cost_vnd };
+      if (line.unit_cost_vnd !== undefined) {
+        const skuKey = doc.master_sku ?? `${doc.platform}|${doc.shop_id}|${normalizeSellerSku(doc.seller_sku)}`;
+        const firstCost = costOfSku.get(skuKey) ?? line.unit_cost_vnd;
+        if (firstCost !== line.unit_cost_vnd) {
+          throw new AppException(
+            WAREHOUSE_ERROR_CODES.RECEIPT_PRICE_CONFLICT,
+            `Dòng ${String(index + 1)}: mã "${doc.master_sku ?? doc.seller_sku}" có 2 giá nhập khác nhau trên cùng phiếu — sửa cho giống nhau, hoặc lập 2 phiếu.`,
+            HttpStatus.BAD_REQUEST,
+            { index, sku: doc.master_sku ?? doc.seller_sku },
+          );
+        }
+        costOfSku.set(skuKey, firstCost);
+      }
       cur.quantity += line.quantity;
       // 11/12/2026 — dòng tích "giữ phần dư ở ô (+30%)": áp cho cả dòng tồn (2 dòng phiếu cùng ô thì chỉ cần 1 dòng tích).
       if (line.keep_extra_in_bin === true) cur.keepExtra = true;
@@ -3527,7 +3558,7 @@ export class WarehouseService {
     try {
       receipt = await this.runTx(async (session) => {
         const lines: StockReceiptLine[] = [];
-        for (const { doc, quantity, isNew } of perAssignment.values()) {
+        for (const { doc, quantity, isNew, unitCostVnd } of perAssignment.values()) {
           const updated = isNew
             ? (await this.assignmentModel.create([{ ...(doc as NewReceiptAssignment), quantity_on_hand: quantity }], { session }))[0]
             : await this.assignmentModel.findOneAndUpdate(
@@ -3538,7 +3569,7 @@ export class WarehouseService {
           if (!updated) {
             throw new AppException(WAREHOUSE_ERROR_CODES.ASSIGNMENT_NOT_FOUND, `Dòng tồn ${doc._id.toString()} vừa bị bỏ gán.`, HttpStatus.CONFLICT);
           }
-          lines.push(await this.receiveIntoLot(updated, quantity, { receivedAt, lotCode, receiptId }, actorId, session));
+          lines.push(await this.receiveIntoLot(updated, quantity, { receivedAt, lotCode, receiptId, unitCostVnd }, actorId, session));
         }
         await this.receiptOcr?.markPhotosUsed(photoUrls, { kind: 'stock_receipt', ref: receiptId.toString() }, session);
         return this.saveReceipt(
@@ -3608,7 +3639,7 @@ export class WarehouseService {
    */
   private async splitOverflowToReserve(
     warehouseId: Types.ObjectId,
-    perAssignment: Map<string, { doc: SkuBinAssignmentDocument | NewReceiptAssignment; quantity: number; isNew: boolean; keepExtra?: boolean }>,
+    perAssignment: Map<string, ReceiptEntry>,
   ): Promise<void> {
     const reserve = await this.reserveBinIds(warehouseId);
     const binRows = await this.binModel
@@ -3636,7 +3667,7 @@ export class WarehouseService {
       else entry.quantity = space;
       const existing = perAssignment.get(target.doc._id.toString());
       if (existing) existing.quantity += overflow;
-      else perAssignment.set(target.doc._id.toString(), { doc: target.doc, quantity: overflow, isNew: target.isNew });
+      else perAssignment.set(target.doc._id.toString(), { doc: target.doc, quantity: overflow, isNew: target.isNew, unitCostVnd: entry.unitCostVnd });
     }
   }
 
@@ -3648,7 +3679,7 @@ export class WarehouseService {
     warehouseId: Types.ObjectId,
     reserve: Set<string>,
     doc: SkuBinAssignmentDocument | NewReceiptAssignment,
-    perAssignment: Map<string, { doc: SkuBinAssignmentDocument | NewReceiptAssignment; quantity: number; isNew: boolean; keepExtra?: boolean }>,
+    perAssignment: Map<string, ReceiptEntry>,
   ): Promise<{ doc: SkuBinAssignmentDocument | NewReceiptAssignment; isNew: boolean }> {
     const master = doc.master_sku ?? null;
     for (const v of perAssignment.values()) {
@@ -4021,7 +4052,7 @@ export class WarehouseService {
           note: reason,
           refType: 'stock_receipt',
           refId,
-          lotAllocations: [{ lot_id: lot._id, lot_code: lot.lot_code, received_at: lot.received_at, quantity: line.quantity }],
+          lotAllocations: [{ lot_id: lot._id, lot_code: lot.lot_code, received_at: lot.received_at, quantity: line.quantity, ...unitCostOf(lot) }],
         });
       }
       await this.receiptOcr?.releasePhotos({ kind: 'stock_receipt', ref: refId }, session);

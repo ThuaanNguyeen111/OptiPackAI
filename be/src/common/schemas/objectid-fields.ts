@@ -48,6 +48,7 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
   {
     collection: 'stock_lots',
     fields: ['warehouse_id', 'assignment_id', 'bin_location_id', 'receipt_id'],
+    nested: ['origin_lots.lot_id'], // 26/12/2026 — lô gốc của hàng hoàn
   },
   {
     collection: 'stock_receipts',

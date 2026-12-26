@@ -1,5 +1,5 @@
 import { ClientSession, Model, Types } from 'mongoose';
-import { LotAllocation, StockLotDocument, StockLotSource } from './schemas/stock-lot.schema';
+import { LotAllocation, LotUnitCost, StockLotDocument, StockLotSource } from './schemas/stock-lot.schema';
 
 /** Các field của 1 dòng tồn (sku_bin_assignments) mà sổ lô cần. */
 export interface LotAssignmentRef {
@@ -21,6 +21,35 @@ export interface OldestLotInfo {
 
 /** Mã lô dự phòng cho tồn có từ trước khi có lô (dữ liệu cũ). */
 export const OPENING_LOT_CODE = 'TON-DAU-KY';
+
+const NO_COST: LotUnitCost = { unit_cost_vnd: null, unit_cost_source: null };
+
+/** Giá nhập của 1 lô / 1 lượt xuất. Dữ liệu cũ không có field → null. */
+export function unitCostOf(x: { unit_cost_vnd?: number | null; unit_cost_source?: LotUnitCost['unit_cost_source'] } | null | undefined): LotUnitCost {
+  const vnd = x?.unit_cost_vnd ?? null;
+  return vnd === null ? NO_COST : { unit_cost_vnd: vnd, unit_cost_source: x?.unit_cost_source ?? 'estimated' };
+}
+
+/**
+ * Giá nhập bình quân của nhiều lượt lấy, làm tròn đồng. Còn cái nào chưa có giá thì
+ * trả null: tính trên phần có giá sẽ ra số sai mà không ai biết.
+ * VD 2 cái giá 190.000 và 1 cái giá 220.000 → 200.000.
+ */
+export function averageUnitCost(allocations: LotAllocation[]): LotUnitCost {
+  let quantity = 0;
+  let total = 0;
+  let estimated = false;
+  for (const a of allocations) {
+    if (a.quantity <= 0) continue;
+    const cost = unitCostOf(a);
+    if (cost.unit_cost_vnd === null) return NO_COST;
+    quantity += a.quantity;
+    total += cost.unit_cost_vnd * a.quantity;
+    estimated ||= cost.unit_cost_source === 'estimated';
+  }
+  if (quantity === 0) return NO_COST;
+  return { unit_cost_vnd: Math.round(total / quantity), unit_cost_source: estimated ? 'estimated' : 'entered' };
+}
 
 /** Chuỗi đã trim; rỗng → null. */
 export function trimOrNull(value: string | undefined | null): string | null {
@@ -52,7 +81,7 @@ export function netLotsInHand(
     const sign = e.scanned_quantity >= 0 ? 1 : -1;
     for (const a of e.lot_allocations ?? []) {
       const key = a.lot_id.toString();
-      const cur = net.get(key) ?? { lot_id: a.lot_id, lot_code: a.lot_code, received_at: a.received_at, quantity: 0 };
+      const cur = net.get(key) ?? { lot_id: a.lot_id, lot_code: a.lot_code, received_at: a.received_at, quantity: 0, ...unitCostOf(a) };
       cur.quantity += sign * a.quantity;
       net.set(key, cur);
     }
@@ -71,7 +100,7 @@ export function takeFromLots(lots: LotAllocation[], quantity: number): { allocat
     if (left <= 0) break;
     const take = Math.min(left, lot.quantity);
     if (take <= 0) continue;
-    allocations.push({ lot_id: lot.lot_id, lot_code: lot.lot_code, received_at: lot.received_at, quantity: take });
+    allocations.push({ lot_id: lot.lot_id, lot_code: lot.lot_code, received_at: lot.received_at, quantity: take, ...unitCostOf(lot) });
     left -= take;
   }
   return { allocations, unknown: left };
@@ -121,22 +150,51 @@ export class StockLotLedger {
           source: 'opening',
           receipt_id: null,
           note: 'Tồn có trước khi theo dõi lô',
+          ...NO_COST, // không có phiếu nhập: để trống, không đoán theo lô khác
         },
       ],
       { session },
     );
   }
 
-  /** Tạo 1 lô mới (nhập hàng, tồn ban đầu, kiểm kê thừa, hàng hoàn). */
+  /**
+   * Giá của lô mới nhất cùng mã, dùng khi hàng hoàn vào kho mà không rõ giá lúc xuất.
+   * Luôn ghi là ước tính.
+   */
+  private async knownCost(a: LotAssignmentRef, session: ClientSession): Promise<LotUnitCost> {
+    if (!this.model) return NO_COST;
+    const same = a.master_sku ? { master_sku: a.master_sku } : { platform: a.platform, shop_id: a.shop_id, seller_sku: a.seller_sku };
+    const lot = await this.model
+      .findOne({ ...same, unit_cost_vnd: { $gt: 0 } })
+      .sort({ received_at: -1, _id: -1 })
+      .session(session)
+      .lean();
+    return lot ? { ...unitCostOf(lot), unit_cost_source: 'estimated' } : NO_COST;
+  }
+
+  /** Giá nhập hiện tại của các lô — cho lượt lấy hàng cũ chưa chụp lại giá. */
+  async costsOf(lotIds: Types.ObjectId[]): Promise<Map<string, LotUnitCost>> {
+    if (!this.model || lotIds.length === 0) return new Map();
+    const lots = await this.model.find({ _id: { $in: lotIds } }).select('unit_cost_vnd unit_cost_source').lean();
+    return new Map(lots.map((lot) => [lot._id.toString(), unitCostOf(lot)]));
+  }
+
+  /**
+   * Tạo 1 lô mới (nhập hàng, tồn ban đầu, kiểm kê thừa, hàng hoàn). Nhập hàng phải có
+   * `cost` (DTO bắt buộc); hàng hoàn không rõ giá thì lấy giá lô mới nhất cùng mã, và ghi
+   * `originLots` để biết giá đó tính từ những lô nào.
+   */
   async add(
     a: LotAssignmentRef,
-    input: { quantity: number; receivedAt: Date; source: StockLotSource; lotCode?: string; receiptId?: Types.ObjectId | null; note?: string | null },
+    input: { quantity: number; receivedAt: Date; source: StockLotSource; lotCode?: string; receiptId?: Types.ObjectId | null; note?: string | null; cost?: LotUnitCost; originLots?: LotAllocation[] },
     quantityOnHandBefore: number,
     session: ClientSession,
   ): Promise<LotAllocation[]> {
     if (!this.model || input.quantity <= 0) return [];
     await this.ensureCovers(a, quantityOnHandBefore, session);
     const lotCode = input.lotCode ?? generateLotCode('LOT', input.receivedAt);
+    const isIntake = input.source === 'receipt' || input.source === 'initial';
+    const cost = input.cost && input.cost.unit_cost_vnd !== null ? input.cost : isIntake ? NO_COST : await this.knownCost(a, session);
     const [lot] = await this.model.create(
       [
         {
@@ -148,12 +206,14 @@ export class StockLotLedger {
           source: input.source,
           receipt_id: input.receiptId ?? null,
           note: input.note ?? null,
+          origin_lots: input.originLots ?? [],
+          ...cost,
         },
       ],
       { session },
     );
     if (!lot) throw new Error('Tạo lô hàng không trả về document');
-    return [{ lot_id: lot._id, lot_code: lotCode, received_at: input.receivedAt, quantity: input.quantity }];
+    return [{ lot_id: lot._id, lot_code: lotCode, received_at: input.receivedAt, quantity: input.quantity, ...cost }];
   }
 
   // Chức năng: Khi quét lấy hàng: trừ lô theo FIFO (lô nhập sớm nhất trước).
@@ -181,7 +241,7 @@ export class StockLotLedger {
         { session },
       );
       if (res.modifiedCount === 0) throw new Error(`Lô ${lot.lot_code} vừa thay đổi trong lúc trừ hàng`);
-      allocations.push({ lot_id: lot._id, lot_code: lot.lot_code, received_at: lot.received_at, quantity: take });
+      allocations.push({ lot_id: lot._id, lot_code: lot.lot_code, received_at: lot.received_at, quantity: take, ...unitCostOf(lot) });
       left -= take;
     }
     if (left > 0) throw new Error(`Tổng lô của dòng tồn ${a._id.toString()} thiếu ${String(left)} so với tồn`);
@@ -190,7 +250,8 @@ export class StockLotLedger {
 
   /**
    * Đưa hàng vào dòng `a` giữ NGUYÊN mã lô + ngày nhập (chuyển ô, gộp tồn K4b).
-   * Cùng mã + ngày trên cùng dòng → cộng dồn vào lô đã có.
+   * Cùng mã + ngày + GIÁ NHẬP trên cùng dòng → cộng dồn vào lô đã có. Khác giá thì để
+   * thành lô riêng, gộp lại sẽ mất một trong hai giá.
    */
   async deposit(a: LotAssignmentRef, allocations: LotAllocation[], quantityOnHandBefore: number, session: ClientSession): Promise<LotAllocation[]> {
     if (!this.model || allocations.length === 0) return [];
@@ -198,15 +259,16 @@ export class StockLotLedger {
     const out: LotAllocation[] = [];
     for (const alloc of allocations) {
       if (alloc.quantity <= 0) continue;
+      const cost = unitCostOf(alloc);
       const lot = await this.model.findOneAndUpdate(
-        { assignment_id: a._id, lot_code: alloc.lot_code, received_at: alloc.received_at },
+        { assignment_id: a._id, lot_code: alloc.lot_code, received_at: alloc.received_at, unit_cost_vnd: cost.unit_cost_vnd },
         {
           $inc: { quantity_received: alloc.quantity, quantity_remaining: alloc.quantity },
-          $setOnInsert: { ...this.baseWithoutKey(a), source: 'transfer', receipt_id: null, note: null },
+          $setOnInsert: { ...this.baseWithoutKey(a), source: 'transfer', receipt_id: null, note: null, unit_cost_source: cost.unit_cost_source },
         },
         { upsert: true, returnDocument: 'after', session },
       );
-      out.push({ lot_id: lot._id, lot_code: alloc.lot_code, received_at: alloc.received_at, quantity: alloc.quantity });
+      out.push({ lot_id: lot._id, lot_code: alloc.lot_code, received_at: alloc.received_at, quantity: alloc.quantity, ...cost });
     }
     return out;
   }
@@ -236,21 +298,24 @@ export class StockLotLedger {
         { session },
       );
       if (res.matchedCount === 0) continue;
-      out.push({ lot_id: alloc.lot_id, lot_code: alloc.lot_code, received_at: alloc.received_at, quantity: take });
+      out.push({ lot_id: alloc.lot_id, lot_code: alloc.lot_code, received_at: alloc.received_at, quantity: take, ...unitCostOf(alloc) });
       left -= take;
     }
     if (left > 0) {
       const oldest = await this.model.findOne({ assignment_id: a._id }).sort({ received_at: 1, _id: 1 }).session(session).lean();
       if (oldest) {
         await this.model.updateOne({ _id: oldest._id }, { $inc: { quantity_remaining: left } }, { session });
-        out.push({ lot_id: oldest._id, lot_code: oldest.lot_code, received_at: oldest.received_at, quantity: left });
+        out.push({ lot_id: oldest._id, lot_code: oldest.lot_code, received_at: oldest.received_at, quantity: left, ...unitCostOf(oldest) });
       } else {
         const now = new Date();
+        // Lô gốc nằm ở dòng tồn khác nhưng lượt lấy vẫn nhớ giá; không có thì lấy giá lô mới nhất cùng mã.
+        const taken = averageUnitCost(preferred);
+        const cost = taken.unit_cost_vnd === null ? await this.knownCost(a, session) : taken;
         const [lot] = await this.model.create(
-          [{ ...this.base(a), lot_code: generateLotCode('HOAN', now), received_at: now, quantity_received: left, quantity_remaining: left, source: 'return', receipt_id: null, note: 'Trả kệ không rõ lô gốc' }],
+          [{ ...cost, origin_lots: preferred, ...this.base(a), lot_code: generateLotCode('HOAN', now), received_at: now, quantity_received: left, quantity_remaining: left, source: 'return', receipt_id: null, note: 'Trả kệ không rõ lô gốc' }],
           { session },
         );
-        if (lot) out.push({ lot_id: lot._id, lot_code: lot.lot_code, received_at: now, quantity: left });
+        if (lot) out.push({ lot_id: lot._id, lot_code: lot.lot_code, received_at: now, quantity: left, ...cost });
       }
     }
     return out;

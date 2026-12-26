@@ -3,6 +3,7 @@ import {
   LotAssignmentRef,
   OPENING_LOT_CODE,
   StockLotLedger,
+  averageUnitCost,
   fifoDateOf,
   netLotsInHand,
   takeFromLots,
@@ -36,7 +37,9 @@ function matches(row: LotRow, filter: Record<string, unknown>): boolean {
       if ('$in' in op) return (op.$in as unknown[]).some((x) => String(x) === String(actual));
     }
     if (v instanceof Date) return actual instanceof Date && actual.getTime() === v.getTime();
-    return String(actual) === String(v);
+    if (v === null) return actual === null || actual === undefined; // như MongoDB: thiếu field cũng khớp null
+    if (v instanceof Types.ObjectId) return v.equals(actual as Types.ObjectId);
+    return actual === v;
   });
 }
 
@@ -246,5 +249,78 @@ describe('StockLotLedger — FIFO theo ngày nhập kho', () => {
     const order = [binNew, binOld, legacy].sort((x, y) => fifoDateOf(x, oldest) - fifoDateOf(y, oldest));
 
     expect(order.map((a) => a._id)).toEqual([legacy._id, binOld._id, binNew._id]);
+  });
+
+  //!=============================================
+  // Giá nhập đi theo lô: nhập → chuyển ô → lấy → trả kệ không được mất giá.
+  //!=============================================
+  describe('giá nhập', () => {
+    const entered = (vnd: number): { unit_cost_vnd: number; unit_cost_source: 'entered' } => ({ unit_cost_vnd: vnd, unit_cost_source: 'entered' });
+
+    it('nhập 2 lô khác giá, chuyển ô, lấy, trả kệ: mỗi cái giữ đúng giá của lô mình', async () => {
+      const from = assignment();
+      const to = assignment();
+      await ledger.add(from, { quantity: 2, receivedAt: D('2026-10-01T00:00:00Z'), source: 'receipt', lotCode: 'A', cost: entered(90_000) }, 0, session);
+      await ledger.add(from, { quantity: 3, receivedAt: D('2026-10-05T00:00:00Z'), source: 'receipt', lotCode: 'B', cost: entered(110_000) }, 2, session);
+
+      await ledger.deposit(to, await ledger.consume(from, 4, 5, session), 0, session);
+      const taken = await ledger.consume(to, 3, 4, session);
+      expect(taken.map((t) => [t.quantity, t.unit_cost_vnd])).toEqual([[2, 90_000], [1, 110_000]]);
+
+      const back = takeFromLots(netLotsInHand([{ scanned_quantity: 3, lot_allocations: taken }]), 1).allocations;
+      expect(back).toEqual([expect.objectContaining({ quantity: 1, unit_cost_vnd: 110_000, unit_cost_source: 'entered' })]);
+      expect(await ledger.restore(to, 1, back, 1, session)).toEqual([expect.objectContaining({ unit_cost_vnd: 110_000 })]);
+    });
+
+    it('chuyển ô: cùng mã lô, cùng ngày nhưng khác giá thì KHÔNG gộp; cùng giá thì gộp', async () => {
+      const to = assignment();
+      const lot = (vnd: number, quantity: number): never =>
+        ({ lot_id: new Types.ObjectId(), lot_code: 'LO-1', received_at: D('2026-10-01T00:00:00Z'), quantity, ...entered(vnd) }) as never;
+      await ledger.deposit(to, [lot(90_000, 2), lot(95_000, 1), lot(90_000, 4)], 0, session);
+
+      expect(model.rows.map((r) => [r.unit_cost_vnd, r.quantity_remaining])).toEqual([[90_000, 6], [95_000, 1]]);
+    });
+
+    it('nhập kho không gửi giá: lô để trống giá, không mượn giá lô khác', async () => {
+      const a = assignment();
+      await ledger.add(a, { quantity: 1, receivedAt: D('2026-10-01T00:00:00Z'), source: 'receipt', cost: entered(90_000) }, 0, session);
+      await ledger.add(a, { quantity: 1, receivedAt: D('2026-10-02T00:00:00Z'), source: 'receipt' }, 1, session);
+      expect(model.rows[1]?.unit_cost_vnd).toBeNull();
+    });
+
+    it('tồn có trước khi theo dõi lô: để trống giá dù mã đó đã có lô có giá', async () => {
+      await ledger.add(assignment(), { quantity: 1, receivedAt: D('2026-10-01T00:00:00Z'), source: 'receipt', cost: entered(90_000) }, 0, session);
+      const [taken] = await ledger.consume(assignment(), 1, 3, session);
+      expect(taken).toMatchObject({ lot_code: OPENING_LOT_CODE, unit_cost_vnd: null, unit_cost_source: null });
+    });
+
+    it('hàng hoàn nhớ mọi lô gốc kèm số lượng', async () => {
+      const lots = [{ lot_id: new Types.ObjectId(), lot_code: 'A', received_at: D('2026-10-01T00:00:00Z'), quantity: 1, ...entered(90_000) }, { lot_id: new Types.ObjectId(), lot_code: 'B', received_at: D('2026-10-05T00:00:00Z'), quantity: 3, ...entered(110_000) }];
+      await ledger.add(assignment(), { quantity: 1, receivedAt: D('2026-10-09T00:00:00Z'), source: 'return', cost: averageUnitCost(lots), originLots: lots }, 0, session);
+      await ledger.restore(assignment(), 1, lots, 0, session);
+      expect(model.rows.map((r) => [r.source, r.unit_cost_vnd, (r.origin_lots as typeof lots).map((l) => [l.lot_code, l.quantity])])).toEqual([
+        ['return', 105_000, [['A', 1], ['B', 3]]],
+        ['return', 105_000, [['A', 1], ['B', 3]]],
+      ]);
+    });
+
+    it('hàng hoàn: biết giá lúc xuất thì giữ giá đó; không biết thì lấy giá lô mới nhất cùng mã, ghi là ước tính', async () => {
+      const a = assignment();
+      await ledger.add(a, { quantity: 1, receivedAt: D('2026-10-01T00:00:00Z'), source: 'receipt', cost: entered(90_000) }, 0, session);
+      const known = await ledger.add(a, { quantity: 1, receivedAt: D('2026-10-08T00:00:00Z'), source: 'return', cost: entered(70_000) }, 1, session);
+      const unknown = await ledger.add(assignment(), { quantity: 1, receivedAt: D('2026-10-09T00:00:00Z'), source: 'return' }, 0, session);
+
+      expect(known[0]).toMatchObject({ unit_cost_vnd: 70_000, unit_cost_source: 'entered' });
+      expect(unknown[0]?.unit_cost_vnd).not.toBeNull();
+      expect(unknown[0]?.unit_cost_source).toBe('estimated');
+    });
+
+    it('giá bình quân: 2 cái 190.000 + 1 cái 220.000 = 200.000; có cái chưa có giá thì trả null', () => {
+      const alloc = (quantity: number, vnd: number | null): never =>
+        ({ lot_id: new Types.ObjectId(), lot_code: 'L', received_at: new Date(), quantity, unit_cost_vnd: vnd, unit_cost_source: vnd === null ? null : 'entered' }) as never;
+      expect(averageUnitCost([alloc(2, 190_000), alloc(1, 220_000)])).toEqual({ unit_cost_vnd: 200_000, unit_cost_source: 'entered' });
+      expect(averageUnitCost([alloc(2, 190_000), alloc(1, null)]).unit_cost_vnd).toBeNull();
+      expect(averageUnitCost([]).unit_cost_vnd).toBeNull();
+    });
   });
 });

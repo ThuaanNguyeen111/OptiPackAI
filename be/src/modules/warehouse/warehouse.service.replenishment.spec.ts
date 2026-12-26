@@ -289,6 +289,12 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
       expect(rows[1]).toMatchObject({ bin_location_id: storageBin, master_sku: 'QUAN-32', quantity_on_hand: 40 });
     });
 
+    it('phần dư sang Khu lưu trữ giữ đúng giá nhập của dòng phiếu', async () => {
+      rows = [row(pickBin, 90, { min_quantity: 20 })];
+      const receipt = (await receive(50, { lines: [{ assignment_id: String(rows[0]?._id), quantity: 50, unit_cost_vnd: 90_000 }] })) as { lines: { quantity: number; unit_cost_vnd: number }[] };
+      expect(receipt.lines.map((l) => [l.quantity, l.unit_cost_vnd])).toEqual([[10, 90_000], [40, 90_000]]);
+    });
+
     it('10/12/2026 — ô lấy hàng không đặt ngưỡng nhập tay vẫn chia phần dư vào khu dự trữ (ngưỡng cố định 5)', async () => {
       rows = [row(pickBin, 90), row(reserveBin1, 100)];
       await receive(50);
