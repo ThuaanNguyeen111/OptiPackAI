@@ -39,7 +39,8 @@ export function isMultiPlatformGroup(
   return distinctPlatforms(members).length >= 2
 }
 
-function nameKey(name: string): string {
+/** Khóa so tên người nhận: bỏ dấu, chữ thường, một khoảng trắng. */
+export function nameKey(name: string): string {
   return name
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')

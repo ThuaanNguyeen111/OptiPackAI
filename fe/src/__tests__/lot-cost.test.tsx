@@ -98,14 +98,14 @@ const openGroup = (): Promise<void> => settle(() => {
 it('tiền nhóm đơn: từng khoản, giá nhập, mã lô và Tiền lời', async () => {
   reply = () => Response.json(group)
   await openGroup()
-  const card = screen.getByRole('heading', { name: 'Doanh thu, chi phí và tiền lời' }).closest('section')?.textContent
-  for (const part of ['Tính chung cho 2 đơn trong nhóm', '970.000 ₫', 'AO-M: 3 × 150.000 ₫, lô LO-A', '520.000 ₫', 'Có 1 món chưa có giá nhập']) expect(card).toContain(part)
+  const card = screen.getByRole('heading', { name: /Tiền lời của nhóm/ }).closest('section')?.textContent
+  for (const part of ['970.000 ₫', 'AO-M: 3 × 150.000 ₫, lô LO-A', '520.000 ₫', 'Có 1 món chưa có giá nhập']) expect(card).toContain(part)
 })
 
 it('không áp dụng cho Lazada, và vai trò khác thì không gọi máy chủ', async () => {
   reply = () => Response.json({ applicable: false })
   await openGroup()
-  expect(screen.queryByText('Doanh thu, chi phí và tiền lời')).toBeNull()
+  expect(screen.queryByText(/Tiền lời/)).toBeNull()
   cleanup()
   sent.length = 0
   role = 1
@@ -116,5 +116,5 @@ it('không áp dụng cho Lazada, và vai trò khác thì không gọi máy ch�
 it('chưa giao xong thì nói rõ khi nào có số', async () => {
   reply = () => Response.json({ applicable: true, totals: {}, profit: {}, entries: [], profitEntries: [] })
   await openGroup()
-  expect(screen.getByText('Chưa có khoản nào. Tiền được ghi khi đơn giao xong.')).toBeTruthy()
+  expect(screen.getByText('Ghi nhận khi cả nhóm giao thành công')).toBeTruthy()
 })
