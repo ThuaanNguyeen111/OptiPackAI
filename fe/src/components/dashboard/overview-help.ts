@@ -143,29 +143,29 @@ export function moneyHelp(
     : undefined
   if (!vi) {
     return {
-      remaining: { title: 'Left after shipping and packaging', text: 'Revenue after refunds, minus costs, plus offsets. The purchase price is not deducted here, see Profit below. Wages, rent and other costs are not deducted either.', example: adjusted('Offsets minus costs is') },
+      remaining: { title: 'Left after shipping and packaging', text: 'Revenue after refunds, minus costs, plus offsets. The cost of goods, wages, rent and other costs are not deducted.', example: adjusted('Offsets minus costs is') },
       revenue: { title: 'Revenue after refunds', text: 'Goods money of delivered AURELLE and Chợ Phiên orders, minus refunds. Shipping paid by customers is not included. Lazada and Tiki have their own card.', example: orders },
       costs: { title: 'Costs', text: 'Everything that lowers the amount left on the selected days.' },
       packaging: { title: 'Packaging and materials', text: 'Boxes, bags and materials of parcels sent, including failed deliveries, lost parcels and exchange parcels.', example: share('packaging') },
-      return_shipping: { title: 'Shipping of returns and exchanges', text: 'Bringing goods back to the warehouse and sending exchanges, paid by the shop. Slips without a carrier fee use an estimate.', example: share('return_shipping') },
+      return_shipping: { title: 'Shipping of returns, exchanges and failed deliveries', text: 'Bringing returned and undelivered goods back to the warehouse and sending exchanges, paid by the shop. Slips without a carrier fee use an estimate.', example: share('return_shipping') },
       offsets: { title: 'Offsets', text: 'Everything besides revenue that raises the amount left on the selected days.' },
       compensation: { title: 'Carrier compensation', text: 'Paid by the carrier for lost or damaged parcels. Counted on the day the loss is confirmed, not the day it is paid.' },
       box_recovered: { title: 'Reusable packaging recovered', text: 'Value of boxes and bags taken back from returns and still usable. It offsets part of the packaging cost.' },
       shipping_difference: { title: 'Shipping difference', text: 'Shipping paid by customers minus the carrier fee. Positive: customers paid more, usually when orders share a parcel. Negative: the shop covers it, for example on a failed delivery.', example: 'Illustration: two orders share a parcel, customers pay 56.000, the carrier charges 28.000, the difference is +28.000 ₫.' },
-      notCounted: { title: 'Not recorded yet', text: 'Items without enough data, so they are not in the amount above, for example orders in transit or lost parcels without compensation.' },
+      notCounted: { title: 'Not recorded yet', text: 'Items without enough data, so they are not in the figures of this card, for example orders in transit or lost parcels without compensation.' },
     }
   }
   return {
-    remaining: { title: 'Còn lại sau phí vận chuyển và bao bì', text: 'Doanh thu sau hoàn trả, trừ các khoản chi phí, cộng các khoản bù đắp. Chưa trừ giá nhập hàng: phần đó nằm ở dòng Tiền lời bên dưới. Cũng chưa trừ lương, mặt bằng và chi phí khác.', example: adjusted('Tổng điều chỉnh, tức bù đắp trừ chi phí, là') },
+    remaining: { title: 'Còn lại sau phí vận chuyển và bao bì', text: 'Doanh thu sau hoàn trả, trừ các khoản chi phí, cộng các khoản bù đắp. Chưa trừ tiền hàng, cũng chưa trừ lương, mặt bằng và chi phí khác.', example: adjusted('Tổng điều chỉnh, tức bù đắp trừ chi phí, là') },
     revenue: { title: 'Doanh thu sau hoàn trả', text: 'Tiền hàng của các đơn AURELLE và Chợ Phiên đã giao, trừ tiền hoàn cho khách. Không gồm phí vận chuyển khách trả. Lazada và Tiki được tính ở khung riêng.', example: orders },
     costs: { title: 'Chi phí', text: 'Tổng các khoản làm giảm số tiền còn lại trong khoảng ngày đang chọn.' },
     packaging: { title: 'Bao bì và vật tư đóng gói', text: 'Giá thùng, bịch và vật tư của các kiện đã gửi, gồm cả kiện giao thất bại, kiện bị mất và kiện gửi hàng đổi.', example: share('packaging') },
-    return_shipping: { title: 'Phí vận chuyển hàng trả và hàng đổi', text: 'Phí đưa hàng từ khách về kho và phí gửi hàng đổi cho khách, do shop chịu.' + (estimated ? ` ${estimateText(estimated, vi)}: ${feeNote(vi)}` : ''), example: share('return_shipping') },
+    return_shipping: { title: 'Phí vận chuyển hàng trả, hàng đổi và giao thất bại', text: 'Phí đưa hàng khách trả và hàng giao thất bại về kho, phí gửi hàng đổi cho khách, do shop chịu.' + (estimated ? ` ${estimateText(estimated, vi)}: ${feeNote(vi)}` : ''), example: share('return_shipping') },
     offsets: { title: 'Khoản bù đắp', text: 'Tổng các khoản làm tăng số tiền còn lại trong khoảng ngày đang chọn, ngoài doanh thu.' },
     compensation: { title: 'Bồi thường từ hãng vận chuyển', text: 'Tiền hãng trả cho kiện bị mất hoặc hư hỏng. Tính vào ngày xác nhận mất kiện, không phải ngày nhận tiền.' },
     box_recovered: { title: 'Bao bì thu hồi dùng lại được', text: 'Giá thùng, bịch lấy lại từ hàng hoàn về và còn dùng được. Khoản này bù lại một phần chi phí bao bì.' },
     shipping_difference: { title: 'Chênh lệch phí vận chuyển', text: 'Phí vận chuyển khách trả trừ phí hãng thu của shop. Dương là khách trả nhiều hơn, thường do gộp nhiều đơn vào một kiện. Âm là shop phải bù, ví dụ khi giao thất bại.', example: 'Ví dụ minh họa: hai đơn gộp một kiện, khách trả 56.000, hãng thu 28.000, chênh lệch +28.000 ₫.' },
-    notCounted: { title: 'Chưa ghi nhận', text: 'Các việc chưa đủ dữ liệu nên chưa cộng, trừ vào số tiền phía trên, ví dụ đơn còn đang vận chuyển hoặc kiện mất chưa có tiền bồi thường.' },
+    notCounted: { title: 'Chưa ghi nhận', text: 'Các việc chưa đủ dữ liệu nên chưa cộng, trừ vào các số ở khung này, ví dụ đơn còn đang vận chuyển hoặc kiện mất chưa có tiền bồi thường.' },
   }
 }
 
@@ -217,6 +217,26 @@ export function profitHelp({ totals, profit }: Pick<MoneyPeriod, 'totals' | 'pro
     goods_restocked: { title: 'Hàng nhập lại kho', text: 'Tiền nhập của hàng khách trả hoặc giao thất bại mà kho kiểm đạt và cất lại lên kệ. Shop vẫn còn hàng nên cộng lại.' },
     warehouse_loss: { title: 'Hàng hỏng trong kho', text: 'Tiền nhập của hàng hỏng trên kệ, hỏng sau khi lấy hoặc bị loại lúc đóng gói. Tính vào ngày báo hỏng.' },
     total: { title: 'Tiền lời', text: 'Số còn lại, trừ giá vốn, cộng hàng nhập lại kho, trừ hàng hỏng trong kho. Chưa trừ lương, mặt bằng và quảng cáo.', example: example(sum.some(Boolean), vi, written) },
+  }
+}
+
+type EquationKey = MoneyHelpKey | ProfitLine | 'total' | 'fees' | 'goods'
+export type EquationHelp = Record<EquationKey, HelpContent>
+
+/** Hai nhóm của khung tiền: phí vận chuyển và bao bì, tiền hàng. Thanh ở mỗi nhóm có thước riêng nên phải nói rõ. */
+export function groupHelp({ costs, offsets, profit }: { costs: number; offsets: number; profit: MoneyPeriod['profit'] }, vi: boolean): Pick<EquationHelp, 'fees' | 'goods'> {
+  const parts = [profit.goodsCostVnd, profit.goodsRestockedVnd, profit.warehouseLossVnd]
+  const goods = `${money(parts[0])} ${parts.slice(1).map((v) => `${v < 0 ? '−' : '+'} ${num(v)}`).join(' ')} = ${vnd(parts.reduce((sum, v) => sum + v, 0))}.`
+  const fees = `−${num(costs)} + ${num(offsets)} = ${vnd(offsets - costs)}.`
+  if (!vi) {
+    return {
+      fees: { title: 'Shipping and packaging', text: 'Costs plus offsets. Bars compare the items of this group with each other, the largest fills the bar. They are not measured against revenue.', example: example(costs || offsets, vi, fees) },
+      goods: { title: 'Cost of goods', text: 'Cost of goods sold, plus goods back in stock, minus goods damaged in the warehouse. Bars compare the items of this group with each other, not against revenue.', example: example(parts.some(Boolean), vi, goods) },
+    }
+  }
+  return {
+    fees: { title: 'Phí vận chuyển và bao bì', text: 'Chi phí cộng với khoản bù đắp. Thanh so các khoản trong nhóm này với nhau, khoản lớn nhất dài hết thanh. Thanh không so với doanh thu.', example: example(costs || offsets, vi, fees) },
+    goods: { title: 'Tiền hàng', text: 'Giá vốn hàng bán, cộng hàng nhập lại kho, trừ hàng hỏng trong kho. Thanh so các khoản trong nhóm này với nhau, không so với doanh thu.', example: example(parts.some(Boolean), vi, goods) },
   }
 }
 

@@ -7,7 +7,7 @@ type Name = { vi: string; en: string }
 export const MONEY_NAMES: Record<MoneyLine | ProfitLine, Name> = {
   revenue: { vi: 'Doanh thu sau hoàn trả', en: 'Revenue after refunds' },
   packaging: { vi: 'Bao bì và vật tư đóng gói', en: 'Packaging and materials' },
-  return_shipping: { vi: 'Phí vận chuyển hàng trả và hàng đổi', en: 'Shipping of returns and exchanges' },
+  return_shipping: { vi: 'Phí vận chuyển hàng trả, hàng đổi và giao thất bại', en: 'Shipping of returns, exchanges and failed deliveries' },
   compensation: { vi: 'Bồi thường từ hãng vận chuyển', en: 'Carrier compensation' },
   box_recovered: { vi: 'Bao bì thu hồi dùng lại được', en: 'Reusable packaging recovered' },
   shipping_difference: { vi: 'Chênh lệch phí vận chuyển', en: 'Shipping difference' },

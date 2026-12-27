@@ -144,7 +144,8 @@ async function open(path = '/app') {
 }
 
 const money = (): HTMLElement => screen.getByRole('region', { name: 'Doanh thu và chi phí' })
-const side = (name: string): HTMLElement => within(money()).getByRole('heading', { name, level: 4 }).closest('section') as HTMLElement
+const part = (name: string): HTMLElement => within(money()).getByRole('region', { name })
+const FEES = 'Phí vận chuyển và bao bì'
 const column = (name: string): HTMLElement => screen.getByRole('heading', { name: new RegExp(`^${name}`), level: 2 }).parentElement as HTMLElement
 
 const lastCall = (path: string): URL | undefined => calls.filter((url) => url.pathname.endsWith(path)).at(-1)
@@ -255,36 +256,35 @@ describe('so sánh với ngày thật', () => {
 })
 
 describe('Tổng quan', () => {
-  it('khung tiền dùng số của API; chênh lệch phí vận chuyển âm nằm bên Chi phí', async () => {
+  it('khung tiền dùng số của API, đọc như phép tính: doanh thu − phí − tiền hàng = tiền lời', async () => {
+    shippingDifference = 45_000
     await open()
-    expect(money().querySelector('strong')?.textContent).toBe('915.000 ₫')
-    const costs = side('Chi phí')
-    expect(within(costs).getByText('−90.000')).toBeTruthy()
-    expect(within(costs).getByText('−10.000')).toBeTruthy()
-    // Cột trước đó: từng khoản và tổng của đúng các khoản đang nằm trong nhóm.
-    expect(within(costs).getByText('+4.000')).toBeTruthy()
-    expect(within(costs).getByText('−76.000')).toBeTruthy()
-    // Ngày chỉ ghi ở đầu hai cột và ô so sánh của số lớn.
-    const top = [...money().querySelectorAll('.ov-left, .ov-right')].map((part) => part.textContent).join(' ')
-    expect(top.split(label('/dashboard/money'))).toHaveLength(3)
+    expect([...money().querySelectorAll('.ov-eq-sum')].map((item) => item.textContent)).toEqual(['1.000.000', '−30.000', '−450.000'])
+    expect(part('Tiền lời').querySelector('strong')?.textContent).toBe('520.000 ₫')
+    expect(within(part('Tiền lời')).getByText('Bằng 52% doanh thu')).toBeTruthy()
+    expect(within(part('Tiền lời')).getByText('970.000')).toBeTruthy()
+    expect(money().querySelector('.ov-head')?.textContent).toContain(`trước đó là ${label('/dashboard/money')}`)
   })
 
-  it('phí hàng trả ghi số phiếu ước tính, không có phiếu ước tính thì ẩn nhãn', async () => {
+  it('chênh lệch phí vận chuyển âm tính vào Chi phí, dương tính vào bù đắp', async () => {
+    await open()
+    expect(part(FEES).textContent).toContain('Chi phí −90.000, bù đắp +5.000')
+    expect(within(part(FEES)).getByText('Trước đó −71.000')).toBeTruthy()
+    cleanup()
+    shippingDifference = 7_000
+    await open()
+    expect(part(FEES).textContent).toContain('Chi phí −80.000, bù đắp +12.000')
+    expect(within(part(FEES)).getByText('+7.000')).toBeTruthy()
+  })
+
+  it('phí hàng trả ghi số phiếu ước tính, không có phiếu ước tính thì ẩn', async () => {
     estimatedCount = 11
     await open()
-    expect(within(side('Chi phí')).getByText('11 phiếu chưa có phí thật').closest('li')?.textContent).toContain('Phí vận chuyển hàng trả và hàng đổi')
+    expect(within(part(FEES)).getByText('11 phiếu chưa có phí thật').closest('li')?.textContent).toContain('Phí vận chuyển hàng trả, hàng đổi và giao thất bại')
     cleanup()
     estimatedCount = 0
     await open()
-    expect(within(side('Chi phí')).queryByText(/ước tính|phí thật/)).toBeNull()
-  })
-
-  it('chênh lệch phí vận chuyển dương chuyển sang Khoản bù đắp', async () => {
-    shippingDifference = 7_000
-    await open()
-    const offsets = side('Khoản bù đắp')
-    expect(within(offsets).getByText('+7.000')).toBeTruthy()
-    expect(within(offsets).getByText('+12.000')).toBeTruthy()
+    expect(within(part(FEES)).queryByText(/phí thật/)).toBeNull()
   })
 
   it('mở chi tiết một khoản, xem thêm đủ dòng, tổng khớp', async () => {
@@ -301,7 +301,6 @@ describe('Tổng quan', () => {
   })
 
   describe('tiền lời', () => {
-    const band = (): HTMLElement => screen.getByRole('region', { name: 'Từ số còn lại đến tiền lời' })
     const zero = { ...profit }
     const usual = expected
     afterEach(() => {
@@ -309,14 +308,18 @@ describe('Tổng quan', () => {
       expected = usual
     })
 
-    it('cộng thẳng số của API, không thiếu dữ liệu thì không cảnh báo', async () => {
-      shippingDifference = 45_000
+    it('tiền hàng ghi đủ ba khoản; không thiếu dữ liệu thì không cảnh báo, không ghi ước tính', async () => {
       await open()
-      expect(within(band()).getByText('970.000')).toBeTruthy()
-      expect([...band().querySelectorAll('li > b')].map((b) => b.textContent)).toEqual(['970.000', '−450.000', '+90.000', '−90.000'])
-      expect(band().querySelector('strong')?.textContent).toBe('520.000 ₫')
+      expect([...part('Tiền hàng').querySelectorAll('li > b')].map((b) => b.textContent)).toEqual(['−450.000', '+90.000', '−90.000'])
       expect(screen.queryByText(/cao hơn thật/)).toBeNull()
-      expect(within(band()).queryByText('ước tính')).toBeNull()
+      expect(within(money()).queryByText(/ước tính/)).toBeNull()
+    })
+
+    it('đang lỗ thì nói lỗ và chỉ chỗ hết doanh thu; chưa có doanh thu thì không chia phần trăm', async () => {
+      profit = { ...zero, goodsCostVnd: -1_100_000, totalVnd: -185_000 }
+      await open()
+      expect(within(part('Tiền lời')).getByText('Đang lỗ, bằng 19% doanh thu')).toBeTruthy()
+      expect(within(money()).getByText('hết doanh thu')).toBeTruthy()
     })
 
     it('thiếu giá nhập, nhóm cũ thiếu dữ liệu, giá ước tính: đều ghi ra', async () => {
@@ -324,7 +327,7 @@ describe('Tổng quan', () => {
       await open()
       expect(screen.getByText('Có 2 món chưa có giá nhập, tiền lời đang cao hơn thật')).toBeTruthy()
       expect(screen.getByText('Có 1 nhóm đơn cũ thiếu dữ liệu, tiền lời đang cao hơn thật')).toBeTruthy()
-      expect(within(band()).getByText('ước tính')).toBeTruthy()
+      expect(within(part('Tiền hàng')).getByText('Gồm 100.000 ước tính')).toBeTruthy()
     })
 
     it('bấm Giá vốn hàng bán mở từng món kèm giá nhập và mã lô', async () => {
@@ -382,7 +385,7 @@ describe('Tổng quan', () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Thử lại' })[0])
       await new Promise((done) => setTimeout(done, 20))
     })
-    expect(money().querySelector('strong')?.textContent).toBe('915.000 ₫')
+    expect(within(part('Tiền lời')).getByText('915.000')).toBeTruthy()
   })
 
   it('lọc Lazada: khung tiền báo không tính, API nhận đúng sàn', async () => {
