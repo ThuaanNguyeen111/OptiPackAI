@@ -1703,3 +1703,15 @@ API ở `API_LIST.md` mục 69.
 - [x] App React Native: gỡ nút và bảng Từ chối kế hoạch (route đã bị gỡ ở BE), thay bằng câu chỉ sang bản web.
 - [ ] App React Native: màn Cấu hình lại (mỗi kiện một thẻ, chọn thùng bằng danh sách, "Chuyển sang kiện…") — làm ở lát app của AOFP-772.
 - [ ] Hiện "đã cấu hình lại, vật tư chênh bao nhiêu" (`plan.edit`) ở màn đóng gói và báo cáo Góp ý đóng gói — làm cùng lát đề xuất.
+
+## 54. 🆕 27/12/2026 — Đề xuất bước đặt món, "+1", duyệt hàng loạt (AOFP-772, lát 3)
+
+API ở `API_LIST.md` mục 70.
+
+- [x] Web, tab Hướng dẫn của màn đóng gói: nút **Đề xuất sửa bước** (sửa câu từng bước, "Làm lại từ đầu" chạm lần lượt để chọn thứ tự, báo ngay bước sai, chip lý do, "Gửi đề xuất").
+- [x] Web: nút **Góp ý cho AI** chọn được bước; hiện góp ý đã có cho đúng bước đó kèm số người và nút "+1 Tôi cũng thấy vậy"; bỏ chủ đề thùng.
+- [x] Web, Cài đặt đóng gói & AI: thẻ góp ý duyệt **từng phần** đề xuất (tick từng câu, tick thứ tự), từ chối phải ghi lý do, tick nhiều mục rồi **duyệt / bỏ một lần**, bật / tắt luật thứ tự.
+- [x] Web, trang Quy trình đóng gói: mục **Đề xuất của tôi** (chờ duyệt, phần được duyệt, bị từ chối kèm lý do).
+- [x] Web, hộp Cấu hình lại: **Tự chọn thứ tự đặt món** bằng nút ↑↓ cho từng kiện.
+- [ ] App React Native: các màn trên — làm ở lát app của AOFP-772.
+- [ ] Tab riêng "Luật tự bật" và ngưỡng tự bật / tự tắt — lát 4.

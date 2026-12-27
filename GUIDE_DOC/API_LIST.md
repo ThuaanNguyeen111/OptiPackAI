@@ -1804,3 +1804,26 @@ Không đồng ý kế hoạch thì **cấu hình lại** ngay trên kế hoạc
 - Response kế hoạch thêm `source: "solver" | "edited" | "manual"` (`manual` chỉ còn ở dữ liệu cũ) và `edit` (chỉ khi `edited`): `{ reasonCode, note, changes: [{ kind: "box" | "move" | "parcel_count", from, to, skus, detail }], materialsDelta: { before, after } | null }`. `before` / `after` là tổng của bản bộ giải tính và bản đã sửa: `parcels`, `packaging_cost_vnd`, `box_cost_vnd`, `materials_cost_vnd`, `zip_bags`, `estimated_weight_g`, `avg_fill_ratio`.
 - Gỡ theo: `RejectPlanDto`, `ManualPackDto`, `REJECT_REASONS` (BE), hạn xử lý 2 giờ làm việc (BR-08), cron `packing-rejection-overdue`, thông báo từ chối. Kế hoạch `rejected` có sẵn vẫn đọc được, vẫn tính lại / cấu hình lại / trả về lấy hàng được.
 - **Chưa làm ở lát này:** chọn thứ tự đặt món trong kiện khi cấu hình lại (làm cùng luật thứ tự ở lát 3); tự tạo đề xuất cho AI học (lát 4); route `change-box`, `move-item` vẫn giữ.
+
+## 70. 🆕 27/12/2026 — Đề xuất bước đặt món, luật thứ tự, "+1" (AOFP-772, lát 3)
+
+Nhân viên đề xuất sửa **câu** và **thứ tự** của các bước đặt món; Admin duyệt thì AI mới học. Vị trí từng món luôn giữ theo bộ giải, chỉ đổi thứ tự. Luật duy nhất của thứ tự: **món đỡ bên dưới phải đặt trước món nằm trên nó**.
+
+| Method | Route | Quyền | Ghi chú |
+|---|---|---|---|
+| 🆕 POST | `/order-groups/:groupId/packing-plan/parcels/:parcelNo/guide/step-proposal` | Packaging Staff, Admin | Body `{ steps?: [{ step, instruction, tip? }], order?: string[], reason, note? }`. `steps` = các bước có câu được sửa (câu phải còn nguyên mã SKU của món, ≤ 400 ký tự). `order` = mọi mã món của kiện theo thứ tự đặt mới. `reason`: `faster` \| `safer` \| `missing_step` \| `wrong_in_practice` \| `other` (`other` bắt buộc `note`). Kiện đang đóng không đổi |
+| 🆕 GET | `/order-groups/:groupId/packing-plan/parcels/:parcelNo/guide/feedback-similar?step=N` | Packaging Staff, Warehouse Staff, Admin | `{ items[] }`: góp ý câu chữ đã có cho đúng bước N của kiện cùng tập loại sản phẩm (chưa bị từ chối), nhiều người +1 nhất trước |
+| 🆕 POST | `/packing/guide-feedback/:id/support` | Packaging Staff, Warehouse Staff, Admin | "+1 Tôi cũng thấy vậy". Mỗi người tính một lần; người gửi không +1 góp ý của mình. Trả `{ supportCount }` |
+| 🆕 GET | `/packing/guide-feedback/mine` | Packaging Staff, Warehouse Staff, Admin | "Đề xuất của tôi": `{ items[] }` kèm `decision`, `approvedSteps`, `orderApproved`, `decisionNote` |
+| 🔄 POST | `/order-groups/:groupId/packing-plan/parcels/:parcelNo/guide/feedback` | như cũ | Body thêm `step_no?: number` (góp ý cho đúng một bước đặt món) |
+| 🔄 POST | `/packing/guide-feedback/:id/review` | Admin | Body thêm `approve_steps?: number[]`, `approve_order?: boolean`, `edited_steps?: [{ step, instruction, tip? }]` cho đề xuất bước đặt món (duyệt từng phần; bỏ trống = duyệt hết). Từ chối đề xuất bước đặt món phải có `note` (lý do) → thiếu thì 400. Không tick phần nào mà duyệt → 400. Người gửi nhận thông báo `packing_proposal_reviewed` |
+| 🔄 POST | `/packing/guide-feedback/:id/rule` | Admin | Bật / tắt được cả **luật thứ tự** (đề xuất đã duyệt thứ tự), không chỉ luật thùng |
+| 🔄 GET | `/packing/guide-feedback` | như cũ | Mỗi mục thêm `typeKey`, `stepNo`, `stepEdits[]` (`{ step, sku, before, after }`), `orderItemKeys[]`, `orderTypes[]`, `reasonCode`, `approvedSteps[]`, `orderApproved`, `decisionNote`, `supportCount`, `supportedByMe`. Chủ đề mới `step_edit`. Mục nhiều người +1 đứng trước |
+| 🔄 POST | `/order-groups/:groupId/packing-plan/reconfigure` | như cũ | `parcels[]` thêm `ordered?: boolean`: `true` thì `items` là **thứ tự đặt người đóng tự chọn**. Sai luật → 422 `PACKING_ORDER_INVALID`, `message` dạng "Kiện 1 — Bước 1: AO nằm trên KINH, phải đặt KINH trước.". `edit.changes[].kind` thêm `order` |
+
+- Thứ tự sai → 400 `PACKING_ORDER_INVALID`, `message` nêu bước sai ("Bước 2: áo thun ATHUN-021 nằm trên phụ kiện KINH-001, phải đặt phụ kiện KINH-001 trước."), `details: { step, item_key, missing[] }`. Đề xuất không có thay đổi, câu mất mã SKU, bước không tồn tại → 400 `PACKING_PROPOSAL_INVALID`.
+- **Duyệt câu** → câu đã duyệt thành ví dụ mẫu (few-shot) cho AI. **Duyệt thứ tự** → luật thứ tự theo tập loại sản phẩm (`typeKey`), lưu theo mã loại sản phẩm nên áp được cho kiện khác cùng loại. Có món chưa phân loại thì thứ tự không thành luật.
+- Lúc tính kế hoạch, kiện cùng tập loại sản phẩm với một luật đang bật được sắp lại thứ tự đặt. Response kiện thêm `orderRule: { feedbackId, applied, reason } | null`: `applied: false` kèm `reason` khi luật làm một món bị đặt trước món đỡ nó (khi đó giữ thứ tự bộ giải).
+- Hình 3D từng bước, câu hướng dẫn và phiếu cùng đọc `placements[].step`, nên đổi thứ tự là đổi cả ba.
+- Sửa lỗi: ví dụ mẫu và lưu ý đã duyệt lưu theo **mã** loại sản phẩm nhưng trước đây tra bằng **tên tiếng Việt**, nên lưu ý gắn loại hàng không bao giờ khớp. Nay tra theo mã.
+- Web: nút "Góp ý cho AI" bỏ chủ đề "Có thùng hợp hơn" (muốn đổi thùng thì Cấu hình lại); góp ý thùng cũ vẫn xem được.

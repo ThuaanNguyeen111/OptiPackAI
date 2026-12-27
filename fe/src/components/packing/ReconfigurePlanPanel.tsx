@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { ArrowDown, ArrowUp, RefreshCw } from 'lucide-react'
 import {
   backToPicking,
   getReconfigureOptions,
@@ -14,7 +14,7 @@ import { Input } from '../ui/Input'
 import { Select } from '../ui/Select'
 import { LoadingSkeleton } from '../ui/Spinner'
 import { ADJUSTMENT_REASONS, PACKING_REASON_LABELS, type AdjustmentReason, type PackingPlan, type RejectReason } from '../../types/packing-plan'
-import { draftProblem, initialDraft, scopeOf, unitId, unitIndexOf, type ParcelDraft, type ReconfigureUnit } from './reconfigure-draft'
+import { draftProblem, initialDraft, itemsOfParcel, scopeOf, unitId, unitIndexOf, type ParcelDraft, type ReconfigureUnit } from './reconfigure-draft'
 import { formatDateTime } from '../../utils/format'
 
 /**
@@ -90,7 +90,8 @@ export function ReconfigureForm({
           expectedVersion: plan.version,
           parcels: parcels.map((p) => ({
             boxCode: p.boxCode,
-            items: units.filter((u) => assign[unitId(u)] === p.id).map((u) => ({ orderId: u.orderId, itemKey: u.itemKey })),
+            items: itemsOfParcel(p, units, assign).map((u) => ({ orderId: u.orderId, itemKey: u.itemKey })),
+            ordered: p.order !== null,
           })),
           reason,
           note: note.trim() || undefined,
@@ -98,6 +99,7 @@ export function ReconfigureForm({
       )
     } catch (err: unknown) {
       // VD "Kiện 2 (CTN-005): không xếp vừa … — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác."
+      // hoặc "Kiện 1 — Bước 1: AO nằm trên KINH, phải đặt KINH trước." khi thứ tự tự chọn sai luật.
       setProblem(formatApiError(err))
     } finally {
       setBusy(false)
@@ -152,6 +154,14 @@ export function ReconfigureForm({
                   onChange={(next) => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: next } : x)))}
                   options={boxOptions(p.boxCode)}
                 />
+                <PlacingOrder
+                  parcel={p}
+                  number={numberOf(p.id)}
+                  items={itemsOfParcel(p, units, assign)}
+                  vi={vi}
+                  busy={busy}
+                  onChange={(order) => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, order } : x)))}
+                />
               </div>
             ))}
             <Button
@@ -159,7 +169,7 @@ export function ReconfigureForm({
               size="sm"
               className="text-xs"
               disabled={busy}
-              onClick={() => setParcels((all) => [...all, { id: Math.max(0, ...all.map((x) => x.id)) + 1, scope, boxCode: '' }])}
+              onClick={() => setParcels((all) => [...all, { id: Math.max(0, ...all.map((x) => x.id)) + 1, scope, boxCode: '', order: null }])}
             >
               {t('+ Thêm kiện', '+ Add a parcel')}
             </Button>
@@ -220,6 +230,69 @@ export function ReconfigureForm({
           {t('Lưu cấu hình', 'Save configuration')}
         </Button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * AOFP-772 — thứ tự đặt món của một kiện khi cấu hình lại. Mặc định để hệ thống tính; người đóng tự chọn thì dùng ↑↓.
+ * Vị trí từng món vẫn do hệ thống xếp trong thùng đã chọn; thứ tự sai luật (đặt món nằm trên trước món đỡ) thì BE báo lúc lưu.
+ */
+function PlacingOrder({
+  parcel,
+  number,
+  items,
+  vi,
+  busy,
+  onChange,
+}: {
+  parcel: ParcelDraft
+  number: number
+  items: ReconfigureUnit[]
+  vi: boolean
+  busy: boolean
+  onChange: (order: string[] | null) => void
+}) {
+  const t = (a: string, b: string): string => (vi ? a : b)
+  if (items.length < 2) return null
+  if (parcel.order === null) {
+    return (
+      <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => onChange(items.map(unitId))}>
+        {t('Tự chọn thứ tự đặt món', 'Choose the placing order')}
+      </Button>
+    )
+  }
+  const move = (index: number, by: -1 | 1): void => {
+    const ids = items.map(unitId)
+    const [a, b] = [ids[index], ids[index + by]]
+    if (a === undefined || b === undefined) return
+    ids[index] = b
+    ids[index + by] = a
+    onChange(ids)
+  }
+  return (
+    <div className="space-y-1 rounded-md border border-line p-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-ink">{t(`Thứ tự đặt món · kiện ${String(number)}`, `Placing order · parcel ${String(number)}`)}</p>
+        <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => onChange(null)}>
+          {t('Để hệ thống tính', 'Let the system decide')}
+        </Button>
+      </div>
+      <ol className="space-y-1">
+        {items.map((u, index) => (
+          <li key={unitId(u)} className="flex items-center gap-2 text-xs text-ink">
+            <span className="w-5 shrink-0 text-right tabular-nums text-ink-muted">{index + 1}</span>
+            <span className="min-w-0 flex-1 break-all">{u.itemKey}</span>
+            <Button variant="ghost" size="sm" iconOnly aria-label={t(`Đưa ${u.itemKey} lên`, `Move ${u.itemKey} up`)} disabled={busy || index === 0} onClick={() => move(index, -1)}>
+              <ArrowUp aria-hidden />
+            </Button>
+            <Button variant="ghost" size="sm" iconOnly aria-label={t(`Đưa ${u.itemKey} xuống`, `Move ${u.itemKey} down`)} disabled={busy || index === items.length - 1} onClick={() => move(index, 1)}>
+              <ArrowDown aria-hidden />
+            </Button>
+          </li>
+        ))}
+      </ol>
+      <p className="text-xs text-ink-muted">{t('Món đỡ bên dưới phải đặt trước món nằm trên nó; sai thì hệ thống báo khi lưu.', 'An item under another must be placed first; the system checks on save.')}</p>
     </div>
   )
 }

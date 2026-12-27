@@ -124,6 +124,7 @@ import { buildPackResult, type PackResult } from '../../lib/pack-result'
 import { BoxComparisonTable } from './BoxComparisonTable'
 import { GuideRating, GuideTraceButton } from './GuideFeedback'
 import { GuideFeedbackButton } from './GuideFeedbackDialog'
+import { StepProposalButton } from './StepProposalDialog'
 import { GuideSteps } from './GuideSteps'
 import { LayerList } from './LayerList'
 import { hasLayers } from '../../utils/packing-layout'
@@ -1870,6 +1871,17 @@ export function PackagingWorkbench() {
                   onWrite={() => void onWriteGuide()}
                   onPrintSlip={canPrintSlip(guideParcel) ? () => void onPrintSlip(guideParcel.parcelNo) : undefined}
                 />
+                {guideParcel?.orderRule ? (
+                  <p className="text-xs text-ink-muted">
+                    {guideParcel.orderRule.applied
+                      ? vi
+                        ? 'Thứ tự đặt món theo luật kho đã duyệt cho loại hàng này.'
+                        : 'Placing order follows the warehouse rule approved for these product types.'
+                      : vi
+                        ? `Có luật thứ tự cho loại hàng này nhưng không áp được, giữ thứ tự hệ thống tính. ${guideParcel.orderRule.reason ?? ''}`
+                        : `An order rule exists for these product types but could not apply; the computed order is kept. ${guideParcel.orderRule.reason ?? ''}`}
+                  </p>
+                ) : null}
                 {canEditProcedure && guideParcel?.guide ? (
                   <p className="text-xs text-ink-muted">
                     {vi ? 'Bước chung (đặt phiếu, đếm món, dán thùng…) chưa hợp lý? ' : 'A general step (slip, count, taping…) is off? '}
@@ -1896,9 +1908,9 @@ export function PackagingWorkbench() {
                       groupId={group.id}
                       parcelNo={guideParcel.parcelNo}
                       vi={vi}
-                      hasGuide={Boolean(guideParcel.guide)}
-                      boxRows={guideParcel.boxComparison?.rows}
+                      stepCount={guideParcel.guide ? (guideParcel.placements?.length ?? 0) : 0}
                     />
+                    {canAssign ? <StepProposalButton key={`proposal-${String(guideParcel.parcelNo)}`} groupId={group.id} parcel={guideParcel} vi={vi} /> : null}
                     {guideParcel.guide && session?.role === UserRole.ADMIN ? (
                       <GuideTraceButton groupId={group.id} parcelNo={guideParcel.parcelNo} vi={vi} />
                     ) : null}

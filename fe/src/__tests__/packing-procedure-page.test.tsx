@@ -37,7 +37,8 @@ function stubApi(role: UserRole, reply: (call: Call) => { status?: number; json:
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
     const call = { url: String(url), method: init?.method ?? 'GET', body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : null }
     calls.push(call)
-    const { status = 200, json } = reply(call)
+    // Mục "Đề xuất của tôi" ở cuối trang: không thuộc phạm vi các test này.
+    const { status = 200, json } = call.url.includes('/guide-feedback/mine') ? { json: { items: [] } } : reply(call)
     return Promise.resolve(new Response(JSON.stringify(json), { status, headers: { 'Content-Type': 'application/json' } }))
   }))
   vi.stubGlobal('matchMedia', (query: string) => ({

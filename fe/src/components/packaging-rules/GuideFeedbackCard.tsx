@@ -12,7 +12,8 @@ import { cn } from '../../lib/cn'
 import { GUIDE_FEEDBACK_TOPICS } from '../../lib/guide-feedback-topics'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
-import { Textarea } from '../ui/Input'
+import { Checkbox } from '../ui/Choice'
+import { Input, Textarea } from '../ui/Input'
 import { Pagination } from '../ui/Pagination'
 import { EmptyState } from '../ui/EmptyState'
 import { LoadingSkeleton } from '../ui/Spinner'
@@ -38,6 +39,12 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
   const [busyId, setBusyId] = useState<string | null>(null)
   const [page, setPage] = useState(1)
   const [notes, setNotes] = useState<Record<string, string>>({})
+  // AOFP-772 — duyệt từng phần đề xuất bước đặt món, lý do từ chối, và chọn nhiều mục để duyệt / bỏ một lần.
+  const [unticked, setUnticked] = useState<Record<string, { steps: number[]; order: boolean }>>({})
+  const [rejectNotes, setRejectNotes] = useState<Record<string, string>>({})
+  const [picked, setPicked] = useState<string[]>([])
+  const [bulkReason, setBulkReason] = useState('')
+  const [bulkBusy, setBulkBusy] = useState(false)
 
   const load = useCallback(
     (unreviewedOnly: boolean) => {
@@ -75,6 +82,38 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
 
   const typesLabel = (types: string[]): string =>
     types.length === 0 ? (vi ? 'chưa rõ loại hàng' : 'unknown items') : types.map((t) => categoryLabel(t, vi)).join(' + ')
+
+  /** Phần được tick của một đề xuất bước đặt món (mặc định tick hết). */
+  const partsOf = (item: GuideFeedbackItem): { approveSteps: number[]; approveOrder: boolean } => {
+    const off = unticked[item.id]
+    return {
+      approveSteps: (item.stepEdits ?? []).map((e) => e.step).filter((step) => !off?.steps.includes(step)),
+      approveOrder: (item.orderItemKeys ?? []).length > 0 && off?.order !== true,
+    }
+  }
+  const approve = (item: GuideFeedbackItem): Promise<void> =>
+    item.topic === 'step_edit' ? decideGuideFeedback(item.id, 'approved', undefined, partsOf(item)) : decideGuideFeedback(item.id, 'approved', notes[item.id])
+  /** Lý do chỉ bắt buộc với đề xuất bước đặt món; góp ý thường từ chối như trước. */
+  const reject = (item: GuideFeedbackItem, reason?: string): Promise<void> =>
+    item.topic === 'step_edit' || reason?.trim() ? decideGuideFeedback(item.id, 'rejected', reason) : decideGuideFeedback(item.id, 'rejected')
+  const pending = (items ?? []).filter((item) => item.decision === null)
+  const pickedItems = pending.filter((item) => picked.includes(item.id))
+  const bulkNeedsReason = pickedItems.some((item) => item.topic === 'step_edit') && bulkReason.trim() === ''
+
+  /** Duyệt / bỏ lần lượt các mục đã chọn; mục lỗi thì dừng và báo, các mục trước đó đã xong. */
+  async function runBulk(action: (item: GuideFeedbackItem) => Promise<void>): Promise<void> {
+    setBulkBusy(true)
+    try {
+      for (const item of pickedItems) await action(item)
+      setPicked([])
+      setBulkReason('')
+    } catch (err: unknown) {
+      setError(formatApiError(err))
+    } finally {
+      setBulkBusy(false)
+      load(onlyNew)
+    }
+  }
 
   const topicLabel = (value: string): string => {
     const hit = GUIDE_FEEDBACK_TOPICS.find((t) => t.value === value)
@@ -115,6 +154,25 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
             title={onlyNew ? (vi ? 'Không có góp ý chưa xem' : 'Nothing to review') : vi ? 'Chưa có góp ý nào' : 'No feedback yet'}
           />
         ) : null}
+        {canDecide && pickedItems.length > 0 ? (
+          <div className="mb-3 space-y-2 rounded-lg border border-line bg-surface-alt p-3" role="group" aria-label={vi ? 'Xử lý các mục đã chọn' : 'Handle selected items'}>
+            <Input
+              label={vi ? 'Lý do bỏ (bắt buộc khi có đề xuất bước đặt món)' : 'Reason for rejecting (required for step proposals)'}
+              maxLength={300}
+              value={bulkReason}
+              onChange={(event) => setBulkReason(event.target.value)}
+            />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <span className="mr-auto text-sm text-ink-muted">{vi ? `Đã chọn ${String(pickedItems.length)} mục` : `${String(pickedItems.length)} selected`}</span>
+              <Button variant="secondary" size="sm" icon={<X aria-hidden />} disabled={bulkBusy || bulkNeedsReason} onClick={() => void runBulk((item) => reject(item, bulkReason))}>
+                {vi ? 'Bỏ các mục đã chọn' : 'Reject selected'}
+              </Button>
+              <Button size="sm" icon={<Check aria-hidden />} loading={bulkBusy} onClick={() => void runBulk(approve)}>
+                {vi ? 'Duyệt các mục đã chọn' : 'Approve selected'}
+              </Button>
+            </div>
+          </div>
+        ) : null}
         {items && items.length > 0 ? (
           <ul className="space-y-3">
             {visible.map((item) => {
@@ -122,7 +180,16 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
               return (
                 <li key={item.id} className="rounded-lg border border-line p-3">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
+                    {canDecide && item.decision === null ? (
+                      <Checkbox
+                        aria-label={vi ? `Chọn góp ý của ${item.submittedByEmail}` : `Select feedback from ${item.submittedByEmail}`}
+                        checked={picked.includes(item.id)}
+                        onChange={(event) => setPicked((ids) => (event.target.checked ? [...ids, item.id] : ids.filter((id) => id !== item.id)))}
+                      />
+                    ) : null}
                     <Badge tone={item.reviewedAt ? 'default' : 'warning'}>{topicLabel(item.topic)}</Badge>
+                    {(item.supportCount ?? 0) > 0 ? <Badge tone="info">{vi ? `${String(item.supportCount)} người +1` : `${String(item.supportCount)} +1`}</Badge> : null}
+                    {item.stepNo ? <span className="text-ink-muted">{vi ? `Bước ${String(item.stepNo)}` : `Step ${String(item.stepNo)}`}</span> : null}
                     <span className="text-ink-muted">
                       {vi ? 'Kiện' : 'Parcel'} {item.parcelNo}
                       {item.boxCode ? ` · ${item.boxCode}` : ''} ·{' '}
@@ -163,6 +230,63 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
                         : `Rule if approved: ${typesLabel(item.productTypes)} → try ${item.suggestedBoxCode} first (now ${item.boxCode ?? '—'}).`}
                     </p>
                   ) : null}
+                  {item.topic === 'step_edit' ? (
+                    <div className="mt-2 space-y-2 text-xs">
+                      {(item.stepEdits ?? []).map((edit) => {
+                        const decided = item.decision !== null
+                        const ticked = decided ? (item.approvedSteps ?? []).includes(edit.step) : !unticked[item.id]?.steps.includes(edit.step)
+                        return (
+                          <label key={edit.step} className="flex items-start gap-2 rounded-md border border-line p-2">
+                            <Checkbox
+                              className="mt-0.5"
+                              checked={ticked}
+                              disabled={!canDecide || decided}
+                              aria-label={vi ? `Duyệt câu bước ${String(edit.step)}` : `Approve wording of step ${String(edit.step)}`}
+                              onChange={(event) =>
+                                setUnticked((all) => {
+                                  const cur = all[item.id] ?? { steps: [], order: false }
+                                  return { ...all, [item.id]: { ...cur, steps: event.target.checked ? cur.steps.filter((n) => n !== edit.step) : [...cur.steps, edit.step] } }
+                                })
+                              }
+                            />
+                            <span className="min-w-0">
+                              <span className="font-medium text-ink">{vi ? `Bước ${String(edit.step)} · ${edit.sku}` : `Step ${String(edit.step)} · ${edit.sku}`}</span>
+                              <span className="mt-0.5 block text-ink-muted line-through">{edit.before.instruction}</span>
+                              <span className="block text-ink">{edit.after.instruction}</span>
+                              {edit.after.tip ? <span className="block text-ink-muted">{vi ? 'Lưu ý: ' : 'Note: '}{edit.after.tip}</span> : null}
+                            </span>
+                          </label>
+                        )
+                      })}
+                      {(item.orderItemKeys ?? []).length > 0 ? (
+                        <label className="flex items-start gap-2 rounded-md border border-line p-2">
+                          <Checkbox
+                            className="mt-0.5"
+                            checked={item.decision !== null ? item.orderApproved === true : unticked[item.id]?.order !== true}
+                            disabled={!canDecide || item.decision !== null}
+                            aria-label={vi ? 'Duyệt thứ tự đặt mới' : 'Approve the new placing order'}
+                            onChange={(event) => setUnticked((all) => ({ ...all, [item.id]: { steps: all[item.id]?.steps ?? [], order: !event.target.checked } }))}
+                          />
+                          <span className="min-w-0">
+                            <span className="font-medium text-ink">{vi ? 'Thứ tự đặt mới' : 'New placing order'}</span>
+                            <span className="block break-all text-ink">{(item.orderItemKeys ?? []).join(' → ')}</span>
+                            <span className="block text-ink-muted">
+                              {(item.orderTypes ?? []).length > 0
+                                ? vi
+                                  ? `Duyệt thì thành luật: kiện gồm ${typesLabel(item.productTypes)} đặt theo ${(item.orderTypes ?? []).map((c) => categoryLabel(c, true)).join(' → ')}. Chỉ áp khi món đỡ vẫn được đặt trước.`
+                                  : `If approved it becomes a rule: ${typesLabel(item.productTypes)} placed as ${(item.orderTypes ?? []).map((c) => categoryLabel(c, false)).join(' → ')}.`
+                                : vi
+                                  ? 'Có món chưa phân loại nên thứ tự này không thành luật cho kiện khác được.'
+                                  : 'Some items have no product type, so this order cannot become a rule.'}
+                            </span>
+                          </span>
+                        </label>
+                      ) : null}
+                      {item.decision === 'rejected' && item.decisionNote ? (
+                        <p className="text-ink-muted">{vi ? 'Lý do từ chối: ' : 'Rejected because: '}<span className="text-ink">{item.decisionNote}</span></p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {item.decision === 'approved' && item.aiNote ? (
                     <p className="mt-2 text-xs text-ink-muted">
                       {vi ? 'AI viết hướng dẫn đang dùng lưu ý: ' : 'Guide AI uses the note: '}
@@ -171,7 +295,14 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
                   ) : null}
                   {canDecide && item.decision === null ? (
                     <div className="mt-3 space-y-2">
-                      {item.topic !== 'box_choice' ? (
+                      {item.topic === 'step_edit' ? (
+                        <Input
+                          label={vi ? 'Lý do từ chối (bắt buộc khi từ chối)' : 'Reason (required to reject)'}
+                          maxLength={300}
+                          value={rejectNotes[item.id] ?? ''}
+                          onChange={(event) => setRejectNotes((current) => ({ ...current, [item.id]: event.target.value }))}
+                        />
+                      ) : item.topic !== 'box_choice' ? (
                         <Textarea
                           label={vi ? 'Lưu ý cho AI (sửa được trước khi duyệt)' : 'Note for the AI (editable)'}
                           hint={vi ? 'Bỏ trống = dùng nguyên nội dung góp ý. Tối đa 300 ký tự.' : 'Empty = use the feedback text.'}
@@ -187,8 +318,8 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
                           size="sm"
                           className="text-xs"
                           icon={<X aria-hidden />}
-                          disabled={busyId === item.id}
-                          onClick={() => void run(item.id, () => decideGuideFeedback(item.id, 'rejected'))}
+                          disabled={busyId === item.id || (item.topic === 'step_edit' && !(rejectNotes[item.id] ?? '').trim())}
+                          onClick={() => void run(item.id, () => reject(item, rejectNotes[item.id]))}
                         >
                           {vi ? 'Từ chối' : 'Reject'}
                         </Button>
@@ -197,15 +328,18 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
                           className="text-xs"
                           icon={<Check aria-hidden />}
                           loading={busyId === item.id}
-                          disabled={item.topic === 'box_choice' && !item.suggestedBoxCode}
-                          onClick={() => void run(item.id, () => decideGuideFeedback(item.id, 'approved', notes[item.id]))}
+                          disabled={
+                            (item.topic === 'box_choice' && !item.suggestedBoxCode) ||
+                            (item.topic === 'step_edit' && partsOf(item).approveSteps.length === 0 && !partsOf(item).approveOrder)
+                          }
+                          onClick={() => void run(item.id, () => approve(item))}
                         >
                           {vi ? 'Duyệt cho AI' : 'Approve for AI'}
                         </Button>
                       </div>
                     </div>
                   ) : null}
-                  {canDecide && item.decision === 'approved' && item.topic === 'box_choice' ? (
+                  {canDecide && item.decision === 'approved' && (item.topic === 'box_choice' || (item.topic === 'step_edit' && item.orderApproved === true)) ? (
                     <div className="mt-2 flex justify-end">
                       <Button
                         variant="secondary"
@@ -214,7 +348,13 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
                         loading={busyId === item.id}
                         onClick={() => void run(item.id, () => setGuideFeedbackRule(item.id, !item.ruleActive))}
                       >
-                        {item.ruleActive ? (vi ? 'Tắt luật thùng' : 'Turn rule off') : vi ? 'Bật lại luật thùng' : 'Turn rule on'}
+                        {item.topic === 'step_edit'
+                          ? item.ruleActive
+                            ? vi ? 'Tắt luật thứ tự' : 'Turn order rule off'
+                            : vi ? 'Bật lại luật thứ tự' : 'Turn order rule on'
+                          : item.ruleActive
+                            ? vi ? 'Tắt luật thùng' : 'Turn rule off'
+                            : vi ? 'Bật lại luật thùng' : 'Turn rule on'}
                       </Button>
                     </div>
                   ) : null}
@@ -257,7 +397,7 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
 
 function DecisionBadge({ item, vi }: { item: GuideFeedbackItem; vi: boolean }) {
   if (item.decision === 'approved') {
-    const ruleOff = item.topic === 'box_choice' && !item.ruleActive
+    const ruleOff = (item.topic === 'box_choice' || (item.topic === 'step_edit' && item.orderApproved === true)) && !item.ruleActive
     return (
       <Badge tone={ruleOff ? 'default' : 'success'} className="ml-auto">
         {ruleOff ? (vi ? 'Đã duyệt · luật đang tắt' : 'Approved · rule off') : vi ? 'AI đang dùng' : 'Used by AI'}

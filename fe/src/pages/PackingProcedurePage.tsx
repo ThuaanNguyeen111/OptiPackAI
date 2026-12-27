@@ -11,6 +11,7 @@ import {
   type ProcedureReason,
   type ProcedureStep,
 } from '../api/packing-procedure.api'
+import { MyProposals } from '../components/packing/MyProposals'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { Alert } from '../components/ui/Alert'
 import { Badge } from '../components/ui/Badge'
@@ -375,6 +376,8 @@ export function PackingProcedurePage() {
                   </div>
                 </section>
               ) : null}
+
+              <MyProposals vi={vi} />
 
               {isAdmin ? (
                 <section className="space-y-2 pt-2">

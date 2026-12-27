@@ -3,8 +3,11 @@ import type { ReconfigureOptions } from '../../api/packing-plan.api'
 import type { AdjustmentReason, PackingPlan } from '../../types/packing-plan'
 
 export type ReconfigureUnit = ReconfigureOptions['items'][number]
-/** `scope` = phạm vi được đóng chung kiện: một đơn, hoặc nhóm các đơn cùng người nhận đang đóng chung. */
-export type ParcelDraft = { id: number; scope: string; boxCode: string }
+/**
+ * `scope` = phạm vi được đóng chung kiện: một đơn, hoặc nhóm các đơn cùng người nhận đang đóng chung.
+ * `order` = thứ tự đặt món người đóng tự chọn (khoá món); null = để hệ thống tính.
+ */
+export type ParcelDraft = { id: number; scope: string; boxCode: string; order: string[] | null }
 
 export const scopeOf = (u: ReconfigureUnit): string => u.shareGroup ?? u.orderId
 /** Mã món chỉ duy nhất trong 1 đơn nên khoá của món phải kèm đơn. */
@@ -17,7 +20,7 @@ export function initialDraft(plan: PackingPlan, units: ReconfigureUnit[]): { par
   for (const u of units) {
     if (u.parcelNo === null) continue
     if (!parcels.some((p) => p.id === u.parcelNo)) {
-      parcels.push({ id: u.parcelNo, scope: scopeOf(u), boxCode: plan.parcels.find((p) => p.parcelNo === u.parcelNo)?.box.code ?? '' })
+      parcels.push({ id: u.parcelNo, scope: scopeOf(u), boxCode: plan.parcels.find((p) => p.parcelNo === u.parcelNo)?.box.code ?? '', order: null })
     }
     assign[unitId(u)] = u.parcelNo
   }
@@ -25,12 +28,23 @@ export function initialDraft(plan: PackingPlan, units: ReconfigureUnit[]): { par
     if (assign[unitId(u)] !== undefined) continue
     let target = parcels.find((p) => p.scope === scopeOf(u) && p.boxCode === '')
     if (!target) {
-      target = { id: Math.max(0, ...parcels.map((p) => p.id)) + 1, scope: scopeOf(u), boxCode: '' }
+      target = { id: Math.max(0, ...parcels.map((p) => p.id)) + 1, scope: scopeOf(u), boxCode: '', order: null }
       parcels.push(target)
     }
     assign[unitId(u)] = target.id
   }
   return { parcels: parcels.sort((a, b) => a.id - b.id), assign }
+}
+
+/** Các món của kiện theo thứ tự gửi lên: thứ tự tự chọn trước (bỏ món đã chuyển đi), món mới chuyển vào đứng sau. */
+export function itemsOfParcel(parcel: ParcelDraft, units: ReconfigureUnit[], assign: Record<string, number>): ReconfigureUnit[] {
+  const mine = units.filter((u) => assign[unitId(u)] === parcel.id)
+  if (parcel.order === null) return mine
+  const rank = (u: ReconfigureUnit): number => {
+    const at = parcel.order?.indexOf(unitId(u)) ?? -1
+    return at === -1 ? Number.MAX_SAFE_INTEGER : at
+  }
+  return [...mine].sort((a, b) => rank(a) - rank(b))
 }
 
 /** `720000054/QUANDAI-006-DEN-M#1` → số thứ tự món trong cùng SKU (1). */

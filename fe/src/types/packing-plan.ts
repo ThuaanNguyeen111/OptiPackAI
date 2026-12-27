@@ -165,6 +165,8 @@ export type PackingPlanParcel = {
   sealedBy?: string | null
   /** AOFP-474 — lần in phiếu đơn hàng gần nhất; null = chưa in (BE chặn niêm phong). */
   slipPrintedAt?: string | null
+  /** AOFP-772 — luật thứ tự đặt món (đề xuất đã duyệt) có áp cho kiện này không; null = không có luật nào khớp. */
+  orderRule?: { feedbackId: string; applied: boolean; reason: string | null } | null
   boxSourceOverride?: {
     source: 'new' | 'reused'
     planned: 'new' | 'reused' | null
@@ -259,7 +261,7 @@ export type PackingPlan = {
   edit?: {
     reasonCode: string | null
     note: string | null
-    changes: { kind: 'box' | 'move' | 'parcel_count'; from: string; to: string; skus: string[]; detail: string }[]
+    changes: { kind: 'box' | 'move' | 'parcel_count' | 'order'; from: string; to: string; skus: string[]; detail: string }[]
     materialsDelta: { before: PlanTotals; after: PlanTotals } | null
   } | null
   /** (AOFP-322) Từ chối: lý do dạng "MÃ: ghi chú", người + giờ từ chối; null khi chưa từng bị từ chối. */

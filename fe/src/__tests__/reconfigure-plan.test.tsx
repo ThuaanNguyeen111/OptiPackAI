@@ -54,7 +54,7 @@ afterEach(() => {
 describe('bản nháp cấu hình lại (AOFP-772)', () => {
   it('mặc định giữ đúng các kiện của kế hoạch; đủ lý do thì hợp lệ', () => {
     const { parcels, assign } = initialDraft(plan, loaded.items)
-    expect(parcels).toEqual([{ id: 1, scope: 'o1', boxCode: 'CTN-005' }, { id: 2, scope: 'o2', boxCode: 'CTN-001' }])
+    expect(parcels).toEqual([{ id: 1, scope: 'o1', boxCode: 'CTN-005', order: null }, { id: 2, scope: 'o2', boxCode: 'CTN-001', order: null }])
     expect(assign).toEqual({ 'o1|TEE#1': 1, 'o1|TEE#2': 1, 'o2|CAP#1': 2 })
     expect(draftProblem(loaded.items, parcels, assign, 'BOX_TOO_TIGHT', '', true)).toBeNull()
     expect(draftProblem(loaded.items, parcels, assign, '', '', true)).toMatch(/Chọn lý do/)
@@ -64,7 +64,7 @@ describe('bản nháp cấu hình lại (AOFP-772)', () => {
   it('kiện gộp 2 đơn cùng người nhận giữ nguyên một kiện; hai đơn cùng mã món không lẫn nhau', () => {
     const shared = [item('o1', 'A/TEE#1', 1, 's1'), item('o2', 'B/TEE#1', 1, 's1')]
     const merged = { ...plan, parcels: [parcel(1, 'CTN-005', [])] } as unknown as PackingPlan
-    expect(initialDraft(merged, shared).parcels).toEqual([{ id: 1, scope: 's1', boxCode: 'CTN-005' }])
+    expect(initialDraft(merged, shared).parcels).toEqual([{ id: 1, scope: 's1', boxCode: 'CTN-005', order: null }])
     const twins = [item('o1', 'TEE#1', 1), item('o2', 'TEE#1', 2)]
     expect(Object.keys(initialDraft(plan, twins).assign)).toEqual(['o1|TEE#1', 'o2|TEE#1'])
   })
@@ -73,7 +73,7 @@ describe('bản nháp cấu hình lại (AOFP-772)', () => {
     const failed = { ...plan, status: 'failed', parcels: [] } as unknown as PackingPlan
     const units = loaded.items.map((u) => ({ ...u, parcelNo: null }))
     const { parcels, assign } = initialDraft(failed, units)
-    expect(parcels).toEqual([{ id: 1, scope: 'o1', boxCode: '' }, { id: 2, scope: 'o2', boxCode: '' }])
+    expect(parcels).toEqual([{ id: 1, scope: 'o1', boxCode: '', order: null }, { id: 2, scope: 'o2', boxCode: '', order: null }])
     expect(draftProblem(units, parcels, assign, 'BOX_TOO_TIGHT', '', true)).toMatch(/Kiện 1 chưa chọn thùng/)
   })
 
@@ -83,7 +83,7 @@ describe('bản nháp cấu hình lại (AOFP-772)', () => {
     if (!first) throw new Error('thiếu dữ liệu test')
     const orphan = { ...assign, [unitId(first)]: 99 }
     expect(draftProblem(loaded.items, parcels, orphan, 'BOX_TOO_TIGHT', '', true)).toMatch(/1 món chưa nằm trong kiện nào/)
-    expect(draftProblem(loaded.items, [...parcels, { id: 3, scope: 'o1', boxCode: 'CTN-001' }], assign, 'BOX_TOO_TIGHT', '', true)).toMatch(/Kiện 3 chưa có món nào/)
+    expect(draftProblem(loaded.items, [...parcels, { id: 3, scope: 'o1', boxCode: 'CTN-001', order: null }], assign, 'BOX_TOO_TIGHT', '', true)).toMatch(/Kiện 3 chưa có món nào/)
   })
 })
 
@@ -113,10 +113,26 @@ describe('ReconfigureForm', () => {
       reason: 'BOX_TOO_TIGHT',
       note: undefined,
       parcels: [
-        { boxCode: 'CTN-005', items: [{ orderId: 'o1', itemKey: 'TEE#1' }, { orderId: 'o1', itemKey: 'TEE#2' }] },
-        { boxCode: 'CTN-001', items: [{ orderId: 'o2', itemKey: 'CAP#1' }] },
+        { boxCode: 'CTN-005', items: [{ orderId: 'o1', itemKey: 'TEE#1' }, { orderId: 'o1', itemKey: 'TEE#2' }], ordered: false },
+        { boxCode: 'CTN-001', items: [{ orderId: 'o2', itemKey: 'CAP#1' }], ordered: false },
       ],
     })
+  })
+
+  it('tự chọn thứ tự đặt món bằng nút lên / xuống: gửi đúng thứ tự mới kèm cờ ordered; kiện 1 món không có nút', async () => {
+    options.mockResolvedValue(loaded)
+    reconfigure.mockResolvedValue({ ...plan, version: 1 })
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
+    await screen.findByRole('button', { name: 'Lưu cấu hình' })
+    expect(screen.getAllByRole('button', { name: 'Tự chọn thứ tự đặt món' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Tự chọn thứ tự đặt món' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Đưa TEE#2 lên' }))
+    await pickReason()
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
+    await waitFor(() => expect(reconfigure).toHaveBeenCalled())
+    const sent = (reconfigure.mock.calls[0] as [string, { parcels: { items: { itemKey: string }[]; ordered: boolean }[] }])[1]
+    expect(sent.parcels[0]).toMatchObject({ ordered: true, items: [{ orderId: 'o1', itemKey: 'TEE#2' }, { orderId: 'o1', itemKey: 'TEE#1' }] })
+    expect(sent.parcels[1]?.ordered).toBe(false)
   })
 
   it('BE báo không xếp vừa → hiện nguyên câu nêu kiện và thùng, giữ bản nháp để sửa tiếp', async () => {
