@@ -14,9 +14,10 @@ export type PlanParcel = {
   estimatedWeightG: number;
   actualWeightKg: number | null;
   weighings?: { weightKg: number; kind: string; isAbnormal: boolean }[];
-  placements?: { itemKey: string; sku: string }[];
+  placements?: { itemKey: string; sku: string; step?: number }[];
   materials: { name: string; quantity: number; code?: string | null }[];
-  guide?: unknown;
+  /** Hướng dẫn đã viết: app chỉ đọc các bước đặt món để đề xuất sửa (AOFP-772). */
+  guide?: { steps?: { step: number; instruction: string; tip: string | null }[] } | null;
   slipPrintedAt?: string | null;
   recipientName?: string | null;
   platformOrderId?: string | null;
@@ -32,6 +33,8 @@ export type PackingPlan = {
   parcels: PlanParcel[];
   totals: { parcels: number; estimatedWeightG: number };
   rejectionReason?: string | null;
+  /** AOFP-772 — `edited` = người đóng đã cấu hình lại. */
+  source?: 'solver' | 'manual' | 'edited';
 };
 
 const record = (value: unknown): Record<string, unknown> | null =>
@@ -60,6 +63,11 @@ export const PACK_TABS: { value: PackTab; label: string; statuses: string[] }[] 
 /** Bắt đầu đóng gói = chấp nhận kế hoạch: kế hoạch `ready` và nhóm `pending_approval`. */
 export function canApprove(plan: PackingPlan | null, group: Pick<OrderGroup, 'fulfillmentStatus'>): boolean {
   return plan?.status === 'ready' && group.fulfillmentStatus === 'pending_approval';
+}
+
+/** AOFP-772 — cấu hình lại được khi kế hoạch chờ chấp nhận hoặc tính lỗi (`rejected` chỉ còn ở dữ liệu cũ). */
+export function canReconfigure(plan: PackingPlan | null): boolean {
+  return plan?.status === 'ready' || plan?.status === 'failed' || plan?.status === 'rejected';
 }
 
 /** Có đơn vượt số kiện cho phép: BE bắt ghi lý do (≥3 ký tự) khi chấp nhận. */

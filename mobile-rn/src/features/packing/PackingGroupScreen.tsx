@@ -10,6 +10,7 @@ import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Sheet } from '@/components/ui/Sheet';
 import { Text } from '@/components/ui/Text';
+import { useAuth } from '@/features/auth/auth-store';
 import { orderGroups } from '@/features/order-groups/order-groups-repository';
 import { uploadProofPhotos } from '@/features/proof-photos/proof-photos';
 import { openDocument } from '@/features/web/web-documents';
@@ -50,6 +51,8 @@ export function PackingGroupScreen({ id }: { id: string }): React.JSX.Element {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
+  // AOFP-772 — Admin tắt trang Quy trình đóng gói cho vai trò nào thì vai trò đó không thấy lối vào.
+  const canEditProcedure = useAuth((s) => s.features?.has('packing_procedure') ?? false);
 
   const load = useCallback(async () => {
     try {
@@ -92,6 +95,7 @@ export function PackingGroupScreen({ id }: { id: string }): React.JSX.Element {
     );
   }
 
+  const openReconfigure = (): void => router.push({ pathname: '/packing-reconfigure/[id]', params: { id } });
   const current = plan && isSealing(plan) ? nextParcel(plan) : null;
   const live = plan?.parcels.filter(isLiveParcel) ?? [];
 
@@ -127,18 +131,23 @@ export function PackingGroupScreen({ id }: { id: string }): React.JSX.Element {
         </Card>
       ) : null}
       {plan && (plan.status === 'rejected' || plan.status === 'failed') ? (
-        <Alert tone="warning" title={plan.status === 'rejected' ? 'Kế hoạch bị từ chối' : 'Không tính được kế hoạch'}>
-          {[plan.rejectionReason, plan.failureReason, 'Tính lại, cấu hình lại hoặc trả về lấy hàng ở bản web.'].filter(Boolean).join(' ')}
-        </Alert>
+        <View className="gap-3">
+          <Alert tone="warning" title={plan.status === 'rejected' ? 'Kế hoạch bị từ chối' : 'Không tính được kế hoạch'}>
+            {[plan.rejectionReason, plan.failureReason, 'Cấu hình lại ngay tại đây, hoặc tính lại / trả về lấy hàng ở bản web.'].filter(Boolean).join(' ')}
+          </Alert>
+          <Button variant="secondary" onPress={openReconfigure}>Cấu hình lại</Button>
+        </View>
       ) : null}
+      {plan?.source === 'edited' ? <Alert tone="info">Kế hoạch này đã được người đóng cấu hình lại.</Alert> : null}
 
       {plan && canApprove(plan, group) ? (
         <View className="gap-3">
           <Button loading={busy === 'approve'} onPress={() => (needsOverrideReason(plan) ? setDialog('approve') : void run('approve', () => packing.approve(id, plan, ''), 'Đã chấp nhận. Bắt đầu đóng từng kiện.'))}>
             Bắt đầu đóng gói
           </Button>
-          {/* AOFP-772 — đã gỡ Từ chối; màn cấu hình lại của app làm ở lát app. */}
-          <Text className="text-sm text-ink-muted">Không đồng ý kế hoạch? Mở màn Đóng gói ở bản web và bấm Cấu hình lại để đổi thùng hoặc chuyển món.</Text>
+          {/* AOFP-772 — không đồng ý kế hoạch thì cấu hình lại (thay Từ chối). */}
+          <Button variant="secondary" onPress={openReconfigure}>Cấu hình lại</Button>
+          <Text className="text-sm text-ink-muted">Không đồng ý kế hoạch? Đổi thùng, chuyển món, thêm bớt kiện hoặc đổi thứ tự đặt rồi lưu. Bạn tự chấp nhận được.</Text>
         </View>
       ) : null}
 
@@ -166,7 +175,10 @@ export function PackingGroupScreen({ id }: { id: string }): React.JSX.Element {
         <ParcelCard key={parcel.parcelNo} groupId={id} plan={plan} parcel={parcel} total={live.length} active={parcel.parcelNo === current?.parcelNo} run={run} />
       )) : null}
 
-      <Button variant="ghost" size="md" onPress={() => openWeb('/app/packing')}>Đổi thùng, chuyển món, xem lại kiện lệch cân: mở bản đầy đủ</Button>
+      {canEditProcedure ? (
+        <Button variant="ghost" size="md" onPress={() => router.push({ pathname: '/packing-procedure', params: group.warehouseId ? { warehouse: group.warehouseId } : {} })}>Quy trình đóng gói và Đề xuất của tôi</Button>
+      ) : null}
+      <Button variant="ghost" size="md" onPress={() => openWeb('/app/packing')}>Trả về lấy hàng, xem lại kiện lệch cân: mở bản đầy đủ</Button>
 
       {dialog === 'approve' && plan ? (
         <ReasonSheet
@@ -317,6 +329,10 @@ function ParcelCard({ groupId, plan, parcel, total, active, run }: {
           <Text className="font-medium">Hướng dẫn</Text>
         </Pressable>
       </View>
+      {/* AOFP-772 — kiện đã có hướng dẫn: đề xuất sửa câu / thứ tự các bước đặt món, góp ý và +1. */}
+      {parcel.guide?.steps?.length ? (
+        <Button variant="ghost" size="sm" onPress={() => router.push({ pathname: '/packing-proposal/[id]', params: { id: groupId, parcel: String(parcel.parcelNo) } })}>Đề xuất sửa bước, góp ý</Button>
+      ) : null}
       {parcel.status === 'sealed' ? (
         <Button variant="ghost" size="sm" onPress={() => void openDocument(groupLabelPath(groupId, parcel.parcelNo)).catch(() => undefined)}>In lại tem mã nhóm</Button>
       ) : null}
