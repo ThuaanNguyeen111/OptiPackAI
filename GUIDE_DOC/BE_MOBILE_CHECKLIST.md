@@ -61,7 +61,7 @@
   - **Đã chốt (10/11/2026):** Swagger luôn bật khi chạy dev; khi `NODE_ENV=production` mặc định tắt, bật lại bằng `SWAGGER_ENABLED=true` (vì `docker-compose.yml`, `be/Dockerfile`, `k8s` đều đặt sẵn `NODE_ENV=production`). App mobile không dùng Swagger nên không ảnh hưởng. `enableShutdownHooks()`: khi server khởi động lại (deploy, k8s đổi pod) thì xử lý nốt request đang chạy rồi mới đóng Mongo / Redis — thao tác ghi từ app không bị đứt giữa chừng.
   - Ghi chú: xong 10/11/2026 (AOFP-256). `common/utils/swagger-enabled.util.ts` (`isSwaggerEnabled`), `.env.example` thêm `SWAGGER_ENABLED`.
 - [x] **8. Cache `GET /dashboard/summary` bằng Redis.** Hiện mỗi lần mở dashboard BE chạy lại khoảng 8 truy vấn đếm / tổng hợp. Nhỏ.
-  - **Đã chốt (10/11/2026): cache 5 giây.** Để thấp không làm sai số liệu, chỉ giảm tác dụng đỡ tải; để cao (30–60 giây) thì số liệu chậm, người xem tưởng hệ thống lỗi.
+  - **🔄 Thuận chốt lại 28/12/2026: cache 30 giây, màn hình ghi giờ cập nhật.** Trước đó (10/11/2026) là 5 giây. Để thấp không làm sai số liệu, chỉ giảm tác dụng đỡ tải; để cao (30–60 giây) thì số liệu chậm, người xem tưởng hệ thống lỗi.
   - Ghi chú: xong 10/11/2026 (AOFP-257). `DashboardService.cachedSummary()` lưu trong bộ nhớ tiến trình thay vì Redis: giữ đúng kiểu Date, gộp các request đến cùng lúc vào 1 lượt tính, Redis lỗi không ảnh hưởng. Lần tính lỗi không được lưu.
 - [x] **9. Tìm nhóm đơn theo đuôi mã không quét cả bảng** (hiện dùng `$expr` + `$toString` `_id`). Nhỏ.
   - **Đã chốt (10/11/2026): cách (a)** — mỗi nhóm đơn lưu thêm mã ngắn (ký tự cuối của `_id`) có index; nhân viên vẫn gõ 6–8 ký tự cuối như hiện nay. Kèm script bổ sung mã ngắn cho nhóm đơn cũ.

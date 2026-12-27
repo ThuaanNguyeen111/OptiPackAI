@@ -1728,3 +1728,11 @@ API ở `API_LIST.md` mục 71.
 - [x] Web, Cài đặt đóng gói & AI: thẻ **Cách sửa từ cấu hình lại kế hoạch** có tab "Chờ quyết" (gom theo loại hàng + thùng gốc, tick nhiều mục) và tab "Luật đang bật" (tự bật / Admin duyệt, tắt được).
 - [x] Web: 4 ô ngưỡng trong thẻ Quy tắc đóng gói.
 - [ ] App React Native: câu báo sau khi lưu cấu hình lại — làm ở lát app.
+
+## 52. 🆕 28/12/2026 — Mở Tổng quan, Báo cáo nhanh hơn
+
+Máy chủ đã xong (AOFP-852). Đo trên web thật trước khi sửa: mở hoặc quay lại Tổng quan mất 2 đến 3,8 giây.
+
+- [ ] Giữ số của lần xem trước trong bộ nhớ trang (theo khoảng ngày, sàn): quay lại thì hiện ngay, tải ngầm rồi thay. Đăng xuất hoặc đổi tài khoản thì xóa.
+- [ ] Luôn ghi giờ cập nhật lấy từ `range.generatedAt`. Tải ngầm lỗi thì giữ số cũ và báo "Chưa cập nhật được", không xóa số.
+- [ ] Khối nào có dữ liệu thì hiện trước, không chờ `/dashboard/summary`. Khối đang chờ giữ sẵn chiều cao để trang không giật.
