@@ -78,9 +78,19 @@ const pays = (): string[] => [...document.querySelectorAll('.od-pay')].map(plain
 const title = (): string => plain(document.querySelector('.od h1'))
 
 describe('đơn gộp', () => {
-  it('khác tên: mỗi người một số tiền, bấm sang người kia thì không tải lại đơn', async () => {
+  it('mở đơn gộp thì hiện cả nhóm trước, bấm một người mới xem riêng', async () => {
     pair({ recipientName: 'Thuận Anh' })
     await open()
+    expect(title()).toContain('Nhóm 2 đơn')
+    expect(pays()).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: /Thuận Minh/ }))
+    await waitFor(() => expect(title()).toContain('KA-A'))
+    expect(pays()).toHaveLength(1)
+  })
+
+  it('khác tên: mỗi người một số tiền, bấm sang người kia thì không tải lại đơn', async () => {
+    pair({ recipientName: 'Thuận Anh' })
+    await open('/app/admin/orders/a?view=order')
     expect(plain(document.querySelector('.od-customer h2'))).toContain('2 người nhận, cùng địa chỉ')
     expect(screen.getByText('Đóng kiện và thanh toán riêng theo người nhận')).toBeTruthy()
     expect(pays()).toHaveLength(1)
@@ -102,7 +112,7 @@ describe('đơn gộp', () => {
 
   it('cùng tên: một ô tiền gộp, không gọi là hai người', async () => {
     pair({ recipientName: 'thuận  minh' })
-    await open('/app/admin/orders/a?view=group')
+    await open('/app/admin/orders/a')
     expect(plain(document.querySelector('.od-customer h2'))).toContain('1 người nhận, 2 đơn')
     expect(screen.getByText('Có thể đóng chung kiện')).toBeTruthy()
     expect(pays()).toHaveLength(1)
@@ -112,7 +122,7 @@ describe('đơn gộp', () => {
   it('đơn đã hủy không cộng vào tổng nhóm, nhãn nhóm theo đơn còn lại', async () => {
     pair({ recipientName: 'Thuận Anh' })
     rows[0] = { ...rows[0], status: 'canceled', sellerCanceled: true }
-    await open('/app/admin/orders/a?view=group')
+    await open('/app/admin/orders/a')
     expect(plain(document.querySelector('.od-group-total'))).toContain('5 món 830.000')
     expect(plain(document.querySelector('.od-all'))).toContain('2 đơn, 1 đã hủy, 5 món, 830.000')
     expect(plain(document.querySelector('.od-title-extra'))).toBe('Chưa giao')
@@ -124,7 +134,7 @@ describe('đơn gộp', () => {
   it('một đơn không tải được: đơn đó báo lỗi, tổng nhóm chưa hiện, thử lại thì đủ', async () => {
     pair({ recipientName: 'Thuận Anh' })
     failing = (url) => /\/orders\/b$/.test(url)
-    await open('/app/admin/orders/a?view=group')
+    await open('/app/admin/orders/a')
     expect(screen.getByText('Không tải được sản phẩm của đơn KA-B')).toBeTruthy()
     expect(document.querySelector('.od-group-total')).toBeNull()
     failing = () => false
@@ -185,7 +195,7 @@ describe('giao hàng và thao tác', () => {
     pair({ recipientName: 'Thuận Anh' })
     const slip = { orderGroupId: 'g1', type: 'return_refund', source: 'marketplace', platform: 'aurelle', status: 'closed', items: [], refundAmount: 600_000, refundState: 'refunded' }
     returns = [{ ...slip, id: 'r1', rmaCode: 'RMA-A', sourceOrderId: 'a' }, { ...slip, id: 'r2', rmaCode: 'RMA-B', sourceOrderId: 'b' }]
-    await open()
+    await open('/app/admin/orders/a?view=order')
     expect(await screen.findByRole('link', { name: 'RMA-A' })).toBeTruthy()
     expect(screen.queryByText('RMA-B')).toBeNull()
   })
