@@ -1,6 +1,6 @@
 import { api } from '@/features/auth/auth-store';
 import { readPlan, type PackingPlan } from './packing-model';
-import type { LearnedChange, MyFeedback, Procedure, ProcedureKind, ReconfigureBody, ReconfigureOptions } from './packing-edit-model';
+import type { LearnedChange, MyFeedback, Procedure, ProcedureHistoryEntry, ProcedureKind, ReconfigureBody, ReconfigureOptions } from './packing-edit-model';
 
 const planPath = (groupId: string, action = '') => `/order-groups/${encodeURIComponent(groupId)}/packing-plan${action}`;
 /** `?warehouse_id=`; bỏ trống = quy trình dùng chung. */
@@ -28,6 +28,14 @@ export const packingEdit = {
   },
   async saveProcedure(kind: ProcedureKind, warehouseId: string | null, body: Record<string, unknown>): Promise<Procedure> {
     return (await api.put<{ procedure: Procedure }>(`/packing/procedures/${kind}${scope(warehouseId)}`, body)).procedure;
+  },
+  /** Chỉ Admin. */
+  async history(kind: ProcedureKind, warehouseId: string | null): Promise<ProcedureHistoryEntry[]> {
+    return (await api.get<{ items?: ProcedureHistoryEntry[] }>(`/packing/procedures/${kind}/history${scope(warehouseId)}`)).items ?? [];
+  },
+  /** Chỉ Admin. Hoàn tác tạo một bản mới giống bản cũ; lịch sử vẫn giữ. */
+  async revert(kind: ProcedureKind, warehouseId: string | null, toVersion: number, expectedVersion: number): Promise<Procedure> {
+    return (await api.post<{ procedure: Procedure }>(`/packing/procedures/${kind}/revert${scope(warehouseId)}`, { to_version: toVersion, expected_version: expectedVersion })).procedure;
   },
 
   async stepProposal(groupId: string, parcelNo: number, body: Record<string, unknown>): Promise<void> {

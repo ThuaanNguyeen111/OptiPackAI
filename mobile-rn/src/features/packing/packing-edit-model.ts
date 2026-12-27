@@ -119,6 +119,9 @@ export type ProcedureKind = 'carton' | 'mailer';
 export type ProcedureStep = { code: string | null; text: string; tip: string | null; type: 'placements' | 'builtin' | 'custom'; locked: boolean };
 export type Procedure = { kind: ProcedureKind; warehouseId?: string | null; inherited?: boolean; version: number; steps: ProcedureStep[]; updatedByName: string | null; updatedAt: string | null };
 
+/** Một bản trong lịch sử sửa (Admin xem và hoàn tác). `revertedFrom` có giá trị = bản này sinh ra do hoàn tác. */
+export type ProcedureHistoryEntry = Procedure & { reason: string; note: string | null; revertedFrom: number | null; active: boolean };
+
 export const PROCEDURE_REASONS = [
   { value: 'faster', label: 'Nhanh hơn' },
   { value: 'safer', label: 'An toàn hơn' },

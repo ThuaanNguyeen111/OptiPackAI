@@ -10,6 +10,8 @@ import { Input } from '@/components/ui/Input';
 import { Segmented } from '@/components/ui/Segmented';
 import { Sheet } from '@/components/ui/Sheet';
 import { Text } from '@/components/ui/Text';
+import { UserRole } from '@/features/auth/auth-models';
+import { useAuth } from '@/features/auth/auth-store';
 import { ApiError } from '@/lib/api/api-error';
 import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/errors';
@@ -26,6 +28,7 @@ import {
   procedureProblem,
   type MyFeedback,
   type Procedure,
+  type ProcedureHistoryEntry,
   type ProcedureKind,
   type ProcedureReason,
   type ProcedureStep,
@@ -53,6 +56,9 @@ export function ProcedureScreen({ warehouse }: { warehouse?: string }): React.JS
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [mine, setMine] = useState<MyFeedback[] | null>(null);
+  // Lịch sử và hoàn tác chỉ dành cho Admin (BE cũng chặn). Gắn với đúng bản đang xem: lưu hay hoàn tác xong là ẩn, mở lại để xem mới.
+  const isAdmin = useAuth((s) => s.user?.role === UserRole.ADMIN);
+  const [history, setHistory] = useState<{ key: string; items: ProcedureHistoryEntry[] } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -112,6 +118,31 @@ export function ProcedureScreen({ warehouse }: { warehouse?: string }): React.JS
       const latest = err instanceof ApiError && err.status === 409 ? (err.details as { procedure?: Procedure } | null)?.procedure : undefined;
       if (latest) setSaved((all) => (all ? { ...all, [kind]: latest } : all));
       setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadHistory(): Promise<void> {
+    try {
+      setHistory({ key: baseKey, items: await packingEdit.history(kind, warehouseId) });
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function revert(toVersion: number): Promise<void> {
+    if (!base) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const next = await packingEdit.revert(kind, warehouseId, toVersion, base.version);
+      setSaved((all) => (all ? { ...all, [kind]: next } : all));
+      setNotice(`Đã hoàn tác về bản ${String(toVersion)}. Việc này tạo một bản mới; lịch sử vẫn giữ.`);
+    } catch (err) {
+      setError(errorMessage(err));
+      void load();
     } finally {
       setBusy(false);
     }
@@ -237,6 +268,38 @@ export function ProcedureScreen({ warehouse }: { warehouse?: string }): React.JS
           <Button loading={busy} onPress={() => void save()}>Lưu quy trình</Button>
           <Button variant="ghost" size="md" disabled={busy} onPress={() => { setEdited(null); setError(''); }}>Bỏ thay đổi</Button>
         </Card>
+      ) : null}
+
+      {isAdmin ? (
+        <View className="gap-2">
+          <Text accessibilityRole="header" className="pt-3 text-base font-semibold">Lịch sử sửa</Text>
+          {history?.key !== baseKey ? (
+            <Button variant="secondary" size="md" onPress={() => void loadHistory()}>Xem lịch sử</Button>
+          ) : history.items.length === 0 ? (
+            <Text className="text-ink-muted">Chưa ai sửa quy trình này.</Text>
+          ) : (
+            history.items.map((entry) => (
+              <Card key={entry.version} className="gap-1 p-3">
+                <View className="flex-row flex-wrap items-center justify-between gap-2">
+                  <Text className="font-medium">{`Bản ${String(entry.version)} · ${String(entry.steps.length)} bước`}</Text>
+                  {entry.active ? <Badge tone="success">Đang dùng</Badge> : null}
+                </View>
+                <Text className="text-sm text-ink-subtle">
+                  {[
+                    entry.updatedByName,
+                    entry.updatedAt ? formatWhen(entry.updatedAt) : '',
+                    entry.revertedFrom === null ? (PROCEDURE_REASONS.find((r) => r.value === entry.reason)?.label ?? entry.reason) : 'Hoàn tác',
+                  ].filter(Boolean).join(' · ')}
+                </Text>
+                {entry.note ? <Text className="text-ink-muted">{entry.note}</Text> : null}
+                {!entry.active ? (
+                  <Button variant="secondary" size="md" disabled={busy || dirty} onPress={() => void revert(entry.version)}>Hoàn tác về bản này</Button>
+                ) : null}
+              </Card>
+            ))
+          )}
+          {dirty && history?.key === baseKey ? <Text className="text-sm text-ink-subtle">Lưu hoặc bỏ thay đổi đang sửa trước khi hoàn tác.</Text> : null}
+        </View>
       ) : null}
 
       <Text accessibilityRole="header" className="pt-3 text-base font-semibold">Đề xuất của tôi</Text>

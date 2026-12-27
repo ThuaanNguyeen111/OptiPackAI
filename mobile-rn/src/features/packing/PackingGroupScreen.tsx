@@ -7,8 +7,10 @@ import { Alert } from '@/components/ui/Alert';
 import { Badge, ExpressBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Input } from '@/components/ui/Input';
 import { Sheet } from '@/components/ui/Sheet';
+import { Stepper } from '@/components/ui/Stepper';
 import { Text } from '@/components/ui/Text';
 import { useAuth } from '@/features/auth/auth-store';
 import { orderGroups } from '@/features/order-groups/order-groups-repository';
@@ -27,21 +29,25 @@ import {
   weightPrefillValue,
 } from '@optipack/ops-core/packing';
 import {
+  backToPickingItems,
   canApprove,
   canDecidePartial,
   canFinish,
+  canReconfigure,
   isSealing,
   needsGuide,
   needsOverrideReason,
   nextParcel,
   parcelItems,
+  planItems,
   sealBlocker,
+  type BackToPickingPick,
   type PackingPlan,
   type PlanParcel,
 } from './packing-model';
 import { groupLabelPath, packing, slipPath } from './packing-repository';
 
-type Dialog = 'approve' | null;
+type Dialog = 'approve' | 'back' | null;
 
 export function PackingGroupScreen({ id }: { id: string }): React.JSX.Element {
   const [group, setGroup] = useState<OrderGroup | null>(null);
@@ -133,9 +139,10 @@ export function PackingGroupScreen({ id }: { id: string }): React.JSX.Element {
       {plan && (plan.status === 'rejected' || plan.status === 'failed') ? (
         <View className="gap-3">
           <Alert tone="warning" title={plan.status === 'rejected' ? 'Kế hoạch bị từ chối' : 'Không tính được kế hoạch'}>
-            {[plan.rejectionReason, plan.failureReason, 'Cấu hình lại ngay tại đây, hoặc tính lại / trả về lấy hàng ở bản web.'].filter(Boolean).join(' ')}
+            {[plan.rejectionReason, plan.failureReason, 'Cấu hình lại hoặc trả về lấy hàng ngay tại đây; tính lại ở bản web.'].filter(Boolean).join(' ')}
           </Alert>
           <Button variant="secondary" onPress={openReconfigure}>Cấu hình lại</Button>
+          <Button variant="ghost" size="md" onPress={() => setDialog('back')}>Trả về lấy hàng</Button>
         </View>
       ) : null}
       {plan?.source === 'edited' ? <Alert tone="info">Kế hoạch này đã được người đóng cấu hình lại.</Alert> : null}
@@ -148,6 +155,8 @@ export function PackingGroupScreen({ id }: { id: string }): React.JSX.Element {
           {/* AOFP-772 — không đồng ý kế hoạch thì cấu hình lại (thay Từ chối). */}
           <Button variant="secondary" onPress={openReconfigure}>Cấu hình lại</Button>
           <Text className="text-sm text-ink-muted">Không đồng ý kế hoạch? Đổi thùng, chuyển món, thêm bớt kiện hoặc đổi thứ tự đặt rồi lưu. Bạn tự chấp nhận được.</Text>
+          {/* Lấy nhầm hoặc phát hiện hàng hỏng trước khi đóng: gọi thẳng, không qua từ chối (quyết định 18). */}
+          <Button variant="ghost" size="md" onPress={() => setDialog('back')}>Trả về lấy hàng</Button>
         </View>
       ) : null}
 
@@ -178,7 +187,7 @@ export function PackingGroupScreen({ id }: { id: string }): React.JSX.Element {
       {canEditProcedure ? (
         <Button variant="ghost" size="md" onPress={() => router.push({ pathname: '/packing-procedure', params: group.warehouseId ? { warehouse: group.warehouseId } : {} })}>Quy trình đóng gói và Đề xuất của tôi</Button>
       ) : null}
-      <Button variant="ghost" size="md" onPress={() => openWeb('/app/packing')}>Trả về lấy hàng, xem lại kiện lệch cân: mở bản đầy đủ</Button>
+      <Button variant="ghost" size="md" onPress={() => openWeb('/app/packing')}>Tính lại kế hoạch, xem lại kiện lệch cân: mở bản đầy đủ</Button>
 
       {dialog === 'approve' && plan ? (
         <ReasonSheet
@@ -190,7 +199,60 @@ export function PackingGroupScreen({ id }: { id: string }): React.JSX.Element {
           onSubmit={(reason) => void run('approve', () => packing.approve(id, plan, reason), 'Đã chấp nhận. Bắt đầu đóng từng kiện.').then((ok) => ok && setDialog(null))}
         />
       ) : null}
+      {dialog === 'back' && plan && canReconfigure(plan) ? (
+        <BackToPickingSheet
+          plan={plan}
+          busy={busy === 'back'}
+          error={error}
+          onClose={() => setDialog(null)}
+          onSubmit={(picks, note) =>
+            // Kế hoạch cũ bị thay thế, nhóm về «đang lấy hàng»: tải lại cả nhóm lẫn kế hoạch thay vì giữ bản trả về.
+            void run('back', async () => { await packing.backToPicking(id, plan, backToPickingItems(picks), note); await load(); }, 'Đã trả về lấy hàng. Kho quét bù số món đã khai rồi kế hoạch tự tính lại.')
+              .then((ok) => ok && setDialog(null))
+          }
+        />
+      ) : null}
     </ScrollView>
+  );
+}
+
+/** AOFP-772 — chọn món phải lấy lại: tích món, chọn số lượng, và cho biết hàng còn tốt (lấy nhầm) hay hỏng. */
+function BackToPickingSheet({ plan, busy, error, onClose, onSubmit }: {
+  plan: PackingPlan; busy: boolean; error: string; onClose: () => void; onSubmit: (picks: Record<string, BackToPickingPick>, note: string) => void;
+}): React.JSX.Element {
+  const rows = planItems(plan);
+  const [picks, setPicks] = useState<Record<string, BackToPickingPick>>({});
+  const [note, setNote] = useState('');
+  const set = (sku: string, pick: BackToPickingPick | null): void =>
+    setPicks((all) => ({ ...Object.fromEntries(Object.entries(all).filter(([key]) => key !== sku)), ...(pick ? { [sku]: pick } : {}) }));
+  return (
+    <Sheet title="Trả về lấy hàng" error={error} onClose={onClose}>
+      {rows.length === 0 ? (
+        <Text className="text-ink-muted">Kế hoạch này chưa xếp món nào nên không chọn được ở đây. Mở bản web để khai món phải lấy lại.</Text>
+      ) : (
+        <>
+          <Text className="text-ink-muted">Tích món phải lấy lại. Món lấy nhầm còn tốt được nhập lại kệ; món hỏng bị ghi huỷ. Kho quét bù rồi kế hoạch tự tính lại.</Text>
+          <ScrollView style={{ maxHeight: 340 }} keyboardShouldPersistTaps="handled">
+            {rows.map((row) => {
+              const pick = picks[row.sku];
+              return (
+                <View key={row.sku} className="gap-1 border-t border-line py-2">
+                  <Checkbox checked={pick !== undefined} label={`${row.sku} · kế hoạch có ${String(row.quantity)}`} onChange={(on) => set(row.sku, on ? { quantity: 1, restock: false } : null)} />
+                  {pick ? (
+                    <>
+                      <Stepper value={pick.quantity} max={row.quantity} of={row.quantity} label={`số lượng ${row.sku}`} onChange={(quantity) => set(row.sku, { ...pick, quantity })} />
+                      <Checkbox checked={pick.restock} label="Lấy nhầm, hàng còn tốt (nhập lại kệ)" onChange={(restock) => set(row.sku, { ...pick, restock })} />
+                    </>
+                  ) : null}
+                </View>
+              );
+            })}
+          </ScrollView>
+          <Input label="Ghi chú (không bắt buộc)" value={note} onChangeText={setNote} maxLength={500} editable={!busy} />
+          <Button loading={busy} disabled={Object.keys(picks).length === 0} onPress={() => onSubmit(picks, note)}>Xác nhận trả về lấy hàng</Button>
+        </>
+      )}
+    </Sheet>
   );
 }
 

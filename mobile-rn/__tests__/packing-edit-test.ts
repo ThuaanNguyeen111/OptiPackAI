@@ -15,6 +15,7 @@ import {
   type ProcedureStep,
   type ReconfigureItem,
 } from '@/features/packing/packing-edit-model';
+import { backToPickingItems, planItems, type PackingPlan } from '@/features/packing/packing-model';
 
 /** AOFP-772 — phần thuần của các màn sửa trên app. */
 const item = (orderId: string, itemKey: string, parcelNo: number | null, shareGroup: string | null = null): ReconfigureItem => ({
@@ -116,3 +117,24 @@ describe('đề xuất sửa bước đặt món', () => {
     expect(feedbackStatus({ ...base, decision: 'rejected', decisionNote: 'Câu dài hơn bản cũ' })).toMatchObject({ label: 'Bị từ chối', detail: 'Lý do: Câu dài hơn bản cũ' });
   });
 });
+
+describe('trả về lấy hàng', () => {
+  const parcel = (parcelNo: number, status: string, skus: string[]): PackingPlan['parcels'][number] => ({
+    parcelNo, status, box: { code: 'CTN-005', name: 'Thùng' }, estimatedWeightG: 0, actualWeightKg: null, materials: [],
+    placements: skus.map((sku, i) => ({ itemKey: `${sku}#${String(i + 1)}`, sku })),
+  });
+  const plan = { id: 'p', version: 3, status: 'ready', failureReason: null, orders: [], totals: { parcels: 2, estimatedWeightG: 0 },
+    parcels: [parcel(1, 'pending', ['TEE', 'TEE', 'CAP']), parcel(2, 'pending', ['TEE']), parcel(3, 'voided', ['HAT'])] } satisfies PackingPlan;
+
+  it('gộp số lượng theo SKU qua các kiện còn hiệu lực; kiện đã tháo không tính', () => {
+    expect(planItems(plan)).toEqual([{ sku: 'TEE', quantity: 3 }, { sku: 'CAP', quantity: 1 }]);
+  });
+
+  it('món lấy nhầm gửi restock, món hỏng không gửi (BE ghi huỷ)', () => {
+    expect(backToPickingItems({ TEE: { quantity: 2, restock: true }, CAP: { quantity: 1, restock: false } })).toEqual([
+      { sku: 'TEE', quantity: 2, restock: true },
+      { sku: 'CAP', quantity: 1 },
+    ]);
+  });
+});
+

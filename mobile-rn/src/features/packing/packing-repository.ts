@@ -44,6 +44,10 @@ export const packing = {
   seal(groupId: string, plan: PackingPlan, parcelNo: number, weightKg: number, photoUrls: string[]): Promise<PackingPlan> {
     return post(groupId, `/parcels/${String(parcelNo)}/seal`, { expected_version: plan.version, weight_kg: weightKg, ...(photoUrls.length ? { photo_urls: photoUrls } : {}) });
   },
+  /** AOFP-772 — gọi thẳng khi kế hoạch chờ chấp nhận hoặc tính lỗi; kho quét bù rồi kế hoạch tự tính lại. */
+  backToPicking(groupId: string, plan: PackingPlan, items: { sku: string; quantity: number; restock?: boolean }[], note: string): Promise<PackingPlan> {
+    return post(groupId, '/back-to-picking', { expected_version: plan.version, items, ...(note.trim() ? { note: note.trim() } : {}) });
+  },
   finish(groupId: string, plan: PackingPlan): Promise<PackingPlan> {
     return post(groupId, '/finish', { expected_version: plan.version });
   },

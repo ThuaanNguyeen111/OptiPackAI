@@ -70,6 +70,22 @@ export function canReconfigure(plan: PackingPlan | null): boolean {
   return plan?.status === 'ready' || plan?.status === 'failed' || plan?.status === 'rejected';
 }
 
+/** AOFP-772 — SKU của các kiện còn hiệu lực, gộp số lượng: danh sách chọn món phải lấy lại khi trả về lấy hàng. */
+export function planItems(plan: PackingPlan): { sku: string; quantity: number }[] {
+  const counts = new Map<string, number>();
+  for (const parcel of plan.parcels.filter(isLiveParcel)) {
+    for (const row of parcelItems(parcel)) counts.set(row.sku, (counts.get(row.sku) ?? 0) + row.quantity);
+  }
+  return [...counts].map(([sku, quantity]) => ({ sku, quantity }));
+}
+
+export type BackToPickingPick = { quantity: number; restock: boolean };
+
+/** Thân `items` của `POST …/back-to-picking`: `restock` = lấy nhầm còn tốt (nhập lại kệ); không có = hàng hỏng, ghi huỷ. */
+export function backToPickingItems(picks: Record<string, BackToPickingPick>): { sku: string; quantity: number; restock?: boolean }[] {
+  return Object.entries(picks).map(([sku, pick]) => ({ sku, quantity: pick.quantity, ...(pick.restock ? { restock: true } : {}) }));
+}
+
 /** Có đơn vượt số kiện cho phép: BE bắt ghi lý do (≥3 ký tự) khi chấp nhận. */
 export function needsOverrideReason(plan: PackingPlan): boolean {
   return plan.orders.some((order) => order.overParcelLimit);
