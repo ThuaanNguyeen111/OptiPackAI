@@ -37,15 +37,9 @@ import {
   vnDaysBetween,
   type DashboardRange,
 } from './utils/dashboard-metrics.util';
+import { ResultCache } from './utils/result-cache.util';
 
 const HOUR_MS = 60 * 60 * 1000;
-/**
- * 10/11/2026 — Lưu tạm kết quả `summary` 5 giây (BE_MOBILE_CHECKLIST mục 8): nhiều máy / app tự
- * tải lại trong 5 giây chỉ tính 1 lần. Lưu trong bộ nhớ của tiến trình (không qua Redis): giữ
- * nguyên kiểu Date, gộp luôn các request đến cùng lúc vào 1 lượt tính, Redis lỗi cũng không ảnh hưởng.
- */
-export const DASHBOARD_CACHE_TTL_MS = 5_000;
-const DASHBOARD_CACHE_MAX_KEYS = 50;
 /** Đơn hỏa tốc "sắp quá hạn" khi còn ≤ chừng này (cùng mốc cảnh báo của cron SLA). */
 /** Danh sách "top" trong khối kho (SKU thiếu, SKU hết, vật tư dưới mức đặt lại). */
 const TOP_LIMIT = 10;
@@ -237,29 +231,11 @@ export class DashboardService {
     private readonly money: MoneyService,
   ) {}
 
-  private readonly summaryCache = new Map<string, { expiresAt: number; value: Promise<DashboardSummary> }>();
+  private readonly summaries = new ResultCache<DashboardSummary>();
 
-  /** `summary` có lưu tạm DASHBOARD_CACHE_TTL_MS theo đúng bộ tham số (from, to, platform). Lỗi thì không lưu. */
-  cachedSummary(fromIso?: string, toIso?: string, platformRaw?: string): Promise<DashboardSummary> {
-    const nowMs = Date.now();
-    const key = [fromIso ?? '', toIso ?? '', platformRaw ?? ''].join('|');
-    const hit = this.summaryCache.get(key);
-    if (hit && hit.expiresAt > nowMs) return hit.value;
-
-    if (this.summaryCache.size >= DASHBOARD_CACHE_MAX_KEYS) {
-      for (const [k, entry] of this.summaryCache) {
-        if (entry.expiresAt <= nowMs) this.summaryCache.delete(k);
-      }
-      if (this.summaryCache.size >= DASHBOARD_CACHE_MAX_KEYS) this.summaryCache.clear();
-    }
-
-    const value = this.summary(fromIso, toIso, platformRaw, new Date(nowMs));
-    const entry = { expiresAt: nowMs + DASHBOARD_CACHE_TTL_MS, value };
-    this.summaryCache.set(key, entry);
-    value.catch(() => {
-      if (this.summaryCache.get(key) === entry) this.summaryCache.delete(key);
-    });
-    return value;
+  /** Giữ kết quả 30 giây theo khoảng ngày và sàn. */
+  cachedSummary(from?: string, to?: string, platform?: string): Promise<DashboardSummary> {
+    return this.summaries.get({ from, to, platform }, (now) => this.summary(from, to, platform, now));
   }
 
   async summary(fromIso?: string, toIso?: string, platformRaw?: string, now: Date = new Date()): Promise<DashboardSummary> {
@@ -273,25 +249,21 @@ export class DashboardService {
       );
     }
     const platform = this.parsePlatform(platformRaw);
-    // Vận đơn / kế hoạch / phiếu trả không có field sàn → lọc qua id nhóm. Nhóm mẫu (is_demo) không tính.
-    const groupIds: Types.ObjectId[] = await this.groupModel.distinct('_id', platform ? { platform, ...NOT_DEMO } : { is_demo: true });
-    const scope: GroupScope = platform ? { $in: groupIds } : { $nin: groupIds };
-
     const before = { ...range, from: range.previousFrom, to: range.previousTo };
-    const [actionQueue, sales, current, previous, byDay, express, warehouse] = await Promise.all([
-      this.actionQueue(now, platform, scope),
+    const [sales, byDay, express, [actionQueue, current, previous, warehouse, packaging, packagingBefore]] = await Promise.all([
       this.sales(range, platform),
-      this.deliveryAndCosts(range, scope),
-      this.deliveryAndCosts(before, scope),
       // Số món, sản phẩm bán chạy, tỷ lệ trả hàng: lấy đúng số của `/dashboard/orders-by-day` để hai nơi luôn khớp.
       this.money.ordersByDay(range.from.toISOString(), range.to.toISOString(), platform ?? undefined, now),
       this.express(range, now, platform),
-      this.warehouse(platform, scope),
-    ]);
-    // Bao bì: cùng số của `/packing/reports/summary`, lọc sàn thì chỉ nhóm của sàn đó.
-    const [packaging, packagingBefore] = await Promise.all([
-      this.packingReport.summary(range.from.toISOString(), range.to.toISOString(), undefined, scope),
-      this.packingReport.summary(before.from.toISOString(), before.to.toISOString(), undefined, scope),
+      this.groupScope(platform).then((scope) => Promise.all([
+        this.actionQueue(now, platform, scope),
+        this.deliveryAndCosts(range, scope),
+        this.deliveryAndCosts(before, scope),
+        this.warehouse(platform, scope),
+        // Bao bì: cùng số của `/packing/reports/summary`, lọc sàn thì chỉ nhóm của sàn đó.
+        this.packingReport.summary(range.from.toISOString(), range.to.toISOString(), undefined, scope),
+        this.packingReport.summary(before.from.toISOString(), before.to.toISOString(), undefined, scope),
+      ])),
     ]);
 
     return {
@@ -312,6 +284,12 @@ export class DashboardService {
       express,
       warehouse,
     };
+  }
+
+  /** Vận đơn / kế hoạch / phiếu trả không có field sàn → lọc qua id nhóm. Nhóm mẫu (is_demo) không tính. */
+  private async groupScope(platform: MarketplacePlatform | null): Promise<GroupScope> {
+    const groupIds: Types.ObjectId[] = await this.groupModel.distinct('_id', platform ? { platform, ...NOT_DEMO } : { is_demo: true });
+    return platform ? { $in: groupIds } : { $nin: groupIds };
   }
 
   private parsePlatform(raw?: string): MarketplacePlatform | null {
@@ -430,7 +408,7 @@ export class DashboardService {
           ? changeRate(current.avgOrderValueVnd, previous.avgOrderValueVnd)
           : null,
       },
-      byPlatform: [...platforms.values()].sort((a, b) => b.revenuePlacedVnd - a.revenuePlacedVnd),
+      byPlatform: [...platforms.values()].sort((a, b) => b.revenuePlacedVnd - a.revenuePlacedVnd || a.platform.localeCompare(b.platform)),
       daily: [...days.values()],
     };
   }

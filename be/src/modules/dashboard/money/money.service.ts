@@ -9,7 +9,7 @@ import { OrderStatus } from '../../orders/enums/order-status.enum';
 import { Order, OrderDocument } from '../../orders/schemas/order.schema';
 import { NOT_DEMO } from '../../packing/packing-report.service';
 import { PackingPlan, PackingPlanDocument, type PlanParcel } from '../../packing/schemas/packing-plan.schema';
-import { packagingCostOf, parcelsOfPlan } from '../../packing/utils/parcels.util';
+import { packagingCostOf, parcelsOfPlan, PLAN_MONEY_FIELDS } from '../../packing/utils/parcels.util';
 import { carrierParcelOrderIds, mapGhnStatus } from '../../shipments/carrier-status.util';
 import { InspectionResult, RETURN_REASON_LABELS, ReturnReason, ReturnStatus, ReturnType } from '../../shipments/enums/return.enums';
 import { ShipmentStatus } from '../../shipments/enums/shipment-status.enum';
@@ -23,6 +23,7 @@ import { DASHBOARD_ERROR_CODES } from '../dashboard.errors';
 import { GoodsCostService, stockSkuKey } from './goods-cost.service';
 import { groupGoodsCost, PROFIT_LINES, profitOf, type GoodsReturn, type PickedGoods, type ProfitEntry, type ProfitLine, type ProfitTotals } from './goods-cost.util';
 import { resolveRange, returnsOfDelivered, vnDayKey, vnDaysBetween, type DashboardRange, type DeliveredOrder, type ReturnsOfDelivered } from '../utils/dashboard-metrics.util';
+import { InFlight, ResultCache } from '../utils/result-cache.util';
 import { expectedMoney, type ExpectedMoney, type PendingOrder } from './expected.util';
 import { groupLoss, lossOfWarehouse, lossTotals, type LossEntry, type LossKind, type LossTotals } from './loss.util';
 import { groupMoney, hasQuotedShipping, operatingCostOf, totalsOf, type MoneyEntry, type MoneyLine, type MoneyOrder, type MoneyParcel, type MoneyReturn, type MoneyTotals, type OperatingCost, type ParcelOutcome } from './order-money.util';
@@ -72,6 +73,17 @@ interface Collected {
   goodsNotComputed: Date[];
   /** Các khoản mất, chỉ để xem. Rỗng khi gọi không cần tiền lời. */
   lossEntries: LossEntry[];
+}
+
+/** Dữ liệu thô của các nhóm đã giao xong, quay về hoặc mất kiện. Nhiều nơi đọc chung nên không được sửa tại chỗ. */
+interface Loaded {
+  shipments: ShipmentLean[];
+  groups: { _id: Types.ObjectId; group_code?: string }[];
+  orders: OrderLean[];
+  plans: { order_group_id: Types.ObjectId; parcels: PlanParcel[] }[];
+  returns: RmaLean[];
+  costs: Map<string, ReturnCost>;
+  picked: Map<string, Map<string, PickedGoods>>;
 }
 
 export interface MoneyPeriod {
@@ -134,6 +146,15 @@ export interface LossEntryView extends Pick<MoneyEntryView, 'date' | 'reason' | 
 }
 
 export type OrderPlace = 'delivered' | 'inTransit' | 'preparing' | 'returned' | 'incident' | 'canceled' | 'unpaid';
+
+type OrderStates = Map<string, { place: OrderPlace; steps: number }>;
+
+/** Đơn đặt trong khoảng đang xem, cho ô dự kiến. */
+interface PlacedOrders {
+  placed: OrderLean[];
+  placeOfOrder: (o: OrderLean) => OrderPlace;
+  pending: PendingOrder[];
+}
 
 export interface OrdersBucket {
   ordersReceived: number;
@@ -206,14 +227,28 @@ export class MoneyService {
     private readonly goodsCosts: GoodsCostService,
   ) {}
 
+  private readonly summaries = new ResultCache<MoneySummary>();
+  private readonly byDays = new ResultCache<OrdersByDay>();
+  private readonly loading = new InFlight<Loaded>();
+  private readonly countingDays = new InFlight<OrdersByDay>();
+
+  cachedSummary(from?: string, to?: string, platform?: string): Promise<MoneySummary> {
+    return this.summaries.get({ from, to, platform }, (now) => this.summary(from, to, platform, now));
+  }
+
+  cachedOrdersByDay(from?: string, to?: string, platform?: string): Promise<OrdersByDay> {
+    return this.byDays.get({ from, to, platform }, (now) => this.ordersByDay(from, to, platform, now));
+  }
+
   // ------------------------------------------------------------ khung tiền
 
   async summary(from?: string, to?: string, platformRaw?: string, now: Date = new Date()): Promise<MoneySummary> {
     const range = this.range(from, to, now);
     const platforms = this.webPlatforms(platformRaw);
-    const sampleFrom = new Date(now.getTime() - PACKAGING_SAMPLE_DAYS * DAY_MS);
-    const [data, ordersInTransit, returnsNotInspected] = await Promise.all([
-      this.collectWithProfit(platforms, range.previousFrom < sampleFrom ? range.previousFrom : sampleFrom),
+    const sampleFrom = sampleStart(now);
+    const [data, placed, ordersInTransit, returnsNotInspected] = await Promise.all([
+      this.collectWithProfit(platforms, range.previousFrom < sampleFrom ? range.previousFrom : sampleFrom, { shared: sharedFrom(range, now) }),
+      this.placedOrders(range, platforms),
       this.ordersInTransit(platforms),
       this.returnModel.countDocuments({ platform: { $in: platforms }, status: ReturnStatus.RECEIVED }).exec(),
     ]);
@@ -223,7 +258,7 @@ export class MoneyService {
       platforms,
       current: this.period(data, range.from, range.to),
       previous: this.period(data, range.previousFrom, range.previousTo),
-      expected: await this.expected(range, platforms, data, sampleFrom),
+      expected: this.expected(placed, data, sampleFrom),
       notCounted: {
         ordersInTransit,
         returnsNotInspected,
@@ -275,7 +310,7 @@ export class MoneyService {
     const group = Types.ObjectId.isValid(groupId) ? await this.groupModel.findById(groupId).select('platform').lean<{ platform: string }>() : null;
     if (!group) throw new AppException(DASHBOARD_ERROR_CODES.GROUP_NOT_FOUND, 'Không tìm thấy nhóm đơn.', HttpStatus.NOT_FOUND, { groupId });
     if (!isStorefrontPlatform(group.platform)) return { applicable: false, totals: totalsOf([]), profit: profitOf(0, [], 0), entries: [], profitEntries: [] };
-    const data = await this.collectWithProfit(WEB_PLATFORMS, new Date(0), new Types.ObjectId(groupId));
+    const data = await this.collectWithProfit(WEB_PLATFORMS, new Date(0), { onlyGroup: new Types.ObjectId(groupId) });
     const totals = totalsOf(data.entries);
     return {
       applicable: true,
@@ -352,8 +387,8 @@ export class MoneyService {
   // ------------------------------------------------------------ gom dữ liệu
 
   /** Như `collect`, thêm giá vốn, hàng nhập lại và hàng hỏng trong kho. */
-  private async collectWithProfit(platforms: readonly MarketplacePlatform[], from: Date, onlyGroup?: Types.ObjectId): Promise<Collected> {
-    const [data, losses] = await Promise.all([this.collect(platforms, from, onlyGroup, true), this.goodsCosts.losses(platforms, from, onlyGroup)]);
+  private async collectWithProfit(platforms: readonly MarketplacePlatform[], from: Date, options: { onlyGroup?: Types.ObjectId; shared?: Date } = {}): Promise<Collected> {
+    const [data, losses] = await Promise.all([this.collect(platforms, from, { ...options, withGoods: true }), this.goodsCosts.losses(platforms, from, options.onlyGroup)]);
     if (losses.length === 0) return data;
     const groupIds = [...new Set(losses.map((e) => e.groupId))].map((id) => new Types.ObjectId(id));
     const [orders, groups] = await Promise.all([
@@ -371,9 +406,8 @@ export class MoneyService {
   }
 
   /** Mọi dòng tiền của các nhóm có việc kết thúc từ `from` trở đi (hoặc của riêng 1 nhóm). */
-  private async collect(platforms: readonly MarketplacePlatform[], from: Date, onlyGroup?: Types.ObjectId, withGoods = false): Promise<Collected> {
-    const out: Collected = { entries: [], losses: [], discarded: [], lostWithoutCompensation: [], missingFeeGroups: [], orders: new Map(), returns: new Map(), groupCodes: new Map(), profitEntries: [], goodsNotComputed: [], lossEntries: [] };
-    if (platforms.length === 0) return out;
+  /** Đọc mọi thứ cần để tính các nhóm có việc kết thúc từ `from` trở đi (hoặc của riêng 1 nhóm). */
+  private async load(platforms: readonly MarketplacePlatform[], from: Date, onlyGroup?: Types.ObjectId): Promise<Loaded> {
     const since = { $gte: from };
     const shipments = await this.shipmentModel
       .find({
@@ -387,23 +421,44 @@ export class MoneyService {
       })
       .select('order_group_id status delivered_at returned_at updated_at estimated_cost_vnd carrier_parcels')
       .lean<ShipmentLean[]>();
-    const groups = await this.groupModel
-      .find({ _id: { $in: shipments.map((s) => s.order_group_id) }, platform: { $in: [...platforms] }, ...NOT_DEMO })
-      .select('_id group_code')
-      .lean<{ _id: Types.ObjectId; group_code?: string }[]>();
-    if (groups.length === 0) return out;
-    for (const g of groups) if (g.group_code) out.groupCodes.set(String(g._id), g.group_code);
-    const groupIds = groups.map((g) => g._id);
-    const [orders, plans, returns] = await Promise.all([
-      this.orderModel.find({ consolidated_group_id: { $in: groupIds } }).select(ORDER_FIELDS).sort({ created_at: 1 }).lean<OrderLean[]>(),
-      this.planModel.find({ order_group_id: { $in: groupIds }, is_active: true, status: 'packed' }).select('order_group_id parcels').lean<{ order_group_id: Types.ObjectId; parcels: PlanParcel[] }[]>(),
-      this.returnModel.find({ order_group_id: { $in: groupIds } }).lean<RmaLean[]>(),
+    if (shipments.length === 0) return { shipments, groups: [], orders: [], plans: [], returns: [], costs: new Map(), picked: new Map() };
+    const candidates = shipments.map((s) => s.order_group_id);
+    // Đọc cùng lúc cho khỏi chờ nhau; phần của sàn khác bỏ ngay bên dưới.
+    const [groups, orders, plans, allReturns] = await Promise.all([
+      this.groupModel.find({ _id: { $in: candidates }, platform: { $in: [...platforms] }, ...NOT_DEMO }).select('_id group_code').lean<{ _id: Types.ObjectId; group_code?: string }[]>(),
+      this.orderModel.find({ consolidated_group_id: { $in: candidates } }).select(ORDER_FIELDS).sort({ created_at: 1, _id: 1 }).lean<OrderLean[]>(),
+      this.planModel.find({ order_group_id: { $in: candidates }, is_active: true, status: 'packed' }).select(PLAN_MONEY_FIELDS).lean<{ order_group_id: Types.ObjectId; parcels: PlanParcel[] }[]>(),
+      this.returnModel.find({ order_group_id: { $in: candidates } }).lean<RmaLean[]>(),
     ]);
-    const costs = await this.returnCosts.costsFor(returns);
-    const picked = withGoods
-      ? await this.goodsCosts.pickedOf([...groupIds, ...returns.flatMap((r) => (r.type === ReturnType.EXCHANGE && r.replacement_group_id ? [r.replacement_group_id] : []))])
-      : new Map<string, Map<string, PickedGoods>>();
+    const groupIds = groups.map((g) => g._id);
+    const wanted = new Set(groupIds.map(String));
+    const returns = allReturns.filter((r) => wanted.has(String(r.order_group_id)));
+    const [costs, picked] = await Promise.all([
+      this.returnCosts.costsFor(returns),
+      this.goodsCosts.pickedOf([...groupIds, ...returns.flatMap((r) => (r.type === ReturnType.EXCHANGE && r.replacement_group_id ? [r.replacement_group_id] : []))]),
+    ]);
+    return { shipments, groups, orders, plans, returns, costs, picked };
+  }
+
+  /**
+   * Mọi dòng tiền của các nhóm có việc kết thúc từ `from` trở đi (hoặc của riêng 1 nhóm). `shared` là mốc đọc chung,
+   * sớm hơn `from`: các lệnh của cùng một trang đọc một lần, phần thừa trước `from` bỏ ở đây.
+   */
+  private async collect(platforms: readonly MarketplacePlatform[], from: Date, { onlyGroup, withGoods = false, shared }: { onlyGroup?: Types.ObjectId; withGoods?: boolean; shared?: Date } = {}): Promise<Collected> {
+    const out: Collected = { entries: [], losses: [], discarded: [], lostWithoutCompensation: [], missingFeeGroups: [], orders: new Map(), returns: new Map(), groupCodes: new Map(), profitEntries: [], goodsNotComputed: [], lossEntries: [] };
+    if (platforms.length === 0) return out;
+    const loaded = shared && shared <= from
+      ? await this.loading.join(`${platforms.join(',')}|${String(shared.getTime())}`, () => this.load(platforms, shared))
+      : await this.load(platforms, from, onlyGroup);
+    const shipments = loaded.shipments.filter((s) => settledSince(s, from));
+    const { costs, picked } = loaded;
+    const settled = new Set(shipments.map((s) => String(s.order_group_id)));
+    const groups = loaded.groups.filter((g) => settled.has(String(g._id)));
     const wanted = new Set(groups.map((g) => String(g._id)));
+    for (const g of groups) if (g.group_code) out.groupCodes.set(String(g._id), g.group_code);
+    const orders = loaded.orders.filter((o) => wanted.has(String(o.consolidated_group_id)));
+    const returns = loaded.returns.filter((r) => wanted.has(String(r.order_group_id)));
+    const planOf = new Map(loaded.plans.map((p) => [String(p.order_group_id), p]));
     for (const o of orders) out.orders.set(String(o._id), o);
     for (const r of returns) out.returns.set(String(r._id), r);
 
@@ -412,7 +467,7 @@ export class MoneyService {
       if (!wanted.has(groupId)) continue;
       const own = orders.filter((o) => String(o.consolidated_group_id) === groupId);
       const rmas = returns.filter((r) => String(r.order_group_id) === groupId);
-      const parcels = this.parcelsOf(s, plans.find((p) => String(p.order_group_id) === groupId)?.parcels ?? [], own);
+      const parcels = this.parcelsOf(s, planOf.get(groupId)?.parcels ?? [], own);
       const deliveredAt = deliveredAtOf(s);
       const exchangeOrder = own.length > 0 && own.every((o) => o.origin === 'replacement' && !o.resend_root_order_id);
       const returnedAt = s.status === ShipmentStatus.RETURNED_TO_WAREHOUSE ? (s.returned_at ?? null) : null;
@@ -479,7 +534,7 @@ export class MoneyService {
 
   // ------------------------------------------------------------ ô dự kiến
 
-  private async expected(range: DashboardRange, platforms: readonly MarketplacePlatform[], data: Collected, sampleFrom: Date): Promise<ExpectedMoney> {
+  private async placedOrders(range: DashboardRange, platforms: readonly MarketplacePlatform[]): Promise<PlacedOrders> {
     const placed = platforms.length === 0
       ? []
       : await this.orderModel
@@ -489,6 +544,10 @@ export class MoneyService {
     const states = await this.statesOf(placed);
     const placeOfOrder = (o: OrderLean): OrderPlace => states.get(String(o._id))?.place ?? 'preparing';
     const waiting = placed.filter((o) => ['preparing', 'inTransit'].includes(placeOfOrder(o)));
+    return { placed, placeOfOrder, pending: await this.pendingOf(waiting) };
+  }
+
+  private expected({ placed, placeOfOrder, pending }: PlacedOrders, data: Collected, sampleFrom: Date): ExpectedMoney {
     const sample = data.entries.filter((e) => e.line === 'packaging' && e.reason === 'delivered' && e.at >= sampleFrom);
     const sampleOrders = new Set(sample.flatMap((e) => e.orderIds)).size;
     return expectedMoney({
@@ -497,7 +556,7 @@ export class MoneyService {
       ordersDelivered: placed.filter((o) => placeOfOrder(o) === 'delivered').length,
       entries: [...data.entries, ...data.profitEntries],
       rootOf: (id) => rootOrderId(data.orders.get(id), id),
-      pending: await this.pendingOf(waiting),
+      pending,
       packagingPerOrderVnd: sampleOrders === 0 ? null : Math.round(-sample.reduce((sum, e) => sum + e.amountVnd, 0) / sampleOrders),
     });
   }
@@ -508,7 +567,7 @@ export class MoneyService {
     const skuOf = (o: OrderLean, sku: string): string => stockSkuKey({ platform: o.platform, shopId: o.shop_id, sku });
     const [siblings, plans, shipments, picked, stock] = await Promise.all([
       this.orderModel.find({ consolidated_group_id: { $in: groupIds }, status: { $ne: OrderStatus.CANCELED } }).select('consolidated_group_id').lean<{ consolidated_group_id: Types.ObjectId }[]>(),
-      this.planModel.find({ order_group_id: { $in: groupIds }, is_active: true, status: { $in: ['ready', 'approved', 'packing', 'packed'] } }).select('order_group_id status parcels').lean<{ order_group_id: Types.ObjectId; status: string; parcels: PlanParcel[] }[]>(),
+      this.planModel.find({ order_group_id: { $in: groupIds }, is_active: true, status: { $in: ['ready', 'approved', 'packing', 'packed'] } }).select(PLAN_MONEY_FIELDS).lean<{ order_group_id: Types.ObjectId; status: string; parcels: PlanParcel[] }[]>(),
       this.shipmentModel.find({ order_group_id: { $in: groupIds }, direction: 'forward', status: { $ne: ShipmentStatus.CANCELLED } }).select('order_group_id status estimated_cost_vnd carrier_parcels').lean<ShipmentLean[]>(),
       this.goodsCosts.pickedOf(groupIds),
       this.goodsCosts.stockCostOf(waiting.flatMap((o) => itemsBought(o).map((i) => ({ platform: o.platform, shopId: o.shop_id, sku: i.sku })))),
@@ -572,21 +631,22 @@ export class MoneyService {
    * Đơn nhận và đơn đã giao theo từng ngày (giờ VN), mọi sàn. AURELLE, Chợ Phiên tính tiền hàng và trừ tiền hoàn
    * bằng đúng các dòng doanh thu của khung tiền; Lazada, Tiki giữ cách tính cũ (tổng tiền đơn).
    */
-  async ordersByDay(from?: string, to?: string, platformRaw?: string, now: Date = new Date()): Promise<OrdersByDay> {
+  ordersByDay(from?: string, to?: string, platformRaw?: string, now: Date = new Date()): Promise<OrdersByDay> {
+    // `/dashboard/summary` cũng cần đúng số này nên hai lệnh gọi cùng lúc thì chỉ tính một lần.
+    return this.countingDays.join([from ?? '', to ?? String(now.getTime()), platformRaw ?? ''].join('|'), () => this.countDays(from, to, platformRaw, now));
+  }
+
+  private async countDays(from: string | undefined, to: string | undefined, platformRaw: string | undefined, now: Date): Promise<OrdersByDay> {
     const range = this.range(from, to, now);
     const platform = this.platform(platformRaw);
     const web = platform ? (isStorefrontPlatform(platform) ? [platform] : []) : WEB_PLATFORMS;
     // Đọc luôn cả kỳ trước để hai kỳ đi qua đúng một cách tính.
     const both = { ...range, from: range.previousFrom };
-    const [received, money, others] = await Promise.all([
-      this.orderModel
-        .find({ created_at: { $gte: both.from, $lt: both.to }, origin: { $ne: 'replacement' }, ...NOT_DEMO, ...(platform ? { platform } : {}) })
-        .select(ORDER_FIELDS)
-        .lean<OrderLean[]>(),
-      this.collect(web, both.from),
+    const [{ received, states }, money, others] = await Promise.all([
+      this.receivedOrders(both, platform),
+      this.collect(web, both.from, { shared: sharedFrom(range, now) }),
       this.otherPlatformsDelivered(both, platform),
     ]);
-    const states = await this.statesOf(received);
 
     const total = emptyBucket();
     const previous = emptyBucket();
@@ -669,15 +729,25 @@ export class MoneyService {
     };
   }
 
+  private async receivedOrders(range: Pick<DashboardRange, 'from' | 'to'>, platform: MarketplacePlatform | null): Promise<{ received: OrderLean[]; states: OrderStates }> {
+    const received = await this.orderModel
+      .find({ created_at: { $gte: range.from, $lt: range.to }, origin: { $ne: 'replacement' }, ...NOT_DEMO, ...(platform ? { platform } : {}) })
+      .select(ORDER_FIELDS)
+      .lean<OrderLean[]>();
+    // Một SKU có nhiều tên thì luôn lấy tên ở đơn sớm nhất.
+    received.sort((a, b) => (a.created_at?.getTime() ?? 0) - (b.created_at?.getTime() ?? 0) || String(a._id).localeCompare(String(b._id)));
+    return { received, states: await this.statesOf(received) };
+  }
+
   /**
    * 26/12/2026 — các đơn giao xong trong khoảng, đúng tập đơn đã giao của `ordersByDay` (đơn gốc và đơn gửi lại là
-   * 1 đơn), kèm giờ tạo vận đơn. Dùng để tính thời gian hoàn thành đơn.
+   * 1 đơn). Dùng để tính thời gian hoàn thành đơn.
    */
-  async deliveredOrders(from?: string, to?: string, platformRaw?: string, now: Date = new Date()): Promise<{ orderId: string; groupId: string; at: Date; shipmentCreatedAt: Date | null }[]> {
+  async deliveredOrders(from?: string, to?: string, platformRaw?: string, now: Date = new Date()): Promise<{ order: OrderLean; groupId: string; at: Date }[]> {
     const range = this.range(from, to, now);
     const platform = this.platform(platformRaw);
     const [money, others] = await Promise.all([
-      this.collect(platform ? (isStorefrontPlatform(platform) ? [platform] : []) : WEB_PLATFORMS, range.from),
+      this.collect(this.webPlatforms(platformRaw), range.from, { shared: sharedFrom(range, now) }),
       this.otherPlatformsDelivered(range, platform),
     ]);
     const seen = new Set<string>();
@@ -692,12 +762,7 @@ export class MoneyService {
       seen.add(root);
       return true;
     });
-    const shipments = await this.shipmentModel
-      .find({ order_group_id: { $in: [...new Set(rows.map((r) => r.groupId))].map((id) => new Types.ObjectId(id)) }, direction: 'forward', status: { $ne: ShipmentStatus.CANCELLED } })
-      .select('order_group_id created_at')
-      .lean<{ order_group_id: Types.ObjectId; created_at?: Date }[]>();
-    const createdAt = new Map(shipments.map((s) => [String(s.order_group_id), s.created_at ?? null]));
-    return rows.map(({ orderId, groupId, at }) => ({ orderId, groupId, at, shipmentCreatedAt: createdAt.get(groupId) ?? null }));
+    return rows.flatMap(({ order, groupId, at }) => (order ? [{ order, groupId, at }] : []));
   }
 
   /** Lazada, Tiki: đơn thuộc vận đơn giao thành công trong kỳ. */
@@ -744,7 +809,7 @@ export class MoneyService {
   }
 
   /** Mỗi đơn nhận trong kỳ hiện đang ở đâu và đã qua mấy bước. */
-  private async statesOf(orders: readonly OrderLean[]): Promise<Map<string, { place: OrderPlace; steps: number }>> {
+  private async statesOf(orders: readonly OrderLean[]): Promise<OrderStates> {
     const groupIds = orders.flatMap((o) => (o.consolidated_group_id ? [o.consolidated_group_id] : []));
     const [groups, shipments] = await Promise.all([
       this.groupModel.find({ _id: { $in: groupIds } }).select('fulfillment_status').lean<{ _id: Types.ObjectId; fulfillment_status: GroupFulfillmentStatus }[]>(),
@@ -789,6 +854,23 @@ export class MoneyService {
 }
 
 // ---------------------------------------------------------------- hàm thuần
+
+function sampleStart(now: Date): Date {
+  return new Date(now.getTime() - PACKAGING_SAMPLE_DAYS * DAY_MS);
+}
+
+/** Mốc đủ sớm cho mọi lệnh của Tổng quan và Báo cáo, lùi về 0 giờ (giờ VN) để các lệnh gọi lệch nhau vài mili giây vẫn trùng mốc. */
+function sharedFrom(range: DashboardRange, now: Date): Date {
+  const earliest = range.previousFrom < sampleStart(now) ? range.previousFrom : sampleStart(now);
+  return new Date(`${vnDayKey(earliest)}T00:00:00+07:00`);
+}
+
+/** Cùng điều kiện với truy vấn vận đơn ở `load`. */
+function settledSince(s: ShipmentLean, from: Date): boolean {
+  if (s.status === ShipmentStatus.DELIVERED && s.delivered_at && s.delivered_at >= from) return true;
+  if (s.status === ShipmentStatus.RETURNED_TO_WAREHOUSE && s.returned_at && s.returned_at >= from) return true;
+  return arr(s.carrier_parcels).some((p) => p.lost_confirmed_at && p.lost_confirmed_at >= from);
+}
 
 function rootOrderId(o: OrderLean | undefined, fallback: string): string {
   return String(o?.resend_root_order_id ?? o?._id ?? fallback);

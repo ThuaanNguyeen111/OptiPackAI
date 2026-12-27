@@ -7,7 +7,7 @@ import { ActivityLog, ActivityLogDocument } from '../activity-log/schemas/activi
 import { isStorefrontPlatform } from '../marketplace-integration/enums/platform.enum';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { PackingPlan, PackingPlanDocument, type PlanParcel } from '../packing/schemas/packing-plan.schema';
-import { isLiveParcel, packagingCostOf } from '../packing/utils/parcels.util';
+import { isLiveParcel, packagingCostOf, PLAN_MONEY_FIELDS } from '../packing/utils/parcels.util';
 import { orderIdsOf } from '../packing/utils/shared-parcel.util';
 import { LiveCarrierService } from '../shipping/live-carrier.service';
 import { mapGhnStatus } from './carrier-status.util';
@@ -52,12 +52,12 @@ export class ReturnCostService {
     const out = new Map<string, ReturnCost>();
     if (rows.length === 0) return out;
     const groupIds = [...new Set(rows.filter((r) => isStorefrontPlatform(r.platform)).map((r) => String(r.order_group_id)))].map((id) => new Types.ObjectId(id));
-    // Phiếu khác của cùng nhóm: 2 đơn chung thùng trả 2 lần thì thùng chỉ tính 1 lần.
-    const siblings = groupIds.length === 0 ? [] : await this.returnModel.find({ order_group_id: { $in: groupIds }, status: ReturnStatus.CLOSED }).lean<RmaLean[]>();
     const replacementIds = rows.flatMap((r) => (r.type === ReturnType.EXCHANGE && r.replacement_group_id ? [r.replacement_group_id] : []));
     const packedIds = [...groupIds, ...replacementIds];
-    const [plans, shipments, exchangeGroups] = await Promise.all([
-      this.planModel.find({ order_group_id: { $in: packedIds }, is_active: true, status: 'packed' }).select('order_group_id parcels').lean<PlanLean[]>(),
+    const [siblings, plans, shipments, exchangeGroups] = await Promise.all([
+      // Phiếu khác của cùng nhóm: 2 đơn chung thùng trả 2 lần thì thùng chỉ tính 1 lần.
+      groupIds.length === 0 ? [] : this.returnModel.find({ order_group_id: { $in: groupIds }, status: ReturnStatus.CLOSED }).lean<RmaLean[]>(),
+      this.planModel.find({ order_group_id: { $in: packedIds }, is_active: true, status: 'packed' }).select(PLAN_MONEY_FIELDS).lean<PlanLean[]>(),
       this.shipmentModel
         .find({ order_group_id: { $in: packedIds }, direction: 'forward' })
         .select('order_group_id status carrier_parcels estimated_cost_vnd')

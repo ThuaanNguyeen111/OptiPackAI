@@ -20,6 +20,7 @@ import { User, UserDocument } from '../../users/schemas/user.schema';
 import { InventoryMovement, InventoryMovementDocument } from '../../warehouse/schemas/inventory-movement.schema';
 import { MoneyService } from '../money/money.service';
 import { shippingCostOf, vnDayKey, vnDaysBetween } from '../utils/dashboard-metrics.util';
+import { ResultCache } from '../utils/result-cache.util';
 import {
   completionOf, materialsOf, planOutcomes, shippingOf, staffOf, trendOf,
   type Completion, type MaterialKind, type MaterialUsage, type PackedDay, type ShippingReport, type StaffRow,
@@ -57,8 +58,6 @@ const SUGGESTION_LIMIT = 5;
 /** `.lean()` không điền giá trị mặc định: kế hoạch cũ thiếu mảng. */
 const arr = <T>(rows: T[] | null | undefined): T[] => rows ?? [];
 const HOUR_MS = 60 * 60_000;
-const CACHE_TTL_MS = 5_000;
-const CACHE_MAX_KEYS = 50;
 
 /**
  * 26/12/2026 — Số vận hành cho Tổng quan và trang Báo cáo: thời gian hoàn thành đơn, vật liệu, năng suất kho,
@@ -83,22 +82,11 @@ export class OperationsService {
     @InjectModel(Shipment.name) private readonly shipmentModel: Model<ShipmentDocument>,
   ) {}
 
-  private readonly cache = new Map<string, { expiresAt: number; value: Promise<OperationsReport> }>();
+  private readonly reports = new ResultCache<OperationsReport>();
 
-  /** Lưu tạm 5 giây theo bộ tham số, như `DashboardService.cachedSummary`. Lỗi thì không lưu. */
+  /** Giữ kết quả 30 giây theo khoảng ngày và sàn. */
   cachedReport(from?: string, to?: string, platform?: string): Promise<OperationsReport> {
-    const nowMs = Date.now();
-    const key = [from ?? '', to ?? '', platform ?? ''].join('|');
-    const hit = this.cache.get(key);
-    if (hit && hit.expiresAt > nowMs) return hit.value;
-    if (this.cache.size >= CACHE_MAX_KEYS) this.cache.clear();
-    const value = this.report(from, to, platform, new Date(nowMs));
-    const entry = { expiresAt: nowMs + CACHE_TTL_MS, value };
-    this.cache.set(key, entry);
-    value.catch(() => {
-      if (this.cache.get(key) === entry) this.cache.delete(key);
-    });
-    return value;
+    return this.reports.get({ from, to, platform }, (now) => this.report(from, to, platform, now));
   }
 
   /** Ngày (giờ VN) của đơn thật đầu tiên, cho nút "Tất cả". Cùng tập đơn nhận của `orders-by-day`. */
@@ -114,13 +102,16 @@ export class OperationsService {
   async report(fromIso?: string, toIso?: string, platformRaw?: string, now: Date = new Date()): Promise<OperationsReport> {
     const range = this.money.range(fromIso, toIso, now);
     const platform = this.money.platform(platformRaw);
+    // Không cần danh sách nhóm nên chạy trước.
+    const finished = this.completion(range.from.toISOString(), range.to.toISOString(), platformRaw, now);
+    finished.catch(() => undefined); // lỗi vẫn ném ra ở Promise.all bên dưới
     const groupIds: Types.ObjectId[] = await this.groupModel.distinct('_id', platform ? { platform, ...NOT_DEMO } : { is_demo: true });
     const scope: GroupScope = platform ? { $in: groupIds } : { $nin: groupIds };
     const from = range.from.toISOString();
     const to = range.to.toISOString();
 
     const days = vnDaysBetween(range.from, range.to);
-    const [plans, packing, created, feedback, completion, shipping] = await Promise.all([
+    const [plans, packing, created, feedback, shipping, completion] = await Promise.all([
       this.planModel
         .find({ status: 'packed', packed_at: { $gte: range.from, $lt: range.to }, order_group_id: scope })
         .select(PLAN_FIELDS)
@@ -131,8 +122,8 @@ export class OperationsService {
         .select('rejected_at adjustments.kind')
         .lean<Pick<PackingPlan, 'rejected_at' | 'adjustments'>[]>(),
       this.packingFeedback.report(from, to, undefined, scope),
-      this.completion(from, to, platformRaw, now),
       this.shipping(range, scope, days),
+      finished,
     ]);
     const [materials, { unitsByGroup, ...people }] = await Promise.all([this.materials(plans), this.staff(plans)]);
 
@@ -204,35 +195,33 @@ export class OperationsService {
   private async completion(from: string, to: string, platform: string | undefined, now: Date): Promise<Completion | null> {
     const delivered = await this.money.deliveredOrders(from, to, platform, now);
     if (delivered.length === 0) return null;
-    const groupIds = [...new Set(delivered.map((d) => d.groupId))].map((id) => new Types.ObjectId(id));
-    const [orders, plans] = await Promise.all([
-      this.orderModel
-        .find({ _id: { $in: delivered.map((d) => new Types.ObjectId(d.orderId)) }, resend_root_order_id: null })
-        .select('platform platform_order_number created_at')
-        .lean<{ _id: Types.ObjectId; platform: string; platform_order_number?: string; created_at?: Date }[]>(),
+    // Đơn gửi lại vì mất kiện không tính.
+    const first = delivered.filter((d) => !d.order.resend_root_order_id);
+    // Đơn của OptiPack chỉ có giờ đơn về. AURELLE, Chợ Phiên có giờ khách đặt ở đơn website; Lazada, Tiki thì không.
+    const numbers = first.flatMap(({ order }) => (isStorefrontPlatform(order.platform) && order.platform_order_number ? [order.platform_order_number] : []));
+    const groupIds = [...new Set(first.map((d) => d.groupId))].map((id) => new Types.ObjectId(id));
+    const [plans, shipments, web] = await Promise.all([
       this.planModel
         .find({ order_group_id: { $in: groupIds }, is_active: true, status: 'packed' })
         .select('order_group_id packed_at')
         .lean<{ order_group_id: Types.ObjectId; packed_at: Date | null }[]>(),
+      this.shipmentModel
+        .find({ order_group_id: { $in: groupIds }, direction: 'forward', status: { $ne: ShipmentStatus.CANCELLED } })
+        .select('order_group_id created_at')
+        .lean<{ order_group_id: Types.ObjectId; created_at?: Date }[]>(),
+      numbers.length === 0
+        ? []
+        : this.storefrontOrderModel.find({ order_number: { $in: numbers } }).select('order_number placed_at').lean<{ order_number: string; placed_at?: Date | null }[]>(),
     ]);
-    // Đơn của OptiPack chỉ có giờ đơn về. AURELLE, Chợ Phiên có giờ khách đặt ở đơn website; Lazada, Tiki thì không.
-    const numbers = orders.flatMap((o) => (isStorefrontPlatform(o.platform) && o.platform_order_number ? [o.platform_order_number] : []));
-    const web = numbers.length === 0
-      ? []
-      : await this.storefrontOrderModel.find({ order_number: { $in: numbers } }).select('order_number placed_at').lean<{ order_number: string; placed_at?: Date | null }[]>();
     const placedAt = new Map(web.map((w) => [w.order_number, w.placed_at ?? null]));
     const packedAt = new Map(plans.map((p) => [String(p.order_group_id), p.packed_at]));
-    const orderOf = new Map(orders.map((o) => [String(o._id), o]));
-    return completionOf(delivered.flatMap((d) => {
-      const o = orderOf.get(d.orderId);
-      if (!o) return [];
-      return [{
-        placedAt: placedAt.get(o.platform_order_number ?? '') ?? o.created_at ?? null,
-        packedAt: packedAt.get(d.groupId) ?? null,
-        shippedAt: d.shipmentCreatedAt,
-        deliveredAt: d.at,
-      }];
-    }));
+    const shippedAt = new Map(shipments.map((s) => [String(s.order_group_id), s.created_at ?? null]));
+    return completionOf(first.map(({ order, groupId, at }) => ({
+      placedAt: placedAt.get(order.platform_order_number ?? '') ?? order.created_at ?? null,
+      packedAt: packedAt.get(groupId) ?? null,
+      shippedAt: shippedAt.get(groupId) ?? null,
+      deliveredAt: at,
+    })));
   }
 
   // ------------------------------------------------------------ vật liệu

@@ -173,6 +173,17 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
       ]);
     });
 
+    it('bốn lệnh của Tổng quan gọi cùng lúc (đọc chung dữ liệu) ra đúng số như gọi từng lệnh', async () => {
+      for (const from of [FROM, '2026-12-21T17:00:00.000Z']) {
+        const calls: (() => Promise<unknown>)[] = [
+          () => dashboard.summary(from, TO, undefined, NOW), () => money.summary(from, TO, undefined, NOW),
+          () => money.ordersByDay(from, TO, undefined, NOW), () => ops.report(from, TO, undefined, NOW),
+        ];
+        const together = await Promise.all(calls.map((call) => call()));
+        for (const [i, call] of calls.entries()) expect(together[i]).toEqual(await call());
+      }
+    });
+
     it('món và kiện theo ngày cộng lại bằng số của nhân viên và kết quả đóng gói', async () => {
       const r = await ops.report(FROM, TO, undefined, NOW);
       expect(r.trend.reduce((sum, d) => sum + d.units, 0)).toBe(r.staff.reduce((sum, p) => sum + p.units, 0));
