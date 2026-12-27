@@ -1,7 +1,7 @@
 import { UserRole } from '@/features/auth/auth-models';
 
 type NativeRoute = 'overview' | 'pick' | 'stock' | 'packing' | 'shipping' | 'returns' | 'orders' | 'order-groups' | 'warehouse-returns';
-type MenuRoute = `/${NativeRoute}` | '/pickup-schedule';
+type MenuRoute = `/${NativeRoute}` | '/pickup-schedule' | '/packing-review';
 
 /** Tab việc. `web`: một trang của web mở trong WebView chung (tab `web`); `native`: màn của app. */
 export type WorkKey = 'overview' | 'pick' | 'stock' | 'packing' | 'shipping' | 'returns' | 'orders' | 'groups' | 'inbound';
@@ -136,6 +136,8 @@ const ADMIN_MENU: MenuGroup[] = [
       { label: 'Đồng bộ đơn', path: '/app/admin/order-sync', feature: null },
       { label: 'Cấu hình kho', path: '/app/admin/warehouse', feature: null },
       { label: 'Cài đặt đóng gói & AI', path: '/app/packaging-rules', feature: null },
+      // AOFP-846 — Admin duyệt góp ý, đề xuất sửa bước và cách sửa từ cấu hình lại ngay trên app.
+      { label: 'Duyệt đề xuất đóng gói', route: '/packing-review', feature: null },
     ],
   },
   { title: null, items: [{ label: 'Lịch sử thao tác', path: '/app/admin/history', feature: null }] },

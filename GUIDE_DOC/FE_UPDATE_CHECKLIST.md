@@ -1724,3 +1724,13 @@ API ở `API_LIST.md` mục 71.
 - [x] Web, Cài đặt đóng gói & AI: thẻ **Cách sửa từ cấu hình lại kế hoạch** có tab "Chờ quyết" (gom theo loại hàng + thùng gốc, tick nhiều mục) và tab "Luật đang bật" (tự bật / Admin duyệt, tắt được).
 - [x] Web: 4 ô ngưỡng trong thẻ Quy tắc đóng gói.
 - [ ] App React Native: câu báo sau khi lưu cấu hình lại — làm ở lát app.
+
+## 56. 🆕 27/12/2026 — Hoạt ảnh 3D cho bước chung của quy trình (AOFP-846)
+
+Không đổi API.
+
+- [x] Web: sau bước **gập nắp**, thùng giữ đóng ở mọi bước đứng sau (dán tem, bước kho tự thêm); trước đây vẽ lại thùng mở. Hàm thuần `cartonLidAt` trong `packing-layout.ts`.
+- [x] Web: bước **dán tem mã nhóm** của thùng — tem hạ xuống nắp đã đóng. Kho xếp dán tem trước gập nắp thì không vẽ tem.
+- [x] Web: bước **đếm đủ món** (thùng và túi) — mỗi món một dấu, hiện lần lượt (`countedAt`).
+- [x] Bước kho tự thêm vẫn là khung hình tĩnh, nhưng đúng trạng thái của kiện lúc đó.
+- [x] App React Native: màn Duyệt đề xuất đóng gói cho Admin (xem `MOBILE_UPDATE_CHECKLIST.md`).

@@ -1,6 +1,6 @@
 import { api } from '@/features/auth/auth-store';
 import { readPlan, type PackingPlan } from './packing-model';
-import type { LearnedChange, MyFeedback, Procedure, ProcedureHistoryEntry, ProcedureKind, ReconfigureBody, ReconfigureOptions } from './packing-edit-model';
+import type { LearnedChange, LearnedProposal, MyFeedback, Procedure, ProcedureHistoryEntry, ProcedureKind, ReconfigureBody, ReconfigureOptions, ReviewItem } from './packing-edit-model';
 
 const planPath = (groupId: string, action = '') => `/order-groups/${encodeURIComponent(groupId)}/packing-plan${action}`;
 /** `?warehouse_id=`; bỏ trống = quy trình dùng chung. */
@@ -50,6 +50,20 @@ export const packingEdit = {
   },
   async support(id: string): Promise<number> {
     return (await api.post<{ supportCount: number }>(`/packing/guide-feedback/${encodeURIComponent(id)}/support`, {})).supportCount;
+  },
+  // ---- AOFP-846 — màn duyệt của Admin
+  async pendingFeedback(): Promise<ReviewItem[]> {
+    return (await api.get<{ items?: ReviewItem[] }>('/packing/guide-feedback', { query: { unreviewed: 'true', limit: '50' } })).items ?? [];
+  },
+  /** `body` từ `approveBody`, hoặc `{ decision: 'rejected', note }`. */
+  async review(id: string, body: Record<string, unknown>): Promise<void> {
+    await api.post(`/packing/guide-feedback/${encodeURIComponent(id)}/review`, body);
+  },
+  async learned(view: 'pending' | 'rules'): Promise<LearnedProposal[]> {
+    return (await api.get<{ items?: LearnedProposal[] }>('/packing/reconfigure-proposals', { query: { view } })).items ?? [];
+  },
+  async decideLearned(id: string, action: 'approve' | 'reject' | 'disable'): Promise<void> {
+    await api.post(`/packing/reconfigure-proposals/${encodeURIComponent(id)}/decision`, { action });
   },
   async myFeedback(): Promise<MyFeedback[]> {
     return (await api.get<{ items?: MyFeedback[] }>('/packing/guide-feedback/mine')).items ?? [];
