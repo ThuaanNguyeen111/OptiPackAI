@@ -47,7 +47,14 @@ function ordersByDay(url: URL) {
 
 let estimatedCount = 1
 
+/** Tiền lời của khoảng đang xem: đúng ví dụ 970.000 − 450.000 + 90.000 − 90.000 = 520.000. */
+let profit = { goodsCostVnd: -450_000, goodsRestockedVnd: 90_000, warehouseLossVnd: -90_000, totalVnd: 520_000, estimatedCostVnd: 0, unitsWithoutCost: 0, groupsWithoutGoodsCost: 0 }
+let expected = { ordersPlaced: 10, ordersDelivered: 6, ordersPending: 4, revenue: { doneVnd: 600_000, ifAllDeliveredVnd: 1_000_000 }, profit: { doneVnd: 200_000, ifAllDeliveredVnd: 330_000 }, pending: { revenueVnd: 400_000, shippingDifferenceVnd: -2_000, packagingVnd: -8_000, goodsCostVnd: -260_000 }, estimate: { packagingPerOrderVnd: 2_000, ordersWithoutPacking: 0, ordersWithEstimatedCost: 0, unitsWithoutCost: 0 } }
+
 const period = (remaining: number, shipping: number) => ({
+  profit,
+  loss: { totalVnd: 120_000, estimated: true, unitsWithoutCost: 0, byKind: [{ kind: 'warehouse_loss', lossVnd: 90_000, count: 1 }, { kind: 'return_shipping', lossVnd: 30_000, count: 2 }] },
+  operating: { deliveredOrders: 14, shippingVnd: 350_000, packagingVnd: 60_000, shippingPerOrderVnd: 25_000, packagingPerOrderVnd: 4_286, perOrderVnd: 29_286, rate: 0.41 },
   totals: { revenue: 1_000_000, packaging: -60_000, return_shipping: -20_000, shipping_difference: shipping, compensation: 0, box_recovered: 5_000, remaining },
   deliveredOrders: 14,
   returnLoss: { totalVnd: 30_000, count: 1, estimatedCount, byReason: [{ reasonCode: 'damaged', label: 'Hàng lỗi', totalVnd: 30_000, count: 1 }] },
@@ -75,9 +82,16 @@ function respond(input: string): Promise<Response> {
         platforms: platform === 'lazada' ? [] : ['aurelle', 'chophien'],
         current: period(915_000 + shippingDifference + 10_000, shippingDifference),
         previous: period(800_000, 4_000),
+        expected,
         notCounted: { ordersInTransit: 2, returnsNotInspected: 0, damagedUnits: 0, lostParcelsWithoutCompensation: 0, groupsMissingCarrierFee: 0 },
       },
     }))
+  }
+  if (path === '/dashboard/money/losses') {
+    return Promise.resolve(Response.json({ items: [{ date: '2026-12-22T03:00:00.000Z', kind: 'warehouse_loss', reason: 'rejected_at_packing', lossVnd: 90_000, estimated: true, unitsWithoutCost: 0, groupId: 'g1', groupCode: 'NG-1', orders: [], returnId: null, rmaCode: null }], total: 1, page: 1, limit: 20, totalVnd: 90_000 }))
+  }
+  if (path === '/dashboard/money/entries' && url.searchParams.get('line') === 'goods_cost') {
+    return Promise.resolve(Response.json({ items: [{ date: '2026-12-22T03:00:00.000Z', line: 'goods_cost', reason: 'delivered', amountVnd: -450_000, estimated: false, estimatedVnd: 0, sku: 'ATHUN-021-TRANG-M', quantity: 3, unitCostVnd: 150_000, unitsWithoutCost: 0, lotCodes: ['LO-A'], groupId: 'g1', groupCode: 'NG-1', orders: [], returnId: null, rmaCode: null }], total: 1, page: 1, limit: 20, totalVnd: -450_000 }))
   }
   if (path === '/dashboard/money/entries') {
     const page = Number(url.searchParams.get('page'))
@@ -251,7 +265,8 @@ describe('Tổng quan', () => {
     expect(within(costs).getByText('+4.000')).toBeTruthy()
     expect(within(costs).getByText('−76.000')).toBeTruthy()
     // Ngày chỉ ghi ở đầu hai cột và ô so sánh của số lớn.
-    expect(money().textContent?.split(label('/dashboard/money'))).toHaveLength(3)
+    const top = [...money().querySelectorAll('.ov-left, .ov-right')].map((part) => part.textContent).join(' ')
+    expect(top.split(label('/dashboard/money'))).toHaveLength(3)
   })
 
   it('phí hàng trả ghi số phiếu ước tính, không có phiếu ước tính thì ẩn nhãn', async () => {
@@ -285,6 +300,78 @@ describe('Tổng quan', () => {
     expect(within(drawer).queryByRole('button', { name: /Xem thêm/ })).toBeNull()
   })
 
+  describe('tiền lời', () => {
+    const band = (): HTMLElement => screen.getByRole('region', { name: 'Từ số còn lại đến tiền lời' })
+    const zero = { ...profit }
+    const usual = expected
+    afterEach(() => {
+      profit = zero
+      expected = usual
+    })
+
+    it('cộng thẳng số của API, không thiếu dữ liệu thì không cảnh báo', async () => {
+      shippingDifference = 45_000
+      await open()
+      expect(within(band()).getByText('970.000')).toBeTruthy()
+      expect([...band().querySelectorAll('li > b')].map((b) => b.textContent)).toEqual(['970.000', '−450.000', '+90.000', '−90.000'])
+      expect(band().querySelector('strong')?.textContent).toBe('520.000 ₫')
+      expect(screen.queryByText(/cao hơn thật/)).toBeNull()
+      expect(within(band()).queryByText('ước tính')).toBeNull()
+    })
+
+    it('thiếu giá nhập, nhóm cũ thiếu dữ liệu, giá ước tính: đều ghi ra', async () => {
+      profit = { ...zero, unitsWithoutCost: 2, groupsWithoutGoodsCost: 1, estimatedCostVnd: -100_000 }
+      await open()
+      expect(screen.getByText('Có 2 món chưa có giá nhập, tiền lời đang cao hơn thật')).toBeTruthy()
+      expect(screen.getByText('Có 1 nhóm đơn cũ thiếu dữ liệu, tiền lời đang cao hơn thật')).toBeTruthy()
+      expect(within(band()).getByText('ước tính')).toBeTruthy()
+    })
+
+    it('bấm Giá vốn hàng bán mở từng món kèm giá nhập và mã lô', async () => {
+      await open()
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: /Giá vốn hàng bán, −450.000 ₫, xem chi tiết/ })))
+      const row = (await screen.findByText('LO-A')).closest('tr')?.textContent
+      expect(lastCall('/dashboard/money/entries')?.searchParams.get('line')).toBe('goods_cost')
+      expect(row).toContain('ATHUN-021-TRANG-M')
+      expect(row).toContain('150.000')
+    })
+
+    it('ô Nếu giao hết ghi cả hai số và nói rõ tính theo ngày đặt; chưa có đơn thì báo', async () => {
+      await open()
+      const card = screen.getByRole('heading', { name: /^Nếu giao hết/ }).closest('section') as HTMLElement
+      expect([...card.querySelectorAll('dd b')].map((b) => b.textContent)).toEqual(['600.000 ₫', '1.000.000 ₫', '200.000 ₫', '330.000 ₫'])
+      expect(card.textContent).toContain('tính theo ngày đặt')
+      expect(card.textContent).toContain('10 đơn đặt, 6 đã giao, 4 chưa giao')
+      cleanup()
+      expected = { ...usual, ordersPlaced: 0 }
+      await open()
+      expect(screen.getByText(/^Chưa có đơn nào đặt/)).toBeTruthy()
+    })
+
+    it('các khoản lỗ xếp lớn trước, đủ 6 loại, bấm mở đúng loại', async () => {
+      await open()
+      const card = screen.getByRole('heading', { name: /^Các khoản lỗ/ }).closest('section') as HTMLElement
+      expect(card.textContent).toContain('Đã trừ sẵn trong Tiền lời, không trừ thêm')
+      const rows = [...card.querySelectorAll('.ov-items li')]
+      expect(rows).toHaveLength(6)
+      expect(rows[0].textContent).toContain('Hàng hỏng trong kho')
+      await act(async () => fireEvent.click(within(card).getByRole('button', { name: /Hàng hỏng trong kho, 90.000 ₫, xem chi tiết/ })))
+      expect(await screen.findByText('Bị loại lúc đóng gói')).toBeTruthy()
+      expect(lastCall('/dashboard/money/losses')?.searchParams.get('kind')).toBe('warehouse_loss')
+    })
+
+    it('chi phí mỗi đơn lấy cùng phạm vi khung tiền; Lazada thì không tính', async () => {
+      await open()
+      const card = (): HTMLElement => screen.getByRole('heading', { name: /^Chi phí vận hành mỗi đơn/ }).closest('section') as HTMLElement
+      expect(card().textContent).toContain('29.286 ₫')
+      expect(card().textContent).toContain('14 đơn AURELLE và Chợ Phiên đã giao')
+      cleanup()
+      await open('/app?platform=lazada')
+      expect(card().textContent).toContain('Không tính cho sàn đang chọn')
+      expect(screen.queryByText('Nếu giao hết')).toBeNull()
+    })
+  })
+
   it('khung tiền lỗi thì các phần khác vẫn hiện, bấm Thử lại thì tải lại', async () => {
     moneyFails = true
     await open()
@@ -292,7 +379,7 @@ describe('Tổng quan', () => {
     expect(screen.getByText('Việc theo bước')).toBeTruthy()
     moneyFails = false
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+      fireEvent.click(screen.getAllByRole('button', { name: 'Thử lại' })[0])
       await new Promise((done) => setTimeout(done, 20))
     })
     expect(money().querySelector('strong')?.textContent).toBe('915.000 ₫')

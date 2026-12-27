@@ -18,6 +18,7 @@ import type {
   PurgeRackQuery,
   PurgeResult,
   SkuBinAssignmentRecord,
+  LotCostChange,
   StockLotRecord,
   PutawaySuggestion,
   StockReceiptRecord,
@@ -787,7 +788,27 @@ function mapStockLot(raw: unknown): StockLotRecord | null {
     source: pickString(row.source),
     receiptId: pickString(row.receiptId, row.receipt_id) || null,
     ...mapUnitCost(row),
+    ...(Array.isArray(row.costHistory) ? { costHistory: row.costHistory.flatMap(mapCostChange) } : {}),
   }
+}
+
+function mapCostChange(raw: unknown): LotCostChange[] {
+  const row = asRecord(raw)
+  if (!row) return []
+  const vnd = (value: unknown): number | null => (typeof value === 'number' ? value : null)
+  return [{ fromVnd: vnd(row.fromVnd), toVnd: vnd(row.toVnd), reason: pickString(row.reason), followsSourceLot: row.followsSourceLot === true, at: pickString(row.at) }]
+}
+
+/** Admin sửa giá nhập 1 cái; trả về mọi lô vừa đổi giá theo. */
+export async function updateLotUnitCost(warehouseId: string, lotId: string, unitCostVnd: number, reason: string): Promise<StockLotRecord[]> {
+  const res = asRecord(
+    await apiRequest<unknown>(`/warehouse/warehouses/${warehouseId}/lots/${lotId}/unit-cost`, {
+      method: 'PATCH',
+      body: { unit_cost_vnd: unitCostVnd, reason },
+      auth: true,
+    }),
+  )
+  return Array.isArray(res?.lots) ? res.lots.map(mapStockLot).filter((row): row is StockLotRecord => row !== null) : []
 }
 
 export async function listAssignmentLots(

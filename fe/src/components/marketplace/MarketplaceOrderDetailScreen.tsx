@@ -24,6 +24,7 @@ import {
 import type { AppNotification } from '../../types/notifications'
 import { formatCurrency, formatDateTime } from '../../utils/format'
 import { displayRef } from '../../utils/displayRef'
+import { GroupMoneyCard } from '../orders/GroupMoneyCard'
 import { SellerCancelPanel } from '../orders/SellerCancelPanel'
 import { OrderFulfillmentProgress } from '../orders/OrderFulfillmentProgress'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
@@ -757,6 +758,8 @@ export function MarketplaceOrderDetailScreen({
                     </Table>
                   </div>
                 </div>
+
+                <GroupMoneyCard groupId={order.consolidatedGroupId ?? null} orderCount={siblings.length} vi={vi} />
 
                 {siblings.length > 1 ? (
                   <div className="rounded-lg border border-primary/28 bg-primary-soft p-5">

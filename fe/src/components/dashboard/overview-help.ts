@@ -1,6 +1,6 @@
 import type { HelpContent } from '../ui/HelpTip'
 import { num, signedPercent, versusAverage, vnd, money } from './overview-format'
-import type { MoneyLine, OrdersBucket, SalesTileKey } from '../../lib/dashboard-money'
+import type { ExpectedMoney, LossKind, MoneyLine, MoneyPeriod, OrdersBucket, ProfitLine, SalesTileKey } from '../../lib/dashboard-money'
 
 /* Câu giải thích Thuận chốt 25/12/2026. Số trong ví dụ là số đang hiện trên trang; thiếu số thì bỏ ví dụ. */
 
@@ -134,7 +134,7 @@ export function moneyHelp(
     : undefined
   if (!vi) {
     return {
-      remaining: { title: 'Left after shipping and packaging', text: 'Revenue after refunds, minus costs, plus offsets. Purchase price, wages, rent and other costs are not deducted, so this is not the final profit.', example: adjusted('Offsets minus costs is') },
+      remaining: { title: 'Left after shipping and packaging', text: 'Revenue after refunds, minus costs, plus offsets. The purchase price is not deducted here, see Profit below. Wages, rent and other costs are not deducted either.', example: adjusted('Offsets minus costs is') },
       revenue: { title: 'Revenue after refunds', text: 'Goods money of delivered AURELLE and Chợ Phiên orders, minus refunds. Shipping paid by customers is not included. Lazada and Tiki have their own card.', example: orders },
       costs: { title: 'Costs', text: 'Everything that lowers the amount left on the selected days.' },
       packaging: { title: 'Packaging and materials', text: 'Boxes, bags and materials of parcels sent, including failed deliveries, lost parcels and exchange parcels.', example: share('packaging') },
@@ -147,7 +147,7 @@ export function moneyHelp(
     }
   }
   return {
-    remaining: { title: 'Còn lại sau phí vận chuyển và bao bì', text: 'Doanh thu sau hoàn trả, trừ các khoản chi phí, cộng các khoản bù đắp. Chưa trừ giá nhập hàng, lương, mặt bằng và chi phí khác nên chưa phải tiền lãi cuối cùng.', example: adjusted('Tổng điều chỉnh, tức bù đắp trừ chi phí, là') },
+    remaining: { title: 'Còn lại sau phí vận chuyển và bao bì', text: 'Doanh thu sau hoàn trả, trừ các khoản chi phí, cộng các khoản bù đắp. Chưa trừ giá nhập hàng: phần đó nằm ở dòng Tiền lời bên dưới. Cũng chưa trừ lương, mặt bằng và chi phí khác.', example: adjusted('Tổng điều chỉnh, tức bù đắp trừ chi phí, là') },
     revenue: { title: 'Doanh thu sau hoàn trả', text: 'Tiền hàng của các đơn AURELLE và Chợ Phiên đã giao, trừ tiền hoàn cho khách. Không gồm phí vận chuyển khách trả. Lazada và Tiki được tính ở khung riêng.', example: orders },
     costs: { title: 'Chi phí', text: 'Tổng các khoản làm giảm số tiền còn lại trong khoảng ngày đang chọn.' },
     packaging: { title: 'Bao bì và vật tư đóng gói', text: 'Giá thùng, bịch và vật tư của các kiện đã gửi, gồm cả kiện giao thất bại, kiện bị mất và kiện gửi hàng đổi.', example: share('packaging') },
@@ -177,4 +177,86 @@ export function plotHelp(unit: 'orders' | 'money', vi: boolean): HelpContent {
       ? 'Hai cột đặc là số đơn, đọc trục bên trái. Cột viền xanh dương là doanh thu đã giao, đọc trục bên phải. Mũi nhỏ cạnh trục trái chỉ số đơn trung bình mỗi ngày. Chọn một cột để xem đủ số của ngày đó.'
       : 'The two solid bars are order counts on the left axis. The outlined blue bar is delivered revenue on the right axis. The small arrows on the left axis mark the daily averages. Pick a column for that day in full.',
   }
+}
+
+/** Giải thích một khoản, không kèm số ví dụ của Tổng quan. */
+export const moneyLineHelp = (line: MoneyLine, vi: boolean): HelpContent =>
+  moneyHelp({ revenue: 0, costs: 0, offsets: 0, remaining: 0, deliveredOrders: 0, refunded: 0, estimated: 0, largest: null }, vi)[line]
+
+const estimateNote = (vi: boolean): string =>
+  vi
+    ? 'Lô nhập trước 26/12/2026 không ghi giá nên hệ thống tạm lấy bằng 50% giá bán trên AURELLE, ghi là "ước tính". Admin sửa lại giá thật ở Tình trạng kho, tab Lô hàng thì số tự đúng theo.'
+    : 'Lots received before 26/12/2026 had no price, so half of the AURELLE sale price is used and marked "estimate". An admin can enter the real price under Inventory, Lots tab.'
+
+/** Ba khoản của hàng hóa và Tiền lời. */
+export function profitHelp({ totals, profit }: Pick<MoneyPeriod, 'totals' | 'profit'>, vi: boolean): Record<ProfitLine | 'total', HelpContent> {
+  const sum = [totals.remaining, profit.goodsCostVnd, profit.goodsRestockedVnd, profit.warehouseLossVnd]
+  const written = `${money(totals.remaining)} ${sum.slice(1).map((v) => `${v < 0 ? '−' : '+'} ${num(v)}`).join(' ')} = ${vnd(profit.totalVnd)}.`
+  const estimated = profit.estimatedCostVnd !== 0
+  if (!vi) {
+    return {
+      goods_cost: { title: 'Cost of goods sold', text: `Purchase price of the goods that left the warehouse: delivered, lost, or returned after a failed delivery.${estimated ? ` ${estimateNote(vi)}` : ''}`, example: estimated ? `Now ${vnd(-profit.estimatedCostVnd)} is estimated.` : undefined },
+      goods_restocked: { title: 'Goods put back in stock', text: 'Purchase price of returned goods that passed inspection and went back on the shelf. The shop still has them, so their cost is added back.' },
+      warehouse_loss: { title: 'Goods damaged in the warehouse', text: 'Purchase price of goods damaged on the shelf, after picking or rejected while packing. Counted on the day it was reported.' },
+      total: { title: 'Profit', text: 'The amount left minus the cost of goods, plus goods back in stock, minus goods damaged in the warehouse. Wages, rent and advertising are not deducted.', example: example(sum.some(Boolean), vi, written) },
+    }
+  }
+  return {
+    goods_cost: { title: 'Giá vốn hàng bán', text: `Tiền nhập của hàng đã rời kho: hàng đã giao, hàng hãng làm mất, hàng giao thất bại quay về.${estimated ? ` ${estimateNote(vi)}` : ''}`, example: estimated ? `Hiện có ${vnd(-profit.estimatedCostVnd)} là số ước tính.` : undefined },
+    goods_restocked: { title: 'Hàng nhập lại kho', text: 'Tiền nhập của hàng khách trả hoặc giao thất bại mà kho kiểm đạt và cất lại lên kệ. Shop vẫn còn hàng nên cộng lại.' },
+    warehouse_loss: { title: 'Hàng hỏng trong kho', text: 'Tiền nhập của hàng hỏng trên kệ, hỏng sau khi lấy hoặc bị loại lúc đóng gói. Tính vào ngày báo hỏng.' },
+    total: { title: 'Tiền lời', text: 'Số còn lại, trừ giá vốn, cộng hàng nhập lại kho, trừ hàng hỏng trong kho. Chưa trừ lương, mặt bằng và quảng cáo.', example: example(sum.some(Boolean), vi, written) },
+  }
+}
+
+/** Ô "Nếu giao hết". */
+export function expectedHelp({ ordersPending, pending, estimate }: ExpectedMoney, vi: boolean): HelpContent {
+  const rest = pending.revenueVnd + pending.shippingDifferenceVnd + pending.packagingVnd + pending.goodsCostVnd
+  if (!vi) {
+    return {
+      title: 'If all orders arrive',
+      text: `"So far" is what these orders have already brought in. "If all arrive" adds the orders not delivered yet, assuming each one arrives and nobody returns anything. Orders not packed yet use the average packaging cost${estimate.packagingPerOrderVnd === null ? '' : `, ${vnd(estimate.packagingPerOrderVnd)} per order`}; goods not picked yet use the price of the newest lot.`,
+      example: example(ordersPending, vi, `${num(ordersPending)} orders on the way add ${vnd(pending.revenueVnd)} revenue and ${vnd(rest)} profit.`),
+    }
+  }
+  return {
+    title: 'Nếu giao hết',
+    text: `"Đã được" là tiền các đơn này đã mang về. "Nếu giao hết" cộng thêm các đơn chưa giao, giả sử đơn nào cũng giao được và không ai trả hàng. Đơn chưa đóng gói thì lấy tiền bao bì bình quân${estimate.packagingPerOrderVnd === null ? '' : `, ${vnd(estimate.packagingPerOrderVnd)} một đơn`}. Món chưa lấy khỏi kệ thì lấy giá của lô mới nhất.`,
+    example: example(ordersPending, vi, `${num(ordersPending)} đơn chưa giao thêm ${vnd(pending.revenueVnd)} doanh thu, ${vnd(rest)} tiền lời.`),
+  }
+}
+
+/** Ô "Các khoản lỗ". */
+export function lossHelp(vi: boolean): Record<LossKind | 'total', HelpContent> {
+  if (!vi) {
+    return {
+      total: { title: 'Losses', text: 'Costs that brought nothing back, gathered so you can see where money leaks. They are already inside Profit, so do not subtract them again.' },
+      discarded_goods: { title: 'Returned goods discarded', text: 'Purchase price of returned or undelivered goods that failed inspection.' },
+      lost_goods: { title: 'Goods lost by the carrier', text: 'Purchase price of lost goods minus the compensation received.' },
+      warehouse_loss: { title: 'Goods damaged in the warehouse', text: 'Same figure as in Profit: goods damaged on the shelf, after picking or while packing.' },
+      return_shipping: { title: 'Shipping of returns and exchanges', text: 'Bringing goods back from the customer and sending exchanges, paid by the shop.' },
+      failed_delivery: { title: 'Shipping of failed deliveries', text: 'Carrier fees both ways when the customer did not receive the order.' },
+      packaging: { title: 'Packaging not recovered', text: 'Boxes, bags and materials of returned or lost parcels that cannot be used again.' },
+    }
+  }
+  return {
+    total: { title: 'Các khoản lỗ', text: 'Các khoản tốn tiền mà không thu lại được, gom vào một chỗ để thấy tiền mất ở đâu. Tất cả đã nằm trong Tiền lời, không trừ thêm lần nữa.' },
+    discarded_goods: { title: 'Hàng trả về phải bỏ', text: 'Tiền nhập của hàng khách trả hoặc giao thất bại mà kho kiểm không đạt.' },
+    lost_goods: { title: 'Hàng hãng làm mất', text: 'Tiền nhập của hàng bị mất, đã trừ tiền hãng bồi thường.' },
+    warehouse_loss: { title: 'Hàng hỏng trong kho', text: 'Cùng số với dòng Hàng hỏng trong kho ở phần Tiền lời: hỏng trên kệ, hỏng sau khi lấy hoặc bị loại lúc đóng gói.' },
+    return_shipping: { title: 'Phí vận chuyển hàng trả và hàng đổi', text: 'Phí đưa hàng từ khách về kho và phí gửi hàng đổi, do shop chịu.' },
+    failed_delivery: { title: 'Phí vận chuyển đơn giao thất bại', text: 'Phí hãng thu cả chuyến đi và chuyến về khi khách không nhận hàng.' },
+    packaging: { title: 'Bao bì không thu hồi được', text: 'Thùng, bịch và vật tư của kiện bị trả hoặc bị mất, không dùng lại được.' },
+  }
+}
+
+/** Khối "Chi phí vận hành mỗi đơn". */
+export function operatingHelp(period: MoneyPeriod | null, vi: boolean): HelpContent {
+  const x = period?.operating
+  const sum = x && x.perOrderVnd !== null
+    ? `(${money(x.shippingVnd)} + ${money(x.packagingVnd)}) ÷ ${num(x.deliveredOrders)} = ${vnd(x.perOrderVnd)}.`
+    : ''
+  return vi
+    ? { title: 'Chi phí vận hành mỗi đơn', text: 'Phí hãng vận chuyển thu, gồm cả chuyến trả và chuyến đổi hàng, cộng tiền bao bì, chia cho số đơn đã giao. Chỉ tính AURELLE và Chợ Phiên.', example: example(Boolean(sum), vi, sum) }
+    : { title: 'Operating cost per order', text: 'Carrier fees, including return and exchange trips, plus packaging, divided by the orders delivered. AURELLE and Chợ Phiên only.', example: example(Boolean(sum), vi, sum) }
 }

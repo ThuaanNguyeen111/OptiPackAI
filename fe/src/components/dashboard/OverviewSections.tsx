@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { DashboardMoneyReport, DashboardPlatform, DashboardSummary, OrdersByDay } from '../../api/dashboard.api'
-import { operatingCosts, orderSteps, type CostRow, type OrderStep } from '../../lib/dashboard-money'
+import { orderSteps, type OrderStep } from '../../lib/dashboard-money'
 import type { DateRange } from '../../lib/dashboard-range'
 import { platformName } from '../../lib/platforms'
 import type { PackingReport } from '../../types/packing-plan'
@@ -13,7 +13,7 @@ import { LoadBlock } from './LoadBlock'
 import { OrderPlot, OrderPlotLegend, type PlotUnit } from './OrderPlot'
 import { beforeText, compare, comparedDays, comparisonText, sentence } from './compare-dates'
 import { dayMonth, dayRange, money, num, percent, vnd, weekday } from './overview-format'
-import { plotHelp } from './overview-help'
+import { operatingHelp, plotHelp } from './overview-help'
 
 const RETURN_TYPES: Record<string, { vi: string; en: string }> = {
   return_refund: { vi: 'Trả hàng hoàn tiền', en: 'Return & refund' },
@@ -179,38 +179,53 @@ export function GoodsSection({
   )
 }
 
-/** Chi phí vận hành mỗi đơn, mọi sàn đang xem. */
-export function CostsSection({ vi, summary, orders }: { vi: boolean; summary: DashboardSummary; orders: Loaded<OrdersByDay> }) {
+/** Chi phí vận hành mỗi đơn đã giao, cùng phạm vi với khung tiền: AURELLE và Chợ Phiên. */
+export function CostsSection({ vi, money: loaded }: { vi: boolean; money: Loaded<DashboardMoneyReport> }) {
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
-  const costs = orders.data ? operatingCosts(summary.costs, orders.data) : null
-  const compared = comparedDays(orders.data?.range, vi)
+  const data = loaded.data
+  const days = comparedDays(data?.range, vi)
   const missing = t('Chưa có', 'None yet')
-  const show = (row: CostRow, format: (value: number) => string): { now: string; before: string } => ({
-    now: row.value === null ? missing : format(row.value),
-    before: beforeText(row.before === null ? null : format(row.before), compared, vi),
-  })
   const share = (value: number): string => `${num(value * 100, 1)}%`
+  const row = (name: string, key: 'shippingPerOrderVnd' | 'packagingPerOrderVnd' | 'perOrderVnd' | 'rate', format: (value: number) => string) => {
+    const now = data?.current.operating[key] ?? null
+    const before = data?.previous.operating[key] ?? null
+    return { name, now: now === null ? missing : format(now), before: beforeText(before === null ? null : format(before), days, vi) }
+  }
+  const delivered = data?.current.operating.deliveredOrders ?? 0
   return (
-    <section className="ov-card ov-costs" aria-busy={orders.loading}>
-      <h2>{t('Chi phí vận hành mỗi đơn', 'Operating cost per order')}</h2>
-      <p className="ov-note">{t('Mọi sàn đang xem, tính theo ngày gửi và ngày đóng xong', 'All platforms in view, by shipping date and packing date')}</p>
-      {costs ? (
-        <dl>
-          {([
-            [t('Phí vận chuyển hãng thu mỗi đơn', 'Carrier fee per order'), show(costs.shippingPerOrder, vnd), t(`${num(summary.costs.ordersShipped)} đơn đã gửi`, `${num(summary.costs.ordersShipped)} orders shipped`)],
-            [t('Bao bì mỗi đơn', 'Packaging per order'), show(costs.packagingPerOrder, vnd), t(`${num(summary.costs.ordersPacked)} đơn đã đóng`, `${num(summary.costs.ordersPacked)} orders packed`)],
-            [t('Tỷ lệ chi phí trên doanh thu đặt hàng', 'Costs as a share of revenue placed'), show(costs.rate, share), null],
-          ] as const).map(([name, value, count]) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd>{value.now}</dd>
-              <dd>{count ? `${count}, ${value.before}` : sentence(value.before)}</dd>
-              {count ? null : <dd>{t('Gồm phí vận chuyển của mọi đơn đã gửi, nên khác Chi phí ở khung trên', 'Includes shipping of every order sent, so it differs from Costs above')}</dd>}
-            </div>
-          ))}
-        </dl>
+    <section className="ov-card ov-costs" aria-busy={loaded.loading}>
+      <h2><HelpLabel help={operatingHelp(data?.current ?? null, vi)} label={t('Giải thích', 'About')}>{t('Chi phí vận hành mỗi đơn', 'Operating cost per order')}</HelpLabel></h2>
+      {data ? (
+        data.platforms.length === 0 ? (
+          <div className="ov-state">
+            <strong>{t('Không tính cho sàn đang chọn', 'Not available for this platform')}</strong>
+            <p>{t('Khối này chỉ tính đơn AURELLE và Chợ Phiên', 'This card covers AURELLE and Chợ Phiên orders only')}</p>
+          </div>
+        ) : (
+          <>
+            <p className="ov-note">
+              {t(`${num(delivered)} đơn AURELLE và Chợ Phiên đã giao, cùng phạm vi với khung tiền`, `${num(delivered)} AURELLE and Chợ Phiên orders delivered, the same scope as the money card`)}
+              {data.current.shippingEstimated ? <> <span className="ov-estimate">{t('phí vận chuyển ước tính', 'shipping estimated')}</span></> : null}
+            </p>
+            <dl>
+              {[
+                row(t('Phí vận chuyển hãng thu mỗi đơn', 'Carrier fee per order'), 'shippingPerOrderVnd', vnd),
+                row(t('Bao bì mỗi đơn', 'Packaging per order'), 'packagingPerOrderVnd', vnd),
+                row(t('Cộng hai khoản mỗi đơn', 'Both per order'), 'perOrderVnd', vnd),
+                row(t('Tỷ lệ chi phí trên doanh thu', 'Costs as a share of revenue'), 'rate', share),
+              ].map(({ name, now, before }) => (
+                <div key={name}>
+                  <dt>{name}</dt>
+                  <dd>{now}</dd>
+                  <dd>{sentence(before)}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="ov-note">{t('Gồm cả phần phí vận chuyển khách đã trả, nên khác Chi phí ở khung trên', 'Includes shipping the customers paid, so it differs from Costs above')}</p>
+          </>
+        )
       ) : (
-        <LoadBlock vi={vi} loading={orders.loading} retry={orders.retry} rows={5} detail={orders.error}
+        <LoadBlock vi={vi} loading={loaded.loading} retry={loaded.retry} rows={5} detail={loaded.error}
           title={t('Chưa tải được chi phí', 'Could not load the costs')} />
       )}
     </section>

@@ -4,12 +4,20 @@ import { mapDashboardSummary, type DashboardSummary } from '@optipack/ops-core/d
 
 import {
   mapDashboardMoney,
+  mapGroupMoney,
+  mapLossEntries,
   mapMoneyEntries,
   mapOrdersByDay,
+  mapProfitEntries,
   type DashboardMoney,
+  type GroupMoney,
+  type LossEntriesPage,
+  type LossKind,
   type MoneyEntriesPage,
   type MoneyLine,
   type OrdersByDay,
+  type ProfitEntriesPage,
+  type ProfitLine,
 } from '../lib/dashboard-money'
 
 export type * from '@optipack/ops-core/dashboard'
@@ -60,6 +68,33 @@ export async function getMoneyEntries(
   qs.set('page', String(query.page))
   qs.set('limit', String(query.limit))
   return mapMoneyEntries(await apiRequest<unknown>(`/dashboard/money/entries?${qs}`, { auth: true }))
+}
+
+/** Từng dòng làm nên một trong ba khoản của tiền lời. */
+export async function getProfitEntries(
+  query: RangeQuery & { line: ProfitLine; page: number; limit: number },
+): Promise<ProfitEntriesPage> {
+  const qs = rangeQuery(query)
+  qs.set('line', query.line)
+  qs.set('page', String(query.page))
+  qs.set('limit', String(query.limit))
+  return mapProfitEntries(await apiRequest<unknown>(`/dashboard/money/entries?${qs}`, { auth: true }))
+}
+
+/** Từng khoản lỗ của một loại. */
+export async function getLossEntries(
+  query: RangeQuery & { kind: LossKind; page: number; limit: number },
+): Promise<LossEntriesPage> {
+  const qs = rangeQuery(query)
+  qs.set('kind', query.kind)
+  qs.set('page', String(query.page))
+  qs.set('limit', String(query.limit))
+  return mapLossEntries(await apiRequest<unknown>(`/dashboard/money/losses?${qs}`, { auth: true }))
+}
+
+/** Tiền của một nhóm đơn, cùng cách tính với khung tiền. */
+export async function getGroupMoney({ groupId }: { groupId: string }): Promise<GroupMoney> {
+  return mapGroupMoney(await apiRequest<unknown>(`/dashboard/money/order-groups/${encodeURIComponent(groupId)}`, { auth: true }))
 }
 
 export async function getOrdersByDay(query: RangeQuery): Promise<OrdersByDay> {

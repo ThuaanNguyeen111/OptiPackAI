@@ -1,0 +1,97 @@
+/* Tổng quan: tiền lời, ô "Nếu giao hết", ô "Các khoản lỗ" (27/12/2026). */
+
+/* ——— Dải tiền lời: nối liền mảng xanh đậm phía trên ——— */
+.ov-profit { grid-column: 1 / -1; }
+.ov-profit ol { display: grid; grid-template-columns: minmax(150px, 0.95fr) repeat(3, minmax(0, 1fr)) minmax(270px, 1.45fr); border-top: 1px solid var(--deep-line); padding: 14px 24px 16px; }
+.ov-profit li { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 6px 12px; }
+.ov-profit li:first-child { padding-left: 0; }
+.ov-profit li:has(> .ov-cover) { border-radius: 4px; }
+.ov-profit li:has(> .ov-cover):hover, .ov-profit li:has(> [aria-expanded='true']) { background: var(--deep-chip); }
+.ov-profit li > .ov-cover:focus-visible { outline-color: #fff; }
+.ov-profit li > span { font-size: 14px; color: var(--deep-soft); }
+.ov-profit li > :is(b, strong) { margin-top: auto; font-weight: 600; white-space: nowrap; }
+.ov-profit li > b { display: flex; align-items: center; gap: 6px; font-size: 21px; letter-spacing: -0.015em; line-height: 1.5; }
+.ov-money .ov-profit svg.lucide-chevron-right { flex: none; color: var(--deep-soft); }
+.ov-profit li > small { font-size: 13px; color: var(--deep-soft); }
+.ov-profit li[data-empty] > b { font-weight: 400; color: var(--deep-soft); }
+.ov-profit .ov-estimate { border-color: var(--deep-soft); color: #fff; }
+.ov-profit li[data-part='total'] { border-left: 1px solid var(--deep-line); margin-left: 12px; padding: 6px 0 6px 24px; }
+.ov-profit h3 { font-size: 16px; }
+.ov-profit li > strong { font-size: 38px; font-weight: 700; letter-spacing: -0.035em; line-height: 1.2; }
+.ov-profit strong small { font-size: 0.6em; letter-spacing: 0; }
+.ov-profit li > small svg { display: inline; width: 13px; height: 13px; margin-left: 6px; vertical-align: -2px; }
+.ov-profit[data-long] li > b { font-size: 17px; }
+.ov-profit[data-long] li > strong { font-size: 27px; }
+.ov-profit-warnings { display: flex; flex-wrap: wrap; gap: 4px 28px; background: var(--ui-warning-soft); padding: 9px 24px; font-size: 13px; font-weight: 600; color: var(--ui-ink); }
+.ov-profit .ov-profit-warnings li { display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 0; }
+.ov-profit-warnings svg, .ov-warning svg { flex: none; width: 16px; height: 16px; color: var(--ui-warning); }
+.ov-warning { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; border-radius: 4px; background: var(--ui-warning-soft); padding: 8px 12px; font-size: 13px; line-height: 1.45; color: var(--ui-ink); }
+.ov-warning svg { margin-top: 1px; }
+
+/* ——— Hai ô dưới khung tiền ——— */
+.ov-outlook { display: grid; grid-template-columns: minmax(0, 0.62fr) minmax(0, 1fr); gap: 20px; }
+.ov-outlook:empty { display: none; }
+.ov-expected dl { display: grid; gap: 16px; margin-top: 14px; }
+.ov-expected dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; }
+.ov-expected dl > div + div { border-top: 1px solid var(--ui-line); padding-top: 14px; }
+.ov-expected dt { grid-column: 1 / -1; font-size: 15px; font-weight: 700; }
+.ov-expected dd:not(.ov-meter) { display: flex; flex-direction: column; }
+.ov-expected dd span { font-size: 13px; color: var(--ui-ink-subtle); }
+.ov-expected dd b { font-size: 19px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.4; white-space: nowrap; }
+.ov-expected dd[data-part='all'] { text-align: right; }
+.ov-expected dd[data-part='all'] b { font-size: 23px; font-weight: 700; line-height: 1.16; }
+.ov-expected .ov-meter { grid-column: 1 / -1; height: 10px; margin-top: 6px; }
+.ov-expected .ov-meter i { background: var(--chart-placed); }
+.ov-expected-count { margin-top: 14px; border-top: 1px solid var(--ui-line); padding-top: 10px; font-size: 13px; color: var(--ui-ink-muted); }
+
+.ov-losses { display: flex; flex-direction: column; }
+.ov-loss-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin-top: 6px; }
+.ov-loss-total strong { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; white-space: nowrap; }
+.ov-loss-total span { font-size: 13px; color: var(--ui-ink-subtle); }
+.ov-losses .ov-note { margin-top: 0; }
+.ov-losses .ov-table { margin-top: 6px; }
+.ov-losses .ov-items ul { border-top: 1px solid var(--ui-line-strong); }
+.ov-losses .ov-items li { min-height: 36px; }
+.ov-losses svg.lucide-chevron-right { width: 14px; height: 14px; color: var(--ui-ink-subtle); }
+.ov-losses .help-tip { position: relative; z-index: 2; }
+.ov-item-count { font-size: 12px; white-space: nowrap; color: var(--ui-ink-subtle); }
+
+.ov-costs dl + .ov-note { border-top: 1px solid var(--ui-line); margin-top: 0; padding-top: 9px; }
+
+/* ——— Chi tiết đơn: bảng tiền của nhóm ——— */
+.group-money { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--ui-ink); }
+.group-money-lines { margin-top: 8px; }
+.group-money-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; padding: 6px 0; }
+.group-money-lines b { font-weight: 600; text-align: right; white-space: nowrap; }
+.group-money-lines small { grid-column: 1 / -1; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; color: var(--ui-ink-subtle); }
+.group-money-lines li[data-empty] > :is(span, b) { font-weight: 400; color: var(--ui-ink-subtle); }
+.group-money-sum { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; border-top: 1px solid var(--ui-line-strong); padding-top: 9px; margin-top: 4px; font-weight: 600; }
+.group-money-sum b { white-space: nowrap; }
+.group-money-sum[data-total] { border-top: 1.5px solid var(--ui-frame); font-size: 16px; font-weight: 700; }
+.group-money-sum[data-total] b { font-size: 22px; letter-spacing: -0.02em; }
+
+@container (max-width: 1000px) {
+  .ov-profit ol { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 10px; }
+  .ov-profit li[data-part='total'] { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0 16px; margin: 0; border-top: 1px solid var(--deep-line); border-left: 0; padding: 12px 0 0; }
+  .ov-profit li[data-part='total'] > strong { grid-row: 1 / 3; grid-column: 2; justify-self: end; align-self: center; }
+  .ov-profit li > b { font-size: 18px; }
+}
+@container (max-width: 860px) {
+  .ov-outlook { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 740px) {
+  .ov-profit ol { grid-template-columns: minmax(0, 1fr); row-gap: 0; padding: 6px 16px 16px; }
+  .ov-profit li:not([data-part='total']) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 12px; margin: 0 -8px; padding: 9px 8px; }
+  .ov-profit li:not([data-part='total']) + li:not([data-part='total'])::before { position: absolute; inset: 0 8px auto; border-top: 1px solid var(--deep-line); content: ''; }
+  .ov-profit li > small { grid-column: 1 / -1; }
+  .ov-profit li[data-part='start'] > b { padding-right: 20px; }
+  .ov-profit li[data-part='total'] > strong { font-size: 32px; }
+  .ov-profit-warnings { padding-inline: 16px; }
+  .ov-expected dd b, .ov-expected dd[data-part='all'] b { font-size: 18px; line-height: 1.4; }
+}
+@container (max-width: 380px) {
+  .ov-profit li[data-part='total'] { display: flex; align-items: flex-start; }
+  .ov-profit li[data-part='total'] > strong { align-self: flex-start; }
+  .ov-expected dd b, .ov-expected dd[data-part='all'] b { font-size: 16px; }
+}
+@media (prefers-reduced-motion: no-preference) { .ov-expected .ov-meter i { transition: width 240ms cubic-bezier(0.2, 0.8, 0.2, 1); } }

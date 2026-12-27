@@ -9,6 +9,7 @@ import {
 import { getPackingReport } from '../api/packing-plan.api'
 import { comparedDays } from '../components/dashboard/compare-dates'
 import { LoadBlock } from '../components/dashboard/LoadBlock'
+import { ExpectedSection, LossSection } from '../components/dashboard/ProfitCards'
 import { MoneySection } from '../components/dashboard/MoneySection'
 import { OrdersTab } from '../components/dashboard/OrdersTab'
 import {
@@ -216,6 +217,10 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                 loaded={money}
                 refundedVnd={orders.data?.total.refundedVnd ?? 0}
               />
+              <div className="ov-outlook">
+                <ExpectedSection {...{ vi, money, range }} />
+                <LossSection {...{ vi, money, range, platform }} canOpenReturns={canOpen('/app/returns')} />
+              </div>
               {data ? (
                 <>
                   <GoodsSection
@@ -227,7 +232,7 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
                     onOpenOrders={() => selectTab('orders')}
                   />
                   <div className="ov-middle">
-                    <CostsSection {...{ vi, orders }} summary={data} />
+                    <CostsSection {...{ vi, money }} />
                     <TopProductsSection {...{ vi, orders, range }} />
                     <MarketplaceSection {...{ vi, orders, platform }} />
                   </div>
