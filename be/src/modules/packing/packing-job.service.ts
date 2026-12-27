@@ -9,11 +9,7 @@ import {
 import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
 import { PackingPlan, PackingPlanDocument } from './schemas/packing-plan.schema';
 import { PackingPlanService } from './packing-plan.service';
-import { NotificationsService } from '../notifications/notifications.service';
-import { NotificationType } from '../notifications/enums/notification-type.enum';
-import { UserRole } from '../../common/enums/user-role.enum';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
-import { groupCodeLabel } from '../order-groups/utils/group-code.util';
 
 /** Chữ trong failure_reason khi kế hoạch hỏng vì SKU chưa có hồ sơ đóng gói (order-groups.service). */
 const PROFILE_NOT_READY_TEXT = 'chưa có hồ sơ đóng gói';
@@ -49,7 +45,6 @@ export class PackingJobService {
     @InjectModel(OrderGroup.name) private readonly groupModel: Model<OrderGroupDocument>,
     @InjectModel(PackingPlan.name) private readonly planModel: Model<PackingPlanDocument>,
     private readonly planService: PackingPlanService,
-    private readonly notificationsService: NotificationsService,
     // 22/10/2026 — kiểm lại nhóm kẹt vì SKU chưa đo. @Optional: test cũ không truyền.
     @Optional() private readonly orderGroupsService?: OrderGroupsService,
   ) {}
@@ -115,61 +110,6 @@ export class PackingJobService {
     } finally {
       this.running = false;
     }
-  }
-
-  /**
-   * Nhắc kế hoạch bị từ chối QUÁ HẠN xử lý (08/10/2026). Mỗi kế hoạch nhắc đúng
-   * 1 lần: người xử lý được giao (nếu có) + Admin + Store Owner.
-   */
-  @Cron('0 */15 * * * *', { name: 'packing-rejection-overdue' })
-  async remindOverdueRejections(): Promise<number> {
-    const overdue = await this.planModel
-      .find({
-        is_active: true,
-        status: 'rejected',
-        rejection_due_at: { $lt: new Date() },
-        rejection_overdue_notified_at: null,
-      })
-      .select('order_group_id rejection_owner_id rejection_reason')
-      .limit(50)
-      .lean();
-    let notified = 0;
-    for (const plan of overdue) {
-      const claimed = await this.planModel.updateOne(
-        { _id: plan._id, rejection_overdue_notified_at: null },
-        { $set: { rejection_overdue_notified_at: new Date() } },
-      );
-      if (claimed.matchedCount === 0) continue;
-      const groupId = plan.order_group_id.toString();
-      const common = {
-        type: NotificationType.SLA_WARNING,
-        severity: 'critical' as const,
-        title: `Kế hoạch đóng gói bị từ chối quá hạn xử lý — nhóm ${groupCodeLabel((await this.orderGroupsService?.getGroupCodes([groupId]))?.get(groupId))}`,
-        message: `Kế hoạch bị từ chối (${plan.rejection_reason ?? 'không rõ lý do'}) chưa được xử lý. Hãy tính lại, đóng gói thủ công hoặc trả về lấy hàng.`,
-        relatedEntityType: 'order_group',
-        relatedEntityId: groupId,
-        email: {
-          intro: 'Kế hoạch đóng gói của nhóm đơn này đã bị từ chối và đã quá hạn xử lý.',
-          facts: [['Lý do từ chối', plan.rejection_reason ?? 'Không rõ lý do']] as [string, string][],
-          action: 'Tính lại kế hoạch, đóng gói thủ công hoặc trả nhóm về bước lấy hàng.',
-          actionTone: 'danger' as const,
-        },
-      };
-      const recipients: Parameters<NotificationsService['notify']>[0][] = [
-        { ...common, recipientRole: UserRole.ADMIN },
-        { ...common, recipientRole: UserRole.STORE_OWNER },
-      ];
-      if (plan.rejection_owner_id) recipients.push({ ...common, recipientUserId: plan.rejection_owner_id.toString() });
-      for (const r of recipients) {
-        try {
-          await this.notificationsService.notify(r);
-        } catch (error: unknown) {
-          this.logger.error(`Nhắc quá hạn thất bại: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      }
-      notified += 1;
-    }
-    return notified;
   }
 
   /**

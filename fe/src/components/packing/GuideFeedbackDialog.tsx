@@ -1,51 +1,63 @@
-import { useState, type ReactNode } from 'react'
-import { MessageSquarePlus } from 'lucide-react'
-import { sendGuideFeedback, type GuideFeedbackTopic } from '../../api/packing-plan.api'
+import { useEffect, useState, type ReactNode } from 'react'
+import { MessageSquarePlus, ThumbsUp } from 'lucide-react'
+import { listSimilarFeedback, sendGuideFeedback, supportGuideFeedback, type GuideFeedbackItem, type GuideFeedbackTopic } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
-import { cn } from '../../lib/cn'
-import { GUIDE_FEEDBACK_TOPICS } from '../../lib/guide-feedback-topics'
-import type { BoxComparisonRow } from '../../types/packing-plan'
+import { STAFF_FEEDBACK_TOPICS } from '../../lib/guide-feedback-topics'
 import { Button } from '../ui/Button'
 import { Textarea } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { Select } from '../ui/Select'
 import { useToast } from '../ui/toast-context'
 
-
 const MIN_LENGTH = 5
+const WHOLE = '0'
 
 /**
- * Nút "Góp ý cho AI" của cả kiện: chọn vấn đề + ghi nội dung. Admin duyệt ở Cài đặt đóng gói & AI;
- * chỉ góp ý đã duyệt mới được AI dùng (AOFP-490). "Có thùng hợp hơn" gửi được cả khi kiện chưa có hướng dẫn.
+ * Nút "Góp ý cho AI": chọn bước, vấn đề và ghi nội dung. Admin duyệt ở Cài đặt đóng gói & AI; chỉ góp ý đã duyệt
+ * mới được AI dùng (AOFP-490). AOFP-772: chọn một bước thì hiện trước góp ý đã có cho đúng bước đó của kiện cùng
+ * loại hàng — giống ý mình thì bấm "+1", không phải viết lại. Muốn đổi thùng thì dùng Cấu hình lại, không góp ý.
  */
 export function GuideFeedbackButton({
   groupId,
   parcelNo,
   vi,
-  hasGuide = true,
-  boxRows = [],
+  stepCount = 0,
 }: {
   groupId: string
   parcelNo: number
   vi: boolean
-  hasGuide?: boolean
-  /** Bảng so sánh thùng của kiện — lấy danh sách thùng xếp vừa để đề xuất. */
-  boxRows?: BoxComparisonRow[]
+  /** Số bước đặt món của kiện, để chọn góp ý cho đúng một bước. 0 = kiện chưa có hướng dẫn: không có gì để góp ý. */
+  stepCount?: number
 }): ReactNode {
   const { toast } = useToast()
+  const t = (a: string, b: string): string => (vi ? a : b)
   const [open, setOpen] = useState(false)
-  const [topic, setTopic] = useState<GuideFeedbackTopic>(hasGuide ? 'unclear' : 'box_choice')
+  const [topic, setTopic] = useState<GuideFeedbackTopic>('unclear')
+  const [step, setStep] = useState(WHOLE)
   const [comment, setComment] = useState('')
-  const [boxCode, setBoxCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const topics = hasGuide ? GUIDE_FEEDBACK_TOPICS : GUIDE_FEEDBACK_TOPICS.filter((t) => t.value === 'box_choice')
-  const boxOptions = boxRows
-    .filter((r) => r.kind === 'box' && r.eligible && !r.isChosen)
-    .map((r) => ({ value: r.boxCode, label: `${r.boxCode} · ${r.boxName}`, hint: r.rank ? `#${String(r.rank)}` : undefined }))
-  const pickingBox = topic === 'box_choice'
+  const [similar, setSimilar] = useState<GuideFeedbackItem[]>([])
   const tooShort = comment.trim().length < MIN_LENGTH
-  const missingBox = pickingBox && boxCode === ''
+  const stepNo = Number(step)
+
+  // Góp ý đã có cho đúng bước này: tải khi mở hộp và mỗi khi đổi bước.
+  useEffect(() => {
+    if (!open || stepNo < 1) return
+    let live = true
+    listSimilarFeedback(groupId, parcelNo, stepNo)
+      .then((items) => {
+        if (live) setSimilar(items)
+      })
+      .catch(() => {
+        if (live) setSimilar([])
+      })
+    return () => {
+      live = false
+    }
+  }, [open, stepNo, groupId, parcelNo])
+
+  if (stepCount === 0) return null
 
   function close(): void {
     if (busy) return
@@ -57,11 +69,24 @@ export function GuideFeedbackButton({
     setBusy(true)
     setError(null)
     try {
-      await sendGuideFeedback(groupId, parcelNo, { topic, comment, suggestedBoxCode: boxCode })
-      toast({ message: vi ? 'Đã gửi góp ý cho quản trị viên.' : 'Feedback sent to the admin.', tone: 'success' })
+      await sendGuideFeedback(groupId, parcelNo, { topic, comment, stepNo: stepNo > 0 ? stepNo : null })
+      toast({ message: t('Đã gửi góp ý cho quản trị viên.', 'Feedback sent to the admin.'), tone: 'success' })
       setComment('')
-      setBoxCode('')
       setOpen(false)
+    } catch (err: unknown) {
+      setError(formatApiError(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function plusOne(id: string): Promise<void> {
+    setBusy(true)
+    setError(null)
+    try {
+      const supportCount = await supportGuideFeedback(id)
+      setSimilar((items) => items.map((item) => (item.id === id ? { ...item, supportCount, supportedByMe: true } : item)))
+      toast({ message: t('Đã ghi nhận +1. Không cần viết lại góp ý này.', 'Counted. No need to write it again.'), tone: 'success' })
     } catch (err: unknown) {
       setError(formatApiError(err))
     } finally {
@@ -71,48 +96,83 @@ export function GuideFeedbackButton({
 
   return (
     <>
-      <Button
-        variant="secondary"
-        size="sm"
-        className="text-xs"
-        icon={<MessageSquarePlus aria-hidden />}
-        onClick={() => setOpen(true)}
-      >
-        {vi ? 'Góp ý cho AI' : 'Give AI feedback'}
+      <Button variant="secondary" size="sm" className="text-xs" icon={<MessageSquarePlus aria-hidden />} onClick={() => setOpen(true)}>
+        {t('Góp ý cho AI', 'Give AI feedback')}
       </Button>
       <Modal
         open={open}
         onClose={close}
         size="md"
-        title={vi ? 'Góp ý cho hướng dẫn AI' : 'Feedback on the AI guide'}
-        closeLabel={vi ? 'Đóng' : 'Close'}
+        title={t('Góp ý cho hướng dẫn AI', 'Feedback on the AI guide')}
+        closeLabel={t('Đóng', 'Close')}
         footer={
           <>
             <Button variant="secondary" onClick={close} disabled={busy}>
-              {vi ? 'Hủy' : 'Cancel'}
+              {t('Hủy', 'Cancel')}
             </Button>
-            <Button onClick={() => void submit()} disabled={tooShort || missingBox || busy} loading={busy}>
-              {vi ? 'Gửi góp ý' : 'Send feedback'}
+            <Button onClick={() => void submit()} disabled={tooShort || busy} loading={busy}>
+              {t('Gửi góp ý', 'Send feedback')}
             </Button>
           </>
         }
       >
         <div className="space-y-4 text-sm">
           <p className="text-ink-muted">
-            {vi
-              ? `Góp ý cho kiện ${String(parcelNo)}. Quản trị viên duyệt ở trang Cài đặt đóng gói & AI — góp ý được duyệt mới giúp AI viết hướng dẫn và chọn thùng tốt hơn.`
-              : `About parcel ${String(parcelNo)}. Admins approve it in Packing & AI settings; only approved feedback teaches the AI.`}
+            {t(
+              `Góp ý về câu chữ của kiện ${String(parcelNo)}. Quản trị viên duyệt thì AI mới dùng. Muốn đổi thùng hay chuyển món thì bấm Cấu hình lại ở thanh nút dưới cùng.`,
+              `About the wording for parcel ${String(parcelNo)}. Admins approve before the AI uses it. To change the box or move items, use Reconfigure in the bottom bar.`,
+            )}
           </p>
+          <Select
+            label={t('Góp ý cho bước nào', 'Which step')}
+            value={step}
+            onChange={(next) => {
+              setStep(next)
+              setSimilar([])
+            }}
+            options={[
+              { value: WHOLE, label: t('Cả kiện', 'The whole parcel') },
+              ...Array.from({ length: stepCount }, (_, i) => ({ value: String(i + 1), label: `${t('Bước đặt món', 'Placement step')} ${String(i + 1)}` })),
+            ]}
+          />
+          {stepNo > 0 && similar.length > 0 ? (
+            <section aria-label={t('Góp ý đã có cho bước này', 'Existing feedback for this step')}>
+              <p className="mb-2 font-medium text-ink">{t('Đã có người góp ý bước này. Giống ý bạn thì bấm +1:', 'Others already commented on this step. Same as yours? Press +1:')}</p>
+              <ul className="space-y-2">
+                {similar.map((item) => (
+                  <li key={item.id} className="flex items-start gap-3 rounded-lg border border-line p-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="whitespace-pre-wrap text-ink">{item.comment}</p>
+                      <p className="mt-0.5 text-xs text-ink-muted">
+                        {t(`${String(item.supportCount ?? 0)} người +1`, `${String(item.supportCount ?? 0)} +1`)}
+                        {item.decision === 'approved' ? t(' · AI đang dùng', ' · used by the AI') : t(' · chờ duyệt', ' · awaiting approval')}
+                      </p>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="shrink-0 text-xs"
+                      icon={<ThumbsUp aria-hidden />}
+                      disabled={busy || item.supportedByMe === true}
+                      onClick={() => void plusOne(item.id)}
+                    >
+                      {item.supportedByMe ? t('Đã +1', '+1 sent') : t('+1 Tôi cũng thấy vậy', '+1 Same here')}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <fieldset>
-            <legend className="mb-2 font-medium text-ink">{vi ? 'Vấn đề gặp phải' : 'What went wrong'}</legend>
+            <legend className="mb-2 font-medium text-ink">{t('Vấn đề gặp phải', 'What went wrong')}</legend>
             <div className="flex flex-wrap gap-2">
-              {topics.map((option) => (
+              {STAFF_FEEDBACK_TOPICS.map((option) => (
                 <Button
                   key={option.value}
                   variant={topic === option.value ? 'primary' : 'secondary'}
                   size="sm"
                   aria-pressed={topic === option.value}
-                  className={cn('text-xs')}
+                  className="text-xs"
                   onClick={() => setTopic(option.value)}
                 >
                   {vi ? option.vi : option.en}
@@ -120,39 +180,13 @@ export function GuideFeedbackButton({
               ))}
             </div>
           </fieldset>
-          {pickingBox ? (
-            <Select
-              label={vi ? 'Thùng bạn thấy hợp hơn' : 'Better box'}
-              hint={
-                boxOptions.length === 0
-                  ? vi
-                    ? 'Kế hoạch này chưa có bảng so sánh thùng — tính lại kế hoạch rồi góp ý.'
-                    : 'No box comparison for this plan yet — recompute first.'
-                  : vi
-                    ? 'Chỉ liệt kê thùng xếp vừa hàng của kiện. Được duyệt thì lần sau kiện cùng loại hàng sẽ thử thùng này trước.'
-                    : 'Only boxes that fit. Once approved, parcels with the same kinds of items try this box first.'
-              }
-              value={boxCode}
-              onChange={setBoxCode}
-              options={boxOptions}
-              disabled={boxOptions.length === 0}
-              placeholder={vi ? 'Chọn thùng…' : 'Pick a box…'}
-            />
-          ) : null}
           <Textarea
-            label={vi ? 'Nội dung góp ý' : 'Your feedback'}
-            hint={vi ? `Ít nhất ${String(MIN_LENGTH)} ký tự, tối đa 500.` : `${String(MIN_LENGTH)}–500 characters.`}
+            label={t('Nội dung góp ý', 'Your feedback')}
+            hint={t(`Ít nhất ${String(MIN_LENGTH)} ký tự, tối đa 500.`, `${String(MIN_LENGTH)}–500 characters.`)}
             value={comment}
             maxLength={500}
             rows={4}
-            autoFocus
-            placeholder={
-              vi
-                ? pickingBox
-                  ? 'Ví dụ: áo + quần gập tư vừa khít CTN-002, không cần CTN-003.'
-                  : 'Ví dụ: bước 3 bảo gập áo trước khi cho vào túi, nhưng thực tế phải bỏ giấy lót trước.'
-                : undefined
-            }
+            placeholder={vi ? 'Ví dụ: bước 3 bảo gập áo trước khi cho vào túi, nhưng thực tế phải bỏ giấy lót trước.' : undefined}
             onChange={(event) => setComment(event.target.value)}
           />
           {error ? (

@@ -622,23 +622,28 @@ export class WarehouseService {
   }
 
   /** Tên hồ sơ kho theo SKU sàn — phiếu nhập khớp dòng khi ảnh không in mã. */
-  async productNamesBySku(
+  /** AOFP-763 — tên + tính chất đóng gói (hộp hãng, ép được) của SKU, cho danh sách tồn theo kho. */
+  async productInfoBySku(
     rows: { platform: string; shop_id: string; seller_sku: string }[],
-  ): Promise<Map<string, string>> {
-    const names = new Map<string, string>();
-    if (rows.length === 0) return names;
+  ): Promise<Map<string, { name: string | null; hasBrandBox: boolean; compressiblePct: number | null }>> {
+    const info = new Map<string, { name: string | null; hasBrandBox: boolean; compressiblePct: number | null }>();
+    if (rows.length === 0) return info;
     const shopIds = [...new Set(rows.map((row) => row.shop_id))];
     const skus = [...new Set(rows.map((row) => row.seller_sku))];
     const products = await this.productMasterModel
       .find({ shop_id: { $in: shopIds }, seller_sku: { $in: skus } })
-      .select('platform shop_id seller_sku product_name')
+      .select('platform shop_id seller_sku product_name has_brand_box compressible_pct is_fragile')
       .lean();
     for (const product of products) {
       const name = product.product_name?.trim();
-      if (!name) continue;
-      names.set(`${product.platform}|${product.shop_id}|${product.seller_sku}`, name);
+      info.set(`${product.platform}|${product.shop_id}|${product.seller_sku}`, {
+        // Tên rỗng cũng coi như không có tên.
+        name: name === undefined || name === '' ? null : name,
+        hasBrandBox: product.has_brand_box === true,
+        compressiblePct: product.is_fragile ? null : (product.compressible_pct ?? null),
+      });
     }
-    return names;
+    return info;
   }
 
   /**

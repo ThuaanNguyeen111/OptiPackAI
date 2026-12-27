@@ -213,3 +213,57 @@ describe('gập đôi trong hướng dẫn (22/09/2026)', () => {
   });
 });
 
+/** AOFP-763 — hàng có hộp hãng. */
+describe('hướng dẫn cho hàng có hộp hãng', () => {
+  it('câu mẫu nhắc giữ hộp hãng + chèn góc xốp, mẹo nhắc băng keo chống bóc; món thường không có dữ kiện này', () => {
+    const facts = describePackingSteps(
+      [placement('TUI#1', 1, [0, 0, 0], [300, 200, 120])],
+      box,
+      [unit('TUI#1')],
+      new Map([['TUI', { product_category: 'bag', zip_bag: null, brand_box: true }]]),
+    );
+    expect(facts[0]?.brand_box).toBe(true);
+    const guide = buildTemplateGuide(facts, box, 0.5, []);
+    expect(guide.steps[0]?.instruction).toContain('Giữ nguyên hộp hãng');
+    expect(guide.steps[0]?.instruction).toContain('chèn 4 góc xốp');
+    expect(guide.steps[0]?.tip).toContain('băng keo chống bóc');
+    const plain = describePackingSteps([placement('TUI#1', 1, [0, 0, 0], [300, 200, 120])], box, [unit('TUI#1')]);
+    expect(plain[0]).not.toHaveProperty('brand_box');
+  });
+});
+
+/** AOFP-763 — hàng ép được, cạnh sắc, dài mảnh. */
+describe('hướng dẫn cho hàng ép được, cạnh sắc, dài mảnh', () => {
+  it('gấu bông ép 30%: câu nhắc ép cho xẹp, mẹo nhắc đóng ngay', () => {
+    const facts = describePackingSteps(
+      [placement('GAU#1', 1, [0, 0, 0], [300, 250, 200])],
+      box,
+      [unit('GAU#1')],
+      new Map([['GAU', { product_category: 'plush', zip_bag: null, compressed_pct: 30 }]]),
+    );
+    expect(facts[0]?.compressed_pct).toBe(30);
+    const guide = buildTemplateGuide(facts, box, 0.5, []);
+    expect(guide.steps[0]?.instruction).toContain('Ép gấu bông GAU (GAU#1) cho xẹp bớt khoảng 30%');
+    expect(guide.steps[0]?.tip).toContain('ép hết khí');
+  });
+
+  it('món cạnh sắc: câu nhắc bọc xốp hơi quanh cạnh sắc; món dài mảnh: mẹo đặt dọc theo cạnh dài của thùng', () => {
+    const facts = describePackingSteps(
+      [placement('MOC#1', 1, [0, 0, 0], [300, 40, 30])],
+      box,
+      [unit('MOC#1')],
+      new Map([['MOC', { product_category: 'accessory', zip_bag: null, sharp_edges: true }]]),
+    );
+    expect(facts[0]).toMatchObject({ sharp_edges: true, long_thin: true });
+    const guide = buildTemplateGuide(facts, box, 0.2, []);
+    expect(guide.steps[0]?.instruction).toContain('Bọc xốp hơi quanh cạnh sắc của');
+    expect(guide.steps[0]?.tip).toContain('đặt nằm dọc theo cạnh dài của thùng');
+  });
+
+  it('món thường (hộp giày 30×20×12) không có dữ kiện nào trong ba loại này', () => {
+    const [plain] = describePackingSteps([placement('GIAY#1', 1, [0, 0, 0], [300, 200, 120])], box, [unit('GIAY#1')]);
+    expect(plain).not.toHaveProperty('compressed_pct');
+    expect(plain).not.toHaveProperty('sharp_edges');
+    expect(plain).not.toHaveProperty('long_thin');
+  });
+});

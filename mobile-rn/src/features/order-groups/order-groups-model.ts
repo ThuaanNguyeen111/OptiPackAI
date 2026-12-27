@@ -1,3 +1,4 @@
+import { formatVnd } from '@/lib/format';
 import { platformName } from '@/lib/platforms';
 import type { Href } from 'expo-router';
 import { UserRole } from '@/features/auth/auth-models';
@@ -67,6 +68,30 @@ export function mergeStage(lists: OrderGroup[][]): OrderGroup[] {
 export type TimelineEntry = { id: string; at: string; summary: string; actor: string };
 
 /** `GET /history/order-groups/:id/timeline` → các mốc (mới nhất trước). */
+/** Trạng thái nhóm đã có kế hoạch đóng gói (trước đó chỉ ước tính được). */
+const PLANNED_STATUSES = new Set(['pending_approval', 'approved_for_packing', 'packed', 'shipped', 'delivered', 'returning', 'returned']);
+export const hasPackingPlan = (status: string): boolean => PLANNED_STATUSES.has(status);
+
+/**
+ * AOFP-763 — dòng bao bì của nhóm từ trả lời BE: `{ plan: { totals } }` (đã có kế hoạch) hoặc `{ estimate }` (chạy thử theo số đặt).
+ * null = chưa có gì để hiện.
+ */
+export function packagingLine(raw: unknown, hasPlan: boolean): string | null {
+  const body = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+  if (hasPlan) {
+    const plan = typeof body.plan === 'object' && body.plan !== null ? (body.plan as Record<string, unknown>) : {};
+    const totals = typeof plan.totals === 'object' && plan.totals !== null ? (plan.totals as Record<string, unknown>) : {};
+    const parcels = count(totals.parcels);
+    return parcels > 0 ? `${parcels} kiện · ${formatVnd(count(totals.packagingCostVnd))}` : null;
+  }
+  const estimate = typeof body.estimate === 'object' && body.estimate !== null ? (body.estimate as Record<string, unknown>) : {};
+  const notReady = Array.isArray(estimate.notReady) ? estimate.notReady.length : 0;
+  if (notReady > 0) return `Chưa ước tính được: ${notReady} SKU chưa đo`;
+  const parcels = count(estimate.parcelCount);
+  return parcels > 0 ? `Ước tính ~${parcels} kiện · ${formatVnd(count(estimate.totalVnd))}` : null;
+}
+
 export function readTimeline(raw: unknown): TimelineEntry[] {
   const items = typeof raw === 'object' && raw !== null && Array.isArray((raw as { items?: unknown }).items) ? (raw as { items: unknown[] }).items : [];
   return items.flatMap((item, index) => {

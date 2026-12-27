@@ -397,12 +397,16 @@ interface SkuBinAssignmentResponse {
   minQuantity: number | null;
   /** Tên trên hồ sơ sản phẩm — phiếu nhập khớp khi ảnh không in mã SKU. */
   productName?: string | null;
+  /** AOFP-763 — chỉ có khi SKU có hộp hãng / khai ép được; app hiện nhãn ở tra cứu SKU. */
+  hasBrandBox?: true;
+  compressiblePct?: number;
 }
 function toAssignmentResponse(
   doc: SkuBinAssignmentDocument,
   binCode?: string,
-  productName?: string | null,
+  product?: { name: string | null; hasBrandBox: boolean; compressiblePct: number | null },
 ): SkuBinAssignmentResponse {
+  const productName = product?.name;
   return {
     id: doc._id.toString(),
     warehouseId: doc.warehouse_id.toString(),
@@ -415,6 +419,8 @@ function toAssignmentResponse(
     ...(binCode ? { binCode } : {}),
     minQuantity: doc.min_quantity ?? null, // 06/12/2026
     ...(productName ? { productName } : {}),
+    ...(product?.hasBrandBox ? { hasBrandBox: true as const } : {}),
+    ...(product?.compressiblePct ? { compressiblePct: product.compressiblePct } : {}),
   };
 }
 
@@ -592,7 +598,7 @@ export class WarehouseController {
     const binCodes = await this.warehouseService.binCodesByIds(
       docs.map((d) => d.bin_location_id),
     );
-    const names = await this.warehouseService.productNamesBySku(docs);
+    const names = await this.warehouseService.productInfoBySku(docs);
     return docs.map((d) =>
       toAssignmentResponse(
         d,

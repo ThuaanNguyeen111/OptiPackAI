@@ -58,6 +58,8 @@ const ALLOWED_TRANSITIONS: Record<
   [GroupFulfillmentStatus.PENDING_APPROVAL]: [
     GroupFulfillmentStatus.APPROVED_FOR_PACKING,
     GroupFulfillmentStatus.PICKED,
+    // AOFP-772 — trả về lấy hàng gọi thẳng khi kế hoạch chờ chấp nhận (không qua từ chối).
+    GroupFulfillmentStatus.PICKING,
     GroupFulfillmentStatus.CANCELED,
   ],
   // Đóng gói vật lý (pack) diễn ra NGAY SAU khi duyệt xong gợi ý

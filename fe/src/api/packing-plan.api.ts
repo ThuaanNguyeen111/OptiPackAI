@@ -14,7 +14,6 @@ import type {
   PackingSettings,
   PackingStaffMember,
   ParcelReviewReason,
-  RejectReason,
 } from '../types/packing-plan'
 
 function groupPath(groupId: string, suffix = ''): string {
@@ -119,26 +118,6 @@ export async function movePlanItem(
       expected_version: input.expectedVersion,
       item_key: input.itemKey,
       to_parcel_no: input.toParcelNo,
-      reason: input.reason,
-      ...(input.note ? { note: input.note } : {}),
-    },
-  })
-  return res.plan
-}
-
-export async function rejectPackingPlan(
-  groupId: string,
-  input: {
-    expectedVersion: number
-    reason: RejectReason
-    note?: string
-  },
-): Promise<PackingPlan> {
-  const res = await apiRequest<{ plan: PackingPlan }>(groupPath(groupId, '/reject'), {
-    method: 'POST',
-    auth: true,
-    body: {
-      expected_version: input.expectedVersion,
       reason: input.reason,
       ...(input.note ? { note: input.note } : {}),
     },
@@ -424,19 +403,77 @@ export function backToPicking(
   })
 }
 
-/** (AOFP-322) Đóng gói thủ công sau khi từ chối: mọi món, mỗi món đúng 1 kiện. Kế hoạch mới chờ NGƯỜI KHÁC duyệt. */
-export function manualPackPlan(
+/** AOFP-772 — món và thùng / túi cho màn Cấu hình lại kế hoạch. */
+export type ReconfigureOptions = {
+  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null }[]
+  boxes: { code: string; name: string; kind: 'box' | 'mailer'; sizeCm: number[]; available: number }[]
+}
+
+export function getReconfigureOptions(groupId: string): Promise<ReconfigureOptions> {
+  return apiRequest<ReconfigureOptions>(groupPath(groupId, '/reconfigure-options'), { auth: true })
+}
+
+/** AOFP-772 — một cách sửa gom từ các lần cấu hình lại (BE: reconfigure-learning.service.ts). */
+export type ReconfigureProposal = {
+  id: string
+  typeKey: string
+  productTypes: string[]
+  kind: 'box' | 'order' | 'move' | 'parcel_count'
+  from: string
+  to: string
+  count: number
+  userCount: number
+  reverseCount: number
+  /** Có người sửa ngược lại: chưa thống nhất, không tự thành luật. */
+  contested: boolean
+  status: 'pending' | 'active' | 'rejected'
+  autoEnabled: boolean
+  enabledAt: string | null
+  lastSeenAt: string
+  lastReasonCode: string | null
+  lastGroupId: string | null
+  /** Chỉ đổi thùng và đổi thứ tự thành luật được. */
+  canBecomeRule: boolean
+}
+
+async function postReconfigure(groupId: string, body: Record<string, unknown>): Promise<{ plan: PackingPlan; learned: ReconfigureProposal[] }> {
+  const res = await apiRequest<{ plan: PackingPlan; learned?: ReconfigureProposal[] }>(groupPath(groupId, '/reconfigure'), { method: 'POST', auth: true, body })
+  return { plan: res.plan, learned: res.learned ?? [] }
+}
+
+/** AOFP-772 — Admin: cách sửa đang chờ quyết (`pending`) hoặc các luật đang bật (`rules`). */
+export async function listReconfigureProposals(view: 'pending' | 'rules'): Promise<ReconfigureProposal[]> {
+  return (await apiRequest<{ items: ReconfigureProposal[] }>(`/packing/reconfigure-proposals?view=${view}`, { auth: true })).items
+}
+
+/** AOFP-772 — Admin duyệt một cách sửa thành luật, bỏ nó, hoặc tắt một luật đang bật. */
+export async function decideReconfigureProposal(id: string, action: 'approve' | 'reject' | 'disable'): Promise<void> {
+  await apiRequest(`/packing/reconfigure-proposals/${id}/decision`, { method: 'POST', auth: true, body: { action } })
+}
+
+/**
+ * AOFP-772 — cấu hình lại kế hoạch (thay Từ chối + Đóng thủ công): mọi món, mỗi món đúng 1 kiện, mỗi kiện một thùng / túi.
+ * BE xếp lại vị trí trong đúng thùng đã chọn; lưu là áp ngay, người sửa tự chấp nhận được.
+ */
+export function reconfigurePackingPlan(
   groupId: string,
   input: {
     expectedVersion: number
-    parcels: { orderId: string; boxCode: string; itemKeys: string[] }[]
-    note: string
+    /** `ordered`: `items` là thứ tự đặt người đóng tự chọn (BE kiểm luật món đỡ đặt trước). */
+    parcels: { boxCode: string; items: { orderId: string; itemKey: string }[]; ordered?: boolean }[]
+    reason: AdjustmentReason
+    note?: string
   },
-): Promise<PackingPlan> {
-  return readPlan(groupId, '/manual', {
+): Promise<{ plan: PackingPlan; learned: ReconfigureProposal[] }> {
+  return postReconfigure(groupId, {
     expected_version: input.expectedVersion,
-    parcels: input.parcels.map((p) => ({ order_id: p.orderId, box_code: p.boxCode, item_keys: p.itemKeys })),
-    note: input.note,
+    parcels: input.parcels.map((p) => ({
+      box_code: p.boxCode,
+      items: p.items.map((i) => ({ order_id: i.orderId, item_key: i.itemKey })),
+      ...(p.ordered ? { ordered: true } : {}),
+    })),
+    reason: input.reason,
+    ...(input.note ? { note: input.note } : {}),
   })
 }
 
@@ -485,7 +522,17 @@ export async function getPackingFeedback(range?: { from?: string; to?: string })
   return res.report
 }
 
-export type GuideFeedbackTopic = 'wrong_step' | 'unclear' | 'missing_step' | 'too_long' | 'box_choice' | 'other'
+export type GuideFeedbackTopic = 'wrong_step' | 'unclear' | 'missing_step' | 'too_long' | 'box_choice' | 'other' | 'step_edit'
+
+/** AOFP-772 — câu của một bước đặt món trước và sau khi nhân viên sửa. */
+export type StepEdit = {
+  step: number
+  sku: string
+  before: { instruction: string; tip: string | null }
+  after: { instruction: string; tip: string | null }
+}
+
+export type ProposalReason = 'faster' | 'safer' | 'missing_step' | 'wrong_in_practice' | 'other'
 
 export type GuideFeedbackItem = {
   id: string
@@ -510,15 +557,30 @@ export type GuideFeedbackItem = {
   decision: 'approved' | 'rejected' | null
   /** Lưu ý gửi kèm prompt viết hướng dẫn (góp ý đã duyệt, không phải chọn thùng). */
   aiNote: string | null
-  /** Luật ưu tiên thùng đang bật (góp ý chọn thùng đã duyệt). */
+  /** Luật ưu tiên thùng / luật thứ tự đang bật (góp ý đã duyệt). */
   ruleActive: boolean
+  // ---- AOFP-772 (BE trước lát 3 không trả các trường này)
+  /** Góp ý gắn với bước đặt món nào; null = cả kiện. */
+  stepNo?: number | null
+  stepEdits?: StepEdit[]
+  /** Thứ tự đặt món mới (mã món); rỗng = không đổi thứ tự. */
+  orderItemKeys?: string[]
+  /** Thứ tự mới theo mã loại sản phẩm; rỗng = không thành luật được. */
+  orderTypes?: string[]
+  reasonCode?: string | null
+  approvedSteps?: number[]
+  orderApproved?: boolean
+  /** Lý do Admin từ chối. */
+  decisionNote?: string | null
+  supportCount?: number
+  supportedByMe?: boolean
 }
 
 /** Nhân viên đóng gói góp ý cho 1 kiện; `box_choice` kèm mã thùng thấy hợp hơn (AOFP-490). */
 export async function sendGuideFeedback(
   groupId: string,
   parcelNo: number,
-  input: { topic: GuideFeedbackTopic; comment: string; suggestedBoxCode?: string },
+  input: { topic: GuideFeedbackTopic; comment: string; suggestedBoxCode?: string; stepNo?: number | null },
 ): Promise<void> {
   await apiRequest(groupPath(groupId, `/parcels/${String(parcelNo)}/guide/feedback`), {
     method: 'POST',
@@ -527,8 +589,43 @@ export async function sendGuideFeedback(
       topic: input.topic,
       comment: input.comment.trim(),
       ...(input.topic === 'box_choice' && input.suggestedBoxCode ? { suggested_box_code: input.suggestedBoxCode } : {}),
+      ...(input.stepNo ? { step_no: input.stepNo } : {}),
     },
   })
+}
+
+/** AOFP-772 — đề xuất sửa các bước đặt món của 1 kiện: câu chữ và / hoặc thứ tự đặt. Admin duyệt thì AI mới học. */
+export async function sendStepProposal(
+  groupId: string,
+  parcelNo: number,
+  input: { steps: { step: number; instruction: string; tip: string | null }[]; order: string[] | null; reason: ProposalReason; note?: string },
+): Promise<void> {
+  await apiRequest(groupPath(groupId, `/parcels/${String(parcelNo)}/guide/step-proposal`), {
+    method: 'POST',
+    auth: true,
+    body: {
+      ...(input.steps.length > 0 ? { steps: input.steps } : {}),
+      ...(input.order ? { order: input.order } : {}),
+      reason: input.reason,
+      ...(input.note?.trim() ? { note: input.note.trim() } : {}),
+    },
+  })
+}
+
+/** AOFP-772 — góp ý câu chữ đã có cho đúng bước này của kiện cùng loại hàng, nhiều người +1 nhất trước. */
+export async function listSimilarFeedback(groupId: string, parcelNo: number, step: number): Promise<GuideFeedbackItem[]> {
+  const res = await apiRequest<{ items: GuideFeedbackItem[] }>(groupPath(groupId, `/parcels/${String(parcelNo)}/guide/feedback-similar?step=${String(step)}`), { auth: true })
+  return res.items
+}
+
+/** AOFP-772 — "+1 Tôi cũng thấy vậy". Trả số người đang ủng hộ. */
+export async function supportGuideFeedback(id: string): Promise<number> {
+  return (await apiRequest<{ supportCount: number }>(`/packing/guide-feedback/${id}/support`, { method: 'POST', auth: true })).supportCount
+}
+
+/** AOFP-772 — "Đề xuất của tôi": góp ý và đề xuất của chính người đang đăng nhập. */
+export async function listMyGuideFeedback(): Promise<GuideFeedbackItem[]> {
+  return (await apiRequest<{ items: GuideFeedbackItem[] }>('/packing/guide-feedback/mine', { auth: true })).items
 }
 
 /** Admin / Chủ shop: góp ý về hướng dẫn AI (mới nhất trước). */
@@ -542,12 +639,25 @@ export async function listGuideFeedback(
   return apiRequest(`/packing/guide-feedback${query ? `?${query}` : ''}`, { auth: true })
 }
 
-/** AOFP-490 — Admin duyệt / từ chối; `note` = lưu ý cho AI (bỏ trống = dùng nội dung góp ý). */
-export async function decideGuideFeedback(id: string, decision: 'approved' | 'rejected', note?: string): Promise<void> {
+/**
+ * AOFP-490 — Admin duyệt / từ chối; `note` = lưu ý cho AI khi duyệt (bỏ trống = dùng nội dung góp ý), lý do khi từ chối.
+ * AOFP-772 — đề xuất bước đặt món duyệt từng phần qua `parts`.
+ */
+export async function decideGuideFeedback(
+  id: string,
+  decision: 'approved' | 'rejected',
+  note?: string,
+  parts?: { approveSteps: number[]; approveOrder: boolean; editedSteps?: { step: number; instruction: string; tip: string | null }[] },
+): Promise<void> {
   await apiRequest(`/packing/guide-feedback/${id}/review`, {
     method: 'POST',
     auth: true,
-    body: { decision, ...(note?.trim() ? { note: note.trim() } : {}) },
+    body: {
+      decision,
+      ...(note?.trim() ? { note: note.trim() } : {}),
+      ...(parts ? { approve_steps: parts.approveSteps, approve_order: parts.approveOrder } : {}),
+      ...(parts?.editedSteps?.length ? { edited_steps: parts.editedSteps } : {}),
+    },
   })
 }
 

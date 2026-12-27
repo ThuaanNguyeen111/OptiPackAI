@@ -14,7 +14,7 @@ export {
 } from './units';
 export { validateCandidate } from './validator';
 export { consolidateCartons } from './improve';
-export { selectMaterials, DEFAULT_MATERIAL_RULES } from './material-selector';
+export { selectMaterials, DEFAULT_MATERIAL_RULES, BRAND_BOX_MATERIAL_RULES, withBrandBoxRules } from './material-selector';
 export {
   DEFAULT_MAILER_FIT,
   filledMailerDims,

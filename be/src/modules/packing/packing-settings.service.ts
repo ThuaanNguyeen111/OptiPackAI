@@ -39,6 +39,11 @@ export interface ActivePackingSettings {
   splitMinSavingVnd: number;
   estFeeFirstStepVnd: number;
   estFeePerExtraStepVnd: number;
+  /** AOFP-772 — ngưỡng tự học từ cấu hình lại: tự bật luật (số lần, số người), tự tắt khi bị sửa ngược, số ngày hết hạn đề xuất lẻ. */
+  autoRuleMinCount: number;
+  autoRuleMinUsers: number;
+  autoRuleReverseToDisable: number;
+  proposalExpireDays: number;
   /** (09/11/2026) Phần văn phong system prompt AI đang có hiệu lực (đã bù mặc định). */
   guideStylePrompt: string;
   /** true = đang dùng DEFAULT_GUIDE_STYLE_PROMPT (chưa ai sửa hoặc đã khôi phục). */
@@ -70,6 +75,10 @@ export const DEFAULT_PACKING_SETTINGS: ActivePackingSettings = {
   splitMinSavingVnd: 5000,
   estFeeFirstStepVnd: 22000,
   estFeePerExtraStepVnd: 2500,
+  autoRuleMinCount: 5,
+  autoRuleMinUsers: 2,
+  autoRuleReverseToDisable: 3,
+  proposalExpireDays: 30,
   guideStylePrompt: DEFAULT_GUIDE_STYLE_PROMPT,
   guideStylePromptIsDefault: true,
   guidePromptCoreHead: GUIDE_PROMPT_CORE_HEAD,
@@ -101,6 +110,10 @@ export class PackingSettingsService {
         | 'est_fee_first_step_vnd'
         | 'est_fee_per_extra_step_vnd'
         | 'guide_style_prompt'
+        | 'auto_rule_min_count'
+        | 'auto_rule_min_users'
+        | 'auto_rule_reverse_to_disable'
+        | 'proposal_expire_days'
       >
     >;
     const d = DEFAULT_PACKING_SETTINGS;
@@ -124,6 +137,10 @@ export class PackingSettingsService {
       splitMinSavingVnd: m.split_min_saving_vnd ?? d.splitMinSavingVnd,
       estFeeFirstStepVnd: m.est_fee_first_step_vnd ?? d.estFeeFirstStepVnd,
       estFeePerExtraStepVnd: m.est_fee_per_extra_step_vnd ?? d.estFeePerExtraStepVnd,
+      autoRuleMinCount: m.auto_rule_min_count ?? d.autoRuleMinCount,
+      autoRuleMinUsers: m.auto_rule_min_users ?? d.autoRuleMinUsers,
+      autoRuleReverseToDisable: m.auto_rule_reverse_to_disable ?? d.autoRuleReverseToDisable,
+      proposalExpireDays: m.proposal_expire_days ?? d.proposalExpireDays,
       guideStylePrompt: stylePrompt ?? d.guideStylePrompt,
       guideStylePromptIsDefault: stylePrompt === null,
       guidePromptCoreHead: d.guidePromptCoreHead,
@@ -174,6 +191,10 @@ export class PackingSettingsService {
               split_min_saving_vnd: dto.split_min_saving_vnd ?? current.splitMinSavingVnd,
               est_fee_first_step_vnd: dto.est_fee_first_step_vnd ?? current.estFeeFirstStepVnd,
               est_fee_per_extra_step_vnd: dto.est_fee_per_extra_step_vnd ?? current.estFeePerExtraStepVnd,
+              auto_rule_min_count: dto.auto_rule_min_count ?? current.autoRuleMinCount,
+              auto_rule_min_users: dto.auto_rule_min_users ?? current.autoRuleMinUsers,
+              auto_rule_reverse_to_disable: dto.auto_rule_reverse_to_disable ?? current.autoRuleReverseToDisable,
+              proposal_expire_days: dto.proposal_expire_days ?? current.proposalExpireDays,
               // undefined = giữ nguyên; null = khôi phục mặc định.
               guide_style_prompt:
                 dto.guide_style_prompt === undefined

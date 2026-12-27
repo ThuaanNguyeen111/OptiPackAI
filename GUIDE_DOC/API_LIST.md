@@ -1668,3 +1668,194 @@ Trang quản trị AURELLE, Chợ Phiên (đăng nhập riêng của website). K
 
 - Giá gợi ý = giá nhập lô mới nhất (không tính lô hàng hoàn) cộng phần trăm lời, làm tròn lên 1.000 đ.
 - Giá bán **không tự đổi**, Admin phải bấm dùng giá gợi ý rồi lưu.
+
+## 63. 🆕 27/12/2026 — Ước tính tiền bao bì bằng chạy thử bộ giải (AOFP-763, lát 1)
+
+Bộ giải chạy thử với đúng danh mục, luật vật tư và cài đặt của lúc lập kế hoạch thật. **Không ghi gì vào CSDL**, không chạy CP-SAT.
+
+| Method | Route | Role | Mô tả |
+|---|---|---|---|
+| 🆕 POST | `/packing/estimate` | Warehouse, Store Owner, Admin | Body `{ items: [{ product_id, quantity }] }` (1–30 dòng, `quantity` 1–100; `product_id` là id `product_master`). Coi các sản phẩm này là **một đơn**, dùng toàn bộ thùng / túi đang bật, **không trừ tồn**. Trả 200 `{ estimate }`. `product_id` không tồn tại → 404 `PACKING_ESTIMATE_PRODUCT_NOT_FOUND` |
+| 🆕 GET | `/order-groups/:groupId/packing-plan/estimate` | mọi role nội bộ | Ước tính cho nhóm đơn theo **số đặt**, chia từng đơn như kế hoạch thật, theo tồn thùng thật của kho. Dùng khi nhóm chưa có kế hoạch |
+| 🔄 GET | `/order-groups/:groupId/packing-plan` | — | `totals.packagingCostVnd` của kiện **chưa niêm phong** giờ gồm cả túi zip dự kiến (mỗi món có túi = 1 túi, giá chụp lúc tính kế hoạch). Kiện đã niêm phong vẫn dùng giá túi chụp lúc niêm phong |
+
+`estimate`:
+
+```
+{
+  parcelCount, totalVnd,
+  parcels: [{
+    boxCode, boxName, boxKind: 'box' | 'mailer',
+    outerMm: { length_mm, width_mm, height_mm }, estimatedWeightG, billableWeightG,
+    items: [{ sku, quantity }],
+    lines: [{ kind: 'box' | 'mailer' | 'material' | 'zip_bag', code, name, quantity, costVnd }],
+    costVnd,
+    reasons: ('fragile' | 'box_required' | 'mailer' | 'zip_bag')[]
+  }],
+  notReady: string[],                 // SKU chưa có hồ sơ đóng gói được kho xác nhận: chưa ước tính, parcels rỗng
+  unplaced: [{ sku, reason }]         // món không thùng / túi nào chứa vừa
+}
+```
+
+- `costVnd` của kiện = tổng `lines`; `totalVnd` = tổng các kiện.
+- `reasons` là mã để FE tự dịch: `fragile` (có món dễ vỡ → thùng + vật tư chống sốc), `mailer` (hàng mềm đi túi niêm phong), `box_required` (quy cách bắt buộc thùng), `zip_bag` (có món bọc túi zip).
+- Kế hoạch tính từ nay lưu thêm `item_profiles[].zip_bag_price_vnd`. Kế hoạch cũ không có trường này nên túi zip dự kiến của chúng tính 0 đ như trước.
+
+## 64. 🆕 27/12/2026 — Bảng chi phí bao bì theo sản phẩm, báo cáo theo loại hàng (AOFP-763, lát 2)
+
+| Method | Route | Role | Mô tả |
+|---|---|---|---|
+| 🆕 GET | `/packing/sku-costs` | Store Owner, Admin (trang `packaging_costs`) | `?page` (mặc định 1), `?limit` (1–50, mặc định 20), `?category` (mã loại hàng), `?search` (theo mã SKU). Mỗi SKU **đã đo** một dòng; Lazada và website cùng SKU gộp một dòng. Trả `{ items, total, page, limit }` |
+| 🔄 POST | `/packing/estimate` | Warehouse, Store Owner, Admin | Giờ theo trang `packaging_costs` hoặc `inventory` (trước theo các trang của nhóm route `packing`) |
+| 🔄 GET | `/packing/reports/summary` | Store Owner, Admin | Thêm `byCategory[]` |
+
+`items[]` của `/packing/sku-costs`:
+
+```
+{ productId, sku, name, category, isFragile, outerRequirement: 'mailer_ok' | 'box_required' | null,
+  estimate }        // cùng khuôn `estimate` ở mục 63, tính cho 1 cái; null khi hồ sơ thiếu số đo
+```
+
+- Mỗi dòng là một lượt chạy thử, **lưu tạm Redis 24 giờ**. Khoá gồm danh mục thùng / túi / vật tư kèm giá, luật vật tư, luật cân tính cước, giá túi zip, cài đặt đóng gói, phiên bản bộ giải, quy cách của SKU và luật ưu tiên thùng đang áp. Đổi một thứ trong số đó thì dòng liên quan tự tính lại; Redis lỗi thì tính trực tiếp.
+- Hiện tối đa 200 SKU (giới hạn của danh sách hồ sơ SKU).
+
+`byCategory[]` của báo cáo:
+
+```
+{ category,            // mã loại hàng, hoặc 'unknown' khi kế hoạch cũ không ghi loại / không ghi món
+  orders, parcels,     // đơn / kiện có ít nhất một món loại này
+  packagingCostVnd, avgPerOrderVnd,
+  mailerRate }         // kiện loại này đi túi niêm phong / kiện loại này
+```
+
+- Kiện nhiều loại hàng chia tiền theo **tỷ lệ thể tích** món; phần lẻ do làm tròn dồn vào loại lớn nhất. Tổng `packagingCostVnd` các dòng bằng đúng `packagingCostVnd` của kỳ.
+- Trang mới `packaging_costs` mặc định bật cho Chủ shop. Vai trò đã có bản ghi phân quyền riêng trong CSDL **không** tự nhận trang mới: Admin bật ở trang Phân quyền.
+
+## 65. 🆕 27/12/2026 — Hàng có hộp hãng, ước tính theo quy cách đang sửa (AOFP-763, lát 4)
+
+| Method | Route | Thay đổi |
+|---|---|---|
+| 🔄 PUT | `/product-master/:id/packaging-profile` | Body thêm `has_brand_box?: boolean` (bỏ trống = false). Response SKU thêm `hasBrandBox`; `effectiveOuterRequirement` là `box_required` khi có hộp hãng |
+| 🔄 POST | `/packing/estimate` | `items[]` thêm `profile?` = quy cách **đang sửa dở** (`length_cm`, `width_cm`, `height_cm`, `weight_kg`, `is_fragile` bắt buộc; `product_category`, `outer_requirement`, `orientation_rule`, `max_stack_load_kg`, `zip_bag_code`, `zip_bag_folded`, `can_fold_in_half`, `has_brand_box` tuỳ chọn). Có `profile` thì dùng số này thay cho hồ sơ đã lưu, kể cả SKU chưa đo. `reasons` thêm mã `brand_box` |
+| 🔄 GET | `/packing/sku-costs` | Mỗi dòng thêm `hasBrandBox` |
+| 🔄 — | Vật tư và luật vật tư | Loại vật tư mới `tamper_tape` (băng keo chống bóc); phạm vi luật mới `brand_box` |
+
+- Món có hộp hãng **luôn là một kiện riêng** trong kế hoạch đóng gói và trong ước tính (xem `docs/PACKAGING_STANDARD.md` mục 12). Kế hoạch có món hộp hãng không chạy CP-SAT.
+- Kế hoạch lưu thêm `item_profiles[].has_brand_box`; dữ kiện hướng dẫn của bước có thêm `brand_box: true` (chỉ có khi đúng).
+
+## 66. 🆕 27/12/2026 — Hàng ép được, cạnh sắc, loại hàng gấu bông (AOFP-763, lát 5)
+
+| Method | Route | Thay đổi |
+|---|---|---|
+| 🔄 PUT | `/product-master/:id/packaging-profile` | Body thêm `compressible_pct?: number \| null` (số nguyên 1–60, null = không ép; hàng dễ vỡ luôn lưu null) và `has_sharp_edges?: boolean`. Response SKU thêm `compressiblePct`, `hasSharpEdges`. `product_category` nhận thêm `plush` |
+| 🔄 POST | `/packing/estimate` | `items[].profile` thêm `compressible_pct`, `has_sharp_edges`. `reasons` thêm `compressed`, `sharp_edge` |
+| 🔄 GET | `/packing/sku-costs` | Mỗi dòng thêm `compressiblePct`, `hasSharpEdges`; `?category=plush` |
+| 🔄 — | Luật vật tư | Phạm vi luật mới `sharp_edge` (mặc định 1 xốp hơi mỗi món), tự bù vào bộ luật đã lưu |
+
+- Dữ kiện hướng dẫn của bước có thêm `compressed_pct`, `sharp_edges`, `long_thin` (chỉ có khi áp dụng). Xem `docs/PACKAGING_STANDARD.md` mục 13.
+- Kế hoạch lưu thêm `item_profiles[].compressible_pct`, `item_profiles[].has_sharp_edges`.
+
+## 67. 🔄 27/12/2026 — Tồn theo kho trả tính chất đóng gói của SKU (AOFP-763, lát 6)
+
+| Method | Route | Thay đổi |
+|---|---|---|
+| 🔄 GET | `/warehouse/warehouses/:warehouseId/sku-bin-assignments` | Mỗi dòng có thêm `hasBrandBox: true` khi SKU có hộp hãng và `compressiblePct: number` khi SKU khai ép được. Không có tính chất thì không trả trường (như `productName`) |
+
+App React Native: màn nhóm đơn có dòng **Bao bì** ("Ước tính ~N kiện · X ₫" khi chưa có kế hoạch, "N kiện · X ₫" khi đã có); tra cứu SKU ở Tồn kho hiện nhãn "Hộp hãng · đóng riêng" và "Ép được N%".
+
+## 68. 🆕 27/12/2026 — Quy trình mẫu: bước thao tác của thùng / túi niêm phong (AOFP-772, lát 1)
+
+Các việc chung của một kiện (đặt phiếu, đếm món, dán thùng, dán tem…) tách khỏi phần tóm tắt, thành **quy trình mẫu** có 2 bản: `carton` và `mailer`. Người đóng gói sửa thẳng, áp cho kiện viết hướng dẫn sau đó.
+
+| Method | Route | Quyền | Ghi chú |
+|---|---|---|---|
+| 🆕 GET | `/packing/procedures` | Packaging Staff, Admin · trang `packing_procedure` | `{ procedures: { carton, mailer } }`. Mỗi bản: `kind`, `version` (0 = chưa ai sửa, đang dùng mặc định), `steps[]`, `updatedByName`, `updatedAt` |
+| 🆕 PUT | `/packing/procedures/:kind` | như trên | Body `{ expected_version, steps: [{ code?, text?, tip? }], reason, note? }`. `reason`: `faster` \| `safer` \| `missing_step` \| `wrong_in_practice` \| `other` (`other` bắt buộc `note`). Bước mới thêm bỏ trống `code`, BE cấp mã `custom_…`. Trả `{ procedure }` |
+| 🆕 GET | `/packing/procedures/:kind/history` | Admin | `{ items[] }` mới nhất trước; mỗi bản thêm `reason`, `note`, `revertedFrom`, `active` |
+| 🆕 POST | `/packing/procedures/:kind/revert` | Admin | Body `{ expected_version, to_version }` (`to_version: 0` = quy trình mặc định). Tạo phiên bản mới chép các bước bản đó |
+
+- `steps[]`: `code`, `text`, `tip`, `type` (`placements` = chỗ của khối bước đặt món do bộ giải sinh · `builtin` · `custom`), `locked`.
+- Bước `locked` (`slip` đặt phiếu, `count` đếm đủ món, `label` dán tem mã nhóm) sửa câu được, **không xoá được**. Thiếu bước khoá, mất khối `placements`, mã bước lạ, bước thiếu câu → 400 `PACKING_PROCEDURE_INVALID`.
+- `expected_version` khác bản đang dùng → 409 `PACKING_PROCEDURE_CONFLICT`, `message` nêu tên và giờ người sửa trước, `details.procedure` là bản mới để nạp lại.
+- Quy trình chỉ là hướng dẫn hiển thị, **không đổi cổng chặn** của phiên đóng gói (in phiếu, quét, cân, niêm phong).
+- Trang mới `packing_procedure` trong phân quyền: mặc định Packaging Staff; Admin tắt được cho từng vai trò.
+
+| Method | Route | Thay đổi |
+|---|---|---|
+| 🔄 GET | `/order-groups/:groupId/packing-plan` (và mọi response trả kế hoạch) | `parcels[].guide` thêm `procedure?: [{ code, text, tip }]` = quy trình mẫu **lúc viết hướng dẫn** (kiện đang đóng giữ nguyên khi quy trình bị sửa sau). Hướng dẫn viết trước lát này không có trường này |
+| 🔄 POST | `/order-groups/:groupId/packing-plan/parcels/:parcelNo/guide` | `guide.summary` không còn các câu việc chung (đặt phiếu, đếm lại, ép khí, dán thùng, dán tem); các việc đó nằm ở `guide.procedure` |
+
+## 69. 🆕 27/12/2026 — Cấu hình lại kế hoạch, gỡ Từ chối và Đóng thủ công (AOFP-772, lát 2)
+
+Không đồng ý kế hoạch thì **cấu hình lại** ngay trên kế hoạch đó. Hai luồng Từ chối và Đóng thủ công bị gỡ.
+
+| Method | Route | Quyền | Ghi chú |
+|---|---|---|---|
+| 🆕 POST | `/order-groups/:groupId/packing-plan/reconfigure` | Packaging Staff, Admin | Body `{ expected_version, parcels: [{ box_code, items: [{ order_id, item_key }] }], reason, note? }`. `reason` thuộc `ADJUSTMENT_REASONS` (`OTHER` bắt buộc `note`). Kế hoạch phải ở `ready` hoặc `failed` (`rejected` cũ cũng được). Trả `{ plan }` là kế hoạch MỚI: `source: "edited"`, `status: "ready"`, `version: 1`; bản cũ thành `superseded` |
+| 🆕 GET | `/order-groups/:groupId/packing-plan/reconfigure-options` | Packaging Staff, Admin | `{ items: [{ orderId, platformOrderId, itemKey, sku, parcelNo, shareGroup }], boxes: [{ code, name, kind, sizeCm, available }] }`. `parcelNo: null` = món chưa nằm kiện nào (kế hoạch tính lỗi). `available` không tính phần chính kế hoạch này đang giữ |
+| ❌ POST | `/order-groups/:groupId/packing-plan/reject` | — | **Đã gỡ** (404) |
+| ❌ POST | `/order-groups/:groupId/packing-plan/manual` | — | **Đã gỡ** (404) |
+| 🔄 POST | `/order-groups/:groupId/packing-plan/back-to-picking` | Packaging Staff, Admin | Gọi thẳng khi kế hoạch `ready` hoặc `failed` (trước đây phải từ chối trước). Nhóm `pending_approval → picking` |
+| 🔄 POST | `/order-groups/:groupId/packing-plan/approve` | như cũ | Bỏ luật "kế hoạch thủ công phải người khác duyệt": người cấu hình lại tự chấp nhận được |
+
+- Luật của `reconfigure`: mọi món đúng 1 kiện; một kiện chỉ chứa món **cùng đơn**, hoặc của các đơn đang đóng chung kiện (cùng `shareGroup`). Sai → 400 `PACKING_RECONFIGURE_INVALID` / `PACKING_MOVE_ACROSS_ORDERS`.
+- Vị trí từng món do bộ giải xếp lại trong **đúng thùng đã chọn**. Không vừa → 422 `PACKING_BOX_DOES_NOT_FIT`, `message` dạng "Kiện 2 (CTN-005): không xếp vừa … — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác", `details: { parcelNo, boxCode, skus }`. Không còn kiện không toạ độ (`manualLayout`).
+- Thùng không đủ tồn → 409 `PKG_BOX_OUT_OF_STOCK`. Sai `expected_version` → 409 `PACKING_VERSION_CONFLICT`.
+- Response kế hoạch thêm `source: "solver" | "edited" | "manual"` (`manual` chỉ còn ở dữ liệu cũ) và `edit` (chỉ khi `edited`): `{ reasonCode, note, changes: [{ kind: "box" | "move" | "parcel_count", from, to, skus, detail }], materialsDelta: { before, after } | null }`. `before` / `after` là tổng của bản bộ giải tính và bản đã sửa: `parcels`, `packaging_cost_vnd`, `box_cost_vnd`, `materials_cost_vnd`, `zip_bags`, `estimated_weight_g`, `avg_fill_ratio`.
+- Gỡ theo: `RejectPlanDto`, `ManualPackDto`, `REJECT_REASONS` (BE), hạn xử lý 2 giờ làm việc (BR-08), cron `packing-rejection-overdue`, thông báo từ chối. Kế hoạch `rejected` có sẵn vẫn đọc được, vẫn tính lại / cấu hình lại / trả về lấy hàng được.
+- **Chưa làm ở lát này:** chọn thứ tự đặt món trong kiện khi cấu hình lại (làm cùng luật thứ tự ở lát 3); tự tạo đề xuất cho AI học (lát 4); route `change-box`, `move-item` vẫn giữ.
+
+## 70. 🆕 27/12/2026 — Đề xuất bước đặt món, luật thứ tự, "+1" (AOFP-772, lát 3)
+
+Nhân viên đề xuất sửa **câu** và **thứ tự** của các bước đặt món; Admin duyệt thì AI mới học. Vị trí từng món luôn giữ theo bộ giải, chỉ đổi thứ tự. Luật duy nhất của thứ tự: **món đỡ bên dưới phải đặt trước món nằm trên nó**.
+
+| Method | Route | Quyền | Ghi chú |
+|---|---|---|---|
+| 🆕 POST | `/order-groups/:groupId/packing-plan/parcels/:parcelNo/guide/step-proposal` | Packaging Staff, Admin | Body `{ steps?: [{ step, instruction, tip? }], order?: string[], reason, note? }`. `steps` = các bước có câu được sửa (câu phải còn nguyên mã SKU của món, ≤ 400 ký tự). `order` = mọi mã món của kiện theo thứ tự đặt mới. `reason`: `faster` \| `safer` \| `missing_step` \| `wrong_in_practice` \| `other` (`other` bắt buộc `note`). Kiện đang đóng không đổi |
+| 🆕 GET | `/order-groups/:groupId/packing-plan/parcels/:parcelNo/guide/feedback-similar?step=N` | Packaging Staff, Warehouse Staff, Admin | `{ items[] }`: góp ý câu chữ đã có cho đúng bước N của kiện cùng tập loại sản phẩm (chưa bị từ chối), nhiều người +1 nhất trước |
+| 🆕 POST | `/packing/guide-feedback/:id/support` | Packaging Staff, Warehouse Staff, Admin | "+1 Tôi cũng thấy vậy". Mỗi người tính một lần; người gửi không +1 góp ý của mình. Trả `{ supportCount }` |
+| 🆕 GET | `/packing/guide-feedback/mine` | Packaging Staff, Warehouse Staff, Admin | "Đề xuất của tôi": `{ items[] }` kèm `decision`, `approvedSteps`, `orderApproved`, `decisionNote` |
+| 🔄 POST | `/order-groups/:groupId/packing-plan/parcels/:parcelNo/guide/feedback` | như cũ | Body thêm `step_no?: number` (góp ý cho đúng một bước đặt món) |
+| 🔄 POST | `/packing/guide-feedback/:id/review` | Admin | Body thêm `approve_steps?: number[]`, `approve_order?: boolean`, `edited_steps?: [{ step, instruction, tip? }]` cho đề xuất bước đặt món (duyệt từng phần; bỏ trống = duyệt hết). Từ chối đề xuất bước đặt món phải có `note` (lý do) → thiếu thì 400. Không tick phần nào mà duyệt → 400. Người gửi nhận thông báo `packing_proposal_reviewed` |
+| 🔄 POST | `/packing/guide-feedback/:id/rule` | Admin | Bật / tắt được cả **luật thứ tự** (đề xuất đã duyệt thứ tự), không chỉ luật thùng |
+| 🔄 GET | `/packing/guide-feedback` | như cũ | Mỗi mục thêm `typeKey`, `stepNo`, `stepEdits[]` (`{ step, sku, before, after }`), `orderItemKeys[]`, `orderTypes[]`, `reasonCode`, `approvedSteps[]`, `orderApproved`, `decisionNote`, `supportCount`, `supportedByMe`. Chủ đề mới `step_edit`. Mục nhiều người +1 đứng trước |
+| 🔄 POST | `/order-groups/:groupId/packing-plan/reconfigure` | như cũ | `parcels[]` thêm `ordered?: boolean`: `true` thì `items` là **thứ tự đặt người đóng tự chọn**. Sai luật → 422 `PACKING_ORDER_INVALID`, `message` dạng "Kiện 1 — Bước 1: AO nằm trên KINH, phải đặt KINH trước.". `edit.changes[].kind` thêm `order` |
+
+- Thứ tự sai → 400 `PACKING_ORDER_INVALID`, `message` nêu bước sai ("Bước 2: áo thun ATHUN-021 nằm trên phụ kiện KINH-001, phải đặt phụ kiện KINH-001 trước."), `details: { step, item_key, missing[] }`. Đề xuất không có thay đổi, câu mất mã SKU, bước không tồn tại → 400 `PACKING_PROPOSAL_INVALID`.
+- **Duyệt câu** → câu đã duyệt thành ví dụ mẫu (few-shot) cho AI. **Duyệt thứ tự** → luật thứ tự theo tập loại sản phẩm (`typeKey`), lưu theo mã loại sản phẩm nên áp được cho kiện khác cùng loại. Có món chưa phân loại thì thứ tự không thành luật.
+- Lúc tính kế hoạch, kiện cùng tập loại sản phẩm với một luật đang bật được sắp lại thứ tự đặt. Response kiện thêm `orderRule: { feedbackId, applied, reason } | null`: `applied: false` kèm `reason` khi luật làm một món bị đặt trước món đỡ nó (khi đó giữ thứ tự bộ giải).
+- Hình 3D từng bước, câu hướng dẫn và phiếu cùng đọc `placements[].step`, nên đổi thứ tự là đổi cả ba.
+- Sửa lỗi: ví dụ mẫu và lưu ý đã duyệt lưu theo **mã** loại sản phẩm nhưng trước đây tra bằng **tên tiếng Việt**, nên lưu ý gắn loại hàng không bao giờ khớp. Nay tra theo mã.
+- Web: nút "Góp ý cho AI" bỏ chủ đề "Có thùng hợp hơn" (muốn đổi thùng thì Cấu hình lại); góp ý thùng cũ vẫn xem được.
+
+## 71. 🆕 27/12/2026 — Tự học từ cấu hình lại: gom trùng, tự bật / tự tắt luật (AOFP-772, lát 4)
+
+Mỗi lần người đóng **Lưu cấu hình lại**, BE tự ghi các thay đổi vào `packing_reconfigure_proposals`. Nhân viên không gửi đề xuất riêng.
+
+| Method | Route | Quyền | Ghi chú |
+|---|---|---|---|
+| 🔄 POST | `/order-groups/:groupId/packing-plan/reconfigure` | như cũ | Response thêm `learned[]`: mỗi cách sửa vừa ghi kèm `count`, `userCount`, `status`, `contested`, `canBecomeRule`. Dùng để báo "Đã có 12 lần sửa giống bạn" / "Đã thành luật". Ghi cho AI học lỗi thì `learned: []`, kế hoạch vẫn lưu |
+| 🆕 GET | `/packing/reconfigure-proposals?view=pending\|rules` | Admin | `pending`: ca chưa thống nhất hoặc chưa đủ ngưỡng, nhiều lần nhất trước (đề xuất chỉ 1 lần quá hạn không hiện). `rules`: các luật đang bật |
+| 🆕 POST | `/packing/reconfigure-proposals/:id/decision` | Admin | Body `{ action: "approve" \| "reject" \| "disable" }`. `approve` chỉ cho `box` / `order`; `disable` tắt luật đang bật (về danh sách chờ). Sai trạng thái → 409 |
+| 🔄 GET / PUT | `/packing/settings` | như cũ | Thêm `autoRuleMinCount` (5), `autoRuleMinUsers` (2), `autoRuleReverseToDisable` (3), `proposalExpireDays` (30). PUT nhận `auto_rule_min_count`, `auto_rule_min_users`, `auto_rule_reverse_to_disable`, `proposal_expire_days` |
+
+- **Mã nhận dạng** một cách sửa (trùng tuyệt đối, không dùng AI): tập mã loại sản phẩm của kiện + kiểu (`box` / `order` / `move` / `parcel_count`) + từ → sang. Trùng khoá → cùng 1 đề xuất, `count` tăng bằng `$inc` + upsert trên unique index, `users` thêm bằng `$addToSet`.
+- Có người sửa **ngược** (`to → from`) → `reverseCount` tăng, `contested: true`, không tự bật.
+- **Tự thành luật** khi `count ≥ autoRuleMinCount`, `userCount ≥ autoRuleMinUsers`, không ai sửa ngược. Chỉ `box` (luật ưu tiên thùng) và `order` (luật thứ tự). `move` và `parcel_count` chỉ là ví dụ. Admin nhận thông báo, tắt được bất cứ lúc nào.
+- **Luật tự tắt** khi bị sửa ngược `≥ autoRuleReverseToDisable` lần từ ≥ 2 người (đếm từ lúc luật được bật).
+- Lúc tính kế hoạch: luật từ góp ý Admin duyệt được xét trước, không có thì xét luật ở đây (cùng tập loại sản phẩm).
+- Câu chữ của hướng dẫn **không bao giờ** tự áp; luôn qua Admin duyệt (mục 70).
+
+## 72. 🔄 27/12/2026 — Quy trình mẫu theo từng kho và các chỗ hoàn thiện (AOFP-772)
+
+| Method | Route | Thay đổi |
+|---|---|---|
+| 🔄 GET | `/packing/procedures` | Nhận `?warehouse_id=` (bỏ trống = quy trình dùng chung). Response thêm `warehouses: [{ id, code, name }]`. Mỗi quy trình thêm `warehouseId`, `inherited` |
+| 🔄 PUT | `/packing/procedures/:kind` | Nhận `?warehouse_id=`. Kho chưa có bản riêng thì `expected_version: 0`, lưu sẽ tạo bản riêng (version 1) cho kho đó |
+| 🔄 GET | `/packing/procedures/:kind/history` | Nhận `?warehouse_id=`: lịch sử của đúng kho đó |
+| 🔄 POST | `/packing/procedures/:kind/revert` | Nhận `?warehouse_id=`. `to_version: 0` = về mặc định (bản dùng chung) hoặc về bản dùng chung (bản của kho) |
+
+- Quy trình lưu **theo từng kho**. `warehouse_id` trống là bản dùng chung; kho chưa có bản riêng thì dùng bản chung (`inherited: true`, `version: 0`). Version đếm riêng cho từng kho.
+- Hướng dẫn của kiện chụp quy trình của **kho đang đóng nhóm đó** (`order_groups.warehouse_id`).
+- Luật thứ tự đặt món nay áp cả cho kiện CP-SAT thay ở nền.
+- Web: trang Quy trình đóng gói có ô chọn kho và kéo thả thẻ; màn duyệt cho Admin sửa lại câu trước khi duyệt (`edited_steps`); màn đóng gói hiện dòng "Kế hoạch đã được cấu hình lại … so với bản hệ thống tính".

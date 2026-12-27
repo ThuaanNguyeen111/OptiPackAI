@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsMongoId, IsNumber, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsMongoId, IsNumber, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
 import { PRODUCT_CATEGORY_VALUES, ProductCategory } from '../../../common/enums/product-category.enum';
 import { OUTER_REQUIREMENTS, type OuterRequirement } from '../../../common/enums/outer-requirement.enum';
 
@@ -118,6 +118,32 @@ export class ConfirmPackagingProfileDto {
   @IsOptional()
   @IsIn(OUTER_REQUIREMENTS, { message: 'outer_requirement phải là mailer_ok hoặc box_required' })
   outer_requirement?: OuterRequirement | null;
+
+  @ApiProperty({
+    required: false,
+    example: false,
+    description: 'AOFP-763 — hàng có hộp hãng: luôn đóng kiện riêng, bọc thùng ngoài + xốp góc + băng keo chống bóc. Bỏ trống = false.',
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'has_brand_box phải là true/false' })
+  has_brand_box?: boolean;
+
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    example: 30,
+    description: 'AOFP-763 — hàng mềm ép được bao nhiêu % thể tích khi đóng (1–60). Bỏ trống/null = không ép. Hàng dễ vỡ không ép.',
+  })
+  @IsOptional()
+  @IsInt({ message: 'compressible_pct phải là số nguyên' })
+  @Min(1, { message: 'compressible_pct tối thiểu 1' })
+  @Max(60, { message: 'compressible_pct tối đa 60' })
+  compressible_pct?: number | null;
+
+  @ApiProperty({ required: false, example: false, description: 'AOFP-763 — có cạnh sắc / nhô góc: bọc xốp hơi riêng. Bỏ trống = false.' })
+  @IsOptional()
+  @IsBoolean({ message: 'has_sharp_edges phải là true/false' })
+  has_sharp_edges?: boolean;
 
   @ApiPropertyOptional({
     example: '6745f0c2a1b2c3d4e5f60718',

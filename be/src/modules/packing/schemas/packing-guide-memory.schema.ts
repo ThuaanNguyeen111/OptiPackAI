@@ -69,7 +69,8 @@ PackingGuideExampleSchema.index({ plan_id: 1, parcel_no: 1 }, { unique: true });
 PackingGuideExampleSchema.index({ step_count: 1, created_at: -1 });
 
 /** Chủ đề góp ý (AOFP-489). `box_choice` (AOFP-490) = nhân viên có thùng hợp hơn — duyệt thì thành luật ưu tiên thùng. */
-export const GUIDE_FEEDBACK_TOPICS = ['wrong_step', 'unclear', 'missing_step', 'too_long', 'box_choice', 'other'] as const;
+// `step_edit` (AOFP-772) = đề xuất sửa câu / thứ tự của các bước đặt món, gửi qua route riêng.
+export const GUIDE_FEEDBACK_TOPICS = ['wrong_step', 'unclear', 'missing_step', 'too_long', 'box_choice', 'other', 'step_edit'] as const;
 export type GuideFeedbackTopic = (typeof GUIDE_FEEDBACK_TOPICS)[number];
 export const FEEDBACK_DECISIONS = ['approved', 'rejected'] as const;
 export type FeedbackDecision = (typeof FEEDBACK_DECISIONS)[number];
@@ -115,6 +116,25 @@ export class PackingGuideFeedback {
   @Prop({ type: String, default: null, enum: [...FEEDBACK_DECISIONS, null] }) decision?: FeedbackDecision | null;
   @Prop({ type: String, default: null }) ai_note?: string | null;
   @Prop({ type: Boolean, default: false }) rule_active?: boolean;
+  // ---- AOFP-772 — đề xuất bước đặt món (`step_edit`) và "+1"
+  /** Góp ý gắn với bước đặt món nào (1..n); null = cả kiện. */
+  @Prop({ type: Number, default: null }) step_no?: number | null;
+  /** `step_edit`: chuỗi JSON [{step, sku, before: {instruction, tip}, after: {instruction, tip}}] (không dùng Mixed). */
+  @Prop({ type: String, default: '[]' }) step_edits?: string;
+  /** `step_edit`: thứ tự đặt món mới (mã món của chính kiện này); rỗng = không đổi thứ tự. */
+  @Prop({ type: [String], default: [] }) order_item_keys?: string[];
+  /** Thứ tự mới viết theo MÃ loại sản phẩm (bỏ lặp) để áp cho kiện khác cùng `type_key`; rỗng = không thành luật được. */
+  @Prop({ type: [String], default: [] }) order_types?: string[];
+  /** JSON dữ kiện đã gửi AI lúc viết hướng dẫn của kiện — cần để câu đã duyệt thành ví dụ mẫu; null = không còn nhật ký. */
+  @Prop({ type: String, default: null }) facts_payload?: string | null;
+  @Prop({ type: String, default: null }) reason_code?: string | null;
+  /** Duyệt từng phần: các bước có câu được duyệt, và có duyệt thứ tự không. */
+  @Prop({ type: [Number], default: [] }) approved_steps?: number[];
+  @Prop({ type: Boolean, default: false }) order_approved?: boolean;
+  /** Lý do Admin từ chối (bắt buộc với `step_edit`). */
+  @Prop({ type: String, default: null }) decision_note?: string | null;
+  /** "+1 Tôi cũng thấy vậy": mỗi người một lần (`$addToSet`). */
+  @Prop({ type: [SchemaTypes.ObjectId], default: [] }) supporters?: Types.ObjectId[];
   created_at?: Date;
 }
 export type PackingGuideFeedbackDocument = HydratedDocument<PackingGuideFeedback>;
@@ -124,3 +144,6 @@ PackingGuideFeedbackSchema.index({ plan_id: 1, parcel_no: 1, created_at: -1 });
 // AOFP-490 — tìm luật ưu tiên thùng theo tập loại sản phẩm; lấy lưu ý đã duyệt mới nhất.
 PackingGuideFeedbackSchema.index({ type_key: 1, topic: 1, rule_active: 1, reviewed_at: -1 });
 PackingGuideFeedbackSchema.index({ decision: 1, topic: 1, reviewed_at: -1 });
+// AOFP-772 — "Đề xuất của tôi"; góp ý đã có cho đúng bước + cùng tập loại sản phẩm (để +1).
+PackingGuideFeedbackSchema.index({ submitted_by: 1, created_at: -1 });
+PackingGuideFeedbackSchema.index({ type_key: 1, step_no: 1, created_at: -1 });

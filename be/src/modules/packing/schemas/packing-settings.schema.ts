@@ -66,6 +66,16 @@ export class PackingSettings {
   @Prop({ type: String, default: null, maxlength: GUIDE_STYLE_PROMPT_MAX_LENGTH })
   guide_style_prompt!: string | null;
 
+  // ---- AOFP-772 — ngưỡng tự học từ các lần cấu hình lại kế hoạch (có default: bản lưu cũ vẫn đọc được).
+  /** Một cách sửa (đổi thùng / đổi thứ tự) lặp lại đủ số lần này… */
+  @Prop({ type: Number, default: 5, min: 2, max: 100 }) auto_rule_min_count?: number;
+  /** …từ đủ số người này, không ai sửa ngược, thì tự thành luật. */
+  @Prop({ type: Number, default: 2, min: 1, max: 20 }) auto_rule_min_users?: number;
+  /** Luật đang bật bị sửa ngược đủ số lần này (từ ≥ 2 người) thì tự tắt. */
+  @Prop({ type: Number, default: 3, min: 1, max: 100 }) auto_rule_reverse_to_disable?: number;
+  /** Đề xuất chỉ có 1 lần, quá số ngày này không lặp lại thì rời danh sách chờ. */
+  @Prop({ type: Number, default: 30, min: 1, max: 365 }) proposal_expire_days?: number;
+
   @Prop({ type: SchemaTypes.ObjectId, default: null }) updated_by!: Types.ObjectId | null;
   @Prop({ type: Boolean, default: true }) is_active!: boolean;
 
