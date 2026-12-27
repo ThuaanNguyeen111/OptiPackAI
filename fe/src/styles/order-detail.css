@@ -126,7 +126,11 @@
 .od-tree > li::after { top: 50%; width: 13px; height: 1px; }
 .od-branch { width: 100%; height: auto; min-height: 56px; justify-content: flex-start; gap: 12px; padding: 8px 10px; text-align: left; font-weight: 400; color: var(--ui-ink); }
 .od-branch[aria-pressed='true'] { background: var(--ui-primary-soft); }
-.od-branch b { display: block; font-weight: 600; }
+.od .od-branch { font-size: 14px; line-height: 1.45; }
+.od-branch b { display: block; font-size: 15px; font-weight: 600; }
+/* Cỡ chữ theo px như cả trang, để không lệch khi trình duyệt đặt chữ to. */
+.od .group-money > h2 { font-size: 16px; line-height: 24px; }
+.od .group-money > p { font-size: 14px; line-height: 1.45; }
 .od-branch-main { flex: 1; min-width: 0; }
 .od-branch-main b { overflow-wrap: anywhere; }
 .od-branch-main > span { display: block; font-size: 13px; color: var(--ui-ink-subtle); }

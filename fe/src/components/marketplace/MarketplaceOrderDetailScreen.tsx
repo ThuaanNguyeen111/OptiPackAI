@@ -156,7 +156,8 @@ function OrderView({ bundle, order, vi, detailPath, groupFilterPath, reload }: {
   const { toast } = useToast()
   const { orders, details, groupError } = bundle
   const grouped = orders.length > 1
-  const whole = grouped && params.get('view') === 'group'
+  // Đơn gộp mở màn cả nhóm trước; bấm vào một người nhận mới xem riêng (`?view=order`).
+  const whole = grouped && params.get('view') !== 'order'
   const groupId = order.consolidatedGroupId
   const groupCode = groupId ? displayRef(order.consolidatedGroupCode) : null
   const [history, setHistory] = useState(false)
@@ -192,8 +193,8 @@ function OrderView({ bundle, order, vi, detailPath, groupFilterPath, reload }: {
   const phone = order.recipientPhone.includes('*') ? '' : order.recipientPhone.replace(/\s/g, '')
 
   function select(orderId: string | null): void {
-    if (orderId) void navigate(detailPath(orderId), { replace: true })
-    else setParams({ view: 'group' }, { replace: true })
+    if (orderId) void navigate(`${detailPath(orderId)}?view=order`, { replace: true })
+    else setParams({}, { replace: true })
   }
 
   const number = displayOrderNumber(order)
