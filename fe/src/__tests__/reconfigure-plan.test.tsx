@@ -1,0 +1,166 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ReconfigureOptions } from '../api/packing-plan.api'
+import { PlanRedoPanel, ReconfigureForm } from '../components/packing/ReconfigurePlanPanel'
+import { draftProblem, initialDraft, unitId } from '../components/packing/reconfigure-draft'
+import { ApiError } from '../lib/api'
+import type { PackingPlan } from '../types/packing-plan'
+
+const recompute = vi.fn()
+const reconfigure = vi.fn()
+const options = vi.fn()
+vi.mock('../api/packing-plan.api', () => ({
+  recomputePackingPlan: (...args: unknown[]) => recompute(...args) as unknown,
+  reconfigurePackingPlan: (...args: unknown[]) => reconfigure(...args) as unknown,
+  getReconfigureOptions: (...args: unknown[]) => options(...args) as unknown,
+  backToPicking: vi.fn(),
+}))
+
+const placement = (itemKey: string, sku: string, orderId: string) => ({
+  itemKey, sku, orderId, step: 1, x: 0, y: 0, z: 0, dx: 1, dy: 1, dz: 1, orientation: 'LWH' as const, folded: false,
+})
+const parcel = (parcelNo: number, code: string, placements: ReturnType<typeof placement>[]) => ({
+  parcelNo, box: { code, name: code, outerMm: { lengthMm: 1, widthMm: 1, heightMm: 1 } }, estimatedWeightG: 1, volumetricWeightG: 1, billableWeightG: 500,
+  actualWeightKg: null, materials: [], shippingCostVnd: null, status: 'planned', placements,
+})
+const plan = {
+  id: 'p1',
+  orderGroupId: 'g1',
+  version: 4,
+  status: 'ready',
+  failureReason: null,
+  orders: [{ overParcelLimit: false, orderId: 'o1' }, { overParcelLimit: false, orderId: 'o2' }],
+  parcels: [parcel(1, 'CTN-005', [placement('TEE#1', 'TEE', 'o1'), placement('TEE#2', 'TEE', 'o1')]), parcel(2, 'CTN-001', [placement('CAP#1', 'CAP', 'o2')])],
+  totals: { parcels: 2, packagingCostVnd: 0, estimatedWeightG: 2 },
+} as unknown as PackingPlan
+
+const item = (orderId: string, itemKey: string, parcelNo: number | null, shareGroup: string | null = null): ReconfigureOptions['items'][number] => ({
+  orderId, platformOrderId: orderId.toUpperCase(), itemKey, sku: itemKey.split('#')[0] ?? itemKey, parcelNo, shareGroup,
+})
+const loaded: ReconfigureOptions = {
+  items: [item('o1', 'TEE#1', 1), item('o1', 'TEE#2', 1), item('o2', 'CAP#1', 2)],
+  boxes: [
+    { code: 'CTN-001', name: 'Thùng nhỏ', kind: 'box', sizeCm: [15, 10, 8], available: 12 },
+    { code: 'CTN-005', name: 'Thùng vừa', kind: 'box', sizeCm: [25, 20, 10], available: 3 },
+    { code: 'CTN-009', name: 'Thùng lớn', kind: 'box', sizeCm: [35, 25, 20], available: 0 },
+  ],
+}
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+describe('bản nháp cấu hình lại (AOFP-772)', () => {
+  it('mặc định giữ đúng các kiện của kế hoạch; đủ lý do thì hợp lệ', () => {
+    const { parcels, assign } = initialDraft(plan, loaded.items)
+    expect(parcels).toEqual([{ id: 1, scope: 'o1', boxCode: 'CTN-005' }, { id: 2, scope: 'o2', boxCode: 'CTN-001' }])
+    expect(assign).toEqual({ 'o1|TEE#1': 1, 'o1|TEE#2': 1, 'o2|CAP#1': 2 })
+    expect(draftProblem(loaded.items, parcels, assign, 'BOX_TOO_TIGHT', '', true)).toBeNull()
+    expect(draftProblem(loaded.items, parcels, assign, '', '', true)).toMatch(/Chọn lý do/)
+    expect(draftProblem(loaded.items, parcels, assign, 'OTHER', '', true)).toMatch(/phải ghi rõ/)
+  })
+
+  it('kiện gộp 2 đơn cùng người nhận giữ nguyên một kiện; hai đơn cùng mã món không lẫn nhau', () => {
+    const shared = [item('o1', 'A/TEE#1', 1, 's1'), item('o2', 'B/TEE#1', 1, 's1')]
+    const merged = { ...plan, parcels: [parcel(1, 'CTN-005', [])] } as unknown as PackingPlan
+    expect(initialDraft(merged, shared).parcels).toEqual([{ id: 1, scope: 's1', boxCode: 'CTN-005' }])
+    const twins = [item('o1', 'TEE#1', 1), item('o2', 'TEE#1', 2)]
+    expect(Object.keys(initialDraft(plan, twins).assign)).toEqual(['o1|TEE#1', 'o2|TEE#1'])
+  })
+
+  it('kế hoạch tính lỗi (chưa có kiện): mỗi đơn có sẵn một kiện chờ chọn thùng', () => {
+    const failed = { ...plan, status: 'failed', parcels: [] } as unknown as PackingPlan
+    const units = loaded.items.map((u) => ({ ...u, parcelNo: null }))
+    const { parcels, assign } = initialDraft(failed, units)
+    expect(parcels).toEqual([{ id: 1, scope: 'o1', boxCode: '' }, { id: 2, scope: 'o2', boxCode: '' }])
+    expect(draftProblem(units, parcels, assign, 'BOX_TOO_TIGHT', '', true)).toMatch(/Kiện 1 chưa chọn thùng/)
+  })
+
+  it('chặn món chưa vào kiện và kiện rỗng', () => {
+    const { parcels, assign } = initialDraft(plan, loaded.items)
+    const first = loaded.items[0]
+    if (!first) throw new Error('thiếu dữ liệu test')
+    const orphan = { ...assign, [unitId(first)]: 99 }
+    expect(draftProblem(loaded.items, parcels, orphan, 'BOX_TOO_TIGHT', '', true)).toMatch(/1 món chưa nằm trong kiện nào/)
+    expect(draftProblem(loaded.items, [...parcels, { id: 3, scope: 'o1', boxCode: 'CTN-001' }], assign, 'BOX_TOO_TIGHT', '', true)).toMatch(/Kiện 3 chưa có món nào/)
+  })
+})
+
+/** Ô chọn dựng trên menu Radix: mở bằng phím Enter rồi bấm mục. */
+async function pickReason(): Promise<void> {
+  fireEvent.keyDown(screen.getByLabelText('Vì sao cấu hình lại?'), { key: 'Enter' })
+  fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Thùng quá chật' }))
+}
+
+describe('ReconfigureForm', () => {
+  it('thiếu lý do thì không gửi; chọn lý do rồi lưu: gửi đủ mọi kiện kèm đơn của từng món', async () => {
+    options.mockResolvedValue(loaded)
+    const next = { ...plan, version: 1, source: 'edited' } as unknown as PackingPlan
+    reconfigure.mockResolvedValue(next)
+    const onSaved = vi.fn()
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={onSaved} />)
+    await screen.findByRole('button', { name: 'Lưu cấu hình' })
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Chọn lý do cấu hình lại.')
+    expect(reconfigure).not.toHaveBeenCalled()
+
+    await pickReason()
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(next))
+    expect(reconfigure).toHaveBeenCalledWith('g1', {
+      expectedVersion: 4,
+      reason: 'BOX_TOO_TIGHT',
+      note: undefined,
+      parcels: [
+        { boxCode: 'CTN-005', items: [{ orderId: 'o1', itemKey: 'TEE#1' }, { orderId: 'o1', itemKey: 'TEE#2' }] },
+        { boxCode: 'CTN-001', items: [{ orderId: 'o2', itemKey: 'CAP#1' }] },
+      ],
+    })
+  })
+
+  it('BE báo không xếp vừa → hiện nguyên câu nêu kiện và thùng, giữ bản nháp để sửa tiếp', async () => {
+    options.mockResolvedValue(loaded)
+    reconfigure.mockRejectedValue(new ApiError(422, ['Kiện 2 (CTN-001): không xếp vừa CAP — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.'], 'PACKING_BOX_DOES_NOT_FIT'))
+    const onSaved = vi.fn()
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={onSaved} />)
+    await screen.findByRole('button', { name: 'Lưu cấu hình' })
+    await pickReason()
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Kiện 2 (CTN-001): không xếp vừa CAP')
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(screen.getAllByText('Kiện 2').length).toBeGreaterThan(0)
+  })
+})
+
+describe('PlanRedoPanel — kế hoạch tính lỗi hoặc bị từ chối từ trước', () => {
+  const failed = { ...plan, status: 'failed', failureReason: 'SKU chưa đo', parcels: [] } as unknown as PackingPlan
+
+  it('kế hoạch tính lỗi: nêu lý do, có 3 lối ra Tính lại / Cấu hình lại / Trả về lấy hàng', () => {
+    render(<PlanRedoPanel groupId="g1" plan={failed} vi canAct onPlan={vi.fn()} onDone={vi.fn()} />)
+    expect(screen.getByText(/Chưa tính được kế hoạch: SKU chưa đo/)).toBeTruthy()
+    for (const name of ['Tính lại kế hoạch', 'Cấu hình lại', 'Trả về lấy hàng']) expect(screen.getByRole('button', { name })).toBeTruthy()
+    expect(screen.queryByText(/Từ chối kế hoạch|Đóng gói thủ công/)).toBeNull()
+  })
+
+  it('kế hoạch bị từ chối (dữ liệu cũ) vẫn hiện lý do và người từ chối', () => {
+    const rejected = { ...plan, status: 'rejected', rejectedAt: '2026-11-19T03:00:00.000Z', rejectionReason: 'BOX_TOO_TIGHT: chật quá', rejection: { reasonCode: 'BOX_TOO_TIGHT', rejectedByName: 'Nhân viên A', dueAt: null, overdue: false } } as unknown as PackingPlan
+    render(<PlanRedoPanel groupId="g1" plan={rejected} vi canAct onPlan={vi.fn()} onDone={vi.fn()} />)
+    expect(screen.getByText(/Kế hoạch đã bị từ chối: Thùng quá chật — chật quá/)).toBeTruthy()
+    expect(screen.getByText(/Bởi Nhân viên A/)).toBeTruthy()
+  })
+
+  it('không phải Nhân viên đóng gói / Admin thì các nút bị khoá', () => {
+    render(<PlanRedoPanel groupId="g1" plan={failed} vi canAct={false} onPlan={vi.fn()} onDone={vi.fn()} />)
+    expect((screen.getByRole('button', { name: 'Cấu hình lại' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('Tính lại vẫn lỗi → báo lý do, không rời màn', async () => {
+    recompute.mockResolvedValue({ ...failed, failureReason: 'SKU-X chưa đo' })
+    const onDone = vi.fn()
+    render(<PlanRedoPanel groupId="g1" plan={failed} vi canAct onPlan={vi.fn()} onDone={onDone} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Tính lại kế hoạch' }))
+    expect(await screen.findByText(/Không tính được: SKU-X chưa đo/)).toBeTruthy()
+    expect(onDone).not.toHaveBeenCalled()
+  })
+})

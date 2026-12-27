@@ -1,0 +1,65 @@
+/** AOFP-772 — dựng / kiểm bản nháp "Cấu hình lại kế hoạch": mỗi kiện một thùng, mỗi món đúng một kiện. */
+import type { ReconfigureOptions } from '../../api/packing-plan.api'
+import type { AdjustmentReason, PackingPlan } from '../../types/packing-plan'
+
+export type ReconfigureUnit = ReconfigureOptions['items'][number]
+/** `scope` = phạm vi được đóng chung kiện: một đơn, hoặc nhóm các đơn cùng người nhận đang đóng chung. */
+export type ParcelDraft = { id: number; scope: string; boxCode: string }
+
+export const scopeOf = (u: ReconfigureUnit): string => u.shareGroup ?? u.orderId
+/** Mã món chỉ duy nhất trong 1 đơn nên khoá của món phải kèm đơn. */
+export const unitId = (u: ReconfigureUnit): string => `${u.orderId}|${u.itemKey}`
+
+/** Mặc định: giữ đúng các kiện của kế hoạch hiện tại; món chưa có kiện (kế hoạch tính lỗi) vào một kiện chờ chọn thùng. */
+export function initialDraft(plan: PackingPlan, units: ReconfigureUnit[]): { parcels: ParcelDraft[]; assign: Record<string, number> } {
+  const parcels: ParcelDraft[] = []
+  const assign: Record<string, number> = {}
+  for (const u of units) {
+    if (u.parcelNo === null) continue
+    if (!parcels.some((p) => p.id === u.parcelNo)) {
+      parcels.push({ id: u.parcelNo, scope: scopeOf(u), boxCode: plan.parcels.find((p) => p.parcelNo === u.parcelNo)?.box.code ?? '' })
+    }
+    assign[unitId(u)] = u.parcelNo
+  }
+  for (const u of units) {
+    if (assign[unitId(u)] !== undefined) continue
+    let target = parcels.find((p) => p.scope === scopeOf(u) && p.boxCode === '')
+    if (!target) {
+      target = { id: Math.max(0, ...parcels.map((p) => p.id)) + 1, scope: scopeOf(u), boxCode: '' }
+      parcels.push(target)
+    }
+    assign[unitId(u)] = target.id
+  }
+  return { parcels: parcels.sort((a, b) => a.id - b.id), assign }
+}
+
+/** `720000054/QUANDAI-006-DEN-M#1` → số thứ tự món trong cùng SKU (1). */
+export function unitIndexOf(itemKey: string): string | null {
+  const match = /#(\d+)$/.exec(itemKey)
+  return match?.[1] ?? null
+}
+
+/** Lỗi nhập trước khi gửi (BE vẫn kiểm lại): món chưa vào kiện, kiện rỗng / chưa chọn thùng, thiếu lý do. */
+export function draftProblem(
+  units: ReconfigureUnit[],
+  parcels: ParcelDraft[],
+  assign: Record<string, number>,
+  reason: AdjustmentReason | '',
+  note: string,
+  vi: boolean,
+): string | null {
+  if (units.length === 0) return vi ? 'Nhóm không có món nào để đóng.' : 'No items to pack.'
+  const missing = units.filter((u) => !parcels.some((p) => p.id === assign[unitId(u)] && p.scope === scopeOf(u)))
+  if (missing.length > 0) {
+    return vi ? `Còn ${String(missing.length)} món chưa nằm trong kiện nào.` : `${String(missing.length)} item(s) are not in any parcel.`
+  }
+  for (const [index, p] of parcels.entries()) {
+    if (!units.some((u) => assign[unitId(u)] === p.id)) {
+      return vi ? `Kiện ${String(index + 1)} chưa có món nào. Xoá kiện hoặc chuyển món vào.` : `Parcel ${String(index + 1)} is empty.`
+    }
+    if (!p.boxCode) return vi ? `Kiện ${String(index + 1)} chưa chọn thùng.` : `Parcel ${String(index + 1)} has no box.`
+  }
+  if (reason === '') return vi ? 'Chọn lý do cấu hình lại.' : 'Choose a reason.'
+  if (reason === 'OTHER' && note.trim().length < 3) return vi ? 'Lý do "Khác" phải ghi rõ (ít nhất 3 ký tự).' : 'Describe the "Other" reason (3+ characters).'
+  return null
+}

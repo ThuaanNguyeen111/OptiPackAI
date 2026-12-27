@@ -11,6 +11,17 @@ export {
 } from '@optipack/ops-core/packing'
 /** Khớp response `GET /order-groups/:groupId/packing-plan` — chỉ các field màn đóng gói đang đọc. */
 
+/** AOFP-772 — tổng vật tư của một bản kế hoạch (BE: planTotalsOf). */
+export type PlanTotals = {
+  parcels: number
+  packaging_cost_vnd: number
+  box_cost_vnd: number
+  materials_cost_vnd: number
+  zip_bags: number
+  estimated_weight_g: number
+  avg_fill_ratio: number | null
+}
+
 export type PackingMm = {
   lengthMm: number
   widthMm: number
@@ -242,7 +253,15 @@ export type PackingPlan = {
     assignedPackerName?: string | null
   }
   /** solver = bộ giải tính; manual = đóng thủ công sau khi từ chối. */
-  source?: 'solver' | 'manual'
+  /** solver = hệ thống tính; edited = người đóng cấu hình lại (AOFP-772); manual = đóng thủ công sau từ chối (chỉ còn ở dữ liệu cũ). */
+  source?: 'solver' | 'manual' | 'edited'
+  /** AOFP-772 — chỉ có khi source = edited. */
+  edit?: {
+    reasonCode: string | null
+    note: string | null
+    changes: { kind: 'box' | 'move' | 'parcel_count'; from: string; to: string; skus: string[]; detail: string }[]
+    materialsDelta: { before: PlanTotals; after: PlanTotals } | null
+  } | null
   /** (AOFP-322) Từ chối: lý do dạng "MÃ: ghi chú", người + giờ từ chối; null khi chưa từng bị từ chối. */
   rejectedAt?: string | null
   rejectionReason?: string | null

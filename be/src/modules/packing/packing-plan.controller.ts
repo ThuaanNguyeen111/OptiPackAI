@@ -9,7 +9,21 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../../common/enums/user-role.enum';
-import { PackingPlanService, type PlanVerification } from './packing-plan.service';
+import { PackingPlanService, type PlanVerification, type ReconfigureOptions } from './packing-plan.service';
+import type { PlanTotals } from './utils/plan-edit.util';
+
+/** AOFP-772 — bỏ lớp bọc mongoose của tổng vật tư trước khi trả. */
+function totalsOf(t: PlanTotals): PlanTotals {
+  return {
+    parcels: t.parcels,
+    packaging_cost_vnd: t.packaging_cost_vnd,
+    box_cost_vnd: t.box_cost_vnd,
+    materials_cost_vnd: t.materials_cost_vnd,
+    zip_bags: t.zip_bags,
+    estimated_weight_g: t.estimated_weight_g,
+    avg_fill_ratio: t.avg_fill_ratio,
+  };
+}
 import {
   PackingSessionService,
   type BoxSourcePreview,
@@ -39,7 +53,6 @@ import {
   ChangeBoxInSessionDto,
   GuideDto,
   BackToPickingDto,
-  ManualPackDto,
   MoveItemDto,
   PackPlanDto,
   RateGuideDto,
@@ -49,7 +62,7 @@ import {
   EstimatePackingDto,
   SkuCostsQueryDto,
   RecomputePlanDto,
-  RejectPlanDto,
+  ReconfigurePlanDto,
   VersionedDto,
 } from './dto/packing-plan.dto';
 import {
@@ -587,8 +600,15 @@ export interface PackingPlanResponse {
     resolution: 'recompute' | 'manual' | 'back_to_picking' | null;
     resolvedAt: Date | null;
   } | null;
-  /** solver = bộ giải tính; manual = đóng thủ công sau khi từ chối. */
-  source: 'solver' | 'manual';
+  /** solver = bộ giải tính; edited = người đóng cấu hình lại (AOFP-772); manual = đóng thủ công sau khi từ chối (chỉ còn ở dữ liệu cũ). */
+  source: 'solver' | 'manual' | 'edited';
+  /** AOFP-772 — chỉ có khi source = edited: lý do, các thay đổi và vật tư chênh lệch so với bản bộ giải tính. */
+  edit: {
+    reasonCode: string | null;
+    note: string | null;
+    changes: { kind: 'box' | 'move' | 'parcel_count'; from: string; to: string; skus: string[]; detail: string }[];
+    materialsDelta: { before: PlanTotals; after: PlanTotals } | null;
+  } | null;
   packedAt: Date | null;
   createdAt: Date | null;
   updatedAt: Date | null;
@@ -921,6 +941,15 @@ export function toPlanResponse(
         }
       : null,
     source: plan.source,
+    edit:
+      plan.source === 'edited'
+        ? {
+            reasonCode: plan.edit_reason_code ?? null,
+            note: plan.edit_note ?? null,
+            changes: (plan.edit_changes ?? []).map((c) => ({ kind: c.kind, from: c.from, to: c.to, skus: c.skus, detail: c.detail })),
+            materialsDelta: plan.materials_delta ? { before: totalsOf(plan.materials_delta.before), after: totalsOf(plan.materials_delta.after) } : null,
+          }
+        : null,
     packedAt: plan.packed_at,
     createdAt: plan.created_at ?? null,
     updatedAt: plan.updated_at ?? null,
@@ -1091,29 +1120,11 @@ export class PackingPlanController {
     return { plan: await this.present(await this.planService.undoApprove(groupId, dto.expected_version, user.userId)) };
   }
 
-  @Post('reject')
-  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
-  @ApiOperation({
-    summary:
-      'Từ chối kế hoạch: lý do theo MÃ, có người xử lý + hạn (2 giờ làm việc). Nhóm về picked, không tự tính lại; lối ra: recompute, manual hoặc back-to-picking.',
-  })
-  async reject(
-    @Param('groupId') groupId: string,
-    @Body() dto: RejectPlanDto,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<{ plan: PackingPlanResponse }> {
-    return {
-      plan: await this.present(
-        await this.planService.reject(groupId, dto.expected_version, dto.reason, dto.note, user.userId, dto.owner_id),
-      ),
-    };
-  }
-
   @Post('back-to-picking')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'Lối ra thứ 3 sau khi từ chối: trả nhóm về bước lấy hàng. Khai món phải lấy lại (restock=true: món lấy nhầm còn tốt, cộng lại đúng ô; mặc định: món hỏng, loại bỏ). Kế hoạch cũ superseded, nhóm picked → picking; kho quét bù rồi xác nhận lấy xong, cron tự tính kế hoạch mới.',
+      'Trả nhóm về bước lấy hàng khi kế hoạch chờ chấp nhận hoặc tính lỗi (AOFP-772: gọi thẳng, không qua từ chối). Khai món phải lấy lại (restock=true: món lấy nhầm còn tốt, cộng lại đúng ô; mặc định: món hỏng, loại bỏ). Kế hoạch cũ superseded, nhóm về picking; kho quét bù rồi xác nhận lấy xong, cron tự tính kế hoạch mới.',
   })
   async backToPicking(
     @Param('groupId') groupId: string,
@@ -1123,18 +1134,27 @@ export class PackingPlanController {
     return { plan: await this.present(await this.planService.backToPicking(groupId, dto, user.userId)) };
   }
 
-  @Post('manual')
+  @Post('reconfigure')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'Đóng gói THỦ CÔNG sau khi từ chối: nhập kiện thật (thùng + món). Hệ thống kiểm đủ món, thùng còn tồn, quá tải; tạo kế hoạch mới chờ người KHÁC duyệt.',
+      'AOFP-772 — cấu hình lại kế hoạch (thay Từ chối + Đóng thủ công) khi kế hoạch chờ chấp nhận hoặc tính lỗi: chọn thùng / túi cho từng kiện và món nào vào kiện nào (thêm, bớt kiện). Bộ giải xếp lại vị trí trong đúng thùng đã chọn; không vừa → 422 nêu kiện + thùng. Lưu là áp ngay: kế hoạch mới (source = edited) ở ready, người sửa tự chấp nhận được.',
   })
-  async manual(
+  async reconfigure(
     @Param('groupId') groupId: string,
-    @Body() dto: ManualPackDto,
+    @Body() dto: ReconfigurePlanDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: await this.present(await this.planService.manualPack(groupId, dto, user.userId)) };
+    return { plan: await this.present(await this.planService.reconfigure(groupId, dto, user.userId)) };
+  }
+
+  @Get('reconfigure-options')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'AOFP-772 — dữ liệu cho màn Cấu hình lại: mọi món của nhóm (đơn, kiện hiện tại) và thùng / túi đang bật kèm số còn trống. Chỉ đọc.',
+  })
+  async reconfigureOptions(@Param('groupId') groupId: string): Promise<ReconfigureOptions> {
+    return this.planService.reconfigureOptions(groupId);
   }
 
   @Post('parcels/:parcelNo/change-box')

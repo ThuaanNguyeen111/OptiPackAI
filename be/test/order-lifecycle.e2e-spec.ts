@@ -194,8 +194,8 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
     };
   }
 
-  /** Đồng bộ 2 đơn cùng người nhận → gom 1 nhóm → nhặt đủ → kế hoạch → duyệt. Trả nhóm đã duyệt. */
-  async function groupReadyToPack(): Promise<string> {
+  /** Đồng bộ 2 đơn cùng người nhận → gom 1 nhóm → nhặt đủ → kế hoạch `ready` (chưa duyệt). */
+  async function groupWithReadyPlan(): Promise<string> {
     const shopMongoId = new Types.ObjectId();
     const a = await orders.ingestMappedOrder(PLATFORM, SHOP, shopMongoId, mappedOrder('E2E-1', 1));
     const b = await orders.ingestMappedOrder(PLATFORM, SHOP, shopMongoId, mappedOrder('E2E-2', 1));
@@ -215,9 +215,14 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
     expect((await groupOf(groupId)).fulfillment_status).toBe(GroupFulfillmentStatus.PICKED);
 
     await plans.compute(groupId);
-    const plan = await plans.requireActivePlan(groupId);
-    expect(plan.status).toBe('ready');
-    await plans.approve(groupId, plan.version, USER);
+    expect((await plans.requireActivePlan(groupId)).status).toBe('ready');
+    return groupId;
+  }
+
+  /** Như trên rồi duyệt. Trả nhóm đã duyệt. */
+  async function groupReadyToPack(): Promise<string> {
+    const groupId = await groupWithReadyPlan();
+    await plans.approve(groupId, (await plans.requireActivePlan(groupId)).version, USER);
     expect((await groupOf(groupId)).fulfillment_status).toBe(GroupFulfillmentStatus.APPROVED_FOR_PACKING);
     return groupId;
   }
@@ -290,6 +295,38 @@ describe('Vòng đời đơn hàng (e2e, Mongo replica set)', () => {
     expect(rma.status).toBe('closed');
     const restocked = (await col('sku_bin_assignments').findOne({ seller_sku: SKU }))?.quantity_on_hand as number;
     expect(restocked).toBe(9);
+  });
+
+  it('AOFP-772 — cấu hình lại kế hoạch chờ chấp nhận → người sửa tự chấp nhận → niêm phong → packed, trừ đúng thùng', async () => {
+    const groupId = await groupWithReadyPlan();
+    const before = await plans.requireActivePlan(groupId);
+    const stockBefore = await boxStock();
+    const edited = await plans.reconfigure(
+      groupId,
+      {
+        expected_version: before.version,
+        parcels: before.parcels.map((p) => ({
+          box_code: BOX,
+          items: p.placements.map((q) => ({ order_id: (q.order_id ?? p.order_id).toString(), item_key: q.item_key })),
+        })),
+        reason: 'BOX_TOO_TIGHT',
+      },
+      USER,
+    );
+    expect(edited.source).toBe('edited');
+    expect(edited.status).toBe('ready');
+    expect(String(edited.edited_from_plan_id)).toBe(String(before._id));
+    expect((await col('packing_plans').findOne({ _id: before._id }))?.status).toBe('superseded');
+    expect((await groupOf(groupId)).fulfillment_status).toBe(GroupFulfillmentStatus.PENDING_APPROVAL);
+
+    // Chính người sửa chấp nhận (BR-05 bỏ vế người khác duyệt).
+    await plans.approve(groupId, edited.version, USER);
+    let plan = await startAndScan(groupId);
+    let completed = false;
+    for (const parcel of plan.parcels) ({ plan, completed } = await sealParcel(groupId, parcel.parcel_no));
+    expect(completed).toBe(true);
+    expect((await groupOf(groupId)).fulfillment_status).toBe(GroupFulfillmentStatus.PACKED);
+    expect(await boxStock()).toBe(stockBefore - plan.parcels.length);
   });
 
   it('Scenario 1 — lỗi DB giữa transaction niêm phong: hủy toàn bộ, không trừ BOX-M, nhóm giữ nguyên', async () => {

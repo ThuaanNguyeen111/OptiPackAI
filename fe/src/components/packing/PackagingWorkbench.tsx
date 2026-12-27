@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Search,
   Shuffle,
+  SlidersHorizontal,
   Store,
   X,
   XCircle,
@@ -32,7 +33,6 @@ import {
   getPackingSettings,
   listPackingPlanSummaries,
   listPackingStaff,
-  rejectPackingPlan,
   requestParcelGuide,
   recomputePackingPlan,
   markSlipsPrinted,
@@ -60,14 +60,13 @@ import {
 } from '../../api/packaging-materials.api'
 import { Button } from '../ui/Button'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { Input, Textarea } from '../ui/Input'
+import { Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { Select } from '../ui/Select'
 import { Spinner, LoadingSkeleton } from '../ui/Spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { useToast } from '../ui/toast-context'
-import { useConfirm } from '../ui/use-confirm'
 import { usePortal } from '../../context/use-portal'
 import { UserRole } from '../../types/auth'
 import { ApiError, formatApiError, isUncertainWrite } from '../../lib/api'
@@ -84,7 +83,7 @@ import { PlanExplanation } from './PlanExplanation'
 import { BoxChoiceSteps } from './BoxChoiceSteps'
 import { ParcelPlanCard } from './ParcelPlanCard'
 import { canMoveAnyItem } from './move-item'
-import { RejectedPlanPanel } from './RejectedPlanPanel'
+import { BackToPickingForm, PlanRedoPanel, ReconfigureForm } from './ReconfigurePlanPanel'
 import { missingReportLine } from '../../utils/missing-report'
 import {
   hasPackableOrders,
@@ -96,14 +95,12 @@ import {
   ADJUSTMENT_REASONS,
   outerCm,
   PACKING_REASON_LABELS,
-  REJECT_REASONS,
   type AdjustmentReason,
   type PackagingUsageLine,
   type PackingPlan,
   type PackingPlanParcel,
   type PackingPlanSummary,
   type PackingStaffMember,
-  type RejectReason,
 } from '../../types/packing-plan'
 import { formatDateTime } from '../../utils/format'
 import { displayRef } from '../../utils/displayRef'
@@ -492,7 +489,6 @@ export function PackagingWorkbench() {
   } | null>(null)
   const [actionBusy, setActionBusy] = useState(false)
   const { toast: pushToast } = useToast()
-  const { confirm, confirmDialog } = useConfirm()
 
   const [planDialog, setPlanDialog] = useState<'approve' | 'adjust' | null>(null)
   const [parcelNo, setParcelNo] = useState<number | null>(null)
@@ -502,9 +498,8 @@ export function PackagingWorkbench() {
     'RECOMMENDED_BOX_NOT_IN_STOCK',
   )
   const [adjustNote, setAdjustNote] = useState('')
-  const [rejectCode, setRejectCode] = useState<RejectReason>('BOX_TOO_LOOSE')
-  const [rejectNote, setRejectNote] = useState('')
-  const [rejectOpen, setRejectOpen] = useState(false)
+  // AOFP-772 — không đồng ý kế hoạch thì cấu hình lại (thay Từ chối + Đóng thủ công).
+  const [reconfigureOpen, setReconfigureOpen] = useState(false)
   const [overrideReason, setOverrideReason] = useState('')
   const [guide3dActive, setGuide3dActive] = useState(false)
   const [asideTab, setAsideTab] = useState<'plan' | 'guide' | 'layers' | 'compare'>('plan')
@@ -1248,55 +1243,6 @@ export function PackagingWorkbench() {
     } catch (err: unknown) {
       setMoveOpen(false)
       reloadPlanAfterConflict(err, { title: vi ? 'Chưa chuyển được món' : 'Could not move the item' })
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
-  async function onReject(): Promise<void> {
-    if (!group || !plan) return
-    if (rejectCode === 'OTHER' && rejectNote.trim().length < 3) {
-      setActionError(
-        vi
-          ? 'Nhập ghi chú (ít nhất 3 ký tự) khi lý do là Khác.'
-          : 'Enter a note (min 3 chars) when the reason is Other.',
-      )
-      return
-    }
-    if (
-      !(await confirm({
-        title: vi ? 'Từ chối kế hoạch' : 'Reject plan',
-        message: vi
-          ? 'Từ chối kế hoạch này? Lý do sẽ gửi Admin — nhóm quay về đã lấy hàng.'
-          : 'Reject this plan? Reason goes to Admin — group returns to picked.',
-        confirmLabel: vi ? 'Từ chối kế hoạch' : 'Reject plan',
-        cancelLabel: vi ? 'Huỷ' : 'Cancel',
-        danger: true,
-      }))
-    ) {
-      return
-    }
-    setActionBusy(true)
-    setActionError(null)
-    try {
-      await rejectPackingPlan(group.id, {
-        expectedVersion: plan.version,
-        reason: rejectCode,
-        ...(rejectNote.trim() ? { note: rejectNote.trim() } : {}),
-      })
-      showSuccess(
-        vi ? 'Đã từ chối kế hoạch' : 'Plan rejected',
-        vi ? 'Admin đã được thông báo. Nhóm quay về bước đã lấy hàng để xử lý lại.' : 'Admin has been notified. The group returns to picked for rework.',
-      )
-      setRejectNote('')
-      setRejectOpen(false)
-      setGuide3dActive(false)
-      await refreshAfterAction()
-      setTab('pending_approval')
-    } catch (err: unknown) {
-      reloadPlanAfterConflict(err, {
-        title: vi ? 'Chưa từ chối được kế hoạch' : 'Could not reject the plan',
-      })
     } finally {
       setActionBusy(false)
     }
@@ -2523,8 +2469,8 @@ export function PackagingWorkbench() {
 
                   {tab === 'pending_approval' &&
                   group.fulfillmentStatus === 'picked' ? (
-                    plan?.status === 'rejected' ? (
-                      <RejectedPlanPanel
+                    plan && (plan.status === 'rejected' || plan.status === 'failed') ? (
+                      <PlanRedoPanel
                         key={`${plan.id}-${String(plan.version)}`}
                         groupId={group.id}
                         plan={plan}
@@ -2785,14 +2731,14 @@ export function PackagingWorkbench() {
             <div className="pack-action-bar">
               <Button
                 disabled={actionBusy}
-                onClick={() => setRejectOpen(true)}
+                onClick={() => setReconfigureOpen(true)}
                 variant="secondary"
                 size="lg"
-                icon={<XCircle />}
-                title={vi ? 'Từ chối kế hoạch và gửi Admin xem lại' : 'Reject the plan and notify Admin'}
-                className="shrink-0 whitespace-nowrap border-danger/40 text-danger"
+                icon={<SlidersHorizontal />}
+                title={vi ? 'Đổi thùng, chuyển món sang kiện khác, thêm hoặc bớt kiện' : 'Change boxes, move items between parcels, add or remove parcels'}
+                className="shrink-0 whitespace-nowrap"
               >
-                {vi ? 'Từ chối' : 'Reject'}
+                {vi ? 'Cấu hình lại' : 'Reconfigure'}
               </Button>
               <Button
                 size="lg"
@@ -2976,44 +2922,57 @@ export function PackagingWorkbench() {
       ) : null}
 
       <Modal
-        open={rejectOpen}
-        onClose={() => setRejectOpen(false)}
-        busy={actionBusy}
-        title={vi ? 'Từ chối & gửi Admin' : 'Reject & notify Admin'}
+        open={reconfigureOpen && plan != null && group != null}
+        onClose={() => setReconfigureOpen(false)}
+        size="lg"
+        dirty
+        title={vi ? 'Cấu hình lại kế hoạch' : 'Reconfigure the plan'}
         description={
           vi
-            ? 'Chọn lý do. Nhóm quay về đã lấy hàng và Admin nhận thông báo.'
-            : 'Choose a reason. The group returns to picked and Admin is notified.'
+            ? 'Không đồng ý kế hoạch thì sửa ngay tại đây. Hình 3D và các bước đặt món sẽ theo đúng cấu hình bạn lưu.'
+            : 'Disagree with the plan? Fix it here. The 3D view and placement steps follow what you save.'
         }
         closeLabel={vi ? 'Đóng' : 'Close'}
-        footer={
-          <>
-            <Button variant="secondary" disabled={actionBusy} onClick={() => setRejectOpen(false)}>
-              {vi ? 'Đóng' : 'Close'}
-            </Button>
-            <Button variant="danger" loading={actionBusy} onClick={() => void onReject()}>
-              {vi ? 'Gửi từ chối' : 'Send rejection'}
-            </Button>
-          </>
-        }
       >
-        <Select
-          label={vi ? 'Lý do từ chối' : 'Rejection reason'}
-          value={rejectCode}
-          onChange={(next) => setRejectCode(next as RejectReason)}
-          options={REJECT_REASONS.map((key) => ({ value: key, label: vi ? PACKING_REASON_LABELS[key].vi : PACKING_REASON_LABELS[key].en }))}
-        />
-        {rejectCode === 'OTHER' ? (
-          <Textarea
-            label={vi ? 'Ghi chú' : 'Note'}
-            wrapperClassName="mt-3"
-            value={rejectNote}
-            onChange={(event) => setRejectNote(event.target.value)}
-            rows={3}
-            placeholder={vi ? 'Ghi chú bắt buộc khi chọn Khác' : 'Note required when reason is Other'}
-          />
+        {plan && group ? (
+          <div className="space-y-4">
+            <ReconfigureForm
+              key={`${plan.id}-${String(plan.version)}`}
+              groupId={group.id}
+              plan={plan}
+              vi={vi}
+              onSaved={(next) => {
+                setPlan((current) => retainProfileStale(current, next))
+                setReconfigureOpen(false)
+                setGuide3dActive(false)
+                showSuccess(
+                  vi ? 'Đã lưu cấu hình' : 'Configuration saved',
+                  vi ? 'Kế hoạch đã theo cấu hình mới. Bạn bấm «Bắt đầu đóng gói» được ngay.' : 'The plan follows the new configuration. You can start packing now.',
+                )
+                void refreshAfterAction()
+              }}
+            />
+            <details className="border-t border-line pt-3">
+              <summary className="cursor-pointer text-sm font-medium text-ink-muted hover:text-ink">
+                {vi ? 'Hàng hỏng hoặc lấy nhầm? Trả về lấy hàng' : 'Damaged or wrong item? Send back to picking'}
+              </summary>
+              <div className="mt-3">
+                <BackToPickingForm
+                  groupId={group.id}
+                  plan={plan}
+                  vi={vi}
+                  onDone={(next) => {
+                    setPlan((current) => retainProfileStale(current, next))
+                    setReconfigureOpen(false)
+                    setGuide3dActive(false)
+                    showToast(vi ? 'Đã trả về lấy hàng. Kho quét bù số món đã khai.' : 'Sent back to picking.')
+                    void refreshAfterAction()
+                  }}
+                />
+              </div>
+            </details>
+          </div>
         ) : null}
-        {actionError ? <p className="mt-3 text-sm text-danger">{actionError}</p> : null}
       </Modal>
 
       <PackResultDialog
@@ -3063,7 +3022,6 @@ export function PackagingWorkbench() {
         }}
       />
 
-      {confirmDialog}
     </div>
   )
 }

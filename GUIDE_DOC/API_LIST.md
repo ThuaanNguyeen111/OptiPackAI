@@ -1784,3 +1784,23 @@ Các việc chung của một kiện (đặt phiếu, đếm món, dán thùng, 
 |---|---|---|
 | 🔄 GET | `/order-groups/:groupId/packing-plan` (và mọi response trả kế hoạch) | `parcels[].guide` thêm `procedure?: [{ code, text, tip }]` = quy trình mẫu **lúc viết hướng dẫn** (kiện đang đóng giữ nguyên khi quy trình bị sửa sau). Hướng dẫn viết trước lát này không có trường này |
 | 🔄 POST | `/order-groups/:groupId/packing-plan/parcels/:parcelNo/guide` | `guide.summary` không còn các câu việc chung (đặt phiếu, đếm lại, ép khí, dán thùng, dán tem); các việc đó nằm ở `guide.procedure` |
+
+## 69. 🆕 27/12/2026 — Cấu hình lại kế hoạch, gỡ Từ chối và Đóng thủ công (AOFP-772, lát 2)
+
+Không đồng ý kế hoạch thì **cấu hình lại** ngay trên kế hoạch đó. Hai luồng Từ chối và Đóng thủ công bị gỡ.
+
+| Method | Route | Quyền | Ghi chú |
+|---|---|---|---|
+| 🆕 POST | `/order-groups/:groupId/packing-plan/reconfigure` | Packaging Staff, Admin | Body `{ expected_version, parcels: [{ box_code, items: [{ order_id, item_key }] }], reason, note? }`. `reason` thuộc `ADJUSTMENT_REASONS` (`OTHER` bắt buộc `note`). Kế hoạch phải ở `ready` hoặc `failed` (`rejected` cũ cũng được). Trả `{ plan }` là kế hoạch MỚI: `source: "edited"`, `status: "ready"`, `version: 1`; bản cũ thành `superseded` |
+| 🆕 GET | `/order-groups/:groupId/packing-plan/reconfigure-options` | Packaging Staff, Admin | `{ items: [{ orderId, platformOrderId, itemKey, sku, parcelNo, shareGroup }], boxes: [{ code, name, kind, sizeCm, available }] }`. `parcelNo: null` = món chưa nằm kiện nào (kế hoạch tính lỗi). `available` không tính phần chính kế hoạch này đang giữ |
+| ❌ POST | `/order-groups/:groupId/packing-plan/reject` | — | **Đã gỡ** (404) |
+| ❌ POST | `/order-groups/:groupId/packing-plan/manual` | — | **Đã gỡ** (404) |
+| 🔄 POST | `/order-groups/:groupId/packing-plan/back-to-picking` | Packaging Staff, Admin | Gọi thẳng khi kế hoạch `ready` hoặc `failed` (trước đây phải từ chối trước). Nhóm `pending_approval → picking` |
+| 🔄 POST | `/order-groups/:groupId/packing-plan/approve` | như cũ | Bỏ luật "kế hoạch thủ công phải người khác duyệt": người cấu hình lại tự chấp nhận được |
+
+- Luật của `reconfigure`: mọi món đúng 1 kiện; một kiện chỉ chứa món **cùng đơn**, hoặc của các đơn đang đóng chung kiện (cùng `shareGroup`). Sai → 400 `PACKING_RECONFIGURE_INVALID` / `PACKING_MOVE_ACROSS_ORDERS`.
+- Vị trí từng món do bộ giải xếp lại trong **đúng thùng đã chọn**. Không vừa → 422 `PACKING_BOX_DOES_NOT_FIT`, `message` dạng "Kiện 2 (CTN-005): không xếp vừa … — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác", `details: { parcelNo, boxCode, skus }`. Không còn kiện không toạ độ (`manualLayout`).
+- Thùng không đủ tồn → 409 `PKG_BOX_OUT_OF_STOCK`. Sai `expected_version` → 409 `PACKING_VERSION_CONFLICT`.
+- Response kế hoạch thêm `source: "solver" | "edited" | "manual"` (`manual` chỉ còn ở dữ liệu cũ) và `edit` (chỉ khi `edited`): `{ reasonCode, note, changes: [{ kind: "box" | "move" | "parcel_count", from, to, skus, detail }], materialsDelta: { before, after } | null }`. `before` / `after` là tổng của bản bộ giải tính và bản đã sửa: `parcels`, `packaging_cost_vnd`, `box_cost_vnd`, `materials_cost_vnd`, `zip_bags`, `estimated_weight_g`, `avg_fill_ratio`.
+- Gỡ theo: `RejectPlanDto`, `ManualPackDto`, `REJECT_REASONS` (BE), hạn xử lý 2 giờ làm việc (BR-08), cron `packing-rejection-overdue`, thông báo từ chối. Kế hoạch `rejected` có sẵn vẫn đọc được, vẫn tính lại / cấu hình lại / trả về lấy hàng được.
+- **Chưa làm ở lát này:** chọn thứ tự đặt món trong kiện khi cấu hình lại (làm cùng luật thứ tự ở lát 3); tự tạo đề xuất cho AI học (lát 4); route `change-box`, `move-item` vẫn giữ.

@@ -572,9 +572,10 @@ export class PlanAdjustment {
   @Prop({
     type: String,
     required: true,
-    enum: ['change_box', 'move_item', 'manual_pack', 'change_box_in_session', 'unseal', 'back_to_picking'],
+    // `manual_pack` chỉ còn ở dữ liệu cũ (AOFP-772 gỡ Đóng thủ công); `reconfigure` = cấu hình lại kế hoạch.
+    enum: ['change_box', 'move_item', 'manual_pack', 'change_box_in_session', 'unseal', 'back_to_picking', 'reconfigure'],
   })
-  kind!: 'change_box' | 'move_item' | 'manual_pack' | 'change_box_in_session' | 'unseal' | 'back_to_picking';
+  kind!: 'change_box' | 'move_item' | 'manual_pack' | 'change_box_in_session' | 'unseal' | 'back_to_picking' | 'reconfigure';
   /** (08/10/2026) Chỉ có ở change_box_in_session: thùng cũ chưa dùng hay đã hỏng (ghi hao hụt). */
   @Prop({ type: String, default: null, enum: ['unused', 'damaged', null] }) old_box_outcome?: 'unused' | 'damaged' | null;
   @Prop({ type: Number, default: 0 }) waste_cost_vnd?: number;
@@ -588,6 +589,38 @@ export class PlanAdjustment {
   @Prop({ type: Date, required: true }) at!: Date;
 }
 export const PlanAdjustmentSchema = SchemaFactory.createForClass(PlanAdjustment);
+
+/** AOFP-772 — một thay đổi của lần cấu hình lại (đổi thùng, chuyển món, thêm / bớt kiện). */
+@Schema({ _id: false })
+export class PlanEditChange {
+  @Prop({ type: String, required: true, enum: ['box', 'move', 'parcel_count'] }) kind!: 'box' | 'move' | 'parcel_count';
+  @Prop({ type: String, default: '' }) from!: string;
+  @Prop({ type: String, default: '' }) to!: string;
+  @Prop({ type: [String], default: [] }) skus!: string[];
+  @Prop({ required: true }) detail!: string;
+}
+export const PlanEditChangeSchema = SchemaFactory.createForClass(PlanEditChange);
+
+/** AOFP-772 — tổng vật tư của một bản kế hoạch (xem `planTotalsOf`). */
+@Schema({ _id: false })
+export class PlanTotalsDoc {
+  @Prop({ type: Number, required: true }) parcels!: number;
+  @Prop({ type: Number, required: true }) packaging_cost_vnd!: number;
+  @Prop({ type: Number, required: true }) box_cost_vnd!: number;
+  @Prop({ type: Number, required: true }) materials_cost_vnd!: number;
+  @Prop({ type: Number, required: true }) zip_bags!: number;
+  @Prop({ type: Number, required: true }) estimated_weight_g!: number;
+  @Prop({ type: Number, default: null }) avg_fill_ratio!: number | null;
+}
+export const PlanTotalsSchema = SchemaFactory.createForClass(PlanTotalsDoc);
+
+/** AOFP-772 — vật tư chênh lệch: bản bộ giải tính (`before`) so với bản người đóng cấu hình lại (`after`). */
+@Schema({ _id: false })
+export class PlanMaterialsDelta {
+  @Prop({ type: PlanTotalsSchema, required: true }) before!: PlanTotalsDoc;
+  @Prop({ type: PlanTotalsSchema, required: true }) after!: PlanTotalsDoc;
+}
+export const PlanMaterialsDeltaSchema = SchemaFactory.createForClass(PlanMaterialsDelta);
 
 /** Sự cố báo lúc đóng (05/10/2026). */
 @Schema({ _id: false })
@@ -710,8 +743,16 @@ export class PackingPlan {
   @Prop({ type: Date, default: null }) rejection_resolved_at!: Date | null;
   /** Đã nhắc quá hạn xử lý (chỉ nhắc 1 lần). */
   @Prop({ type: Date, default: null }) rejection_overdue_notified_at!: Date | null;
-  /** solver = bộ giải tính ra; manual = người xử lý nhập kiện thật sau khi từ chối. */
-  @Prop({ type: String, default: 'solver', enum: ['solver', 'manual'] }) source!: 'solver' | 'manual';
+  /** solver = bộ giải tính ra; edited = người đóng cấu hình lại (AOFP-772); manual = đóng thủ công sau từ chối (chỉ còn ở dữ liệu cũ). */
+  @Prop({ type: String, default: 'solver', enum: ['solver', 'manual', 'edited'] }) source!: 'solver' | 'manual' | 'edited';
+  // ---- AOFP-772 cấu hình lại kế hoạch (chỉ có khi source = edited)
+  /** Kế hoạch gốc của bộ giải mà bản này sửa từ đó (sửa nhiều lần vẫn trỏ về bản gốc). */
+  @Prop({ type: SchemaTypes.ObjectId, default: null }) edited_from_plan_id?: Types.ObjectId | null;
+  @Prop({ type: String, default: null }) edit_reason_code?: string | null;
+  @Prop({ type: String, default: null }) edit_note?: string | null;
+  @Prop({ type: [PlanEditChangeSchema], default: undefined }) edit_changes?: PlanEditChange[];
+  /** null khi bản gốc không có kiện nào để so (kế hoạch tính lỗi). */
+  @Prop({ type: PlanMaterialsDeltaSchema, default: null }) materials_delta?: PlanMaterialsDelta | null;
   @Prop({ type: SchemaTypes.ObjectId, default: null }) packed_by!: Types.ObjectId | null;
   @Prop({ type: Date, default: null }) packed_at!: Date | null;
 

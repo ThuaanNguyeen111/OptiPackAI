@@ -1,6 +1,5 @@
 import { api } from '@/features/auth/auth-store';
 import { mapOrderGroup, type OrderGroup } from '@optipack/ops-core/order-groups';
-import type { RejectReason } from '@optipack/ops-core/packing';
 import { PACK_TABS, readPlan, type PackTab, type PackingPlan } from './packing-model';
 
 const planPath = (groupId: string, action = '') => `/order-groups/${encodeURIComponent(groupId)}/packing-plan${action}`;
@@ -38,9 +37,6 @@ export const packing = {
   },
   approve(groupId: string, plan: PackingPlan, overrideReason: string): Promise<PackingPlan> {
     return post(groupId, '/approve', { expected_version: plan.version, ...(overrideReason.trim() ? { override_reason: overrideReason.trim() } : {}) });
-  },
-  reject(groupId: string, plan: PackingPlan, reason: RejectReason, note: string): Promise<PackingPlan> {
-    return post(groupId, '/reject', { expected_version: plan.version, reason, ...(note.trim() ? { note: note.trim() } : {}) });
   },
   slipsPrinted(groupId: string, plan: PackingPlan, parcelNo: number): Promise<PackingPlan> {
     return post(groupId, '/slips-printed', { expected_version: plan.version, parcel_no: parcelNo });

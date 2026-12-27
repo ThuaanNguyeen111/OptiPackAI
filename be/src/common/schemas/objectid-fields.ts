@@ -132,6 +132,7 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
     collection: 'packing_plans',
     fields: [
       'order_group_id',
+      'edited_from_plan_id', // AOFP-772 — kế hoạch gốc của bản đã cấu hình lại
       'approved_by',
       'rejected_by',
       'rejection_owner_id',

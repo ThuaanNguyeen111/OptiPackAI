@@ -14,7 +14,6 @@ import type {
   PackingSettings,
   PackingStaffMember,
   ParcelReviewReason,
-  RejectReason,
 } from '../types/packing-plan'
 
 function groupPath(groupId: string, suffix = ''): string {
@@ -119,26 +118,6 @@ export async function movePlanItem(
       expected_version: input.expectedVersion,
       item_key: input.itemKey,
       to_parcel_no: input.toParcelNo,
-      reason: input.reason,
-      ...(input.note ? { note: input.note } : {}),
-    },
-  })
-  return res.plan
-}
-
-export async function rejectPackingPlan(
-  groupId: string,
-  input: {
-    expectedVersion: number
-    reason: RejectReason
-    note?: string
-  },
-): Promise<PackingPlan> {
-  const res = await apiRequest<{ plan: PackingPlan }>(groupPath(groupId, '/reject'), {
-    method: 'POST',
-    auth: true,
-    body: {
-      expected_version: input.expectedVersion,
       reason: input.reason,
       ...(input.note ? { note: input.note } : {}),
     },
@@ -424,19 +403,34 @@ export function backToPicking(
   })
 }
 
-/** (AOFP-322) Đóng gói thủ công sau khi từ chối: mọi món, mỗi món đúng 1 kiện. Kế hoạch mới chờ NGƯỜI KHÁC duyệt. */
-export function manualPackPlan(
+/** AOFP-772 — món và thùng / túi cho màn Cấu hình lại kế hoạch. */
+export type ReconfigureOptions = {
+  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null }[]
+  boxes: { code: string; name: string; kind: 'box' | 'mailer'; sizeCm: number[]; available: number }[]
+}
+
+export function getReconfigureOptions(groupId: string): Promise<ReconfigureOptions> {
+  return apiRequest<ReconfigureOptions>(groupPath(groupId, '/reconfigure-options'), { auth: true })
+}
+
+/**
+ * AOFP-772 — cấu hình lại kế hoạch (thay Từ chối + Đóng thủ công): mọi món, mỗi món đúng 1 kiện, mỗi kiện một thùng / túi.
+ * BE xếp lại vị trí trong đúng thùng đã chọn; lưu là áp ngay, người sửa tự chấp nhận được.
+ */
+export function reconfigurePackingPlan(
   groupId: string,
   input: {
     expectedVersion: number
-    parcels: { orderId: string; boxCode: string; itemKeys: string[] }[]
-    note: string
+    parcels: { boxCode: string; items: { orderId: string; itemKey: string }[] }[]
+    reason: AdjustmentReason
+    note?: string
   },
 ): Promise<PackingPlan> {
-  return readPlan(groupId, '/manual', {
+  return readPlan(groupId, '/reconfigure', {
     expected_version: input.expectedVersion,
-    parcels: input.parcels.map((p) => ({ order_id: p.orderId, box_code: p.boxCode, item_keys: p.itemKeys })),
-    note: input.note,
+    parcels: input.parcels.map((p) => ({ box_code: p.boxCode, items: p.items.map((i) => ({ order_id: i.orderId, item_key: i.itemKey })) })),
+    reason: input.reason,
+    ...(input.note ? { note: input.note } : {}),
   })
 }
 

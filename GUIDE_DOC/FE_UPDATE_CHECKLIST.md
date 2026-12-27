@@ -1693,3 +1693,13 @@ API ở `API_LIST.md` mục 68. Web đã làm; app xem hướng dẫn qua trang 
 - [x] Trang "Quy trình đóng gói" (`/app/packing-procedure`, quyền trang `packing_procedure`): thẻ từng bước, nút Sửa / ↑ ↓ / Xoá, "+ Thêm bước ở đây", chip lý do, nút "Lưu quy trình"; Admin có lịch sử và hoàn tác.
 - [x] Danh sách bước và khung 3D của kiện đọc `guide.procedure`: bước chung hiện nguyên câu đã lưu, theo đúng thứ tự đã sắp. Hướng dẫn cũ không có `procedure` thì giữ thứ tự cố định cũ.
 - [ ] App React Native: màn sửa quy trình (thẻ + nút ↑↓, bảng chọn từ dưới lên) — làm ở lát app của AOFP-772.
+
+## 53. 🆕 27/12/2026 — Cấu hình lại kế hoạch thay Từ chối / Đóng thủ công (AOFP-772, lát 2)
+
+API ở `API_LIST.md` mục 69.
+
+- [x] Web: nút **Cấu hình lại** thay nút Từ chối ở màn đóng gói; hộp thoại chọn thùng / túi cho từng kiện, chuyển món, thêm / bớt kiện, lý do; trong cùng hộp có lối **Trả về lấy hàng**.
+- [x] Web: kế hoạch tính lỗi hoặc bị từ chối từ trước hiện 3 lối ra: Tính lại, Cấu hình lại, Trả về lấy hàng.
+- [x] App React Native: gỡ nút và bảng Từ chối kế hoạch (route đã bị gỡ ở BE), thay bằng câu chỉ sang bản web.
+- [ ] App React Native: màn Cấu hình lại (mỗi kiện một thẻ, chọn thùng bằng danh sách, "Chuyển sang kiện…") — làm ở lát app của AOFP-772.
+- [ ] Hiện "đã cấu hình lại, vật tư chênh bao nhiêu" (`plan.edit`) ở màn đóng gói và báo cáo Góp ý đóng gói — làm cùng lát đề xuất.

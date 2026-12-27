@@ -19,14 +19,11 @@ import { errorMessage } from '@/lib/errors';
 import { useTheme } from '@/theme/theme';
 import { GROUP_FULFILLMENT_STATUS_LABELS, type OrderGroup } from '@optipack/ops-core/order-groups';
 import {
-  PACKING_REASON_LABELS,
   PARCEL_STATUS_LABELS,
   PLAN_STATUS_LABELS,
-  REJECT_REASONS,
   isLiveParcel,
   parseSealWeight,
   weightPrefillValue,
-  type RejectReason,
 } from '@optipack/ops-core/packing';
 import {
   canApprove,
@@ -43,7 +40,7 @@ import {
 } from './packing-model';
 import { groupLabelPath, packing, slipPath } from './packing-repository';
 
-type Dialog = 'approve' | 'reject' | null;
+type Dialog = 'approve' | null;
 
 export function PackingGroupScreen({ id }: { id: string }): React.JSX.Element {
   const [group, setGroup] = useState<OrderGroup | null>(null);
@@ -131,7 +128,7 @@ export function PackingGroupScreen({ id }: { id: string }): React.JSX.Element {
       ) : null}
       {plan && (plan.status === 'rejected' || plan.status === 'failed') ? (
         <Alert tone="warning" title={plan.status === 'rejected' ? 'Kế hoạch bị từ chối' : 'Không tính được kế hoạch'}>
-          {[plan.rejectionReason, plan.failureReason, 'Tính lại, xếp tay hoặc trả về lấy hàng ở bản đầy đủ.'].filter(Boolean).join(' ')}
+          {[plan.rejectionReason, plan.failureReason, 'Tính lại, cấu hình lại hoặc trả về lấy hàng ở bản web.'].filter(Boolean).join(' ')}
         </Alert>
       ) : null}
 
@@ -140,7 +137,8 @@ export function PackingGroupScreen({ id }: { id: string }): React.JSX.Element {
           <Button loading={busy === 'approve'} onPress={() => (needsOverrideReason(plan) ? setDialog('approve') : void run('approve', () => packing.approve(id, plan, ''), 'Đã chấp nhận. Bắt đầu đóng từng kiện.'))}>
             Bắt đầu đóng gói
           </Button>
-          <Button variant="secondary" onPress={() => setDialog('reject')}>Từ chối kế hoạch</Button>
+          {/* AOFP-772 — đã gỡ Từ chối; màn cấu hình lại của app làm ở lát app. */}
+          <Text className="text-sm text-ink-muted">Không đồng ý kế hoạch? Mở màn Đóng gói ở bản web và bấm Cấu hình lại để đổi thùng hoặc chuyển món.</Text>
         </View>
       ) : null}
 
@@ -178,13 +176,6 @@ export function PackingGroupScreen({ id }: { id: string }): React.JSX.Element {
           busy={busy === 'approve'}
           onClose={() => setDialog(null)}
           onSubmit={(reason) => void run('approve', () => packing.approve(id, plan, reason), 'Đã chấp nhận. Bắt đầu đóng từng kiện.').then((ok) => ok && setDialog(null))}
-        />
-      ) : null}
-      {dialog === 'reject' && plan ? (
-        <RejectSheet
-          busy={busy === 'reject'}
-          onClose={() => setDialog(null)}
-          onSubmit={(reason, note) => void run('reject', () => packing.reject(id, plan, reason, note), 'Đã từ chối kế hoạch.').then((ok) => ok && setDialog(null))}
         />
       ) : null}
     </ScrollView>
@@ -342,31 +333,6 @@ function ReasonSheet({ title, hint, button, busy, onClose, onSubmit }: {
       <Text className="text-ink-muted">{hint}</Text>
       <Input label="Lý do (ít nhất 3 ký tự)" value={reason} onChangeText={setReason} maxLength={300} editable={!busy} multiline />
       <Button loading={busy} disabled={reason.trim().length < 3} onPress={() => onSubmit(reason)}>{button}</Button>
-    </Sheet>
-  );
-}
-
-function RejectSheet({ busy, onClose, onSubmit }: { busy: boolean; onClose: () => void; onSubmit: (reason: RejectReason, note: string) => void }): React.JSX.Element {
-  const [reason, setReason] = useState<RejectReason | null>(null);
-  const [note, setNote] = useState('');
-  const missingNote = reason === 'OTHER' && note.trim().length < 3;
-  return (
-    <Sheet title="Từ chối kế hoạch" onClose={onClose}>
-      <ScrollView style={{ maxHeight: 320 }}>
-        {REJECT_REASONS.map((code) => (
-          <Pressable
-            key={code}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: reason === code }}
-            onPress={() => setReason(code)}
-            className={cn('min-h-12 justify-center border-t border-line px-1', reason === code && 'bg-primary-soft')}
-          >
-            <Text className={reason === code ? 'font-semibold' : ''}>{PACKING_REASON_LABELS[code].vi}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
-      <Input label={reason === 'OTHER' ? 'Ghi chú (bắt buộc)' : 'Ghi chú'} value={note} onChangeText={setNote} maxLength={300} editable={!busy} multiline />
-      <Button variant="danger" loading={busy} disabled={reason === null || missingNote} onPress={() => reason && onSubmit(reason, note)}>Gửi từ chối</Button>
     </Sheet>
   );
 }

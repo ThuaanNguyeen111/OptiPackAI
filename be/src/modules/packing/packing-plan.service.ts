@@ -16,7 +16,6 @@ import { NotificationType } from '../notifications/enums/notification-type.enum'
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { groupCodeLabel } from '../order-groups/utils/group-code.util';
 import { ORD_GROUP_ERROR_CODES } from '../order-groups/order-groups.errors';
-import { addBusinessHours } from '../order-groups/utils/add-business-hours.util';
 import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
 import { PackagingBoxService } from '../packaging/packaging-box.service';
 import { PackagingMaterialService } from '../packaging/packaging-material.service';
@@ -86,16 +85,16 @@ import type {
   BackToPickingDto,
   ChangeBoxDto,
   ChangeBoxInSessionDto,
-  ManualPackDto, MoveItemDto, RateGuideDto, RecomputePlanDto, RejectReason } from './dto/packing-plan.dto';
+  MoveItemDto, RateGuideDto, RecomputePlanDto, ReconfigurePlanDto } from './dto/packing-plan.dto';
+import { editChangesOf, planTotalsOf } from './utils/plan-edit.util';
 import { PackingProcedureService } from './packing-procedure.service';
 import { PackingSettingsService } from './packing-settings.service';
 import { PackerAssignmentService } from './packer-assignment.service';
 import { PackingGuideMemoryService } from './packing-guide-memory.service';
 import type { GuideFeedbackTopic } from './schemas/packing-guide-memory.schema';
 import { diffCatalog, snapshotCatalog } from './utils/catalog-snapshot.util';
-import { formatGAsKg } from '../../common/utils/measure-format.util';
 import { type SolvePreference } from './solver/types';
-import { kgToGCeil, volumetricWeightG } from '../../common/utils/units';
+import { kgToGCeil } from '../../common/utils/units';
 import { verifyParcel, type ParcelVerification } from './solver/verify-plan';
 import {
   arrangementAlternatives,
@@ -152,7 +151,14 @@ function unitOptionsOf(plan: { solver: { options: { fragile_cushion_mm?: number 
 }
 
 /** Hạn xử lý kế hoạch bị từ chối (giờ làm việc, 8h-17h, tính cả Thứ 7). */
-export const REJECTION_DUE_BUSINESS_HOURS = 2;
+/** AOFP-772 — kế hoạch cấu hình lại / trả về lấy hàng được ở các trạng thái này (`rejected` chỉ còn ở dữ liệu cũ). */
+const RECONFIGURABLE_STATUSES: PackingPlan['status'][] = ['ready', 'failed', 'rejected'];
+
+/** AOFP-772 — dữ liệu cho màn Cấu hình lại kế hoạch. */
+export interface ReconfigureOptions {
+  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null }[];
+  boxes: { code: string; name: string; kind: 'box' | 'mailer'; sizeCm: number[]; available: number }[];
+}
 
 interface Allocation {
   order_id: string;
@@ -985,19 +991,7 @@ export class PackingPlanService implements OnModuleInit {
     const plan = await this.requireActivePlan(groupId);
     this.assertStatus(plan, 'ready', 'duyệt');
     if (plan.version !== expectedVersion) throw this.versionConflict(groupId);
-    // (09/10/2026) Kế hoạch đóng thủ công phải do người KHÁC duyệt (hai cặp mắt) —
-    // trước đây chỉ ghi trong comment, code không kiểm.
-    if (plan.source === 'manual') {
-      const author = plan.adjustments.find((a) => a.kind === 'manual_pack')?.by;
-      if (author?.toString() === userId) {
-        throw new AppException(
-          PACKING_ERROR_CODES.SELF_APPROVE_FORBIDDEN,
-          'Kế hoạch đóng thủ công phải do người khác duyệt.',
-          HttpStatus.FORBIDDEN,
-          { groupId },
-        );
-      }
-    }
+    // AOFP-772 — kế hoạch đã cấu hình lại do chính người sửa chấp nhận được (BR-05 bỏ vế "người khác duyệt").
     const unresolved = plan.orders.filter((o) => o.status === 'partial' || o.status === 'no_fit');
     if (unresolved.length > 0) {
       throw new AppException(
@@ -1136,72 +1130,14 @@ export class PackingPlanService implements OnModuleInit {
   }
 
   /**
-   * Từ chối kế hoạch (08/10/2026: có kiểm soát). Lý do theo MÃ, có người chịu
-   * trách nhiệm + hạn xử lý (giờ làm việc). Kế hoạch `rejected` vẫn hoạt động để
-   * cron không tự tính lại; lối ra: tính lại (`recompute`), đóng thủ công
-   * (`manualPack`) hoặc trả về lấy hàng — không còn "xử lý ngoài hệ thống".
-   */
-  async reject(
-    groupId: string,
-    expectedVersion: number,
-    reason: RejectReason,
-    note: string | undefined,
-    userId: string,
-    ownerId?: string,
-  ): Promise<PackingPlanDocument> {
-    this.assertNote(reason, note);
-    const plan = await this.requireActivePlan(groupId);
-    this.assertStatus(plan, 'ready', 'từ chối');
-    if (plan.version !== expectedVersion) throw this.versionConflict(groupId);
-    const owner = ownerId ? this.objectId(ownerId) : null;
-    const trimmedNote = note?.trim() ? note.trim() : null;
-    const now = new Date();
-    const dueAt = addBusinessHours(now, REJECTION_DUE_BUSINESS_HOURS);
-    const readable = trimmedNote ? `${reason}: ${trimmedNote}` : reason;
-    const rejectedByName = await this.packerAssignment.packerName(new Types.ObjectId(userId));
-    const updated = await this.runInTransaction(async (session) => {
-      const doc = await this.planModel.findOneAndUpdate(
-        { _id: plan._id, version: expectedVersion, status: 'ready', is_active: true },
-        {
-          $set: {
-            status: 'rejected',
-            rejected_by: new Types.ObjectId(userId),
-            rejected_by_name: rejectedByName,
-            rejected_at: now,
-            rejection_reason: readable,
-            rejection_reason_code: reason,
-            rejection_owner_id: owner,
-            rejection_due_at: dueAt,
-          },
-          $inc: { version: 1 },
-        },
-        { session, returnDocument: 'after' },
-      );
-      if (!doc) throw this.versionConflict(groupId);
-      const group = await this.orderGroupsService.findOrderGroupById(groupId);
-      await this.orderGroupsService.transitionFulfillmentStatus(
-        groupId,
-        GroupFulfillmentStatus.PICKED,
-        group.__v,
-        session,
-      );
-      return doc;
-    });
-    await this.notifyRejected(groupId, readable, owner?.toString() ?? null, dueAt);
-    return updated;
-  }
-
-  /**
-   * Lối ra thứ 3 sau khi từ chối (09/10/2026): TRẢ VỀ LẤY HÀNG. Các món khai
-   * báo bị rút khỏi số "đã lấy" của lượt hiện tại (món hỏng loại bỏ; món lấy
-   * nhầm `restock: true` cộng lại đúng ô), kế hoạch `rejected` thành
-   * `superseded` (`rejection_resolution: back_to_picking`), nhóm `picked →
-   * picking`. Kho chỉ cần quét bù đúng số món đã rút rồi xác nhận lấy xong —
-   * cron tự tính kế hoạch mới. Tất cả trong 1 transaction.
+   * TRẢ VỀ LẤY HÀNG (09/10/2026; AOFP-772: gọi thẳng khi kế hoạch chờ chấp nhận hoặc tính lỗi, không qua từ chối).
+   * Các món khai báo bị rút khỏi số "đã lấy" của lượt hiện tại (món hỏng loại bỏ; món lấy nhầm `restock: true`
+   * cộng lại đúng ô), kế hoạch thành `superseded`, nhóm về `picking`. Kho chỉ cần quét bù đúng số món đã rút
+   * rồi xác nhận lấy xong — cron tự tính kế hoạch mới. Tất cả trong 1 transaction.
    */
   async backToPicking(groupId: string, dto: BackToPickingDto, userId: string): Promise<PackingPlanDocument> {
     const plan = await this.requireActivePlan(groupId);
-    this.assertStatus(plan, 'rejected', 'trả về lấy hàng');
+    if (!RECONFIGURABLE_STATUSES.includes(plan.status)) throw this.wrongStatus(groupId, plan.status, 'trả về lấy hàng');
     if (plan.version !== dto.expected_version) throw this.versionConflict(groupId);
 
     const picked = new Map<string, number>();
@@ -1230,7 +1166,7 @@ export class PackingPlanService implements OnModuleInit {
     }
 
     const note = dto.note?.trim() ? dto.note.trim() : null;
-    const baseNote = `Kế hoạch bị từ chối (${plan.rejection_reason_code ?? '—'}) — trả về lấy hàng${note ? `: ${note}` : ''}`;
+    const baseNote = `Trả về lấy hàng từ bước đóng gói${note ? `: ${note}` : ''}`;
     const updated = await this.runInTransaction(async (session) => {
       const removeLines = [...wanted].filter(([, w]) => w.remove > 0).map(([sku, w]) => ({ sku, quantity: w.remove }));
       const restockLines = [...wanted].filter(([, w]) => w.restock > 0).map(([sku, w]) => ({ sku, quantity: w.restock }));
@@ -1253,13 +1189,12 @@ export class PackingPlanService implements OnModuleInit {
         });
       }
       const doc = await this.planModel.findOneAndUpdate(
-        { _id: plan._id, version: dto.expected_version, status: 'rejected', is_active: true },
+        { _id: plan._id, version: dto.expected_version, status: { $in: RECONFIGURABLE_STATUSES }, is_active: true },
         {
           $set: {
             is_active: false,
             status: 'superseded',
-            rejection_resolution: 'back_to_picking',
-            rejection_resolved_at: new Date(),
+            ...(plan.status === 'rejected' && { rejection_resolution: 'back_to_picking', rejection_resolved_at: new Date() }),
           },
           $push: {
             adjustments: {
@@ -1295,7 +1230,7 @@ export class PackingPlanService implements OnModuleInit {
       type: NotificationType.PACKING_ISSUE,
       severity: 'warning' as const,
       title: 'Nhóm đơn quay lại bước lấy hàng',
-      message: `Kế hoạch đóng gói bị từ chối — cần lấy lại: ${summary}.`,
+      message: `Khâu đóng gói trả nhóm về lấy hàng — cần lấy lại: ${summary}.`,
       relatedEntityType: 'order_group',
       relatedEntityId: groupId,
     };
@@ -1309,107 +1244,128 @@ export class PackingPlanService implements OnModuleInit {
   }
 
   /**
-   * Đóng gói THỦ CÔNG sau khi từ chối: người xử lý nhập kiện thật (thùng + món).
-   * Hệ thống kiểm: đủ món (mỗi món đúng 1 kiện), thùng có trong danh mục và còn
-   * tồn, tổng cân không vượt tải thùng. Cố gắng xếp hình học vào thùng đó; nếu
-   * không xếp được thì giữ kiện không tọa độ (`manual_layout`). Kế hoạch mới
-   * `source: manual` ở trạng thái `ready` — người KHÁC duyệt như luồng thường
-   * (hai cặp mắt), rồi quét, niêm phong, trừ tồn, cân, báo sàn.
+   * AOFP-772 — CẤU HÌNH LẠI kế hoạch (thay Từ chối + Đóng thủ công): người đóng chọn thùng / túi cho từng kiện
+   * và món nào vào kiện nào (thêm, bớt kiện). Hệ thống kiểm đủ món (mỗi món đúng 1 kiện), thùng có trong danh mục
+   * và còn tồn, rồi bộ giải xếp lại vị trí trong ĐÚNG thùng đã chọn — nên hình 3D, các bước đặt món và phiếu luôn
+   * theo cấu hình. Xếp không vừa thì chặn (không còn kiện không toạ độ). Lưu là áp ngay: kế hoạch mới
+   * `source: edited` ở `ready` thay bản cũ (`superseded`), chính người sửa chấp nhận và đóng được.
    */
-  async manualPack(groupId: string, dto: ManualPackDto, userId: string): Promise<PackingPlanDocument> {
+  async reconfigure(groupId: string, dto: ReconfigurePlanDto, userId: string): Promise<PackingPlanDocument> {
+    this.assertNote(dto.reason, dto.note);
     const plan = await this.requireActivePlan(groupId);
-    this.assertStatus(plan, 'rejected', 'đóng thủ công');
+    // `rejected` chỉ còn ở dữ liệu cũ (trước khi gỡ Từ chối): vẫn cấu hình lại được.
+    if (!RECONFIGURABLE_STATUSES.includes(plan.status)) throw this.wrongStatus(groupId, plan.status, 'cấu hình lại');
     if (plan.version !== dto.expected_version) throw this.versionConflict(groupId);
 
-    const allocations = await this.orderGroupsService.allocatePickedItemsToOrders(groupId);
-    // Kế hoạch gộp nhiều đơn dùng mã món có tiền tố mã đơn sàn — nhận cả 2 dạng, quy về 1 món gốc.
-    const unitsByKey = new Map<string, { orderId: string; unit: PackingUnit; canon: string }>();
+    // Mã món `${sku}#n` chỉ duy nhất trong 1 đơn; bài gộp thêm tiền tố mã đơn sàn — nhận cả 2 dạng.
+    const unitOf = new Map<string, { orderId: string; canon: string; plain: PackingUnit; prefixed: PackingUnit | null }>();
     const allUnits = new Set<string>();
-    for (const a of allocations) {
+    for (const a of await this.orderGroupsService.allocatePickedItemsToOrders(groupId)) {
       for (const unit of expandToUnits(a.items, unitOptionsOf(plan))) {
         const canon = `${a.order_id}|${unit.item_key}`;
+        const prefixed = a.platform_order_id ? (prefixUnits([unit], a.platform_order_id)[0] ?? null) : null;
+        const entry = { orderId: a.order_id, canon, plain: unit, prefixed };
         allUnits.add(canon);
-        unitsByKey.set(unit.item_key, { orderId: a.order_id, unit, canon });
-        if (a.platform_order_id) {
-          const [prefixed] = prefixUnits([unit], a.platform_order_id);
-          if (prefixed) unitsByKey.set(prefixed.item_key, { orderId: a.order_id, unit: prefixed, canon });
-        }
+        unitOf.set(canon, entry);
+        if (prefixed) unitOf.set(`${a.order_id}|${prefixed.item_key}`, entry);
       }
     }
-    const orderIds = new Set(plan.orders.filter((o) => o.status !== 'canceled').map((o) => o.order_id.toString()));
-    const seen = new Set<string>();
-    const seenUnits = new Set<string>();
-    for (const p of dto.parcels) {
-      if (!orderIds.has(p.order_id)) {
-        throw this.manualInvalid(`Đơn ${p.order_id} không thuộc kế hoạch này.`, { orderId: p.order_id });
-      }
-      for (const key of p.item_keys) {
-        const entry = unitsByKey.get(key);
-        if (entry?.orderId !== p.order_id) {
-          throw this.manualInvalid(`Món "${key}" không thuộc đơn ${p.order_id}.`, { itemKey: key });
-        }
-        if (seenUnits.has(entry.canon)) throw this.manualInvalid(`Món "${key}" xuất hiện trong hơn một kiện.`, { itemKey: key });
-        seenUnits.add(entry.canon);
-        seen.add(key);
-      }
-    }
-    const missing = [...allUnits].filter((k) => !seenUnits.has(k));
-    if (missing.length > 0) {
-      throw this.manualInvalid(`Còn ${String(missing.length)} món chưa nằm trong kiện nào.`, { missing });
+    // Các đơn đang đóng chung kiện (cùng người nhận) trong kế hoạch hiện tại mới được chung kiện.
+    const shareOf = new Map<string, string>();
+    for (const p of plan.parcels) {
+      if (p.share_group) for (const id of orderIdsOf(p)) shareOf.set(id.toString(), p.share_group);
     }
 
-    // Thùng: có trong danh mục, đủ tồn cho số kiện dùng.
+    const seen = new Set<string>();
+    const drafts = dto.parcels.map((input, index) => {
+      const parcelNo = index + 1;
+      const entries = input.items.map((item) => {
+        const entry = unitOf.get(`${item.order_id}|${item.item_key}`);
+        if (!entry) throw this.reconfigureInvalid(`Kiện ${String(parcelNo)}: món "${item.item_key}" không thuộc đơn đã chọn của nhóm này.`, { parcelNo, itemKey: item.item_key });
+        if (seen.has(entry.canon)) throw this.reconfigureInvalid(`Món "${item.item_key}" nằm trong hơn một kiện.`, { parcelNo, itemKey: item.item_key });
+        seen.add(entry.canon);
+        // Giữ đúng dạng mã món người gọi gửi (bài gộp dùng mã có tiền tố kể cả khi kiện chỉ có hàng 1 đơn).
+        return { ...entry, given: item.item_key === entry.plain.item_key ? entry.plain : (entry.prefixed ?? entry.plain) };
+      });
+      const orderIds = [...new Set(entries.map((e) => e.orderId))];
+      const shares = new Set(orderIds.map((id) => shareOf.get(id) ?? null));
+      if (orderIds.length > 1 && (shares.size !== 1 || shares.has(null))) {
+        throw new AppException(
+          PACKING_ERROR_CODES.MOVE_ACROSS_ORDERS,
+          `Kiện ${String(parcelNo)} trộn món của các đơn không được đóng chung kiện (chỉ gộp món cùng đơn hoặc cùng người nhận).`,
+          HttpStatus.BAD_REQUEST,
+          { parcelNo },
+        );
+      }
+      const shareGroup = shareOf.get(orderIds[0] ?? '') ?? null;
+      // Kiện gộp nhiều đơn dùng mã món có tiền tố để 2 đơn cùng SKU không trùng mã.
+      const units = entries.map((e) => (orderIds.length > 1 ? (e.prefixed ?? e.plain) : e.given));
+      const owners = new Map(entries.map((e, i) => [units[i]?.item_key ?? '', new Types.ObjectId(e.orderId)]));
+      return { parcelNo, boxCode: input.box_code, units, owners, shareGroup, firstOrderId: new Types.ObjectId(orderIds[0]) };
+    });
+    const missing = [...allUnits].filter((canon) => !seen.has(canon));
+    if (missing.length > 0) {
+      throw this.reconfigureInvalid(`Còn ${String(missing.length)} món chưa nằm trong kiện nào.`, { missing: missing.map((m) => m.split('|')[1]) });
+    }
+
+    // Thùng: đủ tồn cho số kiện dùng (không tính phần chính kế hoạch này đang giữ chỗ).
     const availability = await this.boxService.listAvailability({ planId: plan._id });
     const used = new Map<string, number>();
-    for (const p of dto.parcels) used.set(p.box_code, (used.get(p.box_code) ?? 0) + 1);
-    const boxes = new Map<string, BoxSpec>();
+    for (const d of drafts) used.set(d.boxCode, (used.get(d.boxCode) ?? 0) + 1);
     for (const [code, count] of used) {
-      boxes.set(code, await this.boxService.findActiveSpecByCode(code));
       const stock = availability.get(code);
       if (!stock || stock.available < count) {
         throw new AppException(
           'PKG_BOX_OUT_OF_STOCK',
-          `Kho không đủ thùng "${code}" (cần ${String(count)}, còn trống ${String(stock?.available ?? 0)}).`,
+          `Kho không đủ "${code}" (cần ${String(count)}, còn trống ${String(stock?.available ?? 0)}).`,
           HttpStatus.CONFLICT,
           { boxCode: code },
         );
       }
     }
 
-    const materials = await this.materialService.planningData();
-    const charge = await this.chargeOf(plan);
     const parcels: PlanParcel[] = [];
-    for (const input of dto.parcels) {
-      const box = boxes.get(input.box_code);
-      if (!box) throw this.manualInvalid(`Thùng "${input.box_code}" không có trong danh mục.`, { boxCode: input.box_code });
-      const units = input.item_keys.map((k) => (unitsByKey.get(k) as { unit: PackingUnit }).unit);
-      const weight = units.reduce((sum, u) => sum + u.weight_g, 0);
-      if (weight > box.max_load_g) {
-        throw this.manualInvalid(
-          `Kiện thùng "${box.code}" nặng ${formatGAsKg(weight)}, vượt tải tối đa ${formatGAsKg(box.max_load_g)}.`,
-          { boxCode: box.code, weightG: weight },
+    for (const d of drafts) {
+      let solved: SolvedParcel;
+      try {
+        solved = await this.packSingle(d.units, await this.containerOf(d.boxCode), plan, d.parcelNo);
+      } catch (error: unknown) {
+        if (!(error instanceof AppException) || error.errorCode !== PACKING_ERROR_CODES.BOX_DOES_NOT_FIT) throw error;
+        const skus = [...new Set(d.units.map((u) => u.sku))];
+        throw new AppException(
+          PACKING_ERROR_CODES.BOX_DOES_NOT_FIT,
+          `Kiện ${String(d.parcelNo)} (${d.boxCode}): không xếp vừa ${skus.join(', ')} — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.`,
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          { parcelNo: d.parcelNo, boxCode: d.boxCode, skus },
         );
       }
-      const orderId = new Types.ObjectId(input.order_id);
-      const platformOrderId = plan.orders.find((o) => o.order_id.equals(orderId))?.platform_order_id ?? null;
-      const solved = solveOrder(units, [box], { materials, charge });
-      const [only] = solved.parcels;
       parcels.push(
-        solved.status === 'ok' && solved.parcels.length === 1 && only
-          ? toPlanParcel(only, orderId, platformOrderId, parcels.length + 1, fragileKeysOf(units))
-          : this.manualLayoutParcel(box, units, orderId, platformOrderId, parcels.length + 1, charge),
+        rebuildParcel(solved, d.parcelNo, fragileKeysOf(d.units), {
+          owners: d.owners,
+          planOrders: plan.orders,
+          shareGroup: d.shareGroup,
+          fallbackOrderId: d.firstOrderId,
+        }),
       );
     }
 
+    // Bản gốc của bộ giải: sửa nhiều lần vẫn so với bản bộ giải tính, không so với lần sửa trước.
+    const base =
+      plan.source === 'edited' && plan.edited_from_plan_id
+        ? ((await this.planModel.findOne({ _id: plan.edited_from_plan_id }).select('parcels item_profiles').lean()) ?? plan)
+        : plan;
+    const note = dto.note?.trim() ? dto.note.trim() : null;
+    const changes = editChangesOf(plan.parcels, parcels);
+    const boxCodes = [...new Set([...plan.parcels.map((p) => p.box.code), ...used.keys()])];
     const adjustment: PackingPlan['adjustments'][number] = {
-      kind: 'manual_pack',
-      detail: `Đóng thủ công ${String(parcels.length)} kiện sau khi từ chối`,
-      reason: 'OTHER',
-      note: dto.note.trim(),
+      kind: 'reconfigure',
+      detail: changes.length > 0 ? changes.map((c) => c.detail).join('; ') : `Cấu hình lại ${String(parcels.length)} kiện`,
+      reason: dto.reason,
+      note,
       by: new Types.ObjectId(userId),
       at: new Date(),
-      skus: [...new Set([...seen].map((k) => (unitsByKey.get(k) as { unit: PackingUnit }).unit.sku))],
-      box_codes: [...used.keys()],
+      skus: [...new Set(changes.flatMap((c) => c.skus))],
+      box_codes: boxCodes,
     };
     const orders = plan.orders.map((o) => ({
       ...this.plain(o),
@@ -1417,24 +1373,24 @@ export class PackingPlanService implements OnModuleInit {
       unplaced: [],
       proof: 'heuristic' as const,
       cp_sat: 'skipped' as const,
-      strategy: 'manual',
+      strategy: 'edited',
       search: null,
       cp_sat_checks: [],
       cp_sat_checked: 0,
       stock_suggestion: null,
       over_parcel_limit: false,
-      explanation: [`Đóng thủ công do kế hoạch bị từ chối: ${dto.note.trim()}`],
+      explanation: [`Người đóng đã cấu hình lại kế hoạch: ${adjustment.detail}.`],
     }));
+    const compared = await this.fillComparisons(plan, parcels);
 
     return this.runInTransaction(async (session) => {
       const old = await this.planModel.updateOne(
-        { _id: plan._id, version: dto.expected_version, status: 'rejected', is_active: true },
+        { _id: plan._id, version: dto.expected_version, status: { $in: RECONFIGURABLE_STATUSES }, is_active: true },
         {
           $set: {
             is_active: false,
             status: 'superseded',
-            rejection_resolution: 'manual',
-            rejection_resolved_at: new Date(),
+            ...(plan.status === 'rejected' && { rejection_resolution: 'manual', rejection_resolved_at: new Date() }),
           },
         },
         { session },
@@ -1448,9 +1404,17 @@ export class PackingPlanService implements OnModuleInit {
             version: 1,
             is_active: true,
             status: 'ready',
-            source: 'manual',
+            source: 'edited',
+            edited_from_plan_id: base._id,
+            edit_reason_code: dto.reason,
+            edit_note: note,
+            edit_changes: changes,
+            materials_delta:
+              base.parcels.length > 0
+                ? { before: planTotalsOf(base.parcels, base.item_profiles), after: planTotalsOf(compared, plan.item_profiles) }
+                : null,
             orders,
-            parcels: renumberParcels(parcels, plan.orders.map((o) => o.order_id)),
+            parcels: renumberParcels(compared, plan.orders.map((o) => o.order_id)),
             item_profiles: plan.item_profiles.map((i) => this.plain(i)),
             adjustments: [adjustment],
             solver: this.plain(plan.solver),
@@ -1461,75 +1425,69 @@ export class PackingPlanService implements OnModuleInit {
         { session },
       );
       if (!created) throw this.versionConflict(groupId);
+      // Kế hoạch `ready` thì nhóm đã chờ chấp nhận; `failed` / `rejected` thì nhóm còn ở `picked`.
       const group = await this.orderGroupsService.findOrderGroupById(groupId);
-      await this.orderGroupsService.transitionFulfillmentStatus(
-        groupId,
-        GroupFulfillmentStatus.PENDING_APPROVAL,
-        group.__v,
-        session,
-      );
+      if (group.fulfillment_status !== GroupFulfillmentStatus.PENDING_APPROVAL) {
+        await this.orderGroupsService.transitionFulfillmentStatus(groupId, GroupFulfillmentStatus.PENDING_APPROVAL, group.__v, session);
+      }
       return created;
     });
   }
 
-  /** Kiện nhập tay mà bộ giải không xếp được: liệt kê món, không có tọa độ thật. */
-  private manualLayoutParcel(
-    box: BoxSpec,
-    units: PackingUnit[],
-    orderId: Types.ObjectId,
-    platformOrderId: string | null,
-    parcelNo: number,
-    charge: ChargeRule,
-  ): PlanParcel {
-    const itemsWeight = units.reduce((sum, u) => sum + u.weight_g, 0);
-    const itemsVolume = units.reduce((sum, u) => sum + u.length_mm * u.width_mm * u.height_mm, 0);
-    const innerVolume = box.inner.length_mm * box.inner.width_mm * box.inner.height_mm;
+  /**
+   * AOFP-772 — dữ liệu cho màn Cấu hình lại: mọi món của nhóm (kèm đơn và kiện hiện tại) và các thùng / túi
+   * đang bật kèm số còn trống (không tính phần chính kế hoạch này đang giữ). Chỉ đọc.
+   */
+  async reconfigureOptions(groupId: string): Promise<ReconfigureOptions> {
+    const plan = await this.requireActivePlan(groupId);
+    const placed = new Map<string, { parcelNo: number; itemKey: string }>();
+    for (const p of plan.parcels) {
+      const owners = ownerMapOf([p]);
+      for (const q of p.placements) placed.set(`${(owners.get(q.item_key) ?? p.order_id).toString()}|${q.item_key}`, { parcelNo: p.parcel_no, itemKey: q.item_key });
+    }
+    const shareOf = new Map<string, string>();
+    for (const p of plan.parcels) {
+      if (p.share_group) for (const id of orderIdsOf(p)) shareOf.set(id.toString(), p.share_group);
+    }
+    const items: ReconfigureOptions['items'] = [];
+    for (const a of await this.orderGroupsService.allocatePickedItemsToOrders(groupId)) {
+      for (const unit of expandToUnits(a.items, unitOptionsOf(plan))) {
+        const prefixedKey = a.platform_order_id ? prefixUnits([unit], a.platform_order_id)[0]?.item_key : undefined;
+        const at = placed.get(`${a.order_id}|${unit.item_key}`) ?? (prefixedKey ? placed.get(`${a.order_id}|${prefixedKey}`) : undefined);
+        items.push({
+          orderId: a.order_id,
+          platformOrderId: a.platform_order_id || null,
+          itemKey: at?.itemKey ?? unit.item_key,
+          sku: unit.sku,
+          parcelNo: at?.parcelNo ?? null,
+          shareGroup: shareOf.get(a.order_id) ?? null,
+        });
+      }
+    }
+    const settings = await this.settingsService.get();
+    const [boxes, mailers, availability] = await Promise.all([
+      this.boxService.listActiveSpecs(),
+      settings.mailerEnabled ? this.boxService.listActiveMailerSpecs() : Promise.resolve([]),
+      this.boxService.listAvailability({ planId: plan._id }),
+    ]);
+    const cm = (mm: number): number => Math.round(mm) / 10;
     return {
-      ...freshParcelSession(units.some((u) => u.is_fragile)),
-      parcel_no: parcelNo,
-      order_id: orderId,
-      platform_order_id: platformOrderId,
-      box: {
-        code: box.code,
-        name: box.name,
-        inner_mm: { ...box.inner },
-        outer_mm: { ...box.outer },
-        tare_g: box.tare_g,
-        max_load_g: box.max_load_g,
-        price_vnd: box.price_vnd,
-      },
-      placements: units.map((u, i) => ({
-        item_key: u.item_key,
-        sku: u.sku,
-        step: i + 1,
-        x: 0,
-        y: 0,
-        z: 0,
-        dx: u.length_mm,
-        dy: u.width_mm,
-        dz: u.height_mm,
-        orientation: 'LWH',
-        folded: false,
-      })),
-      fill_ratio: innerVolume > 0 ? Math.min(1, itemsVolume / innerVolume) : 0,
-      manual_layout: true,
-      items_weight_g: itemsWeight,
-      estimated_weight_g: itemsWeight + box.tare_g,
-      // AOFP-357: trước đây Math.round(mm³ / 5) — coi mm³ như cm³ (gấp 1000 lần), bỏ qua hệ số hãng.
-      volumetric_weight_g: volumetricWeightG(box.outer, charge.volumetricDivisor),
-      materials: [],
-      materials_weight_g: 0,
-      materials_cost_vnd: 0,
-      shipping_cost_vnd: null,
-      guide: null,
-      actual_weight_kg: null,
-      is_abnormal: false,
-      materials_shortfall: [],
+      items,
+      boxes: [
+        ...mailers.map((m) => ({ code: m.code, name: m.name, kind: 'mailer' as const, sizeCm: [cm(m.length_mm), cm(m.width_mm)], available: availability.get(m.code)?.available ?? 0 })),
+        ...boxes.map((b) => ({
+          code: b.code,
+          name: b.name,
+          kind: 'box' as const,
+          sizeCm: [cm(b.inner.length_mm), cm(b.inner.width_mm), cm(b.inner.height_mm)],
+          available: availability.get(b.code)?.available ?? 0,
+        })),
+      ],
     };
   }
 
-  private manualInvalid(message: string, details: Record<string, unknown>): AppException {
-    return new AppException(PACKING_ERROR_CODES.MANUAL_PACK_INVALID, message, HttpStatus.UNPROCESSABLE_ENTITY, details);
+  private reconfigureInvalid(message: string, details: Record<string, unknown>): AppException {
+    return new AppException(PACKING_ERROR_CODES.RECONFIGURE_INVALID, message, HttpStatus.BAD_REQUEST, details);
   }
 
   // ------------------------------------------------------------------ chỉnh tay
@@ -2663,24 +2621,6 @@ export class PackingPlanService implements OnModuleInit {
       relatedEntityType: 'order_group',
       relatedEntityId: groupId,
     });
-  }
-
-  private async notifyRejected(groupId: string, reason: string, ownerId: string | null, dueAt: Date): Promise<void> {
-    const base = this.notificationsService.buildPackagingRejectedMessage({ groupCode: await this.groupCodeOf(groupId), reason });
-    const common = {
-      type: NotificationType.PACKAGING_REJECTED,
-      severity: 'warning' as const,
-      title: base.title,
-      message: `${base.message} Hạn xử lý: ${dueAt.toLocaleString('vi-VN')}.`,
-      relatedEntityType: 'order_group',
-      relatedEntityId: groupId,
-    };
-    if (ownerId) {
-      await this.safeNotify({ ...common, recipientUserId: ownerId });
-      return;
-    }
-    await this.safeNotify({ ...common, recipientRole: UserRole.ADMIN });
-    await this.safeNotify({ ...common, recipientRole: UserRole.STORE_OWNER });
   }
 }
 
