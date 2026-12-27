@@ -39,7 +39,7 @@ export class DashboardController {
   @Features('analytics', 'dashboard')
   @ApiOperation({
     summary:
-      'Số vận hành: thời gian hoàn thành đơn theo 3 chặng, vật liệu đã dùng (cộng `costVnd` = `costs.packagingCostVnd` của summary), năng suất từng nhân viên, kết quả đóng gói, sự cố, tiền bao bì theo ngày. ?from&to&platform như summary. Lưu tạm 5 giây.',
+      'Số vận hành: thời gian hoàn thành đơn theo 3 chặng, vật liệu đã dùng (cộng `costVnd` = `costs.packagingCostVnd` của summary), năng suất từng nhân viên, kết quả đóng gói, sự cố, tiền bao bì theo ngày. ?from&to&platform như summary. Lưu tạm 30 giây.',
   })
   async operations(
     @Query('from') from?: string,
@@ -79,7 +79,7 @@ export class DashboardController {
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'Bảng điều khiển: việc cần xử lý ngay, doanh thu (đặt hàng + đã giao, so kỳ trước, theo sàn, theo ngày giờ VN), số món đã bán, 10 sản phẩm bán chạy, giao hàng, chi phí ship + bao bì (kèm kỳ trước ở `costs.previous`), trả hàng của đơn giao trong kỳ, đơn hỏa tốc đúng hạn, kho thiếu/hết hàng, vật tư dưới mức đặt lại. ?from&to ISO (mặc định 30 ngày, tối đa 1.830), ?platform (lazada | aurelle | …). Kết quả được lưu tạm 5 giây theo bộ tham số (xem range.generatedAt).',
+      'Bảng điều khiển: việc cần xử lý ngay, doanh thu (đặt hàng + đã giao, so kỳ trước, theo sàn, theo ngày giờ VN), số món đã bán, 10 sản phẩm bán chạy, giao hàng, chi phí ship + bao bì (kèm kỳ trước ở `costs.previous`), trả hàng của đơn giao trong kỳ, đơn hỏa tốc đúng hạn, kho thiếu/hết hàng, vật tư dưới mức đặt lại. ?from&to ISO (mặc định 30 ngày, tối đa 1.830), ?platform (lazada | aurelle | …). Kết quả được lưu tạm 30 giây theo bộ tham số (xem range.generatedAt).',
   })
   async summary(
     @Query('from') from?: string,
@@ -95,7 +95,7 @@ export class DashboardController {
     summary: 'Khung tiền trong kỳ của AURELLE và Chợ Phiên: doanh thu sau hoàn trả, chênh lệch ship (khách trả − hãng thu), ship hàng trả về và hàng đổi, thùng và vật tư, thùng thu hồi, hãng bồi thường, còn lại; kèm kỳ trước và lỗ do trả hàng. Chi phí mang dấu âm. Số "còn lại" chưa trừ giá nhập hàng; khối `profit` trừ thêm giá vốn, cộng hàng nhập lại kho được và trừ hàng hỏng trong kho để ra tiền lời; `loss` gom các khoản mất chỉ để xem; `expected` là doanh thu và tiền lời nếu mọi đơn đặt trong kỳ đều giao xong.',
   })
   async money(@Query('from') from?: string, @Query('to') to?: string, @Query('platform') platform?: string): Promise<{ money: MoneySummary }> {
-    return { money: await this.moneyService.summary(from, to, platform) };
+    return { money: await this.moneyService.cachedSummary(from, to, platform) };
   }
 
   @Get('money/entries')
@@ -124,6 +124,6 @@ export class DashboardController {
   @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
   @ApiOperation({ summary: 'Đơn nhận và đơn đã giao theo ngày (giờ VN) và cả kỳ: số đơn, tiền hàng, tiền hoàn, theo sàn, đơn đang ở đâu, đơn nhận từ mấy ngày trước, số món đã bán; `previous` là kỳ trước, `topProducts` là 10 sản phẩm bán chạy, `returns.rate` = số đơn có phiếu trả / đơn giao trong đúng kỳ (không vượt 100%).' })
   ordersByDay(@Query('from') from?: string, @Query('to') to?: string, @Query('platform') platform?: string) {
-    return this.moneyService.ordersByDay(from, to, platform);
+    return this.moneyService.cachedOrdersByDay(from, to, platform);
   }
 }

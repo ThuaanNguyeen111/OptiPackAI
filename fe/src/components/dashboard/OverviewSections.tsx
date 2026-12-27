@@ -1,17 +1,21 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { DashboardMoneyReport, DashboardPlatform, DashboardSummary, OrdersByDay } from '../../api/dashboard.api'
-import { operatingCosts, orderSteps, type CostRow, type OrderStep } from '../../lib/dashboard-money'
+import type { Operations } from '../../api/operations.api'
+import { fullRange, plotDayName } from '../../lib/dashboard-dates'
+import { groupDays, plotStep, stepWords } from '../../lib/dashboard-group'
 import type { DateRange } from '../../lib/dashboard-range'
 import { platformName } from '../../lib/platforms'
-import type { PackingReport } from '../../types/packing-plan'
 import type { Loaded } from '../../hooks/useLoad'
 import { Button } from '../ui/Button'
+import { HelpLabel, HelpTip } from '../ui/HelpTip'
+import { CompletionTime, OrderJourney, type Help } from './OperationBlocks'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { LoadBlock } from './LoadBlock'
-import { OrderPlot, type PlotUnit } from './OrderPlot'
+import { OrderPlot, OrderPlotLegend, type PlotUnit } from './OrderPlot'
 import { beforeText, compare, comparedDays, comparisonText, sentence } from './compare-dates'
-import { dayMonth, dayRange, money, num, percent, vnd, weekday } from './overview-format'
+import { money, num, percent, vnd } from './overview-format'
+import { feeNote, estimateText, operatingHelp, plotHelp } from './overview-help'
 
 const RETURN_TYPES: Record<string, { vi: string; en: string }> = {
   return_refund: { vi: 'Trả hàng hoàn tiền', en: 'Return & refund' },
@@ -19,20 +23,19 @@ const RETURN_TYPES: Record<string, { vi: string; en: string }> = {
   exchange: { vi: 'Đổi hàng', en: 'Exchange' },
 }
 
-/** Báo cáo đóng gói: đang lọc theo sàn thì không tách được, tải lỗi thì phải nói là lỗi. */
-export type PackingState = { report: PackingReport | null; reason: 'filtered' | 'loading' | 'error' | null }
-
-const STEPS: Record<OrderStep['key'], { vi: string; en: string }> = {
-  received: { vi: 'Nhận', en: 'Received' },
-  packed: { vi: 'Đã đóng gói', en: 'Packed' },
-  shipped: { vi: 'Đã gửi đi', en: 'Shipped' },
-  delivered: { vi: 'Đã giao', en: 'Delivered' },
+/** Số kiện và sự cố lúc đóng gói, lọc theo sàn được; tải lỗi thì phải nói là lỗi. */
+export type PackingState = {
+  report: (Pick<Operations['packing'], 'parcels' | 'groups'> & { issues: Operations['issues'] }) | null
+  reason: 'loading' | 'error' | null
 }
 
-/** Hàng hóa trong kỳ: biểu đồ theo ngày, các đơn nhận đã đi tới đâu, và khối lượng việc đã làm. */
+/** Hàng hóa: biểu đồ theo ngày, các đơn nhận đã đi tới đâu, và khối lượng việc đã làm. */
 export function GoodsSection({
-  vi, summary, orders, chart, packing, range, today, onOpenDay, onOpenOrders,
+  vi, summary, orders, chart, packing, range, today, onOpenDay, onOpenOrders, help, completion,
 }: {
+  help: Help
+  /** null khi đang tải hoặc chưa có đơn giao xong. */
+  completion: Operations['completion'] | undefined
   vi: boolean
   summary: DashboardSummary
   orders: Loaded<OrdersByDay>
@@ -54,25 +57,31 @@ export function GoodsSection({
   const before = orders.data?.previous ?? sales.previous
   const canceled = orders.data?.total.whereNow.canceled ?? sales.current.ordersCanceled
   const compared = comparedDays(orders.data?.range ?? summary.range, vi)
-  const versus = (now: number, then: number): string => comparisonText(compare(now, then, num(then), compared, vi))
-  const viewed = dayRange(range.firstDay, range.lastDay)
-  const days = chart.data?.days ?? []
+  const hasBefore = Boolean((orders.data?.range ?? summary.range).previousFrom)
+  // Kèm dấu phẩy để ghép với phần sau; xem "Tất cả" thì không có khoảng nào để so.
+  const versus = (now: number, then: number): string => (hasBefore ? `${comparisonText(compare(now, then, num(then), compared, vi))}, ` : '')
+  const viewed = fullRange(range.firstDay, range.lastDay, vi)
+  const step = plotStep(chart.data?.days.length ?? 0)
+  const words = stepWords(step, vi)
+  const days = groupDays(chart.data?.days ?? [], step)
   const active = hovered ?? selected
   const day = active === null ? null : (days[active] ?? null)
   const shown = day ?? chart.data?.total ?? null
   const parcels = packing.report
     ? t(`${packing.report.parcels} kiện, ${packing.report.groups} nhóm đơn`, `${packing.report.parcels} parcels, ${packing.report.groups} groups`)
-    : packing.reason === 'filtered'
-      ? t('Số kiện chỉ có khi xem tất cả sàn', 'Parcel count needs all platforms')
-      : packing.reason === 'error'
+    : packing.reason === 'error'
         ? t('Chưa tải được số kiện', 'Could not load the parcel count')
         : t('Đang tải số kiện', 'Loading the parcel count')
   const work: [string, number, string][] = [
-    [t('Đơn tiếp nhận', 'Orders received'), received, `${versus(received, before.ordersReceived)}, ${t('hủy', 'canceled')}\u00a0${canceled}\u00a0(${percent(canceled, received)})`],
+    [t('Đơn tiếp nhận', 'Orders received'), received, `${versus(received, before.ordersReceived)}${t('hủy', 'canceled')}\u00a0${canceled}\u00a0(${percent(canceled, received)})`],
     [t('Đơn đã đóng gói', 'Orders packed'), costs.ordersPacked, parcels],
     [t('Đơn đã gửi đi', 'Orders shipped'), costs.ordersShipped, `${num(delivery.shipmentsCreated)} ${t('vận đơn', 'shipments')}`],
-    [t('Đơn đã giao', 'Orders delivered'), delivered, `${versus(delivered, before.ordersDelivered)}, ${num(delivery.shipmentsDelivered)} ${t('vận đơn giao xong', 'shipments delivered')}`],
+    [t('Đơn giao xong', 'Orders delivered'), delivered, `${versus(delivered, before.ordersDelivered)}${num(delivery.shipmentsDelivered)} ${t('vận đơn giao xong', 'shipments delivered')}`],
   ]
+
+  const journeyTitle = (
+    <h3><HelpLabel help={help.journey} label={t('Giải thích', 'About')}>{t(`Đơn nhận ${viewed} đã đi tới đâu`, `How far the orders received ${viewed} have got`)}</HelpLabel></h3>
+  )
 
   return (
     <section className="ov-card" aria-busy={orders.loading || chart.loading}>
@@ -83,7 +92,10 @@ export function GoodsSection({
       <div className="ov-goods">
         <div className="min-w-0">
           <div className="ov-plot-head">
-            <h3>{t('Đơn và doanh thu theo ngày', 'Orders and revenue by day')}</h3>
+            <h3>
+              <HelpLabel help={plotHelp(unit, step, vi)} label={t('Giải thích', 'About')}>{t(`Đơn và doanh thu theo ${words.one}`, `Orders and revenue by ${words.one}`)}</HelpLabel>
+              {step === 'day' ? null : <span className="ov-grouped">{words.grouped}</span>}
+            </h3>
             <div className="ov-segment" role="group" aria-label={t('Đơn vị', 'Unit')}>
               {([['orders', t('Số đơn', 'Orders')], ['money', t('Số tiền', 'Money')]] as const).map(([id, text]) => (
                 <Button key={id} variant="ghost" size="sm" aria-pressed={unit === id} onClick={() => setUnit(id)}>{text}</Button>
@@ -91,15 +103,12 @@ export function GoodsSection({
             </div>
             <Button variant="ghost" className="ov-link" onClick={onOpenOrders}>{t('Xem đủ ở tab Đơn hàng', 'Full view in Orders')}</Button>
           </div>
-          <p className="ov-legend">
-            <span data-series="received"><i aria-hidden />{unit === 'orders' ? t('Đơn tiếp nhận', 'Orders received') : t('Doanh thu đặt hàng', 'Revenue placed')}</span>
-            <span data-series="delivered"><i aria-hidden />{unit === 'orders' ? t('Đơn đã giao', 'Orders delivered') : t('Doanh thu đã giao', 'Revenue delivered')}</span>
-          </p>
+          <OrderPlotLegend {...{ days, unit, vi, step }} />
           {chart.data ? (
             <>
               <OrderPlot
-                {...{ days, unit, today, selected, hovered, vi }}
-                label={t('Đơn và doanh thu theo ngày, chọn ngày rồi nhấn Enter để xem chi tiết', 'Orders and revenue by day, pick a day and press Enter for details')}
+                {...{ days, unit, today, selected, hovered, vi, step }}
+                label={t(`Đơn và doanh thu theo ${words.one}, chọn một cột rồi nhấn Enter để xem chi tiết`, `Orders and revenue by ${words.one}, pick a column and press Enter for details`)}
                 onHover={setHovered}
                 onSelect={setSelected}
                 onOpen={(index) => {
@@ -111,18 +120,16 @@ export function GoodsSection({
                 <div className="ov-dayline">
                   <p>
                     <strong>
-                      {day
-                        ? `${day.date === today ? t('Hôm nay', 'Today') : weekday(day.date, vi)}, ${dayMonth(day.date)}`
-                        : dayRange(days[0]?.date ?? '', days[days.length - 1]?.date ?? '')}
+                      {day ? plotDayName(day, step, today, vi) : fullRange(chart.data.days[0]?.date ?? '', chart.data.days.at(-1)?.date ?? '', vi)}
                     </strong>
-                    <span>{day ? t('Bấm để xem đủ ngày này', 'Click for the full day') : t('Chọn một ngày để xem chi tiết ngày đó', 'Pick a day to see its details')}</span>
+                    <span>{day ? t(`Bấm để xem đủ ${words.one} này`, `Click for the full ${words.one}`) : t(`Chọn một ${words.one} để xem chi tiết`, `Pick a ${words.one} to see its details`)}</span>
                   </p>
                   <dl>
                     {([
                       ['received', t('Đơn nhận', 'Received'), num(shown.ordersReceived)],
                       ['delivered', t('Đơn đã giao', 'Delivered'), num(shown.ordersDelivered)],
-                      ['received', t('Doanh thu đặt hàng', 'Revenue placed'), vnd(shown.receivedVnd)],
-                      ['delivered', t('Doanh thu đã giao', 'Revenue delivered'), vnd(shown.revenueNetVnd)],
+                      ['placed', t('Doanh thu đặt hàng', 'Revenue placed'), vnd(shown.receivedVnd)],
+                      ['revenue', t('Doanh thu đã giao', 'Revenue delivered'), vnd(shown.revenueNetVnd)],
                       [undefined, t('Đơn hủy', 'Canceled'), num(shown.whereNow.canceled)],
                     ] as const).map(([series, name, value]) => (
                       <div key={name} data-series={series}><dt>{name}</dt><dd>{value}</dd></div>
@@ -138,34 +145,26 @@ export function GoodsSection({
         </div>
 
         <div className="ov-journey">
-          <h3>{t('Đơn nhận', 'How far the orders received')} <span className="whitespace-nowrap">{viewed}</span> {t('đã đi tới đâu', 'have got')}</h3>
-          <p className="ov-note">{t('Chỉ theo dõi các đơn nhận trong khoảng ngày đang chọn, tính tới lúc xem', 'Follows only the orders received on the selected days, as of now')}</p>
           {orders.data ? (
-            <ol>
-              {orderSteps(orders.data.total).map((step) => (
-                <li key={step.key}>
-                  <p>
-                    <span>{STEPS[step.key][vi ? 'vi' : 'en']}</span>
-                    <b>{num(step.count)} <small>{t('đơn', 'orders')}</small></b>
-                  </p>
-                  <span className="ov-meter" aria-hidden><i style={{ width: `${received ? (step.count / received) * 100 : 0}%` }} /></span>
-                  <p className="ov-muted">
-                    {step.key === 'received' ? null : step.ofPrevious === null ? t('Chưa có đơn ở bước trước', 'No orders at the previous step') : `${percent(step.ofPrevious, 1)} ${t('của bước trước', 'of the previous step')}`}
-                  </p>
-                </li>
-              ))}
-            </ol>
+            <OrderJourney {...{ vi, help }} bucket={orders.data.total} title={journeyTitle} />
           ) : (
-            <LoadBlock vi={vi} loading={orders.loading} retry={orders.retry} rows={6} detail={orders.error}
-              title={t('Chưa tải được phần này', 'Could not load this part')} />
+            <>
+              {journeyTitle}
+              <LoadBlock vi={vi} loading={orders.loading} retry={orders.retry} rows={6} detail={orders.error}
+                title={t('Chưa tải được phần này', 'Could not load this part')} />
+            </>
           )}
         </div>
       </div>
 
+      {completion === undefined ? (packing.reason === 'error' ? (
+        <p className="ov-none">{t('Chưa tải được thời gian hoàn thành đơn', 'Could not load the completion time')}</p>
+      ) : null) : <CompletionTime {...{ vi, completion, help }} />}
+
       <div className="ov-done">
         <div>
           <div className="ov-head">
-            <h3>{t('Việc đã làm', 'Work done')}</h3>
+            <h3><HelpLabel help={help.workDone} label={t('Giải thích', 'About')}>{t('Việc đã làm', 'Work done')}</HelpLabel></h3>
             <span className="ov-muted whitespace-nowrap">{viewed}</span>
           </div>
           <p className="ov-note">{t('Gồm cả đơn nhận từ trước, nên khác số ở trên', 'Includes orders received earlier, so it differs from above')}</p>
@@ -180,54 +179,106 @@ export function GoodsSection({
   )
 }
 
-/** Chi phí vận hành mỗi đơn, mọi sàn đang xem. */
-export function CostsSection({ vi, summary, orders }: { vi: boolean; summary: DashboardSummary; orders: Loaded<OrdersByDay> }) {
+/** Trái: tổng tiền gửi và đóng gói, mọi sàn đang xem. Phải: chi phí mỗi đơn đã giao, cùng phạm vi với khung tiền. */
+export function CostsSection({ vi, summary, money: loaded, platform, help }: {
+  vi: boolean
+  summary: DashboardSummary
+  money: Loaded<DashboardMoneyReport>
+  platform: DashboardPlatform | ''
+  help: Help
+}) {
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
-  const costs = orders.data ? operatingCosts(summary.costs, orders.data) : null
-  const compared = comparedDays(orders.data?.range, vi)
+  const about = t('Giải thích', 'About')
   const missing = t('Chưa có', 'None yet')
-  const show = (row: CostRow, format: (value: number) => string): { now: string; before: string } => ({
-    now: row.value === null ? missing : format(row.value),
-    before: beforeText(row.before === null ? null : format(row.before), compared, vi),
-  })
+  const { shippingCostVnd: shipping, packagingCostVnd: packaging, ordersShipped, ordersPacked } = summary.costs
+  const total = shipping + packaging
+  const data = loaded.data
+  const hasBefore = Boolean(data?.range.previousFrom)
+  const days = comparedDays(data?.range, vi)
   const share = (value: number): string => `${num(value * 100, 1)}%`
+  const row = (name: string, key: 'shippingPerOrderVnd' | 'packagingPerOrderVnd' | 'perOrderVnd' | 'rate', format: (value: number) => string) => {
+    const now = data?.current.operating[key] ?? null
+    const before = data?.previous.operating[key] ?? null
+    return { name, now: now === null ? missing : format(now), before: hasBefore ? beforeText(before === null ? null : format(before), days, vi) : null }
+  }
+  const delivered = data?.current.operating.deliveredOrders ?? 0
   return (
-    <section className="ov-card ov-costs" aria-busy={orders.loading}>
-      <h2>{t('Chi phí vận hành mỗi đơn', 'Operating cost per order')}</h2>
-      <p className="ov-note">{t('Mọi sàn đang xem, tính theo ngày gửi và ngày đóng xong', 'All platforms in view, by shipping date and packing date')}</p>
-      {costs ? (
-        <dl>
-          {([
-            [t('Phí vận chuyển hãng thu mỗi đơn', 'Carrier fee per order'), show(costs.shippingPerOrder, vnd), t(`${num(summary.costs.ordersShipped)} đơn đã gửi`, `${num(summary.costs.ordersShipped)} orders shipped`)],
-            [t('Bao bì mỗi đơn', 'Packaging per order'), show(costs.packagingPerOrder, vnd), t(`${num(summary.costs.ordersPacked)} đơn đã đóng`, `${num(summary.costs.ordersPacked)} orders packed`)],
-            [t('Tỷ lệ chi phí trên doanh thu đặt hàng', 'Costs as a share of revenue placed'), show(costs.rate, share), null],
-          ] as const).map(([name, value, count]) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd>{value.now}</dd>
-              <dd>{count ? `${count}, ${value.before}` : sentence(value.before)}</dd>
-              {count ? null : <dd>{t('Gồm phí vận chuyển của mọi đơn đã gửi, nên khác Chi phí ở khung trên', 'Includes shipping of every order sent, so it differs from Costs above')}</dd>}
+    <section className="ov-card ov-handling" aria-busy={loaded.loading}>
+      <div>
+        <h2><HelpLabel help={help.handling} label={about}>{t('Tổng chi phí xử lý đơn', 'Total handling cost')}</HelpLabel></h2>
+        <p className="ov-note">
+          {platform ? t(`Đơn ${platformName(platform)}`, `${platformName(platform)} orders`) : t('Cả 4 sàn', 'All 4 platforms')}
+          {t(', theo ngày gửi và ngày đóng xong', ', by shipping date and packing date')}
+        </p>
+        <strong className="ov-figure">{total ? vnd(total) : missing}</strong>
+        {total ? (
+          <>
+            <div className="ov-stack ov-stack-tall" aria-hidden>
+              <i data-cost="shipping" style={{ flex: shipping }} />
+              <i data-cost="packaging" style={{ flex: packaging }} />
             </div>
-          ))}
-        </dl>
-      ) : (
-        <LoadBlock vi={vi} loading={orders.loading} retry={orders.retry} rows={5} detail={orders.error}
-          title={t('Chưa tải được chi phí', 'Could not load the costs')} />
-      )}
+            <dl className="ov-parts">
+              <div>
+                <dt><i data-cost="shipping" aria-hidden /><HelpLabel help={help.shippingFee} label={about}>{t('Phí vận chuyển hãng thu', 'Carrier fees')}</HelpLabel><small>{num(ordersShipped)} {t('đơn đã gửi', 'orders shipped')}</small></dt>
+                <dd>{vnd(shipping)}</dd>
+              </div>
+              <div>
+                <dt><i data-cost="packaging" aria-hidden /><HelpLabel help={help.packagingCost} label={about}>{t('Bao bì', 'Packaging')}</HelpLabel><small>{num(ordersPacked)} {t('đơn đã đóng', 'orders packed')}</small></dt>
+                <dd>{vnd(packaging)}</dd>
+              </div>
+            </dl>
+          </>
+        ) : null}
+      </div>
+      <div>
+        <h3><HelpLabel help={operatingHelp(data?.current ?? null, vi)} label={about}>{t('Chi phí vận hành mỗi đơn', 'Operating cost per order')}</HelpLabel></h3>
+        {!data ? (
+          <LoadBlock vi={vi} loading={loaded.loading} retry={loaded.retry} rows={5} detail={loaded.error}
+            title={t('Chưa tải được chi phí', 'Could not load the costs')} />
+        ) : data.platforms.length === 0 ? (
+          <div className="ov-state">
+            <strong>{t('Không tính cho sàn đang chọn', 'Not available for this platform')}</strong>
+            <p>{t('Khối này chỉ tính đơn AURELLE và Chợ Phiên', 'This card covers AURELLE and Chợ Phiên orders only')}</p>
+          </div>
+        ) : (
+          <>
+            <p className="ov-note">
+              {t(`${num(delivered)} đơn ${data.platforms.map(platformName).join(' và ')} đã giao, cùng phạm vi với khung tiền`,
+                `${num(delivered)} ${data.platforms.map(platformName).join(' and ')} orders delivered, the same scope as the money card`)}
+              {data.current.shippingEstimated ? <> <span className="ov-estimate">{t('phí vận chuyển ước tính', 'shipping estimated')}</span></> : null}
+            </p>
+            <dl className="ov-each" data-long={(data.current.operating.perOrderVnd ?? 0) >= 1e7 || undefined}>
+              {[
+                row(t('Phí vận chuyển hãng thu', 'Carrier fee'), 'shippingPerOrderVnd', vnd),
+                row(t('Bao bì', 'Packaging'), 'packagingPerOrderVnd', vnd),
+                row(t('Cộng hai khoản', 'Both'), 'perOrderVnd', vnd),
+                row(t('Tỷ lệ chi phí trên doanh thu', 'Costs as a share of revenue'), 'rate', share),
+              ].map(({ name, now, before }) => (
+                <div key={name}>
+                  <dt>{name}</dt>
+                  <dd>{now}</dd>
+                  <dd>{before ? sentence(before) : null}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="ov-note">{t('Gồm cả phần phí vận chuyển khách đã trả, nên khác Chi phí ở khung trên', 'Includes shipping the customers paid, so it differs from Costs above')}</p>
+          </>
+        )}
+      </div>
     </section>
   )
 }
 
 /** 10 SKU bán nhiều món nhất, không trừ món khách trả. */
-export function TopProductsSection({ vi, orders, range }: { vi: boolean; orders: Loaded<OrdersByDay>; range: DateRange }) {
-  const viewed = dayRange(range.firstDay, range.lastDay)
+export function TopProductsSection({ vi, orders, range, help }: { help: Help; vi: boolean; orders: Loaded<OrdersByDay>; range: DateRange }) {
+  const viewed = fullRange(range.firstDay, range.lastDay, vi)
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
   const rows = orders.data?.topProducts ?? []
   const most = Math.max(1, ...rows.map((row) => row.quantity))
   return (
     <section className="ov-card ov-top" data-few={(orders.data && rows.length <= 7) || undefined} aria-busy={orders.loading}>
       <div className="ov-head">
-        <h2>{t('10 sản phẩm bán chạy', '10 best sellers')}</h2>
+        <h2><HelpLabel help={help.topProducts} label={t('Giải thích', 'About')}>{t('10 sản phẩm bán chạy', '10 best sellers')}</HelpLabel></h2>
         <span className="ov-muted">{t(`Đơn đặt ${viewed}, không tính đơn hủy và chờ thanh toán`, `Orders placed ${viewed}, without canceled and unpaid`)}</span>
       </div>
       {!orders.data ? (
@@ -277,7 +328,7 @@ export function TopProductsSection({ vi, orders, range }: { vi: boolean; orders:
 }
 
 /** Lazada, Tiki: chỉ cộng tiền đơn đã giao, không tính lời lỗ. */
-export function MarketplaceSection({ vi, orders, platform }: { vi: boolean; orders: Loaded<OrdersByDay>; platform: DashboardPlatform | '' }) {
+export function MarketplaceSection({ vi, orders, platform, help }: { help: Help; vi: boolean; orders: Loaded<OrdersByDay>; platform: DashboardPlatform | '' }) {
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
   const shown = ['lazada', 'tiki'].filter((code) => !platform || code === platform)
   if (shown.length === 0) return null
@@ -295,7 +346,7 @@ export function MarketplaceSection({ vi, orders, platform }: { vi: boolean; orde
   )
   return (
     <section className="ov-card ov-marketplaces" aria-busy={orders.loading}>
-      <h2>{rows.map((row) => row.name).join(t(' và ', ' and '))}</h2>
+      <h2><HelpLabel help={help.marketplaces} label={t('Giải thích', 'About')}>{rows.map((row) => row.name).join(t(' và ', ' and '))}</HelpLabel></h2>
       <p className="ov-note">{t('Chỉ cộng tiền đơn đã giao, chưa trừ chi phí', 'Delivered orders only, before costs')}</p>
       {orders.data ? (
         <div className="ov-marketplace-rows">
@@ -314,14 +365,16 @@ export function MarketplaceSection({ vi, orders, platform }: { vi: boolean; orde
 
 /** Trả hàng và lỗ do trả hàng. Số phiếu là của các đơn giao trong kỳ. */
 export function ReturnsSection({
-  vi, orders, money: loadedMoney, range,
+  vi, orders, money: loadedMoney, range, help, canOpenReturns,
 }: {
+  canOpenReturns: boolean
+  help: Help
   vi: boolean
   orders: Loaded<OrdersByDay>
   money: Loaded<DashboardMoneyReport>
   range: DateRange
 }) {
-  const viewed = dayRange(range.firstDay, range.lastDay)
+  const viewed = fullRange(range.firstDay, range.lastDay, vi)
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
   const closed = orders.data?.returns ?? null
   const report = loadedMoney.data && loadedMoney.data.platforms.length > 0 ? loadedMoney.data : null
@@ -336,8 +389,8 @@ export function ReturnsSection({
       </div>
       <div className="ov-returns-grid" data-single={!loss || undefined}>
         <div>
-          <p className="ov-strong">{t('Phiếu khách trả đã đóng', 'Closed customer returns')}</p>
-          <p className="ov-figure">{closed ? num(closed.closed) : '—'}</p>
+          <p className="ov-strong"><HelpLabel help={help.closedReturns} label={t('Giải thích', 'About')}>{t('Phiếu khách trả đã đóng', 'Closed customer returns')}</HelpLabel></p>
+          <p className="ov-figure">{closed ? num(closed.closed) : t('Chưa có', 'None yet')}</p>
           <p className="ov-muted">
             {closed?.rate === null || closed === null
               ? t(`Chưa có đơn giao ${viewed}`, `No orders delivered ${viewed}`)
@@ -354,13 +407,20 @@ export function ReturnsSection({
         </div>
         {loss ? (
           <div className="ov-loss">
-            <p className="ov-strong">{t('Lỗ do trả hàng', 'Loss from returns')}</p>
+            <p className="ov-strong"><HelpLabel help={help.returnLoss} label={t('Giải thích', 'About')}>{t('Lỗ do trả hàng', 'Loss from returns')}</HelpLabel></p>
             <p className="ov-figure">{vnd(loss.totalVnd)}</p>
             <p className="ov-muted">
               {num(loss.count)} {t('phiếu', 'slips')}
-              {loss.estimatedCount ? `, ${loss.estimatedCount} ${t('phiếu ước tính', 'estimated')}` : ''}
-              {`, ${beforeText(lossBefore ? vnd(lossBefore) : null, comparedDays(report?.range, vi), vi)}`}
+              {report?.range.previousFrom ? `, ${beforeText(lossBefore ? vnd(lossBefore) : null, comparedDays(report.range, vi), vi)}` : ''}
             </p>
+            {loss.estimatedCount ? (
+              <p className="ov-muted">
+                {canOpenReturns
+                  ? <Link to="/app/returns" className="ov-estimate">{estimateText(loss.estimatedCount, vi)}</Link>
+                  : <span className="ov-estimate">{estimateText(loss.estimatedCount, vi)}</span>}
+                <HelpTip help={{ title: estimateText(loss.estimatedCount, vi), text: feeNote(vi) }} label={t('Giải thích', 'About')} />
+              </p>
+            ) : null}
             {loss.byReason.length > 0 ? (
               <ul>
                 {loss.byReason.map((row) => (
@@ -374,8 +434,8 @@ export function ReturnsSection({
             ) : null}
             <p className="ov-note">
               {t(
-                'Chỉ để xem. Đã nằm trong Chi tiết các khoản ở trên, không trừ thêm.',
-                'For reference. Already included in Item details above, not deducted again.',
+                'Đã nằm trong Chi tiết các khoản ở trên, không trừ thêm.',
+                'Already included in Item details above, not deducted again.',
               )}
             </p>
           </div>

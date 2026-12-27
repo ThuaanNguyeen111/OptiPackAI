@@ -1,0 +1,58 @@
+/* Tổng quan: tiền lời, ô "Nếu giao hết", ô "Các khoản lỗ" (27/12/2026). */
+
+.ov-warning svg { flex: none; width: 16px; height: 16px; color: var(--ui-warning); }
+.ov-warning { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; border-radius: 4px; background: var(--ui-warning-soft); padding: 8px 12px; font-size: 13px; line-height: 1.45; color: var(--ui-ink); }
+.ov-warning svg { margin-top: 1px; }
+
+/* ——— Hai ô dưới khung tiền ——— */
+.ov-outlook { display: grid; grid-template-columns: minmax(0, 0.62fr) minmax(0, 1fr); gap: 20px; }
+.ov-outlook:empty { display: none; }
+.ov-expected dl { display: grid; gap: 16px; margin-top: 14px; }
+.ov-expected dl > div { display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 0 12px; }
+.ov-expected dl > div + div { border-top: 1px solid var(--ui-line); padding-top: 14px; }
+.ov-expected dt { grid-column: 1 / -1; font-size: 15px; font-weight: 700; }
+.ov-expected dd:not(.ov-meter) { display: flex; flex-direction: column; }
+.ov-expected dd span { font-size: 13px; color: var(--ui-ink-subtle); }
+.ov-expected dd b { font-size: 19px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.4; white-space: nowrap; }
+.ov-expected dd[data-part='all'] { text-align: right; }
+.ov-expected dd[data-part='all'] b { font-size: 23px; font-weight: 700; line-height: 1.16; }
+.ov-expected dl[data-long] dd b { font-size: 16px; line-height: 1.4; }
+.ov-expected .ov-meter { grid-column: 1 / -1; height: 10px; margin-top: 6px; }
+.ov-expected .ov-meter i { background: var(--chart-placed); }
+.ov-expected-count { margin-top: 14px; border-top: 1px solid var(--ui-line); padding-top: 10px; font-size: 13px; color: var(--ui-ink-muted); }
+
+.ov-losses { display: flex; flex-direction: column; }
+.ov-loss-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin-top: 6px; }
+.ov-loss-total strong { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; white-space: nowrap; }
+.ov-loss-total span { font-size: 13px; color: var(--ui-ink-subtle); }
+.ov-losses .ov-note { margin-top: 0; }
+.ov-losses .ov-table { margin-top: 6px; }
+.ov-losses .ov-items ul { border-top: 1px solid var(--ui-line-strong); }
+.ov-losses .ov-items li { min-height: 36px; }
+.ov-losses svg.lucide-chevron-right { width: 14px; height: 14px; color: var(--ui-ink-subtle); }
+.ov-losses .help-tip { position: relative; z-index: 2; }
+.ov-item-count { font-size: 12px; white-space: nowrap; color: var(--ui-ink-subtle); }
+
+
+/* ——— Chi tiết đơn: bảng tiền của nhóm ——— */
+.group-money { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--ui-ink); }
+.group-money-lines { margin-top: 8px; }
+.group-money-lines li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; padding: 6px 0; }
+.group-money-lines b { font-weight: 600; text-align: right; white-space: nowrap; }
+.group-money-lines small { grid-column: 1 / -1; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; color: var(--ui-ink-subtle); }
+.group-money-lines li[data-empty] > :is(span, b) { font-weight: 400; color: var(--ui-ink-subtle); }
+.group-money-sum { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; border-top: 1px solid var(--ui-line-strong); padding-top: 9px; margin-top: 4px; font-weight: 600; }
+.group-money-sum b { white-space: nowrap; }
+.group-money-sum[data-total] { border-top: 1.5px solid var(--ui-frame); font-size: 16px; font-weight: 700; }
+.group-money-sum[data-total] b { font-size: 22px; letter-spacing: -0.02em; }
+
+@container (max-width: 860px) {
+  .ov-outlook { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 740px) {
+  .ov-expected dd b, .ov-expected dd[data-part='all'] b { font-size: 18px; line-height: 1.4; }
+}
+@container (max-width: 380px) {
+  .ov-expected dd b, .ov-expected dd[data-part='all'] b { font-size: 16px; }
+}
+@media (prefers-reduced-motion: no-preference) { .ov-expected .ov-meter i { transition: width 240ms cubic-bezier(0.2, 0.8, 0.2, 1); } }

@@ -317,6 +317,17 @@ export type StockLotRecord = UnitCostView & {
   quantityRemaining: number
   source: string
   receiptId: string | null
+  /** Chỉ Admin và Chủ cửa hàng nhận được. */
+  costHistory?: LotCostChange[]
+}
+
+export type LotCostChange = {
+  fromVnd: number | null
+  toVnd: number | null
+  reason: string
+  /** Lô hàng hoàn đổi giá theo lô gốc, không ai sửa trực tiếp. */
+  followsSourceLot: boolean
+  at: string
 }
 
 export type StockReceiptLine = UnitCostView & {
