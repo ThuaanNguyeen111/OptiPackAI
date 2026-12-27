@@ -10,6 +10,7 @@ export const ALL_FEATURES = [
   'picking',
   'inventory',
   'packing',
+  'packing_procedure',
   'shipping',
   'packaging_rules',
   'packaging_materials',
@@ -26,7 +27,7 @@ export function defaultFeaturesFor(role: UserRole): Set<string> {
     case UserRole.WAREHOUSE_STAFF:
       return new Set(['picking', 'inventory', 'packaging_materials', 'history']);
     case UserRole.PACKAGING_STAFF:
-      return new Set(['packing', 'packaging_materials', 'history']);
+      return new Set(['packing', 'packing_procedure', 'packaging_materials', 'history']);
     case UserRole.SHIPPING_COORDINATOR:
       return new Set(['shipping', 'history']);
     case UserRole.STORE_OWNER:

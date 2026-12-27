@@ -288,12 +288,16 @@ export type PackingBoxSources = {
   stock: { code: string; name: string; qtyNew: number; qtyReused: number; reusable: boolean }[]
 }
 
+export type GuideProcedureStep = { code: string; text: string; tip: string | null }
+
 export type PackingGuide = {
   source: 'ai' | 'template'
   model: string | null
   fallbackReason: string | null
   summary: string
   steps: { step: number; instruction: string; tip: string | null }[]
+  /** AOFP-772 — quy trình mẫu lúc viết hướng dẫn: các bước thao tác chung, `placements` là chỗ của khối bước đặt món. Hướng dẫn cũ không có. */
+  procedure?: GuideProcedureStep[]
   /** Đánh giá của người đóng gói. Hướng dẫn AI được chấm hữu ích sẽ thành ví dụ mẫu. */
   rating?: { helpful: boolean; comment: string | null } | null
   /** Số ví dụ mẫu đã gửi kèm cho AI lúc viết. */

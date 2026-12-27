@@ -1762,3 +1762,25 @@ Bộ giải chạy thử với đúng danh mục, luật vật tư và cài đ�
 | 🔄 GET | `/warehouse/warehouses/:warehouseId/sku-bin-assignments` | Mỗi dòng có thêm `hasBrandBox: true` khi SKU có hộp hãng và `compressiblePct: number` khi SKU khai ép được. Không có tính chất thì không trả trường (như `productName`) |
 
 App React Native: màn nhóm đơn có dòng **Bao bì** ("Ước tính ~N kiện · X ₫" khi chưa có kế hoạch, "N kiện · X ₫" khi đã có); tra cứu SKU ở Tồn kho hiện nhãn "Hộp hãng · đóng riêng" và "Ép được N%".
+
+## 68. 🆕 27/12/2026 — Quy trình mẫu: bước thao tác của thùng / túi niêm phong (AOFP-772, lát 1)
+
+Các việc chung của một kiện (đặt phiếu, đếm món, dán thùng, dán tem…) tách khỏi phần tóm tắt, thành **quy trình mẫu** có 2 bản: `carton` và `mailer`. Người đóng gói sửa thẳng, áp cho kiện viết hướng dẫn sau đó.
+
+| Method | Route | Quyền | Ghi chú |
+|---|---|---|---|
+| 🆕 GET | `/packing/procedures` | Packaging Staff, Admin · trang `packing_procedure` | `{ procedures: { carton, mailer } }`. Mỗi bản: `kind`, `version` (0 = chưa ai sửa, đang dùng mặc định), `steps[]`, `updatedByName`, `updatedAt` |
+| 🆕 PUT | `/packing/procedures/:kind` | như trên | Body `{ expected_version, steps: [{ code?, text?, tip? }], reason, note? }`. `reason`: `faster` \| `safer` \| `missing_step` \| `wrong_in_practice` \| `other` (`other` bắt buộc `note`). Bước mới thêm bỏ trống `code`, BE cấp mã `custom_…`. Trả `{ procedure }` |
+| 🆕 GET | `/packing/procedures/:kind/history` | Admin | `{ items[] }` mới nhất trước; mỗi bản thêm `reason`, `note`, `revertedFrom`, `active` |
+| 🆕 POST | `/packing/procedures/:kind/revert` | Admin | Body `{ expected_version, to_version }` (`to_version: 0` = quy trình mặc định). Tạo phiên bản mới chép các bước bản đó |
+
+- `steps[]`: `code`, `text`, `tip`, `type` (`placements` = chỗ của khối bước đặt món do bộ giải sinh · `builtin` · `custom`), `locked`.
+- Bước `locked` (`slip` đặt phiếu, `count` đếm đủ món, `label` dán tem mã nhóm) sửa câu được, **không xoá được**. Thiếu bước khoá, mất khối `placements`, mã bước lạ, bước thiếu câu → 400 `PACKING_PROCEDURE_INVALID`.
+- `expected_version` khác bản đang dùng → 409 `PACKING_PROCEDURE_CONFLICT`, `message` nêu tên và giờ người sửa trước, `details.procedure` là bản mới để nạp lại.
+- Quy trình chỉ là hướng dẫn hiển thị, **không đổi cổng chặn** của phiên đóng gói (in phiếu, quét, cân, niêm phong).
+- Trang mới `packing_procedure` trong phân quyền: mặc định Packaging Staff; Admin tắt được cho từng vai trò.
+
+| Method | Route | Thay đổi |
+|---|---|---|
+| 🔄 GET | `/order-groups/:groupId/packing-plan` (và mọi response trả kế hoạch) | `parcels[].guide` thêm `procedure?: [{ code, text, tip }]` = quy trình mẫu **lúc viết hướng dẫn** (kiện đang đóng giữ nguyên khi quy trình bị sửa sau). Hướng dẫn viết trước lát này không có trường này |
+| 🔄 POST | `/order-groups/:groupId/packing-plan/parcels/:parcelNo/guide` | `guide.summary` không còn các câu việc chung (đặt phiếu, đếm lại, ép khí, dán thùng, dán tem); các việc đó nằm ở `guide.procedure` |

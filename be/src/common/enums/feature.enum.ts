@@ -13,6 +13,7 @@ export const FEATURE_VALUES = [
   'picking',
   'inventory',
   'packing',
+  'packing_procedure', // AOFP-772 — trang Quy trình đóng gói (sửa bước thao tác của thùng / túi)
   'shipping',
   'packaging_rules',
   'packaging_materials',
@@ -51,6 +52,6 @@ export const DEFAULT_ROLE_FEATURES: Readonly<Record<ConfigurableRole, readonly F
     'history',
   ],
   [UserRole.WAREHOUSE_STAFF]: ['picking', 'inventory', 'packaging_materials', 'history'],
-  [UserRole.PACKAGING_STAFF]: ['packing', 'packaging_materials', 'history'],
+  [UserRole.PACKAGING_STAFF]: ['packing', 'packing_procedure', 'packaging_materials', 'history'],
   [UserRole.SHIPPING_COORDINATOR]: ['shipping', 'history'],
 };

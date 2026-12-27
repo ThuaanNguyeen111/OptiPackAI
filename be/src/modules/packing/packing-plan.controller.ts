@@ -759,6 +759,7 @@ export function toPlanResponse(
             fallbackReason: p.guide.fallback_reason,
             summary: p.guide.summary,
             steps: p.guide.steps.map((s) => ({ step: s.step, instruction: s.instruction, tip: s.tip })),
+            ...(p.guide.procedure && p.guide.procedure.length > 0 && { procedure: p.guide.procedure.map((s) => ({ code: s.code, text: s.text, tip: s.tip })) }),
             generatedAt: p.guide.generated_at,
             examplesUsed: p.guide.examples_used ?? 0,
             rating: p.guide.rating

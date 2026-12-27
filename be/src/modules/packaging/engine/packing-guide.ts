@@ -279,10 +279,9 @@ function buildMailerGuide(facts: GuideStepFacts[], box: BoxSpec): GuideText {
   });
   return {
     summary:
+      // AOFP-772 — việc chung (đặt phiếu, đếm món, ép khí, dán nắp, dán tem) là bước riêng của quy trình mẫu, không nhắc ở đây.
       `Dùng túi niêm phong ${box.name} (${box.code}) cho ${String(facts.length)} món, không cần thùng. ` +
-      'Xếp chồng phẳng theo thứ tự dưới đây (món lớn nằm dưới), cho cả chồng vào túi, đặt phiếu đóng gói lên trên, ' +
-      'ép bớt không khí, bóc lớp giấy bảo vệ keo, gập nắp dán kín rồi dán tem mã nhóm lên mặt phẳng lớn của túi. ' +
-      `Đếm lại đủ ${String(facts.length)} món trước khi dán túi.`,
+      'Xếp chồng phẳng theo thứ tự dưới đây, món lớn nằm dưới.',
     steps,
   };
 }
@@ -363,7 +362,7 @@ export function buildTemplateGuide(
       ? ` Chuẩn bị vật tư chèn: ${materials.map((m) => `${String(m.quantity)} ${m.unit} ${m.name}`).join(', ')}.`
       : '';
   return {
-    summary: `Dùng thùng ${box.name} (${box.code}) cho ${String(facts.length)} món${fill}.${cutBoxNote(box)} Đặt theo đúng thứ tự dưới đây, món to và cứng nằm dưới.${bags}${wrap} Đếm lại đủ ${String(facts.length)} món trước khi dán thùng.`,
+    summary: `Dùng thùng ${box.name} (${box.code}) cho ${String(facts.length)} món${fill}.${cutBoxNote(box)} Đặt theo đúng thứ tự dưới đây, món to và cứng nằm dưới.${bags}${wrap}`,
     steps,
   };
 }

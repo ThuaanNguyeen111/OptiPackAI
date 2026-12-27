@@ -25,6 +25,7 @@ import {
   Warehouse,
   type LucideIcon,
   CalendarClock,
+  ListChecks,
 } from 'lucide-react'
 import { UserRole } from '../types/auth'
 import { canSeeNavItem, isOwnGroupsRole, PICKUP_SCHEDULE_PATH, type Feature } from './rbac'
@@ -66,6 +67,7 @@ const reserveStock: NavItem = { to: '/app/inventory/reserve', labelVi: 'Khu lưu
 const packing: NavItem = { to: '/app/packing', labelVi: 'Đóng gói', labelEn: 'Packing station', icon: Boxes }
 const shipping: NavItem = { to: '/app/shipping', labelVi: 'Vận chuyển', labelEn: 'Shipping', icon: Truck, end: true }
 const pickupSchedule: NavItem = { to: PICKUP_SCHEDULE_PATH, labelVi: 'Lịch bàn giao', labelEn: 'Pickup schedule', icon: CalendarClock }
+const packingProcedure: NavItem = { to: '/app/packing-procedure', labelVi: 'Quy trình đóng gói', labelEn: 'Packing procedure', icon: ListChecks }
 const packingSettings: NavItem = { to: '/app/packaging-rules', labelVi: 'Cài đặt đóng gói & AI', labelEn: 'Packing & AI settings', icon: SlidersHorizontal }
 const packagingCosts: NavItem = { to: '/app/packaging-costs', labelVi: 'Chi phí bao bì', labelEn: 'Packaging cost', icon: Receipt }
 const analytics: NavItem = { to: '/app/analytics', labelVi: 'Báo cáo', labelEn: 'Analytics', icon: BarChart3 }
@@ -118,6 +120,7 @@ const ADMIN_NAV: NavGroup[] = [
       { to: '/app/admin/marketplace', labelVi: 'Kết nối sàn', labelEn: 'Marketplace', icon: Store },
       { to: '/app/admin/order-sync', labelVi: 'Đồng bộ đơn', labelEn: 'Order sync', icon: RefreshCw },
       { to: '/app/admin/warehouse', labelVi: 'Cấu hình kho', labelEn: 'Warehouse setup', icon: Warehouse },
+      packingProcedure,
       packingSettings,
     ],
   },
@@ -154,6 +157,7 @@ const STAFF_NAV: NavGroup[] = [
       pickupSchedule,
       inventory,
       reserveStock,
+      packingProcedure,
       { to: '/app/packaging-materials', labelVi: 'Vật liệu đóng gói', labelEn: 'Packaging materials', icon: PackageOpen },
     ],
   },

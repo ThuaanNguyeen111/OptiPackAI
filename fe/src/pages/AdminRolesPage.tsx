@@ -23,7 +23,7 @@ const GROUPS: { vi: string; en: string; features: Feature[] }[] = [
   {
     vi: 'Vận hành kho',
     en: 'Warehouse operations',
-    features: ['picking', 'inventory', 'packing', 'shipping', 'packaging_materials', 'packaging_rules'],
+    features: ['picking', 'inventory', 'packing', 'packing_procedure', 'shipping', 'packaging_materials', 'packaging_rules'],
   },
   { vi: 'Quản lý', en: 'Management', features: ['staff', 'analytics', 'packaging_costs', 'history'] },
 ]

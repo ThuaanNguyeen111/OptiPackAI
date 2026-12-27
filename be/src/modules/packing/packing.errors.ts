@@ -48,6 +48,9 @@ export const PACKING_ERROR_CODES = {
   MANUAL_PACK_INVALID: 'PACKING_MANUAL_PACK_INVALID', // đóng thủ công: thiếu/trùng/sai món, quá tải thùng
   BACK_TO_PICKING_INVALID: 'PACKING_BACK_TO_PICKING_INVALID', // trả về lấy hàng: SKU không thuộc nhóm / vượt số đã lấy
   RECOVER_MATERIAL_INVALID: 'PACKING_RECOVER_MATERIAL_INVALID', // thu hồi vật tư không có trong kiện / vượt số lượng
+  // ---- AOFP-772 quy trình mẫu
+  PROCEDURE_INVALID: 'PACKING_PROCEDURE_INVALID', // quy trình thiếu bước bắt buộc / sai mã bước / thiếu câu
+  PROCEDURE_CONFLICT: 'PACKING_PROCEDURE_CONFLICT', // 409 quy trình vừa được người khác lưu
   // ---- nguồn thùng (21/10/2026)
   BOX_SOURCE_REASON_REQUIRED: 'PACKING_BOX_SOURCE_REASON_REQUIRED', // chọn nguồn thùng khác gợi ý mà không có lý do
   BOX_ALREADY_CONSUMED: 'PACKING_BOX_ALREADY_CONSUMED', // chọn nguồn thùng cho kiện đã trừ thùng (mở ra đóng lại)

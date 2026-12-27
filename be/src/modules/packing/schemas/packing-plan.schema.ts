@@ -145,6 +145,15 @@ export class PlanGuideStep {
 }
 export const PlanGuideStepSchema = SchemaFactory.createForClass(PlanGuideStep);
 
+/** AOFP-772 — một bước thao tác của quy trình mẫu, chụp vào hướng dẫn của kiện lúc viết. `placements` = chỗ của khối bước đặt món. */
+@Schema({ _id: false })
+export class PlanProcedureStep {
+  @Prop({ required: true }) code!: string;
+  @Prop({ type: String, default: '' }) text!: string;
+  @Prop({ type: String, default: null }) tip!: string | null;
+}
+export const PlanProcedureStepSchema = SchemaFactory.createForClass(PlanProcedureStep);
+
 /** (05/11/2026) Nhân viên đóng gói chấm hướng dẫn — "dễ làm theo" thì thành ví dụ mẫu cho AI. */
 @Schema({ _id: false })
 export class PlanGuideRating {
@@ -162,6 +171,8 @@ export class PlanGuide {
   @Prop({ type: String, default: null }) fallback_reason!: string | null;
   @Prop({ required: true }) summary!: string;
   @Prop({ type: [PlanGuideStepSchema], default: [] }) steps!: PlanGuideStep[];
+  /** AOFP-772 — quy trình mẫu lúc viết hướng dẫn (kiện đang đóng giữ nguyên khi quy trình bị sửa). Hướng dẫn cũ không có. */
+  @Prop({ type: [PlanProcedureStepSchema], default: undefined }) procedure?: PlanProcedureStep[];
   @Prop({ type: Date, required: true }) generated_at!: Date;
   /** (05/11/2026) Số ví dụ mẫu đã gửi kèm cho AI lúc viết. */
   @Prop({ type: Number, default: 0 }) examples_used?: number;

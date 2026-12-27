@@ -1685,3 +1685,11 @@ API ở `API_LIST.md` mục 60. Làm cho cả web và app.
 - [ ] `estimated` hoặc `shippingEstimated` là `true`: ghi "ước tính". `unitsWithoutCost` khác 0: ghi chưa đủ giá nhập.
 - [ ] "Chi phí vận hành mỗi đơn" chuyển sang `current.operating`, `previous.operating`, để cùng phạm vi với khung tiền.
 - [ ] 4 ô đầu trang: gọi `salesTiles(orders, { ownStoresOnly: true })`. Số lớn chỉ còn AURELLE và Chợ Phiên; `marketplaces` là phần Lazada, Tiki, hiện riêng. **Khác luật cũ "4 ô tính cả 4 sàn"**, Thuận xác nhận trước khi đổi. Không truyền tham số thì chạy như cũ.
+
+## 52. 🆕 27/12/2026 — Quy trình mẫu của thùng / túi niêm phong (AOFP-772, lát 1)
+
+API ở `API_LIST.md` mục 68. Web đã làm; app xem hướng dẫn qua trang nhúng của web nên tự theo.
+
+- [x] Trang "Quy trình đóng gói" (`/app/packing-procedure`, quyền trang `packing_procedure`): thẻ từng bước, nút Sửa / ↑ ↓ / Xoá, "+ Thêm bước ở đây", chip lý do, nút "Lưu quy trình"; Admin có lịch sử và hoàn tác.
+- [x] Danh sách bước và khung 3D của kiện đọc `guide.procedure`: bước chung hiện nguyên câu đã lưu, theo đúng thứ tự đã sắp. Hướng dẫn cũ không có `procedure` thì giữ thứ tự cố định cũ.
+- [ ] App React Native: màn sửa quy trình (thẻ + nút ↑↓, bảng chọn từ dưới lên) — làm ở lát app của AOFP-772.

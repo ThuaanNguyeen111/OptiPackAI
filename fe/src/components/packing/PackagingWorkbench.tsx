@@ -2,6 +2,7 @@ import { StatusBadge } from '../ui/StatusBadge'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useSearchParams } from 'react-router-dom'
+import { canAccessPath } from '../../lib/rbac'
 import { useAuth } from '../../context/use-auth'
 import {
   AlertTriangle,
@@ -441,7 +442,9 @@ const noSubscribe = (): (() => void) => () => {}
 
 export function PackagingWorkbench() {
   const { locale } = usePortal()
-  const { session } = useAuth()
+  const { session, features } = useAuth()
+  // AOFP-772 — ai được bật trang Quy trình đóng gói thì có lối sang sửa các bước thao tác chung.
+  const canEditProcedure = session != null && canAccessPath(session.role, '/app/packing-procedure', features)
   const vi = locale === 'vi'
   const desktop = useSyncExternalStore(subscribeDesktop, () => window.matchMedia(desktopQuery).matches, () => false)
   const canAssign =
@@ -1921,6 +1924,14 @@ export function PackagingWorkbench() {
                   onWrite={() => void onWriteGuide()}
                   onPrintSlip={canPrintSlip(guideParcel) ? () => void onPrintSlip(guideParcel.parcelNo) : undefined}
                 />
+                {canEditProcedure && guideParcel?.guide ? (
+                  <p className="text-xs text-ink-muted">
+                    {vi ? 'Bước chung (đặt phiếu, đếm món, dán thùng…) chưa hợp lý? ' : 'A general step (slip, count, taping…) is off? '}
+                    <Link to="/app/packing-procedure" className="font-medium text-primary hover:underline">
+                      {vi ? 'Sửa quy trình đóng gói' : 'Edit the packing procedure'}
+                    </Link>
+                  </p>
+                ) : null}
                 {guideParcel?.guide && group ? (
                   <GuideRating
                     key={`${String(guideParcel.parcelNo)}:${guideParcel.guide.source}`}

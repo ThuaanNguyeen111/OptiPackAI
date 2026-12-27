@@ -87,6 +87,7 @@ import type {
   ChangeBoxDto,
   ChangeBoxInSessionDto,
   ManualPackDto, MoveItemDto, RateGuideDto, RecomputePlanDto, RejectReason } from './dto/packing-plan.dto';
+import { PackingProcedureService } from './packing-procedure.service';
 import { PackingSettingsService } from './packing-settings.service';
 import { PackerAssignmentService } from './packer-assignment.service';
 import { PackingGuideMemoryService } from './packing-guide-memory.service';
@@ -485,6 +486,8 @@ export class PackingPlanService implements OnModuleInit {
     @Optional() private readonly stockAlerts?: PackagingStockAlertService,
     // AOFP-352 — chụp mô hình 3D của từng SKU vào kế hoạch.
     @Optional() private readonly productModels?: ProductModelsService,
+    // AOFP-772 — quy trình mẫu chụp vào hướng dẫn của kiện (thiếu = hướng dẫn không kèm bước thao tác).
+    @Optional() private readonly procedures?: PackingProcedureService,
   ) {}
 
   /**
@@ -2313,6 +2316,7 @@ export class PackingPlanService implements OnModuleInit {
       staff_notes: staffNotes,
     });
     await this.recordGuideLog(plan, parcelNo, guide, picked.map((p) => p.ref));
+    const procedure = await this.procedures?.snapshot(box.kind === 'mailer' ? 'mailer' : 'carton');
     const index = plan.parcels.findIndex((p) => p.parcel_no === parcelNo);
     // Không tăng version: hướng dẫn là lời, không đổi phương án.
     const updated = await this.planModel.findOneAndUpdate(
@@ -2325,6 +2329,7 @@ export class PackingPlanService implements OnModuleInit {
             fallback_reason: guide.fallback_reason,
             summary: guide.summary,
             steps: guide.steps,
+            ...(procedure && { procedure }),
             generated_at: new Date(),
             examples_used: guide.trace.examples_used,
             rating: null,
