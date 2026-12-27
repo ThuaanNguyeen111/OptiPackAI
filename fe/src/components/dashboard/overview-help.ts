@@ -159,3 +159,22 @@ export function moneyHelp(
     notCounted: { title: 'Chưa ghi nhận', text: 'Các việc chưa đủ dữ liệu nên chưa cộng, trừ vào số tiền phía trên, ví dụ đơn còn đang vận chuyển hoặc kiện mất chưa có tiền bồi thường.' },
   }
 }
+
+/** Cách đọc biểu đồ "Đơn theo ngày": hai trục, hai kiểu cột. */
+export function plotHelp(unit: 'orders' | 'money', vi: boolean): HelpContent {
+  const title = vi ? 'Cách đọc biểu đồ' : 'Reading the chart'
+  if (unit === 'money') {
+    return {
+      title,
+      text: vi
+        ? 'Hai cột cùng đọc trục bên phải. Mũi nhỏ cạnh trục chỉ mức trung bình mỗi ngày. Doanh thu đã giao tính theo ngày giao, nên có ngày cao hơn doanh thu đặt hàng.'
+        : 'Both bars read against the right axis. The small arrows mark the daily average. Delivered revenue counts by delivery day, so it can exceed revenue placed on the same day.',
+    }
+  }
+  return {
+    title,
+    text: vi
+      ? 'Hai cột đặc là số đơn, đọc trục bên trái. Cột viền xanh dương là doanh thu đã giao, đọc trục bên phải. Mũi nhỏ cạnh trục trái chỉ số đơn trung bình mỗi ngày. Chọn một cột để xem đủ số của ngày đó.'
+      : 'The two solid bars are order counts on the left axis. The outlined blue bar is delivered revenue on the right axis. The small arrows on the left axis mark the daily averages. Pick a column for that day in full.',
+  }
+}

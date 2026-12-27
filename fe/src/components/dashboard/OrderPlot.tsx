@@ -1,32 +1,72 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { OrdersDay } from '../../lib/dashboard-money'
 import { dayMonth, num, vnd, weekday } from './overview-format'
 
 export type PlotUnit = 'orders' | 'money'
+type SeriesKey = 'received' | 'delivered' | 'placed' | 'revenue'
 
-/** Bước chia trục dễ đọc: 1, 2, 2,5, 5, 10 × 10ⁿ; số đơn thì chỉ lấy bước nguyên. */
-function niceStep(max: number, whole: boolean): number {
-  const raw = max / 4
-  const power = 10 ** Math.floor(Math.log10(raw || 1))
-  return [1, 2, 2.5, 5, 10].map((k) => k * power).find((step) => step >= raw && (!whole || Number.isInteger(step))) ?? 1
+/** Lề hai trục, cố định để mũi chỉ của khung chi tiết (.ov-detail trong overview.css) luôn trúng cột. */
+const L = 34
+const R = 42
+/** Trục riêng thì chia tròn; trục tiền dùng chung vạch với trục đơn cần thêm vài bước để cột không bị lùn. */
+const ROUND = [1, 2, 2.5, 5, 10]
+const SHARED = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+
+/** Bước chia trục nhỏ nhất mà vẫn chứa đủ `max` trong `parts` khoảng. */
+function axisStep(max: number, parts: number, steps = ROUND, whole = false): number {
+  const raw = max / parts
+  if (raw <= 0) return 1
+  const power = 10 ** Math.floor(Math.log10(raw) + 1e-9)
+  return steps.map((k) => k * power).find((s) => s >= raw - 1e-9 && (!whole || Number.isInteger(s))) ?? 1
+}
+
+const million = (value: number): number => value / 1e6
+/** Từ một tỷ trở lên thì đọc theo tỷ: "17,5 tỷ" ngắn và dễ đọc hơn "17.480 tr". */
+const BILLION = 1000
+/** "12,4 tr"; dưới 0,1 triệu thì thêm một số lẻ để không thành "0 tr". */
+const short = (value: number, vi: boolean): string =>
+  !value ? '0' : Math.abs(value) >= BILLION ? `${num(value / BILLION, 1)} ${vi ? 'tỷ' : 'bn'}` : `${num(value, value < 0.1 ? 2 : 1)} ${vi ? 'tr' : 'm'}`
+/** Bề rộng gần đúng của chữ 12px, đủ để xếp chữ không đè nhau. */
+const textWidth = (text: string): number => text.length * 7.3 + 1
+
+const NAMES: Record<SeriesKey, { vi: string; en: string }> = {
+  received: { vi: 'Đơn tiếp nhận', en: 'Orders received' },
+  delivered: { vi: 'Đơn đã giao', en: 'Orders delivered' },
+  placed: { vi: 'Doanh thu đặt hàng', en: 'Revenue placed' },
+  revenue: { vi: 'Doanh thu đã giao', en: 'Revenue delivered' },
+}
+
+/** Chú thích: đơn nằm bên trái, tiền nằm bên phải, đúng phía trục của nó. Số trung bình ghi ở đây, vạch nhỏ trên trục chỉ độ cao. */
+export function OrderPlotLegend({ days, unit, vi }: { days: OrdersDay[]; unit: PlotUnit; vi: boolean }) {
+  const mean = (pick: (day: OrdersDay) => number): number => days.reduce((sum, day) => sum + pick(day), 0) / Math.max(1, days.length)
+  const items: [SeriesKey, string | null][] = unit === 'orders'
+    ? [['received', num(mean((d) => d.ordersReceived), 1)], ['delivered', num(mean((d) => d.ordersDelivered), 1)], ['revenue', null]]
+    : [['placed', short(mean((d) => million(d.receivedVnd)), vi)], ['revenue', short(mean((d) => million(d.revenueNetVnd)), vi)]]
+  return (
+    <ul className="ov-key" data-unit={unit}>
+      {items.map(([key, average]) => (
+        <li key={key} data-series={key}>
+          <i aria-hidden />
+          <span>{NAMES[key][vi ? 'vi' : 'en']}</span>
+          {average !== null && days.length > 1 ? (
+            <small>
+              <svg aria-hidden viewBox="0 0 6 10"><path d="M0 0L6 5L0 10z" /></svg>
+              {vi ? `TB ${average}` : `Avg ${average}`}<span>{vi ? ' mỗi ngày' : ' a day'}</span>
+            </small>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  )
 }
 
 /**
- * Biểu đồ "Đơn theo ngày": hai cột mỗi ngày, chọn ngày bằng chuột hoặc phím mũi tên.
+ * Biểu đồ "Đơn theo ngày". Số đơn: hai cột đặc đọc trục trái, cột viền Doanh thu đã giao đọc trục phải.
+ * Số tiền: hai cột tiền cùng đọc trục phải.
  * Phím: ← → đổi ngày, Home / End ngày đầu / cuối, Esc bỏ chọn, Enter mở (`onOpen`).
  */
 export function OrderPlot({
-  days,
-  unit = 'orders',
-  today,
-  selected,
-  hovered,
-  onHover,
-  onSelect,
-  onOpen,
-  vi,
-  large = false,
-  label,
+  days, unit = 'orders', today, selected, hovered, onHover, onSelect, onOpen, vi, large = false, label,
 }: {
   days: OrdersDay[]
   unit?: PlotUnit
@@ -60,16 +100,10 @@ export function OrderPlot({
   const count = days.length
   const isMoney = unit === 'money'
   const { width: W, height: H } = size
-  const narrow = W < 520
-  const values = days.map((d): [number, number] =>
-    isMoney ? [d.receivedVnd / 1e6, d.revenueNetVnd / 1e6] : [d.ordersReceived, d.ordersDelivered],
-  )
-  const top = Math.max(0, ...values.flat())
   const active = hovered ?? selected
-  const L = narrow ? 24 : 28
-  const R = narrow ? 50 : 88
   const slot = (W - L - R) / Math.max(1, count)
-  const centre = (i: number): number => L + (i + 0.5) * slot
+  const layout = barLayout(slot, isMoney, large)
+  const top = Math.max(0, ...days.flatMap((d) => (isMoney ? [d.receivedVnd, d.revenueNetVnd] : [d.ordersReceived, d.ordersDelivered, d.revenueNetVnd])))
 
   const indexAt = (clientX: number): number | null => {
     const x = clientX - (box.current?.getBoundingClientRect().left ?? 0) - L
@@ -104,8 +138,8 @@ export function OrderPlot({
             ? `Giá trị đơn hợp lệ ${vnd(day.receivedVnd)}. Doanh thu sau hoàn trả ${vnd(day.revenueNetVnd)}`
             : `Valid orders ${vnd(day.receivedVnd)}. Revenue after refunds ${vnd(day.revenueNetVnd)}`
           : vi
-            ? `Đơn tiếp nhận ${day.ordersReceived}. Đơn đã giao ${day.ordersDelivered}`
-            : `Received ${day.ordersReceived}. Delivered ${day.ordersDelivered}`
+            ? `Đơn tiếp nhận ${day.ordersReceived}. Đơn đã giao ${day.ordersDelivered}. Doanh thu đã giao ${vnd(day.revenueNetVnd)}`
+            : `Received ${day.ordersReceived}. Delivered ${day.ordersDelivered}. Revenue delivered ${vnd(day.revenueNetVnd)}`
       }${onOpen ? (vi ? '. Nhấn Enter để xem chi tiết' : '. Press Enter for details') : ''}`
 
   return (
@@ -113,6 +147,7 @@ export function OrderPlot({
       ref={box}
       className="ov-plot"
       data-large={large || undefined}
+      data-split={layout.split || undefined}
       role="slider"
       tabIndex={0}
       aria-label={label}
@@ -135,8 +170,8 @@ export function OrderPlot({
       }}
     >
       {top > 0 ? (
-        <svg aria-hidden viewBox={`0 0 ${W} ${H}`} data-narrow={narrow || undefined}>
-          <PlotMarks {...{ days, values, top, W, H, L, R, slot, centre, narrow, isMoney, today, active, vi, large }} />
+        <svg aria-hidden viewBox={`0 0 ${W} ${H}`}>
+          <PlotMarks {...{ days, W, H, slot, layout, isMoney, today, active, vi }} />
         </svg>
       ) : (
         <p className="ov-plot-empty">
@@ -147,141 +182,203 @@ export function OrderPlot({
   )
 }
 
+type Layout = { bar: number; money: number; offsets: number[]; split: boolean }
+
+/** Ba cột một ngày: hai cột đơn sát nhau, cột tiền tách ra một chút. Mảnh quá thì tách tiền xuống khung dưới. */
+function barLayout(slot: number, isMoney: boolean, large: boolean): Layout {
+  const near = slot > 30 ? 3 : 1
+  const far = slot > 60 ? 8 : slot > 34 ? 5 : 2
+  const three = Math.min(large ? 40 : 30, (slot * 0.78 - near - far) / 3)
+  const split = !isMoney && three < 3.8
+  if (split || isMoney) {
+    const bar = Math.min(large ? 56 : 40, Math.max(2.5, slot * 0.37))
+    return { bar, money: Math.max(3, slot * 0.6), offsets: [-near / 2 - bar, near / 2], split }
+  }
+  const start = -(three * 3 + near + far) / 2
+  return { bar: three, money: three, offsets: [start, start + three + near, start + three * 2 + near + far], split }
+}
+
+type Box = { x0: number; x1: number; y0: number; y1: number }
+type Bar = Box & { day: number; series: SeriesKey; value: number }
+
 function PlotMarks({
-  days, values, top, W, H, L, R, slot, centre, narrow, isMoney, today, active, vi, large,
+  days, W, H, slot, layout, isMoney, today, active, vi,
 }: {
   days: OrdersDay[]
-  values: [number, number][]
-  top: number
   W: number
   H: number
-  L: number
-  R: number
   slot: number
-  centre: (i: number) => number
-  narrow: boolean
+  layout: Layout
   isMoney: boolean
   today: string
   active: number | null
   vi: boolean
-  large: boolean
 }) {
   const n = days.length
-  const step = niceStep(top, !isMoney)
-  const max = Math.ceil(top / step - 1e-9) * step
-  const T = 36
-  const B = n <= 7 ? 38 : 24
-  const y = (v: number): number => T + (H - T - B) * (1 - v / max)
-  const base = y(0)
-  const bar = Math.min(large ? 56 : 40, Math.max(3, slot * 0.37))
-  const gap = slot > 30 ? 3 : 1
-  const label = (v: number): string => num(v, 1)
-  const widest = Math.max(...values.flat().map((v) => label(v).length)) * 6.6
-  const every = n <= 7 || slot >= widest * 2 + 4
-  const peak = values.reduce((best, v, i) => (v[0] > (values[best]?.[0] ?? 0) ? i : best), 0)
-  const words = vi ? { received: ' nhận', delivered: ' giao', average: 'TB', peak: 'Cao nhất', peakIn: 'Nhận cao nhất', today: 'Hôm nay', short: 'Nay', unit: 'triệu ₫' }
-    : { received: ' in', delivered: ' out', average: 'Avg', peak: 'Highest', peakIn: 'Most received', today: 'Today', short: 'Today', unit: 'million ₫' }
+  const inBillions = Math.max(0, ...days.flatMap((d) => (isMoney ? [d.receivedVnd, d.revenueNetVnd] : [d.revenueNetVnd]))) >= BILLION * 1e6
+  const words = vi
+    ? { peak: isMoney ? 'Cao nhất' : 'Nhận cao nhất', today: 'Hôm nay', short: 'Nay', orders: 'đơn', money: inBillions ? 'tỷ ₫' : 'triệu ₫' }
+    : { peak: isMoney ? 'Highest' : 'Most received', today: 'Today', short: 'Today', orders: 'orders', money: inBillions ? 'billion ₫' : 'million ₫' }
+  const { split, bar, offsets } = layout
+  const right = W - R
+  const centre = (i: number): number => L + (i + 0.5) * slot
+  const T = 40
+  const base = H - (n <= 7 ? 38 : 24)
+  const ordersBase = split ? Math.round(T + (base - T) * 0.56) : base
+  const moneyTop = split ? ordersBase + 34 : T
 
-  const lines: number[] = []
-  for (let v = 0; v <= max + 1e-9; v += step) lines.push(v)
+  const orderMax = Math.max(0, ...days.flatMap((d) => [d.ordersReceived, d.ordersDelivered]))
+  const moneyMax = Math.max(0, ...days.flatMap((d) => (isMoney ? [million(d.receivedVnd), million(d.revenueNetVnd)] : [million(d.revenueNetVnd)])))
+  const orderStep = axisStep(orderMax, split ? 3 : 4, ROUND, true)
+  const orderParts = Math.max(1, Math.ceil(orderMax / orderStep - 1e-9))
+  // Chung vạch ngang: trục tiền phải có đúng số khoảng của trục đơn.
+  const moneyParts = isMoney ? Math.max(1, Math.ceil(moneyMax / axisStep(moneyMax, 4) - 1e-9)) : split ? 2 : orderParts
+  const moneyStep = axisStep(moneyMax, moneyParts, isMoney || split ? ROUND : SHARED)
+  const scale = (max: number, from: number, to: number) => (v: number): number => to - ((to - from) * Math.max(0, v)) / max
+  const orderY = scale(orderStep * orderParts, T, ordersBase)
+  const moneyY = scale(moneyStep * moneyParts, moneyTop, base)
+  const rows = (parts: number, step: number): number[] => Array.from({ length: parts + 1 }, (_, k) => k * step)
 
-  // Hai trung bình gần nhau thì vẽ một đường chung, hai nhãn vẫn tách để không đè lên nhau.
-  const averages = [0, 1].map((k) => values.reduce((sum, v) => sum + (v[k] ?? 0), 0) / n)
-  const averageY = averages.map(y) as [number, number]
-  const merged = Math.abs(averageY[0] - averageY[1]) < 6
-  const labelY: [number, number] = [averageY[0] + 4, averageY[1] + 4]
-  if (Math.abs(labelY[0] - labelY[1]) < 16) {
-    const middle = (labelY[0] + labelY[1]) / 2
-    const upper = labelY[0] <= labelY[1] ? 0 : 1
-    labelY[upper] = middle - 8
-    labelY[1 - upper] = middle + 8
+  const series: { key: SeriesKey; at: number; width: number; y: (v: number) => number; base: number; of: (d: OrdersDay) => number }[] = isMoney
+    ? [
+        { key: 'placed', at: offsets[0] ?? 0, width: bar, y: moneyY, base, of: (d) => million(d.receivedVnd) },
+        { key: 'revenue', at: offsets[1] ?? 0, width: bar, y: moneyY, base, of: (d) => million(d.revenueNetVnd) },
+      ]
+    : [
+        { key: 'received', at: offsets[0] ?? 0, width: bar, y: orderY, base: ordersBase, of: (d) => d.ordersReceived },
+        { key: 'delivered', at: offsets[1] ?? 0, width: bar, y: orderY, base: ordersBase, of: (d) => d.ordersDelivered },
+        { key: 'revenue', at: split ? -layout.money / 2 : (offsets[2] ?? 0), width: layout.money, y: moneyY, base, of: (d) => million(d.revenueNetVnd) },
+      ]
+  const bars: Bar[] = days.flatMap((d, i) =>
+    series.map((s) => {
+      const value = s.of(d)
+      const x0 = centre(i) + s.at
+      // Có tiền, có đơn thì phải thấy được cột, dù rất nhỏ so với ngày cao nhất.
+      return { day: i, series: s.key, value, x0, x1: x0 + s.width, y0: value > 0 ? Math.min(s.y(value), s.base - 2) : s.base, y1: s.base }
+    }),
+  )
+
+  // ——— Xếp chữ: mỗi số đặt trên cột của nó, chạm cột hay số khác thì nâng lên ———
+  const placed: Box[] = []
+  /** Thử lần lượt các chỗ canh ngang trong `starts`, lấy chỗ phải nâng lên ít nhất. */
+  const place = (text: string, starts: number[], y: number): { x: number; y: number } => {
+    const width = textWidth(text)
+    const spots = starts.map((start) => {
+      const x = Math.min(right + 4 - width, Math.max(L + 1, start))
+      // Chữ được lấn mép cột bên cạnh tối đa 3px (viền chữ che phần đó), còn đè lên chữ khác thì không.
+      const hit = (b: Box, at: number, slack: number): boolean => b.x0 < x + width - slack && b.x1 > x + slack && b.y0 < at + 2 && b.y1 > at - 11
+      let at = y
+      for (let turn = 0; turn < 60; turn += 1) {
+        const block = [...bars.filter((b) => b.y0 < b.y1 && hit(b, at, 3)), ...placed.filter((b) => hit(b, at, 0.5))]
+        if (!block.length) break
+        at = Math.min(at - 1, ...block.map((b) => b.y0 - 3))
+      }
+      return { x, y: Math.max(11, at) }
+    })
+    const spot = spots.reduce((best, s) => (s.y > best.y + 1 ? s : best))
+    placed.push({ x0: spot.x, x1: spot.x + width, y0: spot.y - 11, y1: spot.y + 2 })
+    return spot
   }
-  const series = ['received', 'delivered'] as const
-  const tick = n <= 7 ? 1 : ([1, 2, 3, 5, 7].find((k) => k * slot >= 48) ?? 10)
-  const tops: [number, number][] = []
-  const nameValues = n <= 7 && !isMoney && !narrow
+  const counts = bars.filter((b) => b.series !== 'revenue' || isMoney)
+  const text = (b: Bar): string => (isMoney ? num(inBillions ? b.value / BILLION : b.value, 1) : b.series === 'revenue' ? short(b.value, vi) : num(b.value))
+  const widest = Math.max(...counts.map((b) => textWidth(text(b))))
+  const every = n <= 7 || slot >= widest * 2 + 2
+  const everyMoney = slot >= 74
+  const first = isMoney ? 'placed' : 'received'
+  const peak = counts.filter((b) => b.series === first).reduce((best, b) => (b.value > best.value ? b : best))
+  const labels: { bar: Bar; text: string; x: number; y: number; on: boolean }[] = []
+  const add = (b: Bar): void => {
+    const words = text(b)
+    const width = textWidth(words)
+    const middle = (b.x0 + b.x1 - width) / 2
+    // Chữ dài hơn cột: ngoài canh giữa còn thử canh theo hai mép, để số nằm sát cột của nó.
+    const sides = width > b.x1 - b.x0 ? [b.x0 - 1, b.x1 + 1 - width] : []
+    // Số tiền dài hơn cột thì canh theo mép trái cột trước, để không lấn sang cột đơn.
+    const starts = b.series === 'revenue' && !isMoney && !split && sides.length ? sides : [middle, ...sides]
+    labels.push({ bar: b, text: words, on: b.day === active, ...place(words, starts, b.y0 - 5) })
+  }
+  // Ngày không có gì mà cột hẹp: ghi một số 0 ở giữa, hai số 0 sát nhau đọc thành "00".
+  const lone = (b: Bar): boolean => slot < 60 && counts.every((other) => other.day !== b.day || other.value === 0)
+  counts.filter((b) => (every || b.day === active || b === peak) && !lone(b)).forEach(add)
+  const zeros = every || active !== null ? counts.filter((b) => b.series === first && (every || b.day === active) && lone(b)) : []
+  const peakLabel = peak.value > 0 ? place(words.peak, [(peak.x0 + peak.x1 - textWidth(words.peak)) / 2], peak.y0 - 20) : null
+  if (!isMoney) bars.filter((b) => b.series === 'revenue' && (everyMoney || b.day === active) && !lone(b)).forEach(add)
 
-  const barPath = (i: number, k: number): ReactNode => {
-    const value = Math.max(0, values[i]?.[k] ?? 0)
-    if (!value) return null
-    const x = k ? centre(i) + gap / 2 : centre(i) - gap / 2 - bar
-    const height = base - y(value)
-    const r = Math.min(3, bar / 2, height)
-    return (
-      <path key={k} className="ov-bar" data-series={series[k]}
-        d={`M${x} ${base}V${base - height + r}q0 ${-r} ${r} ${-r}h${bar - 2 * r}q${r} 0 ${r} ${r}V${base}z`} />
-    )
+  // Trung bình: mũi nhỏ trên đúng trục, không kẻ ngang qua cột của trục kia.
+  const pointers = series.filter((s) => isMoney || s.key !== 'revenue').map((s) => ({ key: s.key, y: s.y(days.reduce((sum, d) => sum + s.of(d), 0) / n) }))
+  // Hai trung bình sát nhau thì tách mũi ra vừa đủ để thấy cả hai; số chính xác nằm ở chú thích.
+  const [a, b] = pointers
+  if (a && b && Math.abs(a.y - b.y) < 10) {
+    const middle = (a.y + b.y) / 2
+    const sign = a.y <= b.y ? 1 : -1
+    a.y = middle - 5 * sign
+    b.y = middle + 5 * sign
+  }
+  const [tip, back] = isMoney ? [right, right + 7] : [L, L - 7]
+  const tick = n <= 7 ? 1 : ([1, 2, 3, 5, 7, 10, 14, 21, 28].find((k) => k * slot >= 48) ?? Math.ceil(48 / slot))
+  const axisMoney = (value: number): string => {
+    const step = inBillions ? moneyStep / BILLION : moneyStep
+    return num(inBillions ? value / BILLION : value, step < 1 ? 2 : 1)
   }
 
   return (
     <>
-      {active !== null && active < n ? <rect className="ov-band" x={L + active * slot} y={T - 32} width={slot} height={H - T + 32} rx={4} /> : null}
-      {lines.map((v) => (
-        <g key={v}>
-          <line className={v ? 'ov-rule' : 'ov-zero'} x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
-          <text x={L - 7} y={y(v) + 4} textAnchor="end">{label(v)}</text>
-        </g>
+      {active !== null && active < n ? <rect className="ov-band" x={L + active * slot} y={6} width={slot} height={H - 6} rx={4} /> : null}
+      {(split ? [[orderParts, orderStep, orderY], [moneyParts, moneyStep, moneyY]] as const : [[moneyParts, moneyStep, moneyY]] as const).flatMap(([parts, step, y], p) =>
+        rows(parts, step).map((v) => <line key={`${p}-${v}`} className={v ? 'ov-rule' : 'ov-zero'} x1={L} x2={right} y1={y(v)} y2={y(v)} />),
+      )}
+      {isMoney ? null : (
+        <>
+          <text className="ov-unit" x={L - 9} y={T - 18} textAnchor="end">{words.orders}</text>
+          {rows(orderParts, orderStep).map((v) => <text key={v} x={L - 9} y={orderY(v) + 4} textAnchor="end">{num(v)}</text>)}
+        </>
+      )}
+      <g className="ov-axis-money">
+        <text className="ov-unit" x={W} y={moneyTop - (split ? 14 : 18)} textAnchor="end">{words.money}</text>
+        {rows(moneyParts, moneyStep).map((v) => <text key={v} x={right + 9} y={moneyY(v) + 4}>{axisMoney(v)}</text>)}
+      </g>
+      {bars.map((b) => {
+        const height = b.y1 - b.y0
+        if (height <= 0) return null
+        // Cột viền: thu vào nửa nét để không to hơn cột đặc.
+        const inset = b.series === 'revenue' || b.series === 'placed' ? 0.75 : 0
+        const x = b.x0 + inset
+        const width = b.x1 - b.x0 - inset * 2
+        const tall = height - inset
+        const r = Math.max(0, Math.min(3, width / 2, tall))
+        return (
+          <path key={`${b.day}-${b.series}`} className="ov-bar" data-series={b.series}
+            d={`M${x} ${b.y1}V${b.y1 - tall + r}q0 ${-r} ${r} ${-r}h${width - 2 * r}q${r} 0 ${r} ${r}V${b.y1}z`} />
+        )
+      })}
+      {n > 1 ? pointers.map((p) => <path key={p.key} className="ov-pointer" data-series={p.key} d={`M${tip} ${p.y}L${back} ${p.y - 5}V${p.y + 5}z`} />) : null}
+      {zeros.map((b) => <text key={`${b.day}-zero`} className="ov-value" data-on={b.day === active || undefined} x={centre(b.day)} y={b.y1 - 5} textAnchor="middle">0</text>)}
+      {/* Số vẫn phải nâng cao: kẻ nét mảnh xuống đầu cột để biết là số của cột nào. */}
+      {labels.map((l) => (l.bar.y0 - 5 - l.y > 9 ? (
+        <path key={`${l.bar.day}-${l.bar.series}-line`} className="ov-leader" data-series={l.bar.series} d={`M${(l.bar.x0 + l.bar.x1) / 2} ${l.y + 3}V${l.bar.y0 - 2}`} />
+      ) : null))}
+      {labels.map((l) => (
+        <text key={`${l.bar.day}-${l.bar.series}`} className="ov-value" data-series={l.bar.series} data-on={l.on || undefined} x={l.x} y={l.y}>{l.text}</text>
       ))}
-      {isMoney ? <text x={0} y={T - 20}>{words.unit}</text> : null}
-      {merged ? <line className="ov-average" x1={L} x2={W - R + 2} y1={(averageY[0] + averageY[1]) / 2} y2={(averageY[0] + averageY[1]) / 2} /> : null}
-      {series.map((name, k) => (
-        <g key={name}>
-          {merged ? null : <line className="ov-average" data-series={name} x1={L} x2={W - R + 2} y1={averageY[k]} y2={averageY[k]} />}
-          <text className="ov-average-label" data-series={name} x={W - R + 6} y={labelY[k]}>
-            {words.average} {label(averages[k] ?? 0)}{narrow ? '' : words[name]}
-          </text>
-        </g>
-      ))}
-      {days.map((d, i) => <g key={d.date}>{[0, 1].map((k) => barPath(i, k))}</g>)}
+      {peakLabel ? <text className="ov-value ov-peak" data-on={peak.day === active || undefined} x={peakLabel.x} y={peakLabel.y}>{words.peak}</text> : null}
       {days.map((d, i) => {
         const x = centre(i)
-        const isPeak = i === peak
-        const on = i === active
-        const named = isPeak && (nameValues || !every)
         const isToday = d.date === today
-        const show = every || isPeak || on
-        const spread = slot > 30 ? Math.max((bar + gap) / 2, slot < 34 ? slot / 4 : 0) : 8
-        const pair = values[i] ?? [0, 0]
-        // Cột rất hẹp: hai số cạnh nhau gần bằng độ cao thì nâng số sau lên một dòng để không dính.
-        const tight = every && slot < 34
-        const before = tight && i > 0 ? tops[i - 1]?.[1] : undefined
-        const raise = (own: number, near: number | undefined): number => (tight && near !== undefined && Math.abs(own - near) < 12 ? Math.min(own, near - 13) : own)
-        const first = raise(y(Math.max(0, pair[0])) - 6, before)
-        tops[i] = [first, raise(y(Math.max(0, pair[1])) - 6, first)]
-        return (
-          <g key={d.date} data-on={on || undefined}>
-            {show ? [0, 1].map((k) => {
-              // Cột sát nhau thì ngày cao nhất chỉ ghi số nhận, tới khi được chọn mới ghi thêm số giao.
-              if (!every && isPeak && k === 1 && !on) return null
-              const at = named ? x + (k ? gap : n > 7 ? 4 : -gap) : x + (k ? spread : -spread)
-              return (
-                <text key={k} className="ov-value" x={at} y={tops[i]?.[k]}
-                  textAnchor={named ? (k ? 'start' : 'end') : 'middle'}>
-                  {label(values[i]?.[k] ?? 0)}{named ? (k ? words.delivered : words.received) : ''}
-                </text>
-              )
-            }) : null}
-            {isPeak ? (
-              <text className="ov-value ov-peak" y={Math.min(...(tops[i] ?? [0])) - 15} textAnchor={nameValues ? 'end' : 'middle'}
-                x={nameValues ? x - gap : Math.min(W - R - (named ? 30 : 38) + (slot < 30 ? 12 : 0), Math.max(L + (named ? 30 : 46), x - (slot > 30 ? spread : 0)))}>
-                {named ? words.peak : words.peakIn}
-              </text>
-            ) : null}
-            {n <= 7 ? (
-              <>
-                <text className="ov-day" data-today={isToday || undefined} x={x} y={base + 16} textAnchor="middle">
-                  {isToday ? (slot >= 52 ? words.today : words.short) : weekday(d.date, vi, slot < 70)}
-                </text>
-                <text data-today={isToday || undefined} x={x} y={base + 32} textAnchor="middle">
-                  {slot >= 40 || i === 0 || d.date.endsWith('-01') ? dayMonth(d.date) : Number(d.date.slice(8))}
-                </text>
-              </>
-            ) : (n - 1 - i) % tick === 0 ? (
-              <text data-today={isToday || undefined} x={i === n - 1 ? Math.min(x, W - R + 26) : x} y={base + 17} textAnchor="middle">
-                {isToday ? words.today : dayMonth(d.date)}
-              </text>
-            ) : null}
+        if (n <= 7) return (
+          <g key={d.date}>
+            <text className="ov-day" data-today={isToday || undefined} x={x} y={base + 16} textAnchor="middle">
+              {isToday ? (slot >= 52 ? words.today : words.short) : weekday(d.date, vi, slot < 70)}
+            </text>
+            <text data-today={isToday || undefined} x={x} y={base + 32} textAnchor="middle">
+              {slot >= 40 || i === 0 || d.date.endsWith('-01') ? dayMonth(d.date) : Number(d.date.slice(8))}
+            </text>
           </g>
+        )
+        if ((n - 1 - i) % tick !== 0) return null
+        return (
+          <text key={d.date} data-today={isToday || undefined} x={i === n - 1 ? Math.min(x, W - 26) : Math.max(x, 18)} y={base + 17} textAnchor="middle">
+            {isToday ? words.today : dayMonth(d.date)}
+          </text>
         )
       })}
     </>

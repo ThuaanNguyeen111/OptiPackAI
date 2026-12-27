@@ -8,9 +8,9 @@ import { Button } from '../ui/Button'
 import { HelpLabel } from '../ui/HelpTip'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { LoadBlock } from './LoadBlock'
-import { OrderPlot, type PlotUnit } from './OrderPlot'
+import { OrderPlot, OrderPlotLegend, type PlotUnit } from './OrderPlot'
 import { dayMonth, dayRange, money, num, percent, signedPercent, versusAverage, vnd, weekday } from './overview-format'
-import { orderHelp, type OrderHelpKey } from './overview-help'
+import { orderHelp, plotHelp, type OrderHelpKey } from './overview-help'
 import type { PackingState } from './OverviewSections'
 
 const PLACES: Record<OrderPlace, { vi: string; en: string }> = {
@@ -87,25 +87,18 @@ export function OrdersTab({
 }) {
   const [unit, setUnit] = useState<PlotUnit>('orders')
   const [hovered, setHovered] = useState<number | null>(null)
-  const legend = unit === 'orders'
-    ? (vi ? ['Đơn tiếp nhận', 'Đơn đã giao'] : ['Orders received', 'Orders delivered'])
-    : (vi ? ['Doanh thu đặt hàng', 'Doanh thu đã giao'] : ['Revenue placed', 'Revenue delivered'])
-
   return (
     <>
       <section className="ov-card" aria-busy={orders.loading}>
         <div className="ov-plot-head">
-          <h2>{vi ? 'Đơn theo ngày' : 'Orders by day'}</h2>
-          <p className="ov-legend">
-            <span data-series="received"><i aria-hidden />{legend[0]}</span>
-            <span data-series="delivered"><i aria-hidden />{legend[1]}</span>
-          </p>
+          <h2><HelpLabel help={plotHelp(unit, vi)} label={vi ? 'Giải thích' : 'About'}>{vi ? 'Đơn theo ngày' : 'Orders by day'}</HelpLabel></h2>
           <div className="ov-segment" role="group" aria-label={vi ? 'Đơn vị' : 'Unit'}>
             {([['orders', vi ? 'Số đơn' : 'Orders'], ['money', vi ? 'Số tiền' : 'Money']] as const).map(([id, text]) => (
               <Button key={id} variant="ghost" size="sm" aria-pressed={unit === id} onClick={() => setUnit(id)}>{text}</Button>
             ))}
           </div>
         </div>
+        <OrderPlotLegend {...{ unit, vi }} days={orders.data?.days ?? []} />
         {orders.data ? (
           <OrdersDetail
             {...{ vi, range, today, platform, onPlatform, day, onDay, unit, hovered }}

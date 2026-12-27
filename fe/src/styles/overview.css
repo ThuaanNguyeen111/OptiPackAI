@@ -34,6 +34,8 @@
 .ov-state p { color: var(--ui-ink-subtle); }
 .ov [data-series='received'] { --series: var(--chart-placed); }
 .ov [data-series='delivered'] { --series: var(--chart-delivered); }
+.ov [data-series='placed'] { --series: var(--chart-placed); }
+.ov [data-series='revenue'] { --series: var(--chart-revenue); }
 
 /* ——— Thanh chọn: tab, khoảng ngày, sàn. Cuộn trang vẫn thấy ——— */
 .ov-bar { position: sticky; top: -20px; z-index: 20; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0 20px; margin-bottom: 20px; border-bottom: 1.5px solid var(--ui-line-strong); background: var(--ui-surface-sunken); padding-top: 10px; }
@@ -67,27 +69,37 @@
 
 /* ——— Hàng hóa trong kỳ, biểu đồ ——— */
 .ov-goods { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 32px; margin-top: 12px; }
-.ov-legend i, .ov-column h3 > i { flex: none; width: 12px; height: 12px; border-radius: 3px; background: var(--series); }
+.ov-key li > i, .ov-column h3 > i { flex: none; width: 12px; height: 12px; border-radius: 3px; background: var(--series); }
 .ov-plot-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; }
-.ov-plot-head h3 { margin-right: auto; }
-.ov-legend { display: flex; flex-wrap: wrap; gap: 2px 20px; margin-right: auto; font-size: 13px; }
-.ov-legend span { display: flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; }
+.ov-plot-head :is(h2, h3) { margin-right: auto; }
+.ov-key { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 22px; margin-top: 8px; font-size: 13px; }
+.ov-key li { display: flex; align-items: center; gap: 7px; font-weight: 600; white-space: nowrap; }
+.ov-key[data-unit='orders'] li[data-series='revenue'] { margin-left: auto; }
+.ov-key small { display: inline-flex; align-items: center; font-size: 12px; font-weight: 500; white-space: pre; color: var(--ui-ink-subtle); }
+.ov-key small svg { width: 6px; height: 10px; margin-right: 4px; fill: var(--series); }
 .ov-plot { position: relative; height: 290px; margin-top: 4px; border-radius: 4px; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-tap-highlight-color: transparent; }
 .ov-plot[data-large] { height: 330px; }
+.ov-plot[data-split], .ov-goods .ov-plot[data-split] { height: 320px; }
 .ov-plot:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 .ov-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; --band: color-mix(in srgb, var(--ui-ink-subtle) 14%, var(--ui-surface)); }
 .ov-plot text { font-size: 12px; fill: var(--ui-ink-subtle); }
 .ov-plot .ov-day { font-weight: 500; fill: var(--ui-ink-muted); }
 .ov-plot [data-today] { font-weight: 700; fill: var(--ui-ink); }
-.ov-plot .ov-value { font-weight: 600; fill: var(--ui-ink); paint-order: stroke; stroke: var(--ui-surface); stroke-width: 4px; stroke-linejoin: round; }
+.ov-plot .ov-value { font-weight: 600; fill: var(--ui-ink); paint-order: stroke; stroke: var(--ui-surface); stroke-width: 2.5px; stroke-linejoin: round; }
 .ov-plot .ov-peak { font-weight: 700; }
-.ov-plot [data-on] .ov-value { stroke: var(--band); }
+/* Mỗi số mang màu cột của nó: khi phải nâng lên cao vẫn biết là số của cột nào. */
+.ov-plot .ov-value[data-series] { fill: color-mix(in srgb, var(--series) 66%, var(--tone-text-mix)); }
+.ov-plot .ov-value[data-on] { font-weight: 700; stroke: var(--band); }
+.ov-plot .ov-unit { font-weight: 600; }
+.ov-plot .ov-axis-money text { fill: color-mix(in srgb, var(--chart-revenue) 78%, var(--tone-text-mix)); }
 .ov-band { fill: var(--band); }
 .ov-bar[data-series] { position: static; fill: var(--series); }
+/* Tiền là cột viền, đơn là cột đặc: không cần nhìn màu vẫn biết đọc trục nào. */
+.ov-bar:is([data-series='placed'], [data-series='revenue']) { fill: color-mix(in srgb, var(--series) 26%, var(--ui-surface)); stroke: var(--series); stroke-width: 1.5; }
+.ov-pointer { fill: var(--series); }
+.ov-leader { stroke: var(--series); stroke-width: 1; }
 .ov-rule { stroke: var(--ui-line); }
 .ov-zero { stroke: var(--ui-line-strong); }
-.ov-average { stroke: var(--series, var(--ui-ink-subtle)); stroke-width: 1.5; stroke-dasharray: 5 4; }
-.ov-plot .ov-average-label { font-weight: 600; fill: color-mix(in srgb, var(--series) 72%, var(--tone-text-mix)); }
 .ov-plot-empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: var(--ui-ink-subtle); }
 .ov-plot-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-height: 36px; font-size: 13px; color: var(--ui-ink-subtle); }
 .ov-plot-caption strong { font-size: 14px; color: var(--ui-ink); }
@@ -95,7 +107,7 @@
 /* Chi tiết nằm dưới cột đang chọn, có mũi chỉ lên */
 .ov-detail { position: relative; margin-top: 14px; border-top: 1.5px solid var(--ui-line-strong); padding-top: 14px; }
 .ov-detail[data-picked] { border-color: var(--ui-frame); }
-.ov-detail[data-picked]::before { content: ''; position: absolute; top: -8px; left: calc(28px + var(--at) * (100% - 116px)); width: 14px; height: 14px; border: 1.5px solid var(--ui-frame); border-right: 0; border-bottom: 0; background: var(--ui-surface); transform: translateX(-50%) rotate(45deg); }
+.ov-detail[data-picked]::before { content: ''; position: absolute; top: -8px; left: calc(34px + var(--at) * (100% - 76px)); width: 14px; height: 14px; border: 1.5px solid var(--ui-frame); border-right: 0; border-bottom: 0; background: var(--ui-surface); transform: translateX(-50%) rotate(45deg); }
 .ov-detail-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 36px; }
 .ov-detail-head > strong { font-size: 19px; font-weight: 700; white-space: nowrap; }
 .ov-detail-head > span { color: var(--ui-ink-subtle); }
@@ -221,9 +233,9 @@
   .ov-belt .dash-stage-art { width: 94px; height: 82px; }
   .ov-stage a, .ov-link { min-height: 40px; align-items: center; }
   .ov-platform { min-width: 32px; min-height: 32px; justify-content: flex-start; }
-  .ov-plot, .ov-plot[data-large] { height: 230px; }
-  .ov-plot-head .ov-legend { order: 3; width: 100%; }
-  .ov-detail[data-picked]::before { left: calc(24px + var(--at) * (100% - 74px)); }
+  .ov-plot:not([data-split]) { height: 230px; }
+  .ov-key { gap: 4px 12px; }
+  .ov-key small span { display: none; }
   .ov-detail-nav { width: 100%; margin-left: 0; }
   .ov-detail-nav button { flex: 1; height: 40px; }
   .ov-columns, .ov-bottom, .ov-bottom:not(:has(.ov-marketplaces)), .ov-returns-grid, .ov-packing { grid-template-columns: minmax(0, 1fr); }
@@ -235,6 +247,9 @@
   .ov-split li { grid-template-columns: minmax(0, 1fr) 26px 38px; row-gap: 3px; padding: 3px 0; }
   .ov-split .ov-track { grid-area: 2 / 1 / 3 / 4; }
   .ov-belt .dash-stage-art { width: 78px; height: 68px; }
+  /* Máy hẹp: nhường chỗ cho cột tiền, số hàng tỷ không bị cắt mất chữ số cuối. */
+  .ov .ov-platforms table[data-stack] > * > tr { grid-template-columns: 0.6fr 0.95fr 0.6fr 0.75fr 2.7fr; gap: 2px 4px; }
+  .ov .ov-platforms table[data-stack] :is(th, td) { font-size: 12px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -270,8 +285,6 @@
 .ov-strip [data-urgent] b { border-color: var(--ui-danger); background: var(--ui-danger); color: var(--ui-on-danger); }
 
 /* ——— Hàng hóa ——— */
-.ov-plot-head h3 { margin-right: auto; }
-.ov-goods .ov-legend { margin-top: 4px; }
 .ov-goods .ov-plot { height: 262px; }
 .ov-dayline { border-top: 1px solid var(--ui-line); padding-top: 8px; }
 .ov-dayline > p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; font-size: 13px; color: var(--ui-ink-subtle); }
@@ -280,6 +293,7 @@
 .ov-dayline dt { font-size: 12px; color: var(--ui-ink-subtle); }
 .ov-dayline dd { font-size: 15px; font-weight: 600; white-space: nowrap; }
 .ov-dayline [data-series] dt::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; background: var(--series); }
+.ov-key li:is([data-series='placed'], [data-series='revenue']) > i, .ov-dayline :is([data-series='placed'], [data-series='revenue']) dt::before { border: 2px solid var(--series); background: color-mix(in srgb, var(--series) 26%, var(--ui-surface)); }
 .ov-journey { border-left: 1px solid var(--ui-line); padding-left: 28px; }
 .ov-journey .ov-note { margin-top: 2px; }
 .ov-journey ol { margin-top: 12px; }
@@ -356,7 +370,7 @@
   .ov-strip ul { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
   .ov-strip a { min-height: 40px; white-space: normal; line-height: 1.3; }
   .ov-plot-head .ov-segment { order: 3; }
-  .ov-goods .ov-plot { height: 230px; }
+  .ov-goods .ov-plot:not([data-split]) { height: 230px; }
   .ov-dayline dl { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px 8px; }
   .ov-dayline dl > div { display: flex; flex-direction: column; justify-content: flex-end; grid-column: span 2; }
   .ov-dayline dl > div:is(:nth-child(3), :nth-child(4)) { order: 1; grid-column: span 3; }

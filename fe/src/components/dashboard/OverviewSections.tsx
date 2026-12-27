@@ -7,11 +7,13 @@ import { platformName } from '../../lib/platforms'
 import type { PackingReport } from '../../types/packing-plan'
 import type { Loaded } from '../../hooks/useLoad'
 import { Button } from '../ui/Button'
+import { HelpLabel } from '../ui/HelpTip'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { LoadBlock } from './LoadBlock'
-import { OrderPlot, type PlotUnit } from './OrderPlot'
+import { OrderPlot, OrderPlotLegend, type PlotUnit } from './OrderPlot'
 import { beforeText, compare, comparedDays, comparisonText, sentence } from './compare-dates'
 import { dayMonth, dayRange, money, num, percent, vnd, weekday } from './overview-format'
+import { plotHelp } from './overview-help'
 
 const RETURN_TYPES: Record<string, { vi: string; en: string }> = {
   return_refund: { vi: 'Trả hàng hoàn tiền', en: 'Return & refund' },
@@ -83,7 +85,7 @@ export function GoodsSection({
       <div className="ov-goods">
         <div className="min-w-0">
           <div className="ov-plot-head">
-            <h3>{t('Đơn và doanh thu theo ngày', 'Orders and revenue by day')}</h3>
+            <h3><HelpLabel help={plotHelp(unit, vi)} label={t('Giải thích', 'About')}>{t('Đơn và doanh thu theo ngày', 'Orders and revenue by day')}</HelpLabel></h3>
             <div className="ov-segment" role="group" aria-label={t('Đơn vị', 'Unit')}>
               {([['orders', t('Số đơn', 'Orders')], ['money', t('Số tiền', 'Money')]] as const).map(([id, text]) => (
                 <Button key={id} variant="ghost" size="sm" aria-pressed={unit === id} onClick={() => setUnit(id)}>{text}</Button>
@@ -91,10 +93,7 @@ export function GoodsSection({
             </div>
             <Button variant="ghost" className="ov-link" onClick={onOpenOrders}>{t('Xem đủ ở tab Đơn hàng', 'Full view in Orders')}</Button>
           </div>
-          <p className="ov-legend">
-            <span data-series="received"><i aria-hidden />{unit === 'orders' ? t('Đơn tiếp nhận', 'Orders received') : t('Doanh thu đặt hàng', 'Revenue placed')}</span>
-            <span data-series="delivered"><i aria-hidden />{unit === 'orders' ? t('Đơn đã giao', 'Orders delivered') : t('Doanh thu đã giao', 'Revenue delivered')}</span>
-          </p>
+          <OrderPlotLegend {...{ days, unit, vi }} />
           {chart.data ? (
             <>
               <OrderPlot
@@ -121,8 +120,8 @@ export function GoodsSection({
                     {([
                       ['received', t('Đơn nhận', 'Received'), num(shown.ordersReceived)],
                       ['delivered', t('Đơn đã giao', 'Delivered'), num(shown.ordersDelivered)],
-                      ['received', t('Doanh thu đặt hàng', 'Revenue placed'), vnd(shown.receivedVnd)],
-                      ['delivered', t('Doanh thu đã giao', 'Revenue delivered'), vnd(shown.revenueNetVnd)],
+                      ['placed', t('Doanh thu đặt hàng', 'Revenue placed'), vnd(shown.receivedVnd)],
+                      ['revenue', t('Doanh thu đã giao', 'Revenue delivered'), vnd(shown.revenueNetVnd)],
                       [undefined, t('Đơn hủy', 'Canceled'), num(shown.whereNow.canceled)],
                     ] as const).map(([series, name, value]) => (
                       <div key={name} data-series={series}><dt>{name}</dt><dd>{value}</dd></div>
