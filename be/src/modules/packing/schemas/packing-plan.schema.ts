@@ -180,6 +180,16 @@ export class PlanGuide {
 }
 export const PlanGuideSchema = SchemaFactory.createForClass(PlanGuide);
 
+/** AOFP-772 — luật thứ tự đặt món (đề xuất đã duyệt) có áp cho kiện này không, không thì vì sao. */
+@Schema({ _id: false })
+export class PlanOrderRuleTrace {
+  @Prop({ type: SchemaTypes.ObjectId, required: true }) feedback_id!: Types.ObjectId;
+  @Prop({ type: Boolean, required: true }) applied!: boolean;
+  /** Lý do không áp (VD món đỡ phải đặt trước); null khi đã áp. */
+  @Prop({ type: String, default: null }) reason!: string | null;
+}
+export const PlanOrderRuleTraceSchema = SchemaFactory.createForClass(PlanOrderRuleTrace);
+
 /** 1 lần quét món vào kiện. `bypass` = lối tắt POST pack (không quét thật). */
 @Schema({ _id: false })
 export class PlanScan {
@@ -345,6 +355,8 @@ export class PlanParcel {
   @Prop({ type: PlanFillHintSchema, default: null }) fill_hint?: PlanFillHint | null;
   /** true = kiện nhập tay, không có tọa độ xếp thật (placements chỉ liệt kê món). */
   @Prop({ type: Boolean, default: false }) manual_layout!: boolean;
+  /** AOFP-772 — vết luật thứ tự đặt món; không có = kiện không có luật nào khớp. */
+  @Prop({ type: PlanOrderRuleTraceSchema, default: undefined }) order_rule?: PlanOrderRuleTrace;
   @Prop({ type: Number, required: true }) items_weight_g!: number;
   /** Hàng + bì thùng + vật tư. */
   @Prop({ type: Number, required: true }) estimated_weight_g!: number;
@@ -593,7 +605,7 @@ export const PlanAdjustmentSchema = SchemaFactory.createForClass(PlanAdjustment)
 /** AOFP-772 — một thay đổi của lần cấu hình lại (đổi thùng, chuyển món, thêm / bớt kiện). */
 @Schema({ _id: false })
 export class PlanEditChange {
-  @Prop({ type: String, required: true, enum: ['box', 'move', 'parcel_count'] }) kind!: 'box' | 'move' | 'parcel_count';
+  @Prop({ type: String, required: true, enum: ['box', 'move', 'parcel_count', 'order'] }) kind!: 'box' | 'move' | 'parcel_count' | 'order';
   @Prop({ type: String, default: '' }) from!: string;
   @Prop({ type: String, default: '' }) to!: string;
   @Prop({ type: [String], default: [] }) skus!: string[];

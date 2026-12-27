@@ -48,6 +48,9 @@ export const PACKING_ERROR_CODES = {
   RECONFIGURE_INVALID: 'PACKING_RECONFIGURE_INVALID', // AOFP-772 — cấu hình lại: thiếu / trùng / sai món
   BACK_TO_PICKING_INVALID: 'PACKING_BACK_TO_PICKING_INVALID', // trả về lấy hàng: SKU không thuộc nhóm / vượt số đã lấy
   RECOVER_MATERIAL_INVALID: 'PACKING_RECOVER_MATERIAL_INVALID', // thu hồi vật tư không có trong kiện / vượt số lượng
+  // ---- AOFP-772 thứ tự đặt món + đề xuất bước đặt món
+  ORDER_INVALID: 'PACKING_ORDER_INVALID', // thứ tự đặt món thiếu / thừa món, hoặc đặt món nằm trên trước món đỡ
+  PROPOSAL_INVALID: 'PACKING_PROPOSAL_INVALID', // đề xuất không có thay đổi, câu thiếu mã SKU, bước không tồn tại
   // ---- AOFP-772 quy trình mẫu
   PROCEDURE_INVALID: 'PACKING_PROCEDURE_INVALID', // quy trình thiếu bước bắt buộc / sai mã bước / thiếu câu
   PROCEDURE_CONFLICT: 'PACKING_PROCEDURE_CONFLICT', // 409 quy trình vừa được người khác lưu

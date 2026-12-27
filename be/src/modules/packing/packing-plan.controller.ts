@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ChoiceExplanationService } from './choice-explanation.service';
 import { stripMoneyComparison } from './solver/choice-explanation';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
@@ -63,6 +63,7 @@ import {
   SkuCostsQueryDto,
   RecomputePlanDto,
   ReconfigurePlanDto,
+  StepProposalDto,
   VersionedDto,
 } from './dto/packing-plan.dto';
 import {
@@ -465,6 +466,8 @@ export interface PackingPlanResponse {
     } | null;
     /** true = kiện nhập tay, không có tọa độ xếp thật (3D không dựng được). */
     manualLayout: boolean;
+    /** AOFP-772 — luật thứ tự đặt món có áp cho kiện này không (null = không có luật nào khớp). */
+    orderRule: { feedbackId: string; applied: boolean; reason: string | null } | null;
     itemsWeightG: number;
     estimatedWeightG: number;
     /** Cân được cho qua theo cài đặt đang dùng (g); null = không có cân ước tính. */
@@ -606,7 +609,7 @@ export interface PackingPlanResponse {
   edit: {
     reasonCode: string | null;
     note: string | null;
-    changes: { kind: 'box' | 'move' | 'parcel_count'; from: string; to: string; skus: string[]; detail: string }[];
+    changes: { kind: 'box' | 'move' | 'parcel_count' | 'order'; from: string; to: string; skus: string[]; detail: string }[];
     materialsDelta: { before: PlanTotals; after: PlanTotals } | null;
   } | null;
   packedAt: Date | null;
@@ -751,6 +754,7 @@ export function toPlanResponse(
           }
         : null,
       manualLayout: p.manual_layout,
+      orderRule: p.order_rule ? { feedbackId: p.order_rule.feedback_id.toString(), applied: p.order_rule.applied, reason: p.order_rule.reason } : null,
       itemsWeightG: p.items_weight_g,
       estimatedWeightG: p.estimated_weight_g,
       allowedWeightG: null,
@@ -1239,6 +1243,37 @@ export class PackingPlanController {
   ): Promise<{ ok: true }> {
     await this.planService.submitGuideFeedback(groupId, parcelNo, dto, user);
     return { ok: true };
+  }
+
+  @Post('parcels/:parcelNo/guide/step-proposal')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'AOFP-772 — đề xuất sửa các bước đặt món của 1 kiện: câu chữ từng bước (phải giữ mã SKU) và / hoặc thứ tự đặt (vị trí giữ theo bộ giải; đặt món nằm trên trước món đỡ → 400 PACKING_ORDER_INVALID nêu bước sai). Kiện đang đóng không đổi; Admin duyệt thì AI mới học.',
+  })
+  async stepProposal(
+    @Param('groupId') groupId: string,
+    @Param('parcelNo', ParseIntPipe) parcelNo: number,
+    @Body() dto: StepProposalDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ ok: true }> {
+    await this.planService.submitStepProposal(groupId, parcelNo, dto, user);
+    return { ok: true };
+  }
+
+  @Get('parcels/:parcelNo/guide/feedback-similar')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'AOFP-772 — góp ý câu chữ đã có cho đúng bước ?step của kiện cùng tập loại sản phẩm (chưa bị từ chối), nhiều người +1 nhất trước. Giống ý mình thì gọi POST /packing/guide-feedback/:id/support thay vì viết lại.',
+  })
+  async similarFeedback(
+    @Param('groupId') groupId: string,
+    @Param('parcelNo', ParseIntPipe) parcelNo: number,
+    @Query('step', ParseIntPipe) step: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ items: GuideFeedbackView[] }> {
+    return { items: await this.planService.similarGuideFeedback(groupId, parcelNo, step, user.userId) };
   }
 
   @Get('verification')
@@ -1780,26 +1815,58 @@ export class PackingSettingsController {
   @ApiOperation({
     summary:
       'AOFP-490 — Admin duyệt / từ chối góp ý. Duyệt góp ý chọn thùng = bật luật ưu tiên thùng cho bộ giải; ' +
-      'duyệt chủ đề khác = lưu ý (note) gửi kèm prompt viết hướng dẫn cho kiện cùng loại sản phẩm.',
+      'duyệt chủ đề khác = lưu ý (note) gửi kèm prompt viết hướng dẫn cho kiện cùng loại sản phẩm. ' +
+      'AOFP-772 — đề xuất bước đặt món duyệt được từng phần (approve_steps, approve_order, edited_steps); từ chối phải ghi lý do ở note. Người gửi được báo kết quả.',
   })
   async reviewGuideFeedback(
     @Param('id') id: string,
     @Body() dto: DecideGuideFeedbackDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ ok: true }> {
-    const result = await this.guideMemory.decideFeedback(id, { decision: dto.decision, note: dto.note ?? null }, user.userId);
+    const result = await this.guideMemory.decideFeedback(
+      id,
+      {
+        decision: dto.decision,
+        note: dto.note ?? null,
+        approveSteps: dto.approve_steps,
+        approveOrder: dto.approve_order,
+        editedSteps: dto.edited_steps?.map((s) => ({ step: s.step, instruction: s.instruction, tip: s.tip ?? null })),
+      },
+      user.userId,
+    );
     if (result === 'missing') throw new NotFoundException('Không tìm thấy góp ý.');
     if (result === 'decided') throw new ConflictException('Góp ý này đã được duyệt hoặc từ chối rồi — tải lại danh sách.');
+    if (result === 'reason_required') throw new BadRequestException('Từ chối đề xuất phải ghi lý do.');
+    if (result === 'nothing_approved') throw new BadRequestException('Chọn ít nhất một thay đổi để duyệt, hoặc từ chối đề xuất.');
     return { ok: true };
+  }
+
+  @Get('guide-feedback/mine')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @Features('packing', 'picking')
+  @ApiOperation({ summary: 'AOFP-772 — "Đề xuất của tôi": góp ý và đề xuất của chính người gọi, kèm trạng thái (chờ duyệt, đã duyệt, bị từ chối + lý do).' })
+  async myGuideFeedback(@CurrentUser() user: AuthenticatedUser): Promise<{ items: GuideFeedbackView[] }> {
+    return { items: await this.guideMemory.listMine(user.userId) };
+  }
+
+  @Post('guide-feedback/:id/support')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @Features('packing', 'picking')
+  @ApiOperation({ summary: 'AOFP-772 — "+1 Tôi cũng thấy vậy" cho một góp ý. Mỗi người chỉ tính một lần; người gửi không +1 góp ý của chính mình.' })
+  async supportGuideFeedback(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser): Promise<{ supportCount: number }> {
+    const supportCount = await this.guideMemory.support(id, user.userId);
+    if (supportCount === null) throw new NotFoundException('Không tìm thấy góp ý.');
+    return { supportCount };
   }
 
   @Post('guide-feedback/:id/rule')
   @Roles(UserRole.ADMIN)
   @Features('packaging_rules')
-  @ApiOperation({ summary: 'AOFP-490 — tắt / bật lại luật ưu tiên thùng của 1 góp ý chọn thùng đã duyệt.' })
+  @ApiOperation({ summary: 'AOFP-490 / AOFP-772 — tắt / bật lại luật ưu tiên thùng hoặc luật thứ tự đặt món của 1 góp ý đã duyệt.' })
   async setGuideFeedbackRule(@Param('id') id: string, @Body() dto: FeedbackRuleDto): Promise<{ ok: true }> {
     if (!(await this.guideMemory.setRuleActive(id, dto.active))) {
-      throw new NotFoundException('Không có luật ưu tiên thùng nào từ góp ý này.');
+      throw new NotFoundException('Góp ý này không có luật nào để bật / tắt.');
     }
     return { ok: true };
   }

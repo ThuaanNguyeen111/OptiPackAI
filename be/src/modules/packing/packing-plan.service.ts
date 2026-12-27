@@ -85,12 +85,13 @@ import type {
   BackToPickingDto,
   ChangeBoxDto,
   ChangeBoxInSessionDto,
-  MoveItemDto, RateGuideDto, RecomputePlanDto, ReconfigurePlanDto } from './dto/packing-plan.dto';
+  MoveItemDto, RateGuideDto, RecomputePlanDto, ReconfigurePlanDto, StepProposalDto } from './dto/packing-plan.dto';
 import { editChangesOf, planTotalsOf } from './utils/plan-edit.util';
+import { describeOrderViolation, firstOrderViolation, isSameItems, orderByTypes, reorderSteps, typeSequenceOf } from './utils/placement-order.util';
 import { PackingProcedureService } from './packing-procedure.service';
 import { PackingSettingsService } from './packing-settings.service';
 import { PackerAssignmentService } from './packer-assignment.service';
-import { PackingGuideMemoryService } from './packing-guide-memory.service';
+import { PackingGuideMemoryService, type GuideFeedbackView, type StepEdit } from './packing-guide-memory.service';
 import type { GuideFeedbackTopic } from './schemas/packing-guide-memory.schema';
 import { diffCatalog, snapshotCatalog } from './utils/catalog-snapshot.util';
 import { type SolvePreference } from './solver/types';
@@ -739,13 +740,13 @@ export class PackingPlanService implements OnModuleInit {
         const [head] = bucket;
         if (!head) continue;
         const parcelsOfOrder = new Map<string, number>();
+        const categoryBySku = new Map(units.map((u) => [u.sku, u.product_category ?? null]));
         for (const [index, p] of result.parcels.entries()) {
           // Đơn chủ = đơn sớm nhất (thứ tự bài) có hàng trong kiện.
           const owners = bucket.filter((a) => p.placements.some((q) => ownerByKey.get(q.item_key) === a));
           const primary = owners[0] ?? head;
           for (const o of owners) parcelsOfOrder.set(o.order_id, (parcelsOfOrder.get(o.order_id) ?? 0) + 1);
-          parcels.push(
-            toPlanParcel(p, new Types.ObjectId(primary.order_id), primary.platform_order_id, parcels.length + 1, fragileKeys, {
+          const built = toPlanParcel(p, new Types.ObjectId(primary.order_id), primary.platform_order_id, parcels.length + 1, fragileKeys, {
               orderIds: owners.map((o) => new Types.ObjectId(o.order_id)),
               shareGroup: shared ? head.order_id : null,
               placementOwner: shared
@@ -754,8 +755,11 @@ export class PackingPlanService implements OnModuleInit {
                     return owner ? new Types.ObjectId(owner.order_id) : null;
                   }
                 : undefined,
-            }, comparisons[index] ? toPlanComparison(comparisons[index]) : null),
-          );
+            }, comparisons[index] ? toPlanComparison(comparisons[index]) : null);
+          // AOFP-772 — luật thứ tự đặt món học từ đề xuất đã duyệt, cùng tập loại sản phẩm.
+          const ruled = await this.orderRuleOf(built.placements, (sku) => categoryBySku.get(sku) ?? null);
+          if (ruled) Object.assign(built, ruled);
+          parcels.push(built);
         }
 
         const wantsCpSat =
@@ -1301,7 +1305,7 @@ export class PackingPlanService implements OnModuleInit {
       // Kiện gộp nhiều đơn dùng mã món có tiền tố để 2 đơn cùng SKU không trùng mã.
       const units = entries.map((e) => (orderIds.length > 1 ? (e.prefixed ?? e.plain) : e.given));
       const owners = new Map(entries.map((e, i) => [units[i]?.item_key ?? '', new Types.ObjectId(e.orderId)]));
-      return { parcelNo, boxCode: input.box_code, units, owners, shareGroup, firstOrderId: new Types.ObjectId(orderIds[0]) };
+      return { parcelNo, boxCode: input.box_code, units, owners, shareGroup, firstOrderId: new Types.ObjectId(orderIds[0]), ordered: input.ordered === true };
     });
     const missing = [...allUnits].filter((canon) => !seen.has(canon));
     if (missing.length > 0) {
@@ -1339,6 +1343,21 @@ export class PackingPlanService implements OnModuleInit {
           { parcelNo: d.parcelNo, boxCode: d.boxCode, skus },
         );
       }
+      if (d.ordered) {
+        // Người đóng tự chọn thứ tự đặt: vị trí vẫn của bộ giải, chỉ đánh lại bước — phải đúng luật món đỡ đặt trước.
+        const order = d.units.map((u) => u.item_key);
+        const violation = firstOrderViolation(solved.placements, order);
+        if (violation) {
+          const skuOf = new Map(d.units.map((u) => [u.item_key, u.sku]));
+          throw new AppException(
+            PACKING_ERROR_CODES.ORDER_INVALID,
+            `Kiện ${String(d.parcelNo)} — ${describeOrderViolation(violation, (key) => skuOf.get(key) ?? key)}`,
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            { parcelNo: d.parcelNo, ...violation },
+          );
+        }
+        solved = { ...solved, placements: reorderSteps(solved.placements, order) };
+      }
       parcels.push(
         rebuildParcel(solved, d.parcelNo, fragileKeysOf(d.units), {
           owners: d.owners,
@@ -1355,7 +1374,7 @@ export class PackingPlanService implements OnModuleInit {
         ? ((await this.planModel.findOne({ _id: plan.edited_from_plan_id }).select('parcels item_profiles').lean()) ?? plan)
         : plan;
     const note = dto.note?.trim() ? dto.note.trim() : null;
-    const changes = editChangesOf(plan.parcels, parcels);
+    const changes = editChangesOf(plan.parcels, parcels, drafts.filter((d) => d.ordered).map((d) => d.parcelNo));
     const boxCodes = [...new Set([...plan.parcels.map((p) => p.box.code), ...used.keys()])];
     const adjustment: PackingPlan['adjustments'][number] = {
       kind: 'reconfigure',
@@ -2014,7 +2033,7 @@ export class PackingPlanService implements OnModuleInit {
   async submitGuideFeedback(
     groupId: string,
     parcelNo: number,
-    dto: { topic: GuideFeedbackTopic; comment: string; suggested_box_code?: string },
+    dto: { topic: GuideFeedbackTopic; comment: string; suggested_box_code?: string; step_no?: number },
     user: { userId: string; email: string },
   ): Promise<void> {
     const plan = await this.requireActivePlan(groupId);
@@ -2030,11 +2049,10 @@ export class PackingPlanService implements OnModuleInit {
       );
     }
     const suggested = boxChoice ? await this.validSuggestedBox(dto.suggested_box_code, parcel.box.code) : null;
-    const skus = new Set(parcel.placements.map((p) => p.sku));
-    const productTypes = plan.item_profiles
-      .filter((p) => skus.has(p.sku))
-      .map((p) => p.product_category)
-      .filter((c): c is string => typeof c === 'string' && c !== '');
+    if (dto.step_no !== undefined && dto.step_no > parcel.placements.length) {
+      throw new AppException(PACKING_ERROR_CODES.PROPOSAL_INVALID, `Hướng dẫn của kiện không có bước ${String(dto.step_no)}.`, HttpStatus.BAD_REQUEST, { parcelNo });
+    }
+    const productTypes = this.categoryCodesOf(plan, parcel);
     await this.guideMemory?.addFeedback({
       planId: plan._id,
       groupId: new Types.ObjectId(groupId),
@@ -2050,7 +2068,133 @@ export class PackingPlanService implements OnModuleInit {
       email: user.email,
       productTypes,
       suggestedBoxCode: suggested,
+      stepNo: dto.step_no ?? null,
     });
+  }
+
+  /** Mã loại sản phẩm (không phải tên tiếng Việt) của các món trong kiện — khoá chung của góp ý, ví dụ mẫu và luật. */
+  private categoryCodesOf(plan: Pick<PackingPlan, 'item_profiles'>, parcel: Pick<PlanParcel, 'placements'>): string[] {
+    const skus = new Set(parcel.placements.map((p) => p.sku));
+    return [
+      ...new Set(
+        plan.item_profiles
+          .filter((p) => skus.has(p.sku))
+          .map((p) => p.product_category)
+          .filter((c): c is string => typeof c === 'string' && c !== ''),
+      ),
+    ];
+  }
+
+  /**
+   * AOFP-772 — luật thứ tự đặt món (đề xuất đã duyệt) cho kiện cùng tập loại sản phẩm. Chỉ đổi THỨ TỰ, vị trí giữ theo
+   * bộ giải. Thứ tự theo luật mà làm một món bị đặt trước món đỡ nó thì giữ thứ tự bộ giải và ghi lý do vào vết.
+   * null = không có luật nào khớp.
+   */
+  private async orderRuleOf<T extends PlanParcel['placements'][number]>(
+    placements: T[],
+    categoryOf: (sku: string) => string | null,
+  ): Promise<{ placements: T[]; order_rule: NonNullable<PlanParcel['order_rule']> } | null> {
+    if (!this.guideMemory || placements.length < 2) return null;
+    const skuOf = new Map(placements.map((p) => [p.item_key, p.sku]));
+    const types = [...new Set(placements.map((p) => categoryOf(p.sku)).filter((c): c is string => c !== null && c !== ''))];
+    const rule = await this.guideMemory.orderRuleFor(types);
+    if (!rule) return null;
+    const order = orderByTypes(placements, (key) => categoryOf(skuOf.get(key) ?? ''), rule.typeOrder);
+    const violation = firstOrderViolation(placements, order);
+    const feedback_id = new Types.ObjectId(rule.feedbackId);
+    if (violation) {
+      return { placements, order_rule: { feedback_id, applied: false, reason: describeOrderViolation(violation, (key) => skuOf.get(key) ?? key) } };
+    }
+    return { placements: reorderSteps(placements, order), order_rule: { feedback_id, applied: true, reason: null } };
+  }
+
+  /**
+   * AOFP-772 — nhân viên ĐỀ XUẤT sửa các bước đặt món của 1 kiện: câu chữ từng bước và / hoặc thứ tự đặt ("làm lại
+   * từ đầu"; vị trí giữ theo bộ giải, chỉ đổi thứ tự). Kiện đang đóng không đổi; Admin duyệt thì câu thành ví dụ mẫu
+   * và thứ tự thành luật cho các kiện cùng tập loại sản phẩm.
+   */
+  async submitStepProposal(groupId: string, parcelNo: number, dto: StepProposalDto, user: { userId: string; email: string }): Promise<void> {
+    if (dto.reason === 'other' && !dto.note?.trim()) {
+      throw new AppException(PACKING_ERROR_CODES.NOTE_REQUIRED, 'Lý do "Khác" phải ghi rõ.', HttpStatus.BAD_REQUEST);
+    }
+    const plan = await this.requireActivePlan(groupId);
+    const parcel = this.findParcel(plan, parcelNo);
+    const guide = parcel.guide;
+    if (!guide) {
+      throw new AppException(PACKING_ERROR_CODES.GUIDE_NOT_AVAILABLE, 'Kiện này chưa có hướng dẫn để đề xuất — mở hướng dẫn trước.', HttpStatus.CONFLICT, { groupId, parcelNo });
+    }
+    const invalid = (message: string, details: Record<string, unknown> = {}): AppException =>
+      new AppException(PACKING_ERROR_CODES.PROPOSAL_INVALID, message, HttpStatus.BAD_REQUEST, { parcelNo, ...details });
+    // Bước i của hướng dẫn = món thứ i theo thứ tự đặt.
+    const placed = [...parcel.placements].sort((a, b) => a.step - b.step);
+    const categoryOf = new Map(plan.item_profiles.map((p) => [p.sku, p.product_category]));
+    const nameOf = (key: string): string => {
+      const sku = placed.find((p) => p.item_key === key)?.sku ?? key;
+      const category = categoryOf.get(sku);
+      const label = category && isProductCategory(category) ? PRODUCT_CATEGORY_LABELS[category] : 'món';
+      return `${label} ${sku}`;
+    };
+
+    const stepEdits: StepEdit[] = [];
+    for (const edit of dto.steps ?? []) {
+      const before = guide.steps.find((s) => s.step === edit.step);
+      const sku = placed[edit.step - 1]?.sku;
+      if (!before || !sku) throw invalid(`Hướng dẫn của kiện không có bước ${String(edit.step)}.`, { step: edit.step });
+      const instruction = edit.instruction.replace(/\s+/g, ' ').trim();
+      const tip = edit.tip?.replace(/\s+/g, ' ').trim() ? edit.tip.replace(/\s+/g, ' ').trim() : null;
+      // Cùng luật AI phải theo (parseGuide): câu phải còn nguyên mã SKU của món, để người đóng dò đúng hàng.
+      if (!instruction.includes(sku)) throw invalid(`Bước ${String(edit.step)}: câu phải giữ nguyên mã ${sku}.`, { step: edit.step, sku });
+      if (instruction === before.instruction && tip === (before.tip ?? null)) continue;
+      stepEdits.push({ step: edit.step, sku, before: { instruction: before.instruction, tip: before.tip ?? null }, after: { instruction, tip } });
+    }
+
+    let order: string[] = [];
+    if (dto.order && dto.order.length > 0) {
+      if (!isSameItems(placed, dto.order)) {
+        throw new AppException(PACKING_ERROR_CODES.ORDER_INVALID, 'Thứ tự mới phải gồm đủ mọi món của kiện, mỗi món một lần.', HttpStatus.BAD_REQUEST, { parcelNo });
+      }
+      const violation = firstOrderViolation(placed, dto.order);
+      if (violation) {
+        throw new AppException(PACKING_ERROR_CODES.ORDER_INVALID, describeOrderViolation(violation, nameOf), HttpStatus.BAD_REQUEST, { parcelNo, ...violation });
+      }
+      if (dto.order.some((key, index) => key !== placed[index]?.item_key)) order = [...dto.order];
+    }
+    if (stepEdits.length === 0 && order.length === 0) throw invalid('Chưa có thay đổi nào để gửi.');
+
+    const typeOf = (key: string): string | null => categoryOf.get(placed.find((p) => p.item_key === key)?.sku ?? '') ?? null;
+    const parts = [
+      ...(stepEdits.length > 0 ? [`Sửa câu bước ${stepEdits.map((e) => String(e.step)).join(', ')}`] : []),
+      ...(order.length > 0 ? [`Đổi thứ tự đặt: ${order.map((key) => placed.find((p) => p.item_key === key)?.sku ?? key).join(' > ')}`] : []),
+    ];
+    const note = dto.note?.trim() ?? '';
+    if (!this.guideMemory) return;
+    await this.guideMemory.addStepProposal({
+      planId: plan._id,
+      groupId: new Types.ObjectId(groupId),
+      parcelNo,
+      comment: `${parts.join('; ')}${note ? ` — ${note}` : ''}`.slice(0, 500),
+      reasonCode: dto.reason,
+      guideSource: guide.source,
+      aiModel: guide.model,
+      summary: guide.summary,
+      steps: guide.steps.map((s) => ({ step: s.step, instruction: s.instruction, tip: s.tip })),
+      boxCode: parcel.box.code,
+      userId: user.userId,
+      email: user.email,
+      productTypes: this.categoryCodesOf(plan, parcel),
+      stepEdits,
+      orderItemKeys: order,
+      orderTypes: order.length > 0 ? typeSequenceOf(order, typeOf) : [],
+      // Dữ kiện đã gửi AI lúc viết: cần để câu được duyệt thành ví dụ mẫu (nhật ký giữ 30 ngày).
+      factsPayload: (await this.guideMemory.latestLog(plan._id, parcelNo))?.user_payload ?? null,
+    });
+  }
+
+  /** AOFP-772 — góp ý câu chữ đã có cho đúng bước này của kiện cùng tập loại sản phẩm, để "+1" thay vì viết lại. */
+  async similarGuideFeedback(groupId: string, parcelNo: number, stepNo: number, userId: string): Promise<GuideFeedbackView[]> {
+    const plan = await this.requireActivePlan(groupId);
+    const parcel = this.findParcel(plan, parcelNo);
+    return (await this.guideMemory?.similarFeedback(this.categoryCodesOf(plan, parcel), stepNo, userId)) ?? [];
   }
 
   private async validSuggestedBox(code: string | undefined, current: string): Promise<string> {
@@ -2260,7 +2404,9 @@ export class PackingPlanService implements OnModuleInit {
     const box = storedBoxOf(parcel);
     const facts = describePackingSteps(placements, box, units, profiles);
     // (05/11/2026) Ví dụ mẫu do nhân viên chấm tốt — giống kiện này nhất (loại sản phẩm).
-    const productTypes = [...new Set(facts.map((f) => f.product_type).filter((t): t is string => t !== null))];
+    // AOFP-772 — tra theo MÃ loại sản phẩm: ví dụ mẫu và lưu ý đã duyệt đều lưu mã (trước đây tra bằng tên tiếng Việt
+    // của dữ kiện nên không bao giờ khớp, lưu ý gắn loại hàng bị bỏ qua).
+    const productTypes = this.categoryCodesOf(plan, parcel);
     const picked = (await this.guideMemory?.pickExamples(productTypes, { planId: plan._id, parcelNo })) ?? [];
     // AOFP-490 — lưu ý từ góp ý đã được Admin duyệt (cùng loại sản phẩm).
     const staffNotes = (await this.guideMemory?.pickGuideNotes(productTypes)) ?? [];

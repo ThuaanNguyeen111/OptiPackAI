@@ -10,6 +10,7 @@ import { PackingSessionService } from './packing-session.service';
 import { DEFAULT_PACKING_SETTINGS, type ActivePackingSettings } from './packing-settings.service';
 import { sunglasses } from '../packaging/engine/scenarios/order-scenarios';
 import { PACKING_ERROR_CODES } from './packing.errors';
+import { firstOrderViolation } from './utils/placement-order.util';
 import type { PackingPlanDocument } from './schemas/packing-plan.schema';
 import { toPlanResponse } from './packing-plan.controller';
 import { isFillNote, solveOrder } from './solver';
@@ -203,6 +204,9 @@ describe('PackingPlanService', () => {
     boxPreferenceFor: jest.Mock;
     pickGuideNotes: jest.Mock;
     addFeedback: jest.Mock;
+    orderRuleFor: jest.Mock;
+    addStepProposal: jest.Mock;
+    similarFeedback: jest.Mock;
   };
   let service: PackingPlanService;
   let session: PackingSessionService;
@@ -305,6 +309,9 @@ describe('PackingPlanService', () => {
       boxPreferenceFor: jest.fn(() => Promise.resolve(null)),
       pickGuideNotes: jest.fn(() => Promise.resolve([])),
       addFeedback: jest.fn(() => Promise.resolve()),
+      orderRuleFor: jest.fn(() => Promise.resolve(null)),
+      addStepProposal: jest.fn(() => Promise.resolve()),
+      similarFeedback: jest.fn(() => Promise.resolve([])),
     };
     transactionSession = {
       withTransaction: jest.fn((fn: () => Promise<unknown>) => fn()),
@@ -2118,6 +2125,180 @@ describe('PackingPlanService', () => {
       const again = await service.rateGuide(groupId, 1, { helpful: false }, userId);
       expect(again.savedAsExample).toBe(false);
       expect(guideMemory.removeExample).toHaveBeenCalledTimes(1);
+    });
+
+    describe('AOFP-772 — đề xuất bước đặt món và luật thứ tự', () => {
+      const user = { userId, email: 'nv@x.vn' };
+      const ruleId = new Types.ObjectId().toString();
+      /** Hướng dẫn có đủ bước, mỗi câu nhắc mã SKU của món (như AI thật phải làm). */
+      async function guided(): Promise<PackingPlanDocument> {
+        guideAi.writeGuide.mockImplementation((input: { facts: { step: number; sku: string }[] }) =>
+          Promise.resolve({
+            source: 'ai',
+            model: 'groq/test',
+            fallback_reason: null,
+            summary: 's',
+            steps: input.facts.map((f) => ({ step: f.step, instruction: `Đặt ${f.sku} vào thùng.`, tip: null })),
+            trace: { system_prompt: 'SYS', user_payload: '{"steps":[]}', raw_response: '{}', examples_used: 0, latency_ms: 5 },
+          }),
+        );
+        await computed();
+        return service.getOrCreateGuide(groupId, 1, false);
+      }
+      const stepsOf = (plan: PackingPlanDocument): string[] =>
+        [...(plan.parcels[0]?.placements ?? [])].sort((a, b) => a.step - b.step).map((p) => p.item_key);
+      /** Ép món thứ hai nằm chồng lên món thứ nhất để có luật "món đỡ đặt trước" mà kiểm. */
+      function stackSecondOnFirst(): void {
+        const placements = (planModel.docs.find((d) => d.is_active === true)?.parcels as { placements: Record<string, number>[] }[])[0]?.placements ?? [];
+        const [below, above] = [...placements].sort((a, b) => (a.step ?? 0) - (b.step ?? 0));
+        if (!below || !above) throw new Error('fixture cần kiện có từ 2 món');
+        Object.assign(above, { x: below.x, y: below.y, z: (below.z ?? 0) + (below.dz ?? 0), dx: below.dx, dy: below.dy });
+      }
+
+      it('ví dụ mẫu và lưu ý đã duyệt được tra theo MÃ loại sản phẩm, không phải tên tiếng Việt', async () => {
+        await guided();
+        expect(guideMemory.pickGuideNotes).toHaveBeenCalledWith(expect.arrayContaining(['t_shirt', 'trousers']));
+        expect(guideMemory.pickExamples).toHaveBeenCalledWith(expect.arrayContaining(['t_shirt', 'trousers']), expect.anything());
+      });
+
+      it('sửa câu một bước: lưu bản trước / sau, loại hàng theo mã, kèm dữ kiện đã gửi AI', async () => {
+        const plan = await guided();
+        const first = stepsOf(plan)[0]?.split('#')[0] ?? '';
+        await service.submitStepProposal(groupId, 1, { steps: [{ step: 1, instruction: `  Trải phẳng ${first}   rồi đặt sát đáy. `, tip: 'Vuốt nếp.' }], reason: 'safer' }, user);
+        expect(guideMemory.addStepProposal).toHaveBeenCalledWith(
+          expect.objectContaining({
+            parcelNo: 1,
+            reasonCode: 'safer',
+            comment: 'Sửa câu bước 1',
+            productTypes: expect.arrayContaining(['t_shirt', 'trousers']) as string[],
+            stepEdits: [{ step: 1, sku: first, before: { instruction: `Đặt ${first} vào thùng.`, tip: null }, after: { instruction: `Trải phẳng ${first} rồi đặt sát đáy.`, tip: 'Vuốt nếp.' } }],
+            orderItemKeys: [],
+            orderTypes: [],
+            factsPayload: '{"steps":[]}',
+          }),
+        );
+      });
+
+      it('câu mới bỏ mất mã SKU, bước không tồn tại, không đổi gì, lý do Khác thiếu ghi chú → bị chặn', async () => {
+        const plan = await guided();
+        const first = stepsOf(plan)[0]?.split('#')[0] ?? '';
+        await expect(service.submitStepProposal(groupId, 1, { steps: [{ step: 1, instruction: 'Đặt áo vào thùng.' }], reason: 'safer' }, user)).rejects.toMatchObject({
+          errorCode: PACKING_ERROR_CODES.PROPOSAL_INVALID,
+          message: expect.stringContaining(first) as string,
+        });
+        await expect(service.submitStepProposal(groupId, 1, { steps: [{ step: 99, instruction: 'x' }], reason: 'safer' }, user)).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.PROPOSAL_INVALID });
+        await expect(
+          service.submitStepProposal(groupId, 1, { steps: [{ step: 1, instruction: `Đặt ${first} vào thùng.` }], order: stepsOf(plan), reason: 'safer' }, user),
+        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.PROPOSAL_INVALID, message: 'Chưa có thay đổi nào để gửi.' });
+        await expect(service.submitStepProposal(groupId, 1, { order: stepsOf(plan).reverse(), reason: 'other' }, user)).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.NOTE_REQUIRED });
+        expect(guideMemory.addStepProposal).not.toHaveBeenCalled();
+      });
+
+      it('"làm lại từ đầu": thứ tự thiếu món → chặn; đặt món nằm trên trước món đỡ → báo đúng bước sai', async () => {
+        const plan = await guided();
+        const order = stepsOf(plan);
+        await expect(service.submitStepProposal(groupId, 1, { order: order.slice(1), reason: 'faster' }, user)).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.ORDER_INVALID });
+        stackSecondOnFirst();
+        const [below, above, ...rest] = order;
+        await expect(service.submitStepProposal(groupId, 1, { order: [above ?? '', below ?? '', ...rest], reason: 'faster' }, user)).rejects.toMatchObject({
+          errorCode: PACKING_ERROR_CODES.ORDER_INVALID,
+          message: expect.stringMatching(/^Bước 1: .* nằm trên .*, phải đặt .* trước\.$/) as string,
+          details: expect.objectContaining({ step: 1, item_key: above, missing: [below] }) as object,
+        });
+        expect(guideMemory.addStepProposal).not.toHaveBeenCalled();
+      });
+
+      it('thứ tự mới hợp lệ: lưu thứ tự theo mã món và theo mã loại sản phẩm (để thành luật cho kiện khác)', async () => {
+        const plan = await guided();
+        const current = stepsOf(plan);
+        const placements = plan.parcels[0]?.placements ?? [];
+        // Thử mọi hoán vị (kiện mẫu ≤ 3 món), lấy thứ tự khác hiện tại mà vẫn đúng luật món đỡ đặt trước.
+        const permutations = (keys: string[]): string[][] =>
+          keys.length <= 1 ? [keys] : keys.flatMap((key, i) => permutations([...keys.slice(0, i), ...keys.slice(i + 1)]).map((rest) => [key, ...rest]));
+        const order = permutations(current).find((candidate) => candidate.join() !== current.join() && firstOrderViolation(placements, candidate) === null);
+        if (!order) {
+          // Các món chồng thành một cột: không có thứ tự nào khác hợp lệ, mọi cách đổi đều phải bị chặn.
+          await expect(service.submitStepProposal(groupId, 1, { order: [...current].reverse(), reason: 'faster' }, user)).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.ORDER_INVALID });
+          return;
+        }
+        await service.submitStepProposal(groupId, 1, { order, reason: 'faster' }, user);
+        const saved = (guideMemory.addStepProposal.mock.calls[0] as [{ orderItemKeys: string[]; orderTypes: string[]; comment: string }])[0];
+        expect(saved.orderItemKeys).toEqual(order);
+        expect(saved.orderTypes.length).toBeGreaterThan(0);
+        expect(saved.orderTypes.every((t) => ['t_shirt', 'trousers'].includes(t))).toBe(true);
+        expect(saved.comment).toMatch(/^Đổi thứ tự đặt: /);
+      });
+
+      it('luật thứ tự khi tính kế hoạch: kiện cùng tập loại hàng có vết luật; áp hay không thì không món nào bị đặt trước món đỡ nó', async () => {
+        guideMemory.orderRuleFor.mockImplementation((types: string[]) =>
+          Promise.resolve(types.includes('trousers') ? { feedbackId: ruleId, typeOrder: ['trousers', 't_shirt'] } : null),
+        );
+        const plan = await computed();
+        const parcel = plan.parcels.find((p) => p.placements.some((q) => q.sku === 'JEAN'));
+        if (!parcel) throw new Error('fixture không có kiện chứa JEAN');
+        expect(parcel.order_rule?.feedback_id.toString()).toBe(ruleId);
+        const ordered = [...parcel.placements].sort((a, b) => a.step - b.step);
+        expect(ordered.map((p) => p.step)).toEqual(ordered.map((_, i) => i + 1));
+        // Bước nào cũng có đủ món đỡ bên dưới đặt trước (không món nào lơ lửng trong hình 3D từng bước).
+        for (const [index, p] of ordered.entries()) {
+          const below = ordered.filter((q) => q !== p && p.z > 0 && q.z + q.dz === p.z && q.x < p.x + p.dx && p.x < q.x + q.dx && q.y < p.y + p.dy && p.y < q.y + q.dy);
+          for (const q of below) expect(ordered.indexOf(q)).toBeLessThan(index);
+        }
+        if (parcel.order_rule?.applied) expect(ordered[0]?.sku).toBe('JEAN');
+        else expect(parcel.order_rule?.reason).toMatch(/phải đặt .* trước/);
+        // Kiện khác tập loại hàng (hộp giày) không có luật.
+        expect(plan.parcels.find((p) => p.placements.every((q) => q.sku !== 'JEAN' && q.sku !== 'TEE'))?.order_rule).toBeUndefined();
+        expect(toPlanResponse(plan).parcels.find((p) => p.parcelNo === parcel.parcel_no)?.orderRule).toMatchObject({ feedbackId: ruleId });
+      });
+
+      it('luật thứ tự: hai món cạnh nhau thì đổi được; món nằm trên món khác thì giữ thứ tự bộ giải và ghi lý do', async () => {
+        interface WithRule { orderRuleOf: (placements: unknown[], categoryOf: (sku: string) => string | null) => Promise<{ placements: { item_key: string; step: number }[]; order_rule: { applied: boolean; reason: string | null } } | null> }
+        guideMemory.orderRuleFor.mockResolvedValue({ feedbackId: ruleId, typeOrder: ['t_shirt', 'accessory'] });
+        const categoryOf = (sku: string): string | null => (sku === 'KINH' ? 'accessory' : 't_shirt');
+        const at = (item_key: string, step: number, x: number, z: number): Record<string, unknown> => ({ item_key, sku: item_key.split('#')[0], step, x, y: 0, z, dx: 100, dy: 100, dz: 50 });
+        const run = (placements: Record<string, unknown>[]): ReturnType<WithRule['orderRuleOf']> => (service as unknown as WithRule).orderRuleOf(placements, categoryOf);
+
+        const sideBySide = await run([at('KINH#1', 1, 0, 0), at('AO#1', 2, 100, 0)]);
+        expect(sideBySide?.placements.map((p) => [p.item_key, p.step])).toEqual([['AO#1', 1], ['KINH#1', 2]]);
+        expect(sideBySide?.order_rule).toMatchObject({ applied: true, reason: null });
+
+        const stacked = await run([at('KINH#1', 1, 0, 0), at('AO#1', 2, 0, 50)]);
+        expect(stacked?.placements.map((p) => [p.item_key, p.step])).toEqual([['KINH#1', 1], ['AO#1', 2]]);
+        expect(stacked?.order_rule).toMatchObject({ applied: false, reason: 'Bước 1: AO nằm trên KINH, phải đặt KINH trước.' });
+
+        guideMemory.orderRuleFor.mockResolvedValue(null);
+        expect(await run([at('KINH#1', 1, 0, 0), at('AO#1', 2, 100, 0)])).toBeNull();
+      });
+
+      it('cấu hình lại kèm thứ tự đặt tự chọn: hợp lệ thì các bước theo đúng thứ tự gửi lên; sai thì báo kiện và bước', async () => {
+        const plan = await computed();
+        const drafts = plan.parcels.map((p) => ({
+          box_code: p.box.code,
+          ordered: true,
+          items: [...p.placements].sort((a, b) => b.step - a.step).map((q) => ({ order_id: (q.order_id ?? p.order_id).toString(), item_key: q.item_key })),
+        }));
+        const attempt = service.reconfigure(groupId, { expected_version: plan.version, parcels: drafts, reason: 'OTHER', note: 'Đặt theo thói quen của kho' }, userId);
+        const created = await attempt.catch((error: unknown) => error as { errorCode?: string; message?: string });
+        if ('errorCode' in created) {
+          expect(created.errorCode).toBe(PACKING_ERROR_CODES.ORDER_INVALID);
+          expect(created.message).toMatch(/^Kiện \d+ — Bước \d+: /);
+          return;
+        }
+        const next = created as PackingPlanDocument;
+        for (const [index, p] of next.parcels.entries()) {
+          expect([...p.placements].sort((a, b) => a.step - b.step).map((q) => q.item_key)).toEqual(drafts[index]?.items.map((i) => i.item_key));
+        }
+        expect(next.edit_changes?.some((c) => c.kind === 'order')).toBe(plan.parcels.some((p) => new Set(p.placements.map((q) => q.sku)).size > 1));
+      });
+
+      it('góp ý chữ tự do gắn với một bước: lưu số bước; bước không có trong kiện → chặn', async () => {
+        await guided();
+        await service.submitGuideFeedback(groupId, 1, { topic: 'unclear', comment: 'bước này khó hiểu', step_no: 1 }, user);
+        expect(guideMemory.addFeedback).toHaveBeenCalledWith(expect.objectContaining({ stepNo: 1, productTypes: expect.arrayContaining(['t_shirt']) as string[] }));
+        await expect(service.submitGuideFeedback(groupId, 1, { topic: 'unclear', comment: 'bước này khó hiểu', step_no: 99 }, user)).rejects.toMatchObject({
+          errorCode: PACKING_ERROR_CODES.PROPOSAL_INVALID,
+        });
+      });
     });
 
     it('05/11/2026 — chưa có hướng dẫn thì không chấm được', async () => {

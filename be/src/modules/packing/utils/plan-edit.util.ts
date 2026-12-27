@@ -3,9 +3,10 @@ import { expectedZipBags, packagingCostOf, type ZipPricedProfile } from './parce
 
 /**
  * AOFP-772 — cấu hình lại kế hoạch: so bản người đóng lưu với bản trước đó. Hàm thuần.
- * `box` đổi thùng / túi của một kiện giữ nguyên món · `move` món đổi kiện · `parcel_count` thêm / bớt kiện.
+ * `box` đổi thùng / túi của một kiện giữ nguyên món · `move` món đổi kiện · `parcel_count` thêm / bớt kiện ·
+ * `order` người đóng tự chọn thứ tự đặt món của một kiện.
  */
-export type EditChangeKind = 'box' | 'move' | 'parcel_count';
+export type EditChangeKind = 'box' | 'move' | 'parcel_count' | 'order';
 
 export interface EditChange {
   kind: EditChangeKind;
@@ -21,7 +22,16 @@ type ParcelLike = Pick<PlanParcel, 'parcel_no' | 'box' | 'placements'>;
 const signatureOf = (p: ParcelLike): string => p.placements.map((q) => q.item_key).sort().join('|');
 const skusOf = (p: ParcelLike): string[] => [...new Set(p.placements.map((q) => q.sku))];
 
-export function editChangesOf(before: readonly ParcelLike[], after: readonly ParcelLike[]): EditChange[] {
+/** Mã SKU theo thứ tự đặt, bỏ lặp liền nhau: "KINH-001 > ATHUN-021". */
+const skuOrderOf = (p: ParcelLike): string =>
+  [...p.placements]
+    .sort((a, b) => a.step - b.step)
+    .map((q) => q.sku)
+    .filter((sku, index, all) => sku !== all[index - 1])
+    .join(' > ');
+
+/** `orderedParcelNos`: các kiện (số kiện của bản mới) mà người đóng TỰ chọn thứ tự đặt. */
+export function editChangesOf(before: readonly ParcelLike[], after: readonly ParcelLike[], orderedParcelNos: readonly number[] = []): EditChange[] {
   const changes: EditChange[] = [];
   const old = new Map(before.map((p) => [signatureOf(p), p]));
   const moved = new Set<string>();
@@ -39,6 +49,12 @@ export function editChangesOf(before: readonly ParcelLike[], after: readonly Par
         detail: `Kiện ${String(p.parcel_no)}: ${same.box.code} → ${p.box.code}`,
       });
     }
+  }
+  for (const p of after) {
+    if (!orderedParcelNos.includes(p.parcel_no)) continue;
+    const same = old.get(signatureOf(p));
+    const [from, to] = [same ? skuOrderOf(same) : '', skuOrderOf(p)];
+    if (from !== to) changes.push({ kind: 'order', from, to, skus: skusOf(p), detail: `Kiện ${String(p.parcel_no)}: thứ tự đặt ${to}` });
   }
   // Kế hoạch tính lỗi chưa có kiện nào: mọi thứ là mới, không gọi là "chuyển món".
   if (moved.size > 0 && before.length > 0) {

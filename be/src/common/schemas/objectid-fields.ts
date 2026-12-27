@@ -153,6 +153,7 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
       'parcels.reviews.by',
       'parcels.unpack.by',
       'parcels.box_source_override.by', // 21/10/2026 — chọn nguồn thùng khác gợi ý
+      'parcels.order_rule.feedback_id', // AOFP-772 — luật thứ tự đặt món đã áp / không áp
       'parcels.placements.order_id', // AOFP-224 (31/10/2026) — chủ món trong kiện gộp nhiều đơn
       'parcels.guide.rating.by', // 05/11/2026 — người chấm hướng dẫn đóng gói
     ],

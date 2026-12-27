@@ -21,6 +21,7 @@ import {
 import { ACTIVE_SOLVE_PREFERENCES, type ActiveSolvePreference } from '../solver/types';
 import { PRODUCT_CATEGORY_VALUES } from '../../../common/enums/product-category.enum';
 import { OUTER_REQUIREMENTS, type OuterRequirement } from '../../../common/enums/outer-requirement.enum';
+import { PROCEDURE_REASONS, type ProcedureReason } from '../utils/procedure.util';
 
 /**
  * Lý do làm KHÁC gợi ý (chỉnh tay, từ chối). Mỗi mã ứng với một việc Admin
@@ -177,6 +178,14 @@ export class ReconfigureParcelDto {
   @ValidateNested({ each: true })
   @Type(() => ReconfigureItemDto)
   items!: ReconfigureItemDto[];
+
+  @ApiPropertyOptional({
+    description:
+      'true = `items` là THỨ TỰ ĐẶT người đóng tự chọn (vị trí vẫn do bộ giải tính). Phải đúng luật món đỡ đặt trước, sai → 422 PACKING_ORDER_INVALID. Bỏ trống = giữ thứ tự bộ giải.',
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'ordered phải là true/false' })
+  ordered?: boolean;
 }
 
 /** AOFP-772 — cấu hình lại kế hoạch (thay Từ chối + Đóng thủ công). */
@@ -276,6 +285,59 @@ export class GuideFeedbackDto {
   @IsString({ message: 'suggested_box_code phải là chuỗi' })
   @MaxLength(40)
   suggested_box_code?: string;
+
+  @ApiPropertyOptional({ minimum: 1, description: 'AOFP-772 — góp ý cho đúng bước đặt món này (bỏ trống = cả kiện).' })
+  @IsOptional()
+  @IsInt({ message: 'step_no phải là số nguyên' })
+  @Min(1)
+  step_no?: number;
+}
+
+export class StepEditDto {
+  @ApiProperty({ minimum: 1, description: 'Bước đặt món trong hướng dẫn của kiện.' })
+  @IsInt({ message: 'step phải là số nguyên' })
+  @Min(1)
+  step!: number;
+
+  @ApiProperty({ maxLength: 400, description: 'Câu mới; phải còn nguyên mã SKU của món ở bước đó.' })
+  @IsString({ message: 'instruction phải là chuỗi' })
+  @MinLength(1, { message: 'instruction không được trống' })
+  @MaxLength(400, { message: 'instruction tối đa 400 ký tự' })
+  instruction!: string;
+
+  @ApiPropertyOptional({ nullable: true, maxLength: 300 })
+  @IsOptional()
+  @IsString({ message: 'tip phải là chuỗi' })
+  @MaxLength(300, { message: 'tip tối đa 300 ký tự' })
+  tip?: string | null;
+}
+
+/** AOFP-772 — đề xuất sửa các bước đặt món của 1 kiện: câu chữ và / hoặc thứ tự. Admin duyệt thì AI mới học. */
+export class StepProposalDto {
+  @ApiPropertyOptional({ type: [StepEditDto], description: 'Các bước có câu được sửa.' })
+  @IsOptional()
+  @IsArray({ message: 'steps phải là mảng' })
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => StepEditDto)
+  steps?: StepEditDto[];
+
+  @ApiPropertyOptional({ type: [String], description: 'Thứ tự đặt món mới: mọi mã món của kiện, mỗi món một lần. Vị trí giữ theo bộ giải.' })
+  @IsOptional()
+  @IsArray({ message: 'order phải là mảng' })
+  @ArrayMaxSize(200)
+  @IsString({ each: true, message: 'Mỗi phần tử của order phải là chuỗi' })
+  order?: string[];
+
+  @ApiProperty({ enum: PROCEDURE_REASONS })
+  @IsIn(PROCEDURE_REASONS, { message: 'reason không hợp lệ' })
+  reason!: ProcedureReason;
+
+  @ApiPropertyOptional({ maxLength: 500, description: 'Bắt buộc khi reason = other.' })
+  @IsOptional()
+  @IsString({ message: 'note phải là chuỗi' })
+  @MaxLength(500, { message: 'note tối đa 500 ký tự' })
+  note?: string;
 }
 
 /** AOFP-490 — Admin duyệt / từ chối góp ý; chỉ góp ý đã duyệt mới được AI dùng. */
@@ -289,6 +351,26 @@ export class DecideGuideFeedbackDto {
   @IsString({ message: 'note phải là chuỗi' })
   @MaxLength(300, { message: 'note tối đa 300 ký tự' })
   note?: string;
+
+  @ApiPropertyOptional({ type: [Number], description: 'AOFP-772 — đề xuất bước đặt món: các bước có câu được duyệt (bỏ trống = mọi câu đã sửa).' })
+  @IsOptional()
+  @IsArray({ message: 'approve_steps phải là mảng' })
+  @ArrayMaxSize(200)
+  @IsInt({ each: true, message: 'approve_steps gồm các số bước' })
+  approve_steps?: number[];
+
+  @ApiPropertyOptional({ description: 'AOFP-772 — đề xuất bước đặt món: có duyệt thứ tự mới không (bỏ trống = duyệt nếu có đổi thứ tự).' })
+  @IsOptional()
+  @IsBoolean({ message: 'approve_order phải là true/false' })
+  approve_order?: boolean;
+
+  @ApiPropertyOptional({ type: [StepEditDto], description: 'AOFP-772 — Admin sửa lại câu trước khi duyệt.' })
+  @IsOptional()
+  @IsArray({ message: 'edited_steps phải là mảng' })
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => StepEditDto)
+  edited_steps?: StepEditDto[];
 }
 
 export class FeedbackRuleDto {
