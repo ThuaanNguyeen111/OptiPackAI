@@ -1,4 +1,5 @@
 import type { HelpContent } from '../ui/HelpTip'
+import { stepWords, type PlotStep } from '../../lib/dashboard-group'
 import { num, signedPercent, versusAverage, vnd, money } from './overview-format'
 import type { ExpectedMoney, LossKind, MoneyLine, MoneyPeriod, OrdersBucket, ProfitLine, SalesTileKey } from '../../lib/dashboard-money'
 
@@ -98,6 +99,14 @@ export function salesHelp(x: OrdersBucket, vi: boolean): Record<SalesTileKey, He
   }
 }
 
+/** Phiếu trả chưa có phí hãng thu, số tiền đang là tạm tính. */
+export const estimateText = (count: number, vi: boolean): string =>
+  vi ? `${num(count)} phiếu chưa có phí thật` : `${num(count)} slips without the real fee`
+export const feeNote = (vi: boolean): string =>
+  vi
+    ? 'Chưa có phí hãng thu cho chuyến gửi về. Hệ thống tạm tính bằng phí chuyến giao đi; không biết phí đó thì lấy 30.000 ₫. Nhập phí thật ở trang Trả hàng thì số tiền tự cập nhật.'
+    : 'The carrier has not charged the trip back yet. The outbound fee is used for now, or 30.000 ₫ when it is unknown. Enter the real fee in Returns and the amount updates.'
+
 export type MoneyHelpKey = MoneyLine | 'remaining' | 'costs' | 'offsets' | 'notCounted'
 
 export type MoneyHelpInput = {
@@ -121,7 +130,7 @@ export function moneyHelp(
   const share = (line: MoneyLine): string | undefined => {
     const parts = [
       largest?.line === line ? (vi ? `chiếm ${num(largest.share * 100)}% chi phí` : `${num(largest.share * 100)}% of costs`) : null,
-      line === 'return_shipping' && estimated ? (vi ? `${num(estimated)} phiếu ước tính` : `${num(estimated)} slips estimated`) : null,
+      line === 'return_shipping' && estimated ? (vi ? `${num(estimated)} phiếu chưa có phí thật` : `${num(estimated)} slips without the real fee`) : null,
     ].filter(Boolean)
     return parts.length ? `${vi ? 'Hiện ' : 'Now '}${parts.join(', ')}.` : undefined
   }
@@ -151,7 +160,7 @@ export function moneyHelp(
     revenue: { title: 'Doanh thu sau hoàn trả', text: 'Tiền hàng của các đơn AURELLE và Chợ Phiên đã giao, trừ tiền hoàn cho khách. Không gồm phí vận chuyển khách trả. Lazada và Tiki được tính ở khung riêng.', example: orders },
     costs: { title: 'Chi phí', text: 'Tổng các khoản làm giảm số tiền còn lại trong khoảng ngày đang chọn.' },
     packaging: { title: 'Bao bì và vật tư đóng gói', text: 'Giá thùng, bịch và vật tư của các kiện đã gửi, gồm cả kiện giao thất bại, kiện bị mất và kiện gửi hàng đổi.', example: share('packaging') },
-    return_shipping: { title: 'Phí vận chuyển hàng trả và hàng đổi', text: 'Phí đưa hàng từ khách về kho và phí gửi hàng đổi cho khách, do shop chịu. Phiếu nào hãng chưa báo phí thì lấy số ước tính.', example: share('return_shipping') },
+    return_shipping: { title: 'Phí vận chuyển hàng trả và hàng đổi', text: 'Phí đưa hàng từ khách về kho và phí gửi hàng đổi cho khách, do shop chịu.' + (estimated ? ` ${estimateText(estimated, vi)}: ${feeNote(vi)}` : ''), example: share('return_shipping') },
     offsets: { title: 'Khoản bù đắp', text: 'Tổng các khoản làm tăng số tiền còn lại trong khoảng ngày đang chọn, ngoài doanh thu.' },
     compensation: { title: 'Bồi thường từ hãng vận chuyển', text: 'Tiền hãng trả cho kiện bị mất hoặc hư hỏng. Tính vào ngày xác nhận mất kiện, không phải ngày nhận tiền.' },
     box_recovered: { title: 'Bao bì thu hồi dùng lại được', text: 'Giá thùng, bịch lấy lại từ hàng hoàn về và còn dùng được. Khoản này bù lại một phần chi phí bao bì.' },
@@ -161,21 +170,23 @@ export function moneyHelp(
 }
 
 /** Cách đọc biểu đồ "Đơn theo ngày": hai trục, hai kiểu cột. */
-export function plotHelp(unit: 'orders' | 'money', vi: boolean): HelpContent {
+export function plotHelp(unit: 'orders' | 'money', step: PlotStep, vi: boolean): HelpContent {
+  const one = stepWords(step, vi).one
+  const grouped = step === 'day' ? '' : vi ? ` Đang xem nhiều ngày nên các ngày được cộng lại, mỗi cột là một ${one}.` : ` This is a long period, so days are added up and each column is a ${one}.`
   const title = vi ? 'Cách đọc biểu đồ' : 'Reading the chart'
   if (unit === 'money') {
     return {
       title,
       text: vi
-        ? 'Hai cột cùng đọc trục bên phải. Mũi nhỏ cạnh trục chỉ mức trung bình mỗi ngày. Doanh thu đã giao tính theo ngày giao, nên có ngày cao hơn doanh thu đặt hàng.'
-        : 'Both bars read against the right axis. The small arrows mark the daily average. Delivered revenue counts by delivery day, so it can exceed revenue placed on the same day.',
+        ? `Hai cột cùng đọc trục bên phải. Mũi nhỏ cạnh trục chỉ mức trung bình mỗi ${one}. Doanh thu đã giao tính theo ngày giao, nên có ${one} cao hơn doanh thu đặt hàng.${grouped}`
+        : `Both bars read against the right axis. The small arrows mark the average per ${one}. Delivered revenue counts by delivery day, so it can exceed revenue placed in the same ${one}.${grouped}`,
     }
   }
   return {
     title,
     text: vi
-      ? 'Hai cột đặc là số đơn, đọc trục bên trái. Cột viền xanh dương là doanh thu đã giao, đọc trục bên phải. Mũi nhỏ cạnh trục trái chỉ số đơn trung bình mỗi ngày. Chọn một cột để xem đủ số của ngày đó.'
-      : 'The two solid bars are order counts on the left axis. The outlined blue bar is delivered revenue on the right axis. The small arrows on the left axis mark the daily averages. Pick a column for that day in full.',
+      ? `Hai cột đặc là số đơn, đọc trục bên trái. Cột viền xanh dương là doanh thu đã giao, đọc trục bên phải. Mũi nhỏ cạnh trục trái chỉ số đơn trung bình mỗi ${one}. Chọn một cột để xem đủ số của ${one} đó.${grouped}`
+      : `The two solid bars are order counts on the left axis. The outlined blue bar is delivered revenue on the right axis. The small arrows on the left axis mark the averages per ${one}. Pick a column for that ${one} in full.${grouped}`,
   }
 }
 

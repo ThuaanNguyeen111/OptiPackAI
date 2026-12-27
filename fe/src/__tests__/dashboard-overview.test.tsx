@@ -177,21 +177,21 @@ describe('khoảng ngày', () => {
   const now = new Date('2026-12-25T06:00:00.000Z')
 
   it('"7 ngày" là hôm nay và 6 ngày trước, từ 0 giờ Việt Nam', () => {
-    expect(resolveDateRange('7', '', '', now)).toEqual({
+    expect(resolveDateRange('7', '', '', now, null)).toEqual({
       from: '2026-12-18T17:00:00.000Z', to: '2026-12-25T06:00:00.000Z', firstDay: '2026-12-19', lastDay: '2026-12-25',
     })
   })
   it('sau 17 giờ UTC đã là ngày mới ở Việt Nam', () => {
-    expect(resolveDateRange('today', '', '', new Date('2026-12-24T18:00:00.000Z'))?.firstDay).toBe('2026-12-25')
+    expect(resolveDateRange('today', '', '', new Date('2026-12-24T18:00:00.000Z'), null)?.firstDay).toBe('2026-12-25')
   })
   it('tự chọn: gồm cả ngày cuối, chặn ngược ngày, quá 366 ngày, ngày tương lai', () => {
-    expect(resolveDateRange('custom', '2026-12-01', '2026-12-10', now)?.to).toBe('2026-12-10T17:00:00.000Z')
-    expect(resolveDateRange('custom', '2026-12-10', '2026-12-01', now)).toBeNull()
-    expect(resolveDateRange('custom', '2025-12-01', '2026-12-10', now)).toBeNull()
-    expect(resolveDateRange('custom', '2026-12-20', '2026-12-26', now)).toBeNull()
+    expect(resolveDateRange('custom', '2026-12-01', '2026-12-10', now, null)?.to).toBe('2026-12-10T17:00:00.000Z')
+    expect(resolveDateRange('custom', '2026-12-10', '2026-12-01', now, null)).toBeNull()
+    expect(resolveDateRange('custom', '2025-12-01', '2026-12-10', now, null)).toBeNull()
+    expect(resolveDateRange('custom', '2026-12-20', '2026-12-26', now, null)).toBeNull()
   })
   it('xem một ngày thì biểu đồ vẽ 7 ngày', () => {
-    const day = resolveDateRange('today', '', '', now)
+    const day = resolveDateRange('today', '', '', now, null)
     expect(day && chartRange(day).firstDay).toBe('2026-12-19')
   })
 })
@@ -210,7 +210,7 @@ describe('cách viết số', () => {
 describe('so sánh với ngày thật', () => {
   const now = new Date('2026-12-26T04:26:00.000Z')
   const days = (preset: 'today' | '7' | '30' | 'custom', from = '', to = '', viText = true): string => {
-    const range = resolveDateRange(preset, from, to, now)
+    const range = resolveDateRange(preset, from, to, now, null)
     if (!range) throw new Error('khoảng ngày sai')
     const start = Date.parse(range.from)
     return comparedDays({ previousFrom: new Date(2 * start - Date.parse(range.to)).toISOString(), previousTo: range.from, generatedAt: now.toISOString() }, viText)
@@ -272,11 +272,11 @@ describe('Tổng quan', () => {
   it('phí hàng trả ghi số phiếu ước tính, không có phiếu ước tính thì ẩn nhãn', async () => {
     estimatedCount = 11
     await open()
-    expect(within(side('Chi phí')).getByText('11 ước tính').closest('li')?.textContent).toContain('Phí vận chuyển hàng trả và hàng đổi')
+    expect(within(side('Chi phí')).getByText('11 phiếu chưa có phí thật').closest('li')?.textContent).toContain('Phí vận chuyển hàng trả và hàng đổi')
     cleanup()
     estimatedCount = 0
     await open()
-    expect(within(side('Chi phí')).queryByText(/ước tính/)).toBeNull()
+    expect(within(side('Chi phí')).queryByText(/ước tính|phí thật/)).toBeNull()
   })
 
   it('chênh lệch phí vận chuyển dương chuyển sang Khoản bù đắp', async () => {
@@ -405,7 +405,7 @@ describe('Tổng quan', () => {
 })
 
 describe('Tổng quan bản AOFP-762', () => {
-  it('bảng doanh thu: hai hàng sàn cộng lại bằng số lớn; lọc một sàn thì ẩn hai hàng', async () => {
+  it('bảng doanh thu: các dòng sàn cộng lại bằng số lớn; lọc một sàn thì ẩn các dòng', async () => {
     await open()
     const placed = column('Doanh thu đặt hàng')
     const delivered = column('Doanh thu đã giao')
@@ -418,13 +418,14 @@ describe('Tổng quan bản AOFP-762', () => {
     expect(within(column('Giá trị trung bình mỗi đơn')).queryByText(/^\d+ đơn$/)).toBeNull()
     cleanup()
     await open('/app?platform=aurelle')
-    expect(within(column('Doanh thu đã giao')).queryByText('Lazada và Tiki')).toBeNull()
+    expect(within(column('Doanh thu đã giao')).queryByText('Lazada')).toBeNull()
   })
 
-  it('điện thoại: nút xem riêng từng sàn báo đang mở hay đóng', async () => {
+  it('4 sàn luôn có đủ 4 dòng riêng, không phải bấm mở', async () => {
     await open()
-    fireEvent.click(screen.getByRole('button', { name: 'Xem riêng từng sàn' }))
-    expect(screen.getByRole('button', { name: 'Thu gọn từng sàn' }).getAttribute('aria-expanded')).toBe('true')
+    const delivered = column('Doanh thu đã giao')
+    for (const name of ['AURELLE', 'Chợ Phiên', 'Lazada', 'Tiki']) expect(within(delivered).getByText(name)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Xem riêng từng sàn' })).toBeNull()
   })
 
   it('các bước: tỷ lệ tính theo bước trước, trên đơn nhận những ngày đang xem', async () => {

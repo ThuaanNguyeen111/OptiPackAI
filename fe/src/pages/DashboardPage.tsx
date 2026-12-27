@@ -1,16 +1,13 @@
-import { useCallback, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import {
-  getDashboardMoney,
-  getDashboardSummary,
-  getOrdersByDay,
-  type DashboardPlatform,
-} from '../api/dashboard.api'
+import { useCallback } from 'react'
+import { getDashboardMoney, getDashboardSummary, getOrdersByDay } from '../api/dashboard.api'
+import { getOperations } from '../api/operations.api'
 import { getPackingReport } from '../api/packing-plan.api'
 import { comparedDays } from '../components/dashboard/compare-dates'
 import { LoadBlock } from '../components/dashboard/LoadBlock'
 import { ExpectedSection, LossSection } from '../components/dashboard/ProfitCards'
 import { MoneySection } from '../components/dashboard/MoneySection'
+import { MaterialsCard, StaffCard } from '../components/dashboard/OperationBlocks'
+import { operationsHelp } from '../components/dashboard/operations-help'
 import { OrdersTab } from '../components/dashboard/OrdersTab'
 import {
   CostsSection,
@@ -23,31 +20,21 @@ import {
 } from '../components/dashboard/OverviewSections'
 import { PackingReportTab } from '../components/dashboard/PackingReportTab'
 import { SalesTiles } from '../components/dashboard/SalesTiles'
+import { ScopeBar } from '../components/dashboard/ScopeBar'
 import { AlertStrip, StageSection } from '../components/dashboard/WorkSections'
-import { dayRange, isoDayMonth } from '../components/dashboard/overview-format'
+import { isoDayMonth } from '../components/dashboard/overview-format'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
-import { Button } from '../components/ui/Button'
-import { Input } from '../components/ui/Input'
 import { PageHeader } from '../components/ui/PageHeader'
-import { Select } from '../components/ui/Select'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
-import { useDashboardRange } from '../hooks/useDashboardRange'
 import { useLoad } from '../hooks/useLoad'
-import { addDays, RANGE_PRESETS, vnToday, type RangePreset } from '../lib/dashboard-range'
-import { MARKETPLACE_PLATFORMS, PLATFORM_OPTIONS } from '../lib/platforms'
+import { SCOPE_PLATFORMS, useScope, withoutBefore } from '../hooks/useScope'
+import { fullRange } from '../lib/dashboard-dates'
 import { canAccessPath } from '../lib/rbac'
 import { UserRole } from '../types/auth'
 
 type TabId = 'overview' | 'orders' | 'report'
-
-const PRESET_LABELS: Record<RangePreset, { vi: string; en: string }> = {
-  today: { vi: 'Hôm nay', en: 'Today' },
-  '7': { vi: '7 ngày', en: '7 days' },
-  '30': { vi: '30 ngày', en: '30 days' },
-  custom: { vi: 'Tuỳ chọn', en: 'Custom' },
-}
 
 function formatUpdated(iso: string): string {
   const at = new Date(iso)
@@ -65,10 +52,8 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
   const { locale } = usePortal()
   const vi = locale === 'vi'
   const { session, features } = useAuth()
-  const [params, setParams] = useSearchParams()
-  // Mốc "bây giờ" của lần tải; đổi khoảng ngày thì lấy lại để số luôn mới.
-  const [now, setNow] = useState(() => new Date())
-  const today = vnToday(now)
+  const scope = useScope()
+  const { params, update, now, today, preset, platform, range, singleDay, query, chartQuery, packingQuery, setPlatform } = scope
   const canOpen = useCallback(
     (path: string): boolean => canAccessPath(session?.role ?? UserRole.STORE_OWNER, path.split('?')[0] ?? path, features),
     [session?.role, features],
@@ -77,49 +62,30 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
   const canReport = canOpen('/app/analytics')
   const wantedTab = params.get('tab')
   const tab: TabId = reportOnly || (canReport && wantedTab === 'report') ? 'report' : wantedTab === 'orders' ? 'orders' : 'overview'
-  const preset = RANGE_PRESETS.find((id) => id === params.get('range')) ?? '7'
-  const customFrom = params.get('from') ?? addDays(today, -13)
-  const customTo = params.get('to') ?? today
-  const platform: DashboardPlatform | '' = MARKETPLACE_PLATFORMS.find((id) => id === params.get('platform')) ?? ''
   const day = params.get('day')
 
-  const update = (changes: Record<string, string | null>): void => {
-    setParams(
-      (before) => {
-        const next = new URLSearchParams(before)
-        for (const [key, value] of Object.entries(changes)) {
-          if (value) next.set(key, value)
-          else next.delete(key)
-        }
-        return next
-      },
-      { replace: true },
-    )
-  }
-  const setPlatform = (next: DashboardPlatform | ''): void => update({ platform: next })
-  const pickPreset = (next: RangePreset): void => {
-    setNow(new Date())
-    update({ range: next, day: null, from: next === 'custom' ? customFrom : null, to: next === 'custom' ? customTo : null })
-  }
-
-  const { range, singleDay, query, chartQuery, packingQuery } = useDashboardRange(preset, customFrom, customTo, platform, now)
-
   const onReport = tab === 'report'
-  const summary = useLoad(getDashboardSummary, onReport ? null : query)
-  const money = useLoad(getDashboardMoney, tab === 'overview' ? query : null)
-  const wideOrders = useLoad(getOrdersByDay, onReport ? null : chartQuery)
+  const loadedSummary = useLoad(getDashboardSummary, onReport ? null : query)
+  const loadedMoney = useLoad(getDashboardMoney, tab === 'overview' ? query : null)
+  const loadedOrders = useLoad(getOrdersByDay, onReport ? null : chartQuery)
+  const [summary, money, wideOrders] = preset === 'all'
+    ? [withoutBefore(loadedSummary), withoutBefore(loadedMoney), withoutBefore(loadedOrders)]
+    : [loadedSummary, loadedMoney, loadedOrders]
   const dayOrders = useLoad(getOrdersByDay, tab === 'overview' && singleDay ? query : null)
   const orders = singleDay ? dayOrders : wideOrders
-  const packing = useLoad(getPackingReport, packingQuery)
-  // Báo cáo đóng gói không lọc theo sàn: khi đang lọc sàn thì không ghép số của nó vào.
-  const packingAll: PackingState = platform !== ''
-    ? { report: null, reason: 'filtered' }
-    : { report: packing.data, reason: packing.data ? null : packing.loading ? 'loading' : 'error' }
+  const operations = useLoad(getOperations, onReport ? null : query)
+  const ops = operations.data
+  const packing = useLoad(getPackingReport, onReport ? packingQuery : null)
+  const packingAll: PackingState = ops
+    ? { report: { parcels: ops.packing.parcels, groups: ops.packing.groups, issues: ops.issues }, reason: null }
+    : { report: null, reason: operations.loading ? 'loading' : 'error' }
 
   const selectTab = (next: string): void => update({ tab: next === 'overview' ? null : next, ...(next === 'orders' ? {} : { day: null }) })
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
   const summaryRange = summary.data?.range
   const data = summary.data
+  const help = operationsHelp({ ops, bucket: orders.data?.total ?? null, summary: data }, vi)
+  const { waiting } = scope
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
@@ -137,54 +103,39 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
             description={
               <>
                 {new Intl.DateTimeFormat(vi ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', day: 'numeric', month: 'long' }).format(now)}.
-                {range ? ` ${t('Đang xem', 'Showing')} ${dayRange(range.firstDay, range.lastDay)}` : ''}
-                {!onReport && summaryRange && !summary.loading
-                  ? `, ${t('so với', 'compared to')} ${comparedDays(summaryRange, vi)}. ${t('Cập nhật', 'Updated')} ${formatUpdated(summaryRange.generatedAt)}`
-                  : ''}
+                {!onReport && summaryRange && !summary.loading ? ` ${t('Cập nhật', 'Updated')} ${formatUpdated(summaryRange.generatedAt)}` : ''}
               </>
             }
           />
 
-          <div className="ov-bar">
-            {reportOnly ? <span /> : (
-              <Tabs value={tab} onValueChange={selectTab} className="ov-tabs">
-                <TabsList aria-label={t('Nội dung trang', 'Page sections')}>
-                  <TabsTrigger value="overview">{t('Tổng quan', 'Overview')}</TabsTrigger>
-                  <TabsTrigger value="orders">{t('Đơn hàng', 'Orders')}</TabsTrigger>
-                  {canReport ? <TabsTrigger value="report">{t('Báo cáo đóng gói', 'Packing report')}</TabsTrigger> : null}
-                </TabsList>
-              </Tabs>
-            )}
-            <div className="ov-filters">
-              <div className="ov-segment" role="group" aria-label={t('Khoảng ngày', 'Date range')}>
-                {RANGE_PRESETS.map((id) => (
-                  <Button key={id} variant="ghost" size="sm" aria-pressed={preset === id} onClick={() => pickPreset(id)}>
-                    {vi ? PRESET_LABELS[id].vi : PRESET_LABELS[id].en}
-                  </Button>
-                ))}
-              </div>
-              {onReport ? null : (
-                <Select
-                  value={String(platform)}
-                  onChange={(next) => setPlatform(next as DashboardPlatform | '')}
-                  aria-label={t('Sàn', 'Platform')}
-                  className="ov-platform-filter"
-                  options={[{ value: '', label: t('Tất cả sàn', 'All platforms') }, ...PLATFORM_OPTIONS]}
-                />
-              )}
-              {preset === 'custom' ? (
-                <div role="group" aria-label={t('Khoảng ngày tuỳ chọn', 'Custom range')} className="ov-dates">
-                  <Input type="date" aria-label={t('Từ ngày', 'From')} value={customFrom} max={customTo || today}
-                    onChange={(event) => update({ from: event.target.value, day: null })} />
-                  <span aria-hidden>{t('đến', 'to')}</span>
-                  <Input type="date" aria-label={t('Đến ngày', 'To')} value={customTo} min={customFrom || undefined} max={today}
-                    onChange={(event) => update({ to: event.target.value, day: null })} />
-                </div>
-              ) : null}
-            </div>
-          </div>
+          <ScopeBar
+            {...{ vi, preset, range, today, platform }}
+            firstOrderDay={scope.firstOrderDay}
+            customFrom={scope.customFrom}
+            customTo={scope.customTo}
+            platforms={onReport ? [] : SCOPE_PLATFORMS}
+            before={!onReport && summaryRange?.previousFrom ? comparedDays(summaryRange, vi) : null}
+            onPreset={scope.pickPreset}
+            onCustom={scope.pickCustom}
+            onPlatform={setPlatform}
+          />
+          {reportOnly ? null : (
+            <Tabs value={tab} onValueChange={selectTab} className="ov-tabs ov-tabs-line">
+              <TabsList aria-label={t('Nội dung trang', 'Page sections')}>
+                <TabsTrigger value="overview">{t('Tổng quan', 'Overview')}</TabsTrigger>
+                <TabsTrigger value="orders">{t('Đơn hàng', 'Orders')}</TabsTrigger>
+                {canReport ? <TabsTrigger value="report">{t('Báo cáo đóng gói', 'Packing report')}</TabsTrigger> : null}
+              </TabsList>
+            </Tabs>
+          )}
 
-          {range === null ? (
+          {waiting ? (
+            <section className="ov-card">
+              <LoadBlock vi={vi} loading={waiting.loading} retry={waiting.retry} rows={8} detail={waiting.error}
+                title={t('Chưa biết ngày của đơn đầu tiên', 'Could not find the first order day')} />
+            </section>
+          ) : null}
+          {range === null && !waiting ? (
             <p role="alert" className="text-sm font-semibold text-danger">
               {t('Chọn ngày bắt đầu trước ngày kết thúc, trong vòng 366 ngày', 'Start must be before end, within 366 days')}
             </p>
@@ -192,7 +143,7 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
 
           {range && onReport ? (
             <div className="ov-body">
-              <PackingReportTab vi={vi} from={range.from} to={range.to} days={dayRange(range.firstDay, range.lastDay)} report={packing} />
+              <PackingReportTab vi={vi} from={range.from} to={range.to} days={fullRange(range.firstDay, range.lastDay, vi)} report={packing} />
             </div>
           ) : null}
 
@@ -224,22 +175,36 @@ export function DashboardPage({ reportOnly = false }: { reportOnly?: boolean } =
               {data ? (
                 <>
                   <GoodsSection
-                    {...{ vi, orders, range, today }}
+                    {...{ vi, orders, range, today, help }}
+                    completion={ops ? ops.completion : undefined}
                     summary={data}
                     chart={wideOrders}
                     packing={packingAll}
                     onOpenDay={(next) => update({ tab: 'orders', day: next })}
                     onOpenOrders={() => selectTab('orders')}
                   />
-                  <div className="ov-middle">
-                    <CostsSection {...{ vi, money }} />
-                    <TopProductsSection {...{ vi, orders, range }} />
-                    <MarketplaceSection {...{ vi, orders, platform }} />
+                  <CostsSection {...{ vi, money, platform, help }} summary={data} />
+                  <div className="ov-duo">
+                    {ops ? (
+                      <>
+                        <MaterialsCard {...{ vi, help }} materials={ops.materials} link={canOpen('/app/packaging-materials')} />
+                        <StaffCard {...{ vi, ops, help }} reportLink={canReport ? `/app?${new URLSearchParams([...new URLSearchParams(scope.carried), ['tab', 'report']])}` : null} />
+                      </>
+                    ) : (
+                      <section className="ov-card">
+                        <LoadBlock vi={vi} loading={operations.loading} retry={operations.retry} rows={6} detail={operations.error}
+                          title={t('Chưa tải được vật liệu và năng suất kho', 'Could not load materials and warehouse output')} />
+                      </section>
+                    )}
                   </div>
-                  <div className="ov-bottom">
-                    <ReturnsSection {...{ vi, orders, money, range }} />
-                    <StockSection vi={vi} warehouse={data.warehouse} />
+                  <div className="ov-products">
+                    <TopProductsSection {...{ vi, orders, range, help }} />
+                    <div>
+                      <MarketplaceSection {...{ vi, orders, platform, help }} />
+                      <StockSection vi={vi} warehouse={data.warehouse} />
+                    </div>
                   </div>
+                  <ReturnsSection {...{ vi, orders, money, range, help }} canOpenReturns={canOpen('/app/returns')} />
                   <StageSection vi={vi} queue={data.actionQueue} platform={platform} />
                 </>
               ) : (

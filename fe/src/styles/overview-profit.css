@@ -32,7 +32,7 @@
 .ov-outlook { display: grid; grid-template-columns: minmax(0, 0.62fr) minmax(0, 1fr); gap: 20px; }
 .ov-outlook:empty { display: none; }
 .ov-expected dl { display: grid; gap: 16px; margin-top: 14px; }
-.ov-expected dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; }
+.ov-expected dl > div { display: grid; grid-template-columns: auto auto; justify-content: space-between; gap: 0 12px; }
 .ov-expected dl > div + div { border-top: 1px solid var(--ui-line); padding-top: 14px; }
 .ov-expected dt { grid-column: 1 / -1; font-size: 15px; font-weight: 700; }
 .ov-expected dd:not(.ov-meter) { display: flex; flex-direction: column; }
@@ -40,6 +40,7 @@
 .ov-expected dd b { font-size: 19px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.4; white-space: nowrap; }
 .ov-expected dd[data-part='all'] { text-align: right; }
 .ov-expected dd[data-part='all'] b { font-size: 23px; font-weight: 700; line-height: 1.16; }
+.ov-expected dl[data-long] dd b { font-size: 16px; line-height: 1.4; }
 .ov-expected .ov-meter { grid-column: 1 / -1; height: 10px; margin-top: 6px; }
 .ov-expected .ov-meter i { background: var(--chart-placed); }
 .ov-expected-count { margin-top: 14px; border-top: 1px solid var(--ui-line); padding-top: 10px; font-size: 13px; color: var(--ui-ink-muted); }
@@ -56,7 +57,6 @@
 .ov-losses .help-tip { position: relative; z-index: 2; }
 .ov-item-count { font-size: 12px; white-space: nowrap; color: var(--ui-ink-subtle); }
 
-.ov-costs dl + .ov-note { border-top: 1px solid var(--ui-line); margin-top: 0; padding-top: 9px; }
 
 /* ——— Chi tiết đơn: bảng tiền của nhóm ——— */
 .group-money { font-size: 14px; font-variant-numeric: tabular-nums; color: var(--ui-ink); }

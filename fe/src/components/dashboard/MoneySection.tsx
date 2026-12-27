@@ -18,8 +18,9 @@ import { ProfitBand } from './ProfitBand'
 import { MONEY_NAMES, profitAmount } from './money-names'
 import { LoadBlock } from './LoadBlock'
 import { beforeText, compare, comparedDays, comparisonText, sentence, type Comparison } from './compare-dates'
-import { dayRange, money, num, signed, vnd } from './overview-format'
-import { moneyHelp } from './overview-help'
+import { money, num, signed, vnd } from './overview-format'
+import { estimateText, moneyHelp } from './overview-help'
+import { fullRange } from '../../lib/dashboard-dates'
 
 const NOT_COUNTED: { key: NotCountedKey; vi: string; en: string; to?: string }[] = [
   { key: 'ordersInTransit', vi: 'đơn đang vận chuyển', en: 'orders in transit' },
@@ -61,7 +62,7 @@ export function MoneySection({
     <div className="ov-head">
       <h2>{vi ? 'Doanh thu và chi phí' : 'Revenue and costs'}</h2>
       <span className="ov-muted">
-        <strong>{dayRange(range.firstDay, range.lastDay)}</strong>.{' '}
+        <strong>{fullRange(range.firstDay, range.lastDay, vi)}</strong>.{' '}
         {vi ? `Chỉ gồm đơn ${names.join(' và ')}. Đơn vị: ₫` : `${names.join(' and ')} orders only. In ₫`}
       </span>
     </div>
@@ -122,6 +123,7 @@ export function MoneySection({
   const helpLabel = vi ? 'Giải thích' : 'About'
   const name = (line: MoneyLine | ProfitLine): string => MONEY_NAMES[line][vi ? 'vi' : 'en']
 
+  const hasBefore = Boolean(data.range.previousFrom)
   const days = comparedDays(data.range, vi)
   const written = (line: MoneyLine, value: number): string => (line === 'revenue' ? money(value) : signed(value))
   const shown = (r: Row): string => written(r.line, r.amount)
@@ -150,7 +152,9 @@ export function MoneySection({
       <span className="ov-item-name">
         <HelpLabel help={help[r.line]} label={helpLabel}>{name(r.line)}</HelpLabel>
         {r.line === 'return_shipping' && estimated > 0 ? (
-          <> <span className="ov-estimate">{num(estimated)} {vi ? 'ước tính' : 'estimated'}</span></>
+          <> {canOpen('/app/returns')
+            ? <Link to="/app/returns" className="ov-estimate">{estimateText(estimated, vi)}</Link>
+            : <span className="ov-estimate">{estimateText(estimated, vi)}</span>}</>
         ) : null}
         {r.line === 'shipping_difference' && current.shippingEstimated && r.amount !== 0 ? (
           <> <span className="ov-estimate">{vi ? 'ước tính' : 'estimated'}</span></>
@@ -158,7 +162,7 @@ export function MoneySection({
       </span>
       <span className="ov-item-bar" aria-hidden>{r.amount ? <i style={{ width: `${(Math.abs(r.amount) / scale) * 100}%` }} /> : null}</span>
       <b>{signed(r.amount)}</b>
-      <span className="ov-item-before">{signed(r.before)}</span>
+      {hasBefore ? <span className="ov-item-before">{signed(r.before)}</span> : null}
       <ChevronRight aria-hidden />
     </li>
   )
@@ -167,7 +171,7 @@ export function MoneySection({
       <div className="ov-items-head" data-empty={total(rows) === 0 || undefined}>
         <h4>{title}</h4>
         <b>{signed(total(rows))}</b>
-        <span className="ov-item-before">{signed(rows.reduce((sum, r) => sum + r.before, 0))}</span>
+        {hasBefore ? <span className="ov-item-before">{signed(rows.reduce((sum, r) => sum + r.before, 0))}</span> : null}
       </div>
       <ul>{rows.map(line)}</ul>
     </section>
@@ -187,14 +191,14 @@ export function MoneySection({
           <h2><HelpLabel help={help.remaining} label={helpLabel}>{vi ? 'Còn lại sau phí vận chuyển và bao bì' : 'Left after shipping and packaging'}</HelpLabel></h2>
           <strong>{money(left)}<small> ₫</small></strong>
           <p>{vi ? 'Chưa trừ giá nhập hàng, xem Tiền lời bên dưới' : 'Purchase price not deducted, see Profit below'}</p>
-          <p className="ov-left-before">
+          {hasBefore ? <p className="ov-left-before">
             {beforeText(leftBefore ? vnd(leftBefore) : null, days, vi)}
             {leftChange.way ? (
               <span aria-label={leftChange.rate}>
                 {leftChange.way === 'up' ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden />}{leftChange.rate.replace(/^\S+ /, '')}
               </span>
             ) : null}
-          </p>
+          </p> : null}
         </div>
         <ul>
           <li>
@@ -213,8 +217,8 @@ export function MoneySection({
           <h3>{vi ? 'Chi tiết các khoản' : 'Item details'}</h3>
           <span className="ov-muted">{vi ? `${names.join(' và ')}, đơn vị ₫` : `${names.join(' and ')}, in ₫`}</span>
         </div>
-        <div className="ov-table">
-          <p className="ov-dates-row"><span>{dayRange(range.firstDay, range.lastDay)}</span><span>{sentence(days)}</span></p>
+        <div className="ov-table" data-solo={!hasBefore || undefined}>
+          <p className="ov-dates-row"><span>{fullRange(range.firstDay, range.lastDay, vi)}</span>{hasBefore ? <span>{sentence(days)}</span> : null}</p>
           {group('costs', vi ? 'Chi phí' : 'Costs', costs)}
           {group('offsets', vi ? 'Khoản bù đắp' : 'Offsets', offsets)}
         </div>
@@ -230,14 +234,14 @@ export function MoneySection({
         </p>
       </div>
 
-      <ProfitBand {...{ vi, current, previous, days }} openLine={openProfit} onOpen={setOpenProfit} />
+      <ProfitBand {...{ vi, current, previous }} days={hasBefore ? days : null} openLine={openProfit} onOpen={setOpenProfit} />
 
       {opened ? (
         <MoneyDrawer
           key={opened.line}
           line={opened.line}
           title={`${name(opened.line)}: ${shown(opened)} ₫`}
-          description={`${dayRange(range.firstDay, range.lastDay)}, ${comparisonText(compared(opened))}`}
+          description={`${fullRange(range.firstDay, range.lastDay, vi)}${hasBefore ? `, ${comparisonText(compared(opened))}` : ''}`}
           from={range.from}
           to={range.to}
           platform={platform}
@@ -251,7 +255,7 @@ export function MoneySection({
           key={openProfit}
           line={openProfit}
           title={`${name(openProfit)}: ${signed(profitAmount(current.profit, openProfit))} ₫`}
-          description={`${dayRange(range.firstDay, range.lastDay)}, ${beforeText(signed(profitAmount(previous.profit, openProfit)), days, vi)}`}
+          description={`${fullRange(range.firstDay, range.lastDay, vi)}${hasBefore ? `, ${beforeText(signed(profitAmount(previous.profit, openProfit)), days, vi)}` : ''}`}
           from={range.from}
           to={range.to}
           platform={platform}

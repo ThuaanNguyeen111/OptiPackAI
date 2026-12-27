@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { DashboardPlatform, DashboardSummary, OrdersBucket, OrdersByDay } from '../../api/dashboard.api'
+import { fullRange, plotDayName } from '../../lib/dashboard-dates'
+import { groupDays, plotStep, stepWords } from '../../lib/dashboard-group'
 import type { DateRange } from '../../lib/dashboard-range'
 import { ORDER_PLACES, RECEIVED_AGO, type OrderPlace, type ReceivedAgo } from '../../lib/dashboard-money'
 import { isStorefrontPlatform, platformName, PLATFORM_OPTIONS } from '../../lib/platforms'
@@ -9,7 +11,7 @@ import { HelpLabel } from '../ui/HelpTip'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { LoadBlock } from './LoadBlock'
 import { OrderPlot, OrderPlotLegend, type PlotUnit } from './OrderPlot'
-import { dayMonth, dayRange, money, num, percent, signedPercent, versusAverage, vnd, weekday } from './overview-format'
+import { money, num, percent, signedPercent, versusAverage, vnd } from './overview-format'
 import { orderHelp, plotHelp, type OrderHelpKey } from './overview-help'
 import type { PackingState } from './OverviewSections'
 
@@ -87,18 +89,24 @@ export function OrdersTab({
 }) {
   const [unit, setUnit] = useState<PlotUnit>('orders')
   const [hovered, setHovered] = useState<number | null>(null)
+  const step = plotStep(orders.data?.days.length ?? 0)
+  const words = stepWords(step, vi)
+  const columns = groupDays(orders.data?.days ?? [], step)
   return (
     <>
       <section className="ov-card" aria-busy={orders.loading}>
         <div className="ov-plot-head">
-          <h2><HelpLabel help={plotHelp(unit, vi)} label={vi ? 'Giải thích' : 'About'}>{vi ? 'Đơn theo ngày' : 'Orders by day'}</HelpLabel></h2>
+          <h2>
+            <HelpLabel help={plotHelp(unit, step, vi)} label={vi ? 'Giải thích' : 'About'}>{vi ? `Đơn theo ${words.one}` : `Orders by ${words.one}`}</HelpLabel>
+            {step === 'day' ? null : <span className="ov-grouped">{words.grouped}</span>}
+          </h2>
           <div className="ov-segment" role="group" aria-label={vi ? 'Đơn vị' : 'Unit'}>
             {([['orders', vi ? 'Số đơn' : 'Orders'], ['money', vi ? 'Số tiền' : 'Money']] as const).map(([id, text]) => (
               <Button key={id} variant="ghost" size="sm" aria-pressed={unit === id} onClick={() => setUnit(id)}>{text}</Button>
             ))}
           </div>
         </div>
-        <OrderPlotLegend {...{ unit, vi }} days={orders.data?.days ?? []} />
+        <OrderPlotLegend {...{ unit, vi, step }} days={columns} />
         {orders.data ? (
           <OrdersDetail
             {...{ vi, range, today, platform, onPlatform, day, onDay, unit, hovered }}
@@ -130,6 +138,7 @@ function OrdersDetail({
   hovered: number | null
   onHover: (index: number | null) => void
 }) {
+  const t = (viText: string, enText: string): string => (vi ? viText : enText)
   const head = useRef<HTMLDivElement>(null)
   // Mở từ tab Tổng quan với một ngày đã chọn: điện thoại phải thấy ngay chi tiết ngày đó, không phải tự cuộn tìm.
   const openedOnDay = useRef(day !== null)
@@ -137,19 +146,30 @@ function OrdersDetail({
     const top = head.current?.getBoundingClientRect().top
     if (openedOnDay.current && top !== undefined && (top < 0 || top > window.innerHeight - 160)) head.current?.scrollIntoView({ block: 'center' })
   }, [])
-  const { days, total } = data
+  const { total } = data
+  const realDays = data.days.length
+  const step = plotStep(realDays)
+  const words = stepWords(step, vi)
+  const days = groupDays(data.days, step)
   const count = days.length
   const singleDay = range.firstDay === range.lastDay
-  const found = day === null ? -1 : days.findIndex((d) => d.date === day)
+  const found = day === null ? -1 : days.findIndex((d) => d.date <= day && day <= (d.until ?? d.date))
   const selected = found >= 0 ? found : singleDay && count > 0 ? count - 1 : null
   const active = hovered !== null && hovered < count ? hovered : selected
   const picked = active === null ? null : (days[active] ?? null)
   const bucket: OrdersBucket = picked ?? total
-  const average = { received: total.ordersReceived / Math.max(1, count), delivered: total.ordersDelivered / Math.max(1, count) }
+  // Cả khoảng thì trung bình mỗi ngày; xem một cột gộp thì so với trung bình các cột cùng loại.
+  const parts = Math.max(1, picked === null ? realDays : count)
+  const average = { received: total.ordersReceived / parts, delivered: total.ordersDelivered / parts }
   const showUnpaid = total.whereNow.unpaid > 0
   const { canceled, unpaid } = bucket.whereNow
-  const help = orderHelp({ bucket, days: count, singleDay, average }, vi)
-  const t = (viText: string, enText: string): string => (vi ? viText : enText)
+  const dayHelp = orderHelp({ bucket, days: realDays, singleDay, average }, vi)
+  const byStep = (help: typeof dayHelp.received, noun: string) => ({
+    ...help,
+    title: t(`Số đơn so với trung bình ${words.one}`, help.title),
+    text: t(`So số đơn ${noun} của ${words.one} này với trung bình mỗi ${words.one} trên biểu đồ. Đây là số đơn, không phải số tiền.`, help.text),
+  })
+  const help = step === 'day' ? dayHelp : { ...dayHelp, receivedVersus: byStep(dayHelp.receivedVersus, 'nhận'), deliveredVersus: byStep(dayHelp.deliveredVersus, 'giao') }
 
   const label = (key: OrderHelpKey, text: string): ReactNode => (
     <HelpLabel help={help[key]} label={t('Giải thích', 'About')}>{text}</HelpLabel>
@@ -161,7 +181,7 @@ function OrdersDetail({
     const value = kind === 'received' ? bucket.ordersReceived : bucket.ordersDelivered
     return picked === null
       ? line(`${kind}PerDay`, t('Số đơn trung bình mỗi ngày', 'Average orders per day'), `${num(average[kind], 1)} ${t('đơn', 'orders')}`)
-      : line(`${kind}Versus`, t('Số đơn so với trung bình ngày', 'Orders versus daily average'), signedPercent(versusAverage(value, average[kind])))
+      : line(`${kind}Versus`, t(`Số đơn so với trung bình ${words.one}`, `Orders versus the average ${words.one}`), signedPercent(versusAverage(value, average[kind])))
   }
   const perOrder = (sum: number, by: number): string => vnd(by ? sum / by : 0)
   const orderCount = (value: number): string => `${num(value)} ${t('đơn', 'orders')}`
@@ -180,15 +200,15 @@ function OrdersDetail({
     <TableCell numeric>{num(count)}<small>{of ? percent(count, of) : null}</small></TableCell>
   )
   const title = picked
-    ? `${picked.date === today ? t('Hôm nay', 'Today') : weekday(picked.date, vi)}, ${dayMonth(picked.date)}`
-    : t(`Cả ${count} ngày`, `All ${count} days`)
+    ? plotDayName(picked, step, today, vi)
+    : t(`Cả ${realDays} ngày`, `All ${realDays} days`)
 
   return (
     <>
       <OrderPlot
-        {...{ days, unit, today, selected, hovered, onHover, vi }}
+        {...{ days, unit, today, selected, hovered, onHover, vi, step }}
         large
-        label={t('Chọn ngày', 'Pick a day')}
+        label={t(`Chọn ${words.one}`, `Pick a ${words.one}`)}
         onSelect={(index) => onDay(index === null ? null : (days[index]?.date ?? null))}
       />
       <div
@@ -201,14 +221,14 @@ function OrdersDetail({
           <span>
             {picked
               ? t(`tiếp nhận ${picked.ordersReceived} đơn, giao ${picked.ordersDelivered} đơn`, `${picked.ordersReceived} received, ${picked.ordersDelivered} delivered`)
-              : dayRange(range.firstDay, range.lastDay)}
+              : fullRange(range.firstDay, range.lastDay, vi)}
           </span>
           <div className="ov-detail-nav">
             {selected !== null && !singleDay ? (
               <Button size="sm" variant="secondary" onClick={() => onDay(null)}>{t('Xem tất cả ngày', 'All days')}</Button>
             ) : null}
-            <Button size="sm" variant="secondary" disabled={selected === 0 || count === 0} onClick={() => move(-1)}>{t('Ngày trước', 'Previous day')}</Button>
-            <Button size="sm" variant="secondary" disabled={selected === count - 1 || count === 0} onClick={() => move(1)}>{t('Ngày sau', 'Next day')}</Button>
+            <Button size="sm" variant="secondary" disabled={selected === 0 || count === 0} onClick={() => move(-1)}>{words.previous}</Button>
+            <Button size="sm" variant="secondary" disabled={selected === count - 1 || count === 0} onClick={() => move(1)}>{words.next}</Button>
           </div>
         </div>
 
@@ -337,7 +357,7 @@ function Quality({
     <section className="ov-card" aria-busy={summary.loading}>
       <div className="ov-head">
         <h2>{t('Chất lượng đóng gói và giao hàng', 'Packing and delivery quality')}</h2>
-        <span className="ov-muted">{t('Tất cả ngày', 'All days')} {dayRange(range.firstDay, range.lastDay)}</span>
+        <span className="ov-muted">{t('Tất cả ngày', 'All days')} {fullRange(range.firstDay, range.lastDay, vi)}</span>
       </div>
       {express && delivery ? (
         <dl className="ov-quality">
@@ -382,11 +402,7 @@ function Quality({
             <dd>{issueTotal === null ? missing : num(issueTotal)}</dd>
             <dd>
               {!issues
-                ? packing.reason === 'filtered'
-                  ? t('Chỉ có khi xem tất cả sàn', 'Needs all platforms')
-                  : packing.reason === 'error'
-                    ? t('Chưa tải được', 'Could not load')
-                    : t('Đang tải', 'Loading')
+                ? packing.reason === 'error' ? t('Chưa tải được', 'Could not load') : t('Đang tải', 'Loading')
                 : issueTotal
                   ? t(`${issues.damaged} hỏng, ${issues.missing} thiếu, ${issues.wrongItem} sai hàng`, `${issues.damaged} damaged, ${issues.missing} missing, ${issues.wrongItem} wrong`)
                   : none}

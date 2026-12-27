@@ -3,6 +3,7 @@ import { ChevronRight, TriangleAlert } from 'lucide-react'
 import type { DashboardMoneyReport, DashboardPlatform } from '../../api/dashboard.api'
 import type { Loaded } from '../../hooks/useLoad'
 import type { ExpectedMoney, LossKind } from '../../lib/dashboard-money'
+import { fullRange } from '../../lib/dashboard-dates'
 import type { DateRange } from '../../lib/dashboard-range'
 import { platformName } from '../../lib/platforms'
 import { Button } from '../ui/Button'
@@ -11,7 +12,7 @@ import { LoadingSkeleton } from '../ui/Spinner'
 import { beforeText, compare, comparedDays, comparisonText, sentence } from './compare-dates'
 import { LossDrawer } from './MoneyDrawer'
 import { LOSS_NAMES } from './money-names'
-import { dayRange, money, num, vnd } from './overview-format'
+import { money, num, vnd } from './overview-format'
 import { expectedHelp, lossHelp } from './overview-help'
 
 const OWN_STORES = { vi: 'AURELLE và Chợ Phiên', en: 'AURELLE and Chợ Phiên' }
@@ -30,7 +31,7 @@ export function ExpectedSection({ vi, money: loaded, range }: { vi: boolean; mon
   const x = data?.expected
   const help = x ? expectedHelp(x, vi) : null
   const estimated = x ? x.estimate.ordersWithoutPacking > 0 || x.estimate.ordersWithEstimatedCost > 0 : false
-  const viewed = dayRange(range.firstDay, range.lastDay)
+  const viewed = fullRange(range.firstDay, range.lastDay, vi)
   return (
     <section className="ov-card ov-expected" aria-busy={loaded.loading}>
       <h2>{help ? <HelpLabel help={help} label={t('Giải thích', 'About')}>{t('Nếu giao hết', 'If all orders arrive')}</HelpLabel> : t('Nếu giao hết', 'If all orders arrive')}</h2>
@@ -47,7 +48,7 @@ export function ExpectedSection({ vi, money: loaded, range }: { vi: boolean; mon
         </div>
       ) : (
         <>
-          <dl>
+          <dl data-long={Math.max(Math.abs(x.revenue.ifAllDeliveredVnd), Math.abs(x.profit.ifAllDeliveredVnd)) >= 1e9 || undefined}>
             {([[t('Doanh thu', 'Revenue'), x.revenue], [t('Tiền lời', 'Profit'), x.profit]] as const).map(([name, pair]) => {
               const share = doneShare(pair)
               return (
@@ -93,9 +94,10 @@ export function LossSection({
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
   const data = loaded.data
   if (loaded.error || data?.platforms.length === 0) return null
-  const viewed = dayRange(range.firstDay, range.lastDay)
+  const viewed = fullRange(range.firstDay, range.lastDay, vi)
   const loss = data?.current.loss
   const before = data?.previous.loss
+  const hasBefore = Boolean(data?.range.previousFrom)
   const days = comparedDays(data?.range, vi)
   const beforeOf = (kind: LossKind): number => before?.byKind.find((row) => row.kind === kind)?.lossVnd ?? 0
   const rows = loss ? [...loss.byKind].sort((a, b) => b.lossVnd - a.lossVnd) : []
@@ -119,14 +121,14 @@ export function LossSection({
           <p className="ov-loss-total">
             <strong>{vnd(loss.totalVnd)}</strong>
             <span>
-              {loss.totalVnd === 0 && before.totalVnd === 0 ? t(`Không có khoản lỗ nào ${viewed}`, `No losses ${viewed}`)
-                : sentence(before.totalVnd === 0 ? beforeText(null, days, vi) : versus(loss.totalVnd, before.totalVnd))}
-              {loss.estimated ? <> <span className="ov-estimate">{t('có số ước tính', 'partly estimated')}</span></> : null}
+              {loss.totalVnd === 0 && (before.totalVnd === 0 || !hasBefore) ? t(`Không có khoản lỗ nào ${viewed}`, `No losses ${viewed}`)
+                : !hasBefore ? null : sentence(before.totalVnd === 0 ? beforeText(null, days, vi) : versus(loss.totalVnd, before.totalVnd))}
+              {loss.estimated && loss.totalVnd ? <> <span className="ov-estimate">{t('có số ước tính', 'partly estimated')}</span></> : null}
             </span>
           </p>
           <p className="ov-note">{t('Đã trừ sẵn trong Tiền lời, không trừ thêm', 'Already taken out of Profit, not deducted again')}</p>
-          <div className="ov-table">
-            <p className="ov-dates-row"><span>{viewed}</span><span>{sentence(days)}</span></p>
+          <div className="ov-table" data-solo={!hasBefore || undefined}>
+            <p className="ov-dates-row"><span>{viewed}</span>{hasBefore ? <span>{sentence(days)}</span> : null}</p>
             <div className="ov-items" data-side="costs">
               <ul>
                 {rows.map((row) => (
@@ -145,7 +147,7 @@ export function LossSection({
                     </span>
                     <span className="ov-item-bar" aria-hidden>{row.lossVnd ? <i style={{ width: `${(row.lossVnd / scale) * 100}%` }} /> : null}</span>
                     <b>{money(row.lossVnd)}</b>
-                    <span className="ov-item-before">{money(beforeOf(row.kind))}</span>
+                    {hasBefore ? <span className="ov-item-before">{money(beforeOf(row.kind))}</span> : null}
                     <ChevronRight aria-hidden />
                   </li>
                 ))}
@@ -163,7 +165,7 @@ export function LossSection({
           key={opened.kind}
           kind={opened.kind}
           title={`${name(opened.kind)}: ${vnd(opened.lossVnd)}`}
-          description={`${viewed}, ${versus(opened.lossVnd, beforeOf(opened.kind))}`}
+          description={hasBefore ? `${viewed}, ${versus(opened.lossVnd, beforeOf(opened.kind))}` : viewed}
           note={t('Đã trừ sẵn trong Tiền lời, không trừ thêm.', 'Already taken out of Profit.')}
           {...{ from: range.from, to: range.to, platform, vi, canOpenReturns }}
           onClose={() => setOpenKind(null)}

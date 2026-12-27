@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { OrdersDay } from '../../lib/dashboard-money'
+import { stepWords, type PlotDay, type PlotStep } from '../../lib/dashboard-group'
+import { plotDayName } from '../../lib/dashboard-dates'
 import { dayMonth, num, vnd, weekday } from './overview-format'
 
 export type PlotUnit = 'orders' | 'money'
@@ -37,8 +38,8 @@ const NAMES: Record<SeriesKey, { vi: string; en: string }> = {
 }
 
 /** Chú thích: đơn nằm bên trái, tiền nằm bên phải, đúng phía trục của nó. Số trung bình ghi ở đây, vạch nhỏ trên trục chỉ độ cao. */
-export function OrderPlotLegend({ days, unit, vi }: { days: OrdersDay[]; unit: PlotUnit; vi: boolean }) {
-  const mean = (pick: (day: OrdersDay) => number): number => days.reduce((sum, day) => sum + pick(day), 0) / Math.max(1, days.length)
+export function OrderPlotLegend({ days, unit, vi, step = 'day' }: { days: PlotDay[]; unit: PlotUnit; vi: boolean; step?: PlotStep }) {
+  const mean = (pick: (day: PlotDay) => number): number => days.reduce((sum, day) => sum + pick(day), 0) / Math.max(1, days.length)
   const items: [SeriesKey, string | null][] = unit === 'orders'
     ? [['received', num(mean((d) => d.ordersReceived), 1)], ['delivered', num(mean((d) => d.ordersDelivered), 1)], ['revenue', null]]
     : [['placed', short(mean((d) => million(d.receivedVnd)), vi)], ['revenue', short(mean((d) => million(d.revenueNetVnd)), vi)]]
@@ -51,7 +52,7 @@ export function OrderPlotLegend({ days, unit, vi }: { days: OrdersDay[]; unit: P
           {average !== null && days.length > 1 ? (
             <small>
               <svg aria-hidden viewBox="0 0 6 10"><path d="M0 0L6 5L0 10z" /></svg>
-              {vi ? `TB ${average}` : `Avg ${average}`}<span>{vi ? ' mỗi ngày' : ' a day'}</span>
+              {vi ? `TB ${average}` : `Avg ${average}`}<span>{vi ? ` mỗi ${stepWords(step, vi).one}` : ` a ${step}`}</span>
             </small>
           ) : null}
         </li>
@@ -66,9 +67,11 @@ export function OrderPlotLegend({ days, unit, vi }: { days: OrdersDay[]; unit: P
  * Phím: ← → đổi ngày, Home / End ngày đầu / cuối, Esc bỏ chọn, Enter mở (`onOpen`).
  */
 export function OrderPlot({
-  days, unit = 'orders', today, selected, hovered, onHover, onSelect, onOpen, vi, large = false, label,
+  days, step = 'day', unit = 'orders', today, selected, hovered, onHover, onSelect, onOpen, vi, large = false, label,
 }: {
-  days: OrdersDay[]
+  days: PlotDay[]
+  /** Mỗi cột là một ngày, một tuần hay một tháng. */
+  step?: PlotStep
   unit?: PlotUnit
   today: string
   selected: number | null
@@ -131,8 +134,8 @@ export function OrderPlot({
 
   const day = active === null ? null : days[active]
   const valueText = !day
-    ? vi ? 'Chưa chọn ngày' : 'No day selected'
-    : `${weekday(day.date, vi)}, ${dayMonth(day.date)}. ${
+    ? vi ? `Chưa chọn ${stepWords(step, vi).one}` : `No ${step} selected`
+    : `${plotDayName(day, step, today, vi)}. ${
         isMoney
           ? vi
             ? `Giá trị đơn hợp lệ ${vnd(day.receivedVnd)}. Doanh thu sau hoàn trả ${vnd(day.revenueNetVnd)}`
@@ -171,11 +174,11 @@ export function OrderPlot({
     >
       {top > 0 ? (
         <svg aria-hidden viewBox={`0 0 ${W} ${H}`}>
-          <PlotMarks {...{ days, W, H, slot, layout, isMoney, today, active, vi }} />
+          <PlotMarks {...{ days, W, H, slot, layout, isMoney, today, active, vi, step }} />
         </svg>
       ) : (
         <p className="ov-plot-empty">
-          {vi ? `Không có đơn nào trong ${count} ngày này` : `No orders in these ${count} days`}
+          {vi ? 'Không có đơn nào trong các ngày này' : 'No orders on these days'}
         </p>
       )}
     </div>
@@ -202,9 +205,10 @@ type Box = { x0: number; x1: number; y0: number; y1: number }
 type Bar = Box & { day: number; series: SeriesKey; value: number }
 
 function PlotMarks({
-  days, W, H, slot, layout, isMoney, today, active, vi,
+  days, W, H, slot, layout, isMoney, today, active, vi, step,
 }: {
-  days: OrdersDay[]
+  days: PlotDay[]
+  step: PlotStep
   W: number
   H: number
   slot: number
@@ -217,13 +221,14 @@ function PlotMarks({
   const n = days.length
   const inBillions = Math.max(0, ...days.flatMap((d) => (isMoney ? [d.receivedVnd, d.revenueNetVnd] : [d.revenueNetVnd]))) >= BILLION * 1e6
   const words = vi
-    ? { peak: isMoney ? 'Cao nhất' : 'Nhận cao nhất', today: 'Hôm nay', short: 'Nay', orders: 'đơn', money: inBillions ? 'tỷ ₫' : 'triệu ₫' }
-    : { peak: isMoney ? 'Highest' : 'Most received', today: 'Today', short: 'Today', orders: 'orders', money: inBillions ? 'billion ₫' : 'million ₫' }
+    ? { peak: isMoney ? 'Cao nhất' : 'Nhận cao nhất', today: stepWords(step, vi).this, short: 'Nay', orders: 'đơn', money: inBillions ? 'tỷ ₫' : 'triệu ₫' }
+    : { peak: isMoney ? 'Highest' : 'Most received', today: stepWords(step, vi).this, short: 'Today', orders: 'orders', money: inBillions ? 'billion ₫' : 'million ₫' }
   const { split, bar, offsets } = layout
   const right = W - R
   const centre = (i: number): number => L + (i + 0.5) * slot
   const T = 40
-  const base = H - (n <= 7 ? 38 : 24)
+  const twoLines = n <= 7 && step === 'day'
+  const base = H - (twoLines ? 38 : 24)
   const ordersBase = split ? Math.round(T + (base - T) * 0.56) : base
   const moneyTop = split ? ordersBase + 34 : T
 
@@ -239,7 +244,7 @@ function PlotMarks({
   const moneyY = scale(moneyStep * moneyParts, moneyTop, base)
   const rows = (parts: number, step: number): number[] => Array.from({ length: parts + 1 }, (_, k) => k * step)
 
-  const series: { key: SeriesKey; at: number; width: number; y: (v: number) => number; base: number; of: (d: OrdersDay) => number }[] = isMoney
+  const series: { key: SeriesKey; at: number; width: number; y: (v: number) => number; base: number; of: (d: PlotDay) => number }[] = isMoney
     ? [
         { key: 'placed', at: offsets[0] ?? 0, width: bar, y: moneyY, base, of: (d) => million(d.receivedVnd) },
         { key: 'revenue', at: offsets[1] ?? 0, width: bar, y: moneyY, base, of: (d) => million(d.revenueNetVnd) },
@@ -363,8 +368,8 @@ function PlotMarks({
       {peakLabel ? <text className="ov-value ov-peak" data-on={peak.day === active || undefined} x={peakLabel.x} y={peakLabel.y}>{words.peak}</text> : null}
       {days.map((d, i) => {
         const x = centre(i)
-        const isToday = d.date === today
-        if (n <= 7) return (
+        const isToday = (d.until ?? d.date) === today
+        if (twoLines) return (
           <g key={d.date}>
             <text className="ov-day" data-today={isToday || undefined} x={x} y={base + 16} textAnchor="middle">
               {isToday ? (slot >= 52 ? words.today : words.short) : weekday(d.date, vi, slot < 70)}
@@ -377,7 +382,7 @@ function PlotMarks({
         if ((n - 1 - i) % tick !== 0) return null
         return (
           <text key={d.date} data-today={isToday || undefined} x={i === n - 1 ? Math.min(x, W - 26) : Math.max(x, 18)} y={base + 17} textAnchor="middle">
-            {isToday ? words.today : dayMonth(d.date)}
+            {isToday && slot >= 40 ? words.today : step === 'month' ? `T${Number(d.date.slice(5, 7))}` : dayMonth(d.date)}
           </text>
         )
       })}
