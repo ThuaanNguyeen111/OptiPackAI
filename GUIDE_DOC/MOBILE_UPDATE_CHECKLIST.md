@@ -475,5 +475,7 @@ API ở `API_LIST.md` mục 68–72.
 - **Đề xuất của tôi:** nằm cuối màn Quy trình đóng gói (chờ duyệt, phần được duyệt, bị từ chối kèm lý do).
 - **Màn Đề xuất sửa bước** (`/packing-proposal/[id]?parcel=`): sửa câu / mẹo từng bước đặt món (câu phải giữ mã SKU), đổi thứ tự đặt bằng ↑↓, chip lý do, "Gửi đề xuất". Mỗi bước có nút **Góp ý**: hiện góp ý đã có cho đúng bước đó kèm số người và nút "+1 Tôi cũng thấy vậy". Lối vào ở thẻ kiện đã có hướng dẫn.
 - Khác web: app đổi thứ tự bằng ↑↓ (không chạm lần lượt), và không kiểm trước luật "món đỡ đặt trước" trên máy — máy chủ báo bước sai khi gửi.
-- **Chưa có trên app:** Trả về lấy hàng, màn duyệt của Admin, lịch sử và hoàn tác quy trình (làm trên web).
-- **Còn nợ:** phát hành APK mới (tăng `versionCode`, `extra.release` bằng commit phát hành riêng). BE, web và app phải lên cùng đợt vì route Từ chối đã bị gỡ.
+- **Trả về lấy hàng** (màn nhóm đóng gói, khi kế hoạch chờ chấp nhận hoặc tính lỗi): tấm chọn món phải lấy lại theo SKU của kế hoạch, số lượng bằng −/+, ô "Lấy nhầm, hàng còn tốt (nhập lại kệ)" (không tích = hàng hỏng, ghi huỷ), ghi chú. Gọi `POST …/packing-plan/back-to-picking`. Kế hoạch tính lỗi chưa xếp món nào thì khai ở bản web.
+- **Lịch sử sửa và hoàn tác quy trình** (chỉ Admin, cuối màn Quy trình đóng gói): "Xem lịch sử" → từng bản (người sửa, giờ, lý do), nút "Hoàn tác về bản này". Gọi `GET …/procedures/:kind/history`, `POST …/procedures/:kind/revert`.
+- **Chưa có trên app:** màn duyệt đề xuất của Admin và tính lại kế hoạch (làm trên web).
+- **Phát hành:** bản `android-2026.12.27`. BE, web và app lên cùng đợt vì route Từ chối đã bị gỡ.

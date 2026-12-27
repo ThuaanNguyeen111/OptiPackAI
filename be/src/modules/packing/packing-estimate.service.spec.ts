@@ -44,6 +44,7 @@ describe('PackingEstimateService (AOFP-763)', () => {
   let boxes: ReturnType<typeof sampleBoxes>;
   let store: Map<string, string>;
   let preference: jest.Mock;
+  let learned: jest.Mock;
   let redisDown: boolean;
 
   function make(): PackingEstimateService {
@@ -69,6 +70,7 @@ describe('PackingEstimateService (AOFP-763)', () => {
         getTemp: (key: string) => (redisDown ? Promise.reject(new Error('redis down')) : Promise.resolve(store.get(key) ?? null)),
         setTemp: (key: string, value: string) => (redisDown ? Promise.reject(new Error('redis down')) : Promise.resolve(void store.set(key, value))),
       } as never,
+      { boxRuleFor: learned } as never,
     );
   }
 
@@ -79,6 +81,7 @@ describe('PackingEstimateService (AOFP-763)', () => {
     store = new Map();
     redisDown = false;
     preference = jest.fn(() => Promise.resolve(null));
+    learned = jest.fn(() => Promise.resolve(null));
     availability = jest.fn(() => Promise.resolve(new Map(sampleBoxes().map((b) => [b.code, { onHand: 5, reserved: 0, available: 5, reorderLevel: 0 }]))));
   });
 
@@ -163,6 +166,14 @@ describe('PackingEstimateService (AOFP-763)', () => {
       preference.mockResolvedValue({ feedbackId: 'f', boxCode: boxes[boxes.length - 1]?.code ?? '', productTypes: ['accessory'] });
       await make().skuCosts({ page: 1, limit: 20 });
       expect(store.size).toBe(3);
+    });
+
+    it('không có luật từ góp ý thì áp luật thùng tự học từ cấu hình lại (AOFP-772)', async () => {
+      products = [product('g', sunglasses(1))];
+      await make().skuCosts({ page: 1, limit: 20 });
+      learned.mockResolvedValue({ feedbackId: 'r', boxCode: boxes[boxes.length - 1]?.code ?? '', productTypes: ['accessory'] });
+      await make().skuCosts({ page: 1, limit: 20 });
+      expect(store.size).toBe(2);
     });
 
     it('Redis lỗi → vẫn trả ước tính', async () => {

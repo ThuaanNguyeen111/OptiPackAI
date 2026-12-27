@@ -22,6 +22,7 @@ import { ProductMaster, type ProductMasterDocument } from '../product-master/sch
 import { PACKING_ERROR_CODES } from './packing.errors';
 import { PackingGuideMemoryService, type BoxPreference } from './packing-guide-memory.service';
 import { mailerFitOf, PackingPlanService } from './packing-plan.service';
+import { ReconfigureLearningService } from './reconfigure-learning.service';
 import { PackingSettingsService } from './packing-settings.service';
 import { solveBucket, type BucketInput } from './solver/solve-bucket';
 import { runSolveBucket } from './solver/solve-bucket.runner';
@@ -162,6 +163,8 @@ export class PackingEstimateService {
     @Optional() private readonly guideMemory?: PackingGuideMemoryService,
     @Optional() private readonly productMaster?: ProductMasterService,
     @Optional() private readonly cache?: RedisCacheService,
+    // AOFP-772 — luật thùng tự học từ các lần cấu hình lại, để ước tính ra đúng thùng kế hoạch thật sẽ chọn.
+    @Optional() private readonly learning?: ReconfigureLearningService,
   ) {}
 
   /** Gửi các sản phẩm này trong MỘT đơn thì tốn bao nhiêu bao bì. Dùng toàn bộ thùng đang bật, không trừ tồn. */
@@ -304,7 +307,7 @@ export class PackingEstimateService {
         const key = [...types].sort().join('+');
         let found = memo.get(key);
         if (!found) {
-          found = Promise.resolve(this.guideMemory?.boxPreferenceFor(types) ?? null);
+          found = (async () => (await this.guideMemory?.boxPreferenceFor(types)) ?? (await this.learning?.boxRuleFor(types)) ?? null)();
           memo.set(key, found);
         }
         return found;

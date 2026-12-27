@@ -4,7 +4,7 @@ import { Model, Types } from 'mongoose';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
-import type { BoxPreference, OrderRule } from './packing-guide-memory.service';
+import { PackingGuideMemoryService, type BoxPreference, type OrderRule } from './packing-guide-memory.service';
 import { PackingSettingsService } from './packing-settings.service';
 import { productTypesKey } from './schemas/packing-guide-memory.schema';
 import {
@@ -84,6 +84,7 @@ export class ReconfigureLearningService {
     @InjectModel(ReconfigureProposal.name) private readonly proposalModel: Model<ReconfigureProposalDocument>,
     private readonly settings: PackingSettingsService,
     @Optional() private readonly notifications?: NotificationsService,
+    @Optional() private readonly guideMemory?: PackingGuideMemoryService,
   ) {}
 
   /**
@@ -121,6 +122,7 @@ export class ReconfigureLearningService {
           row = (await this.proposalModel.findOneAndUpdate({ _id: row._id }, { $max: { reverse_count: reverse.count } }, { returnDocument: 'after' })) ?? row;
         }
       }
+      await this.disableReviewedRule(change, row, limits.autoRuleReverseToDisable);
       if (
         row.status === 'pending' &&
         RULE_KINDS.includes(row.kind) &&
@@ -181,6 +183,24 @@ export class ReconfigureLearningService {
     await this.tellAdmins(
       'Một luật đóng gói đã tự tắt vì bị sửa ngược',
       `${describe(row)} — bị sửa ngược ${String(row.reverse_count)} lần từ ${String(row.reverse_users.length)} người. Luật đã tắt, chờ bạn quyết.`,
+    );
+  }
+
+  /**
+   * Quyết định 22 — luật do Admin duyệt từ GÓP Ý (ưu tiên thùng, thứ tự đặt) cũng tự tắt khi nhân viên liên tục
+   * cấu hình lại ra khỏi nó: cách sửa này xuất phát đúng từ kết quả của luật và đã đủ số lần, đủ số người.
+   * shortcut: đếm theo từng đích sửa và tính cả lần sửa trước khi luật được duyệt; cần đếm riêng từ lúc bật thì thêm bộ đếm vào bản ghi góp ý.
+   */
+  private async disableReviewedRule(change: LearnedChange, row: Row, reverseToDisable: number): Promise<void> {
+    if (!this.guideMemory || !RULE_KINDS.includes(change.kind) || row.count < reverseToDisable || row.users.length < 2) return;
+    const rule =
+      change.kind === 'box' ? await this.guideMemory.boxPreferenceFor(change.productTypes) : await this.guideMemory.orderRuleFor(change.productTypes);
+    if (!rule) return;
+    const result = 'boxCode' in rule ? rule.boxCode : rule.typeOrder.join('>');
+    if (result !== change.from || !(await this.guideMemory.setRuleActive(rule.feedbackId, false))) return;
+    await this.tellAdmins(
+      'Một luật đóng gói đã tự tắt vì bị sửa ngược',
+      `${describe(row)} — nhân viên đã sửa ra khỏi luật bạn duyệt ${String(row.count)} lần từ ${String(row.users.length)} người. Luật đã tắt; bật lại ở mục Góp ý hướng dẫn.`,
     );
   }
 

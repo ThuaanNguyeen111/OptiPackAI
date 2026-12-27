@@ -139,6 +139,23 @@ describe('ReconfigureLearningService', () => {
     expect(await service.boxRuleFor(['t_shirt', 'accessory'])).toBeNull();
   });
 
+  it('luật Admin duyệt từ góp ý bị nhân viên sửa ra khỏi 3 lần từ 2 người → tự tắt và báo Admin; sửa không xuất phát từ luật thì không đụng', async () => {
+    const setRuleActive = jest.fn().mockResolvedValue(true);
+    const guideMemory = {
+      boxPreferenceFor: () => Promise.resolve({ feedbackId: 'fb-1', boxCode: 'CTN-006', productTypes: ['accessory', 't_shirt'] }),
+      orderRuleFor: () => Promise.resolve(null),
+      setRuleActive,
+    };
+    service = new ReconfigureLearningService(model as never, { get: () => Promise.resolve(limits) } as never, { notify } as never, guideMemory as never);
+    await times(3, lan, box('CTN-005', 'CTN-007')); // không xuất phát từ thùng của luật
+    await record(hoa, box('CTN-005', 'CTN-007'));
+    await times(2, lan, box('CTN-006', 'CTN-005'));
+    expect(setRuleActive).not.toHaveBeenCalled(); // 2 lần, mới 1 người
+    await record(hoa, box('CTN-006', 'CTN-005'));
+    expect(setRuleActive).toHaveBeenCalledWith('fb-1', false);
+    expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Một luật đóng gói đã tự tắt vì bị sửa ngược' }));
+  });
+
   it('đổi ngưỡng trong cài đặt có tác dụng ngay', async () => {
     limits = { ...limits, autoRuleMinCount: 2, autoRuleMinUsers: 1 };
     await times(2, lan, box('CTN-005', 'CTN-006'));
