@@ -1845,3 +1845,17 @@ Mỗi lần người đóng **Lưu cấu hình lại**, BE tự ghi các thay đ
 - **Luật tự tắt** khi bị sửa ngược `≥ autoRuleReverseToDisable` lần từ ≥ 2 người (đếm từ lúc luật được bật).
 - Lúc tính kế hoạch: luật từ góp ý Admin duyệt được xét trước, không có thì xét luật ở đây (cùng tập loại sản phẩm).
 - Câu chữ của hướng dẫn **không bao giờ** tự áp; luôn qua Admin duyệt (mục 70).
+
+## 72. 🔄 27/12/2026 — Quy trình mẫu theo từng kho và các chỗ hoàn thiện (AOFP-772)
+
+| Method | Route | Thay đổi |
+|---|---|---|
+| 🔄 GET | `/packing/procedures` | Nhận `?warehouse_id=` (bỏ trống = quy trình dùng chung). Response thêm `warehouses: [{ id, code, name }]`. Mỗi quy trình thêm `warehouseId`, `inherited` |
+| 🔄 PUT | `/packing/procedures/:kind` | Nhận `?warehouse_id=`. Kho chưa có bản riêng thì `expected_version: 0`, lưu sẽ tạo bản riêng (version 1) cho kho đó |
+| 🔄 GET | `/packing/procedures/:kind/history` | Nhận `?warehouse_id=`: lịch sử của đúng kho đó |
+| 🔄 POST | `/packing/procedures/:kind/revert` | Nhận `?warehouse_id=`. `to_version: 0` = về mặc định (bản dùng chung) hoặc về bản dùng chung (bản của kho) |
+
+- Quy trình lưu **theo từng kho**. `warehouse_id` trống là bản dùng chung; kho chưa có bản riêng thì dùng bản chung (`inherited: true`, `version: 0`). Version đếm riêng cho từng kho.
+- Hướng dẫn của kiện chụp quy trình của **kho đang đóng nhóm đó** (`order_groups.warehouse_id`).
+- Luật thứ tự đặt món nay áp cả cho kiện CP-SAT thay ở nền.
+- Web: trang Quy trình đóng gói có ô chọn kho và kéo thả thẻ; màn duyệt cho Admin sửa lại câu trước khi duyệt (`edited_steps`); màn đóng gói hiện dòng "Kế hoạch đã được cấu hình lại … so với bản hệ thống tính".

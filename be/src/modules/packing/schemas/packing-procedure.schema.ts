@@ -17,10 +17,12 @@ export const ProcedureStepSchema = SchemaFactory.createForClass(ProcedureStepDoc
  * `is_active`. Các bản cũ chính là lịch sử (ai sửa, lúc nào, lý do) nên không cần mảng lồng tăng mãi.
  * Chưa có document → dùng DEFAULT_PROCEDURES.
  *
- * shortcut: một quy trình dùng chung cho mọi kho (như packing_settings); khi các kho đóng khác nhau thì thêm warehouse_id vào khoá.
+ * Lưu theo từng kho: `warehouse_id: null` là quy trình dùng chung, kho nào chưa có bản riêng thì dùng bản này.
  */
 @Schema({ collection: 'packing_procedures', timestamps: { createdAt: 'created_at', updatedAt: false } })
 export class PackingProcedure {
+  /** Kho áp dụng; null = dùng chung cho mọi kho chưa có quy trình riêng. */
+  @Prop({ type: SchemaTypes.ObjectId, default: null }) warehouse_id!: Types.ObjectId | null;
   @Prop({ type: String, required: true, enum: PROCEDURE_KINDS }) kind!: ProcedureKind;
   @Prop({ type: Number, required: true, min: 1 }) version!: number;
   @Prop({ type: [ProcedureStepSchema], required: true }) steps!: ProcedureStepDoc[];
@@ -39,6 +41,6 @@ export class PackingProcedure {
 export type PackingProcedureDocument = HydratedDocument<PackingProcedure>;
 export const PackingProcedureSchema = SchemaFactory.createForClass(PackingProcedure);
 
-// Mỗi version của một loại chỉ 1 lần: hai người lưu cùng lúc → một người nhận 409 và tải lại.
-PackingProcedureSchema.index({ kind: 1, version: 1 }, { unique: true });
-PackingProcedureSchema.index({ kind: 1, is_active: 1 });
+// Mỗi version của một loại ở một kho chỉ 1 lần: hai người lưu cùng lúc → một người nhận 409 và tải lại.
+PackingProcedureSchema.index({ warehouse_id: 1, kind: 1, version: 1 }, { unique: true });
+PackingProcedureSchema.index({ warehouse_id: 1, kind: 1, is_active: 1 });

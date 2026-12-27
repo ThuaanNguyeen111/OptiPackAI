@@ -90,7 +90,7 @@ describe('PackingProcedureService', () => {
     expect(created).toMatchObject({ kind: 'carton', version: 1, reason: 'missing_step', note: null, updated_by_name: 'Lan', reverted_from: null });
     expect(created.steps).toHaveLength(7);
     expect(created.steps[6]?.code).toMatch(/^custom_[a-z0-9]{12}$/);
-    expect(m.updateMany).toHaveBeenCalledWith({ kind: 'carton', version: { $ne: 1 }, is_active: true }, { $set: { is_active: false } }, expect.anything());
+    expect(m.updateMany).toHaveBeenCalledWith({ warehouse_id: null, kind: 'carton', version: { $ne: 1 }, is_active: true }, { $set: { is_active: false } }, expect.anything());
   });
 
   it('thiếu bước bắt buộc → 400, không ghi gì', async () => {
@@ -129,6 +129,44 @@ describe('PackingProcedureService', () => {
     const [[created]] = m.create.mock.calls[0] as [[{ steps: { code: string }[] }]];
     expect(created).toMatchObject({ version: 6, reverted_from: 2, note: 'Hoàn tác về bản 2' });
     expect(created.steps.map((s) => s.code)).toEqual(old.map((s) => s.code));
+  });
+
+  describe('theo từng kho', () => {
+    const warehouse = new Types.ObjectId();
+    const sharedSteps = [...DEFAULT_PROCEDURES.carton, { code: 'custom_abc123', text: 'Chèn giấy hai bên.', tip: null }];
+    /** Model có bản dùng chung (version 3); kho chỉ có bản riêng khi truyền `own`. */
+    function scoped(own: Record<string, unknown> | null): { findOne: jest.Mock; create: jest.Mock; updateMany: jest.Mock } {
+      const shared = { kind: 'carton', version: 3, steps: sharedSteps, updated_by_name: 'Lan', warehouse_id: null };
+      return {
+        findOne: jest.fn((filter: { warehouse_id: Types.ObjectId | null }) => ({ sort: () => ({ lean: () => Promise.resolve(filter.warehouse_id === null ? shared : own) }) })),
+        create: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn().mockResolvedValue({}),
+      };
+    }
+
+    it('kho chưa có quy trình riêng → dùng các bước của bản dùng chung, version 0, đánh dấu đang kế thừa', async () => {
+      const view = await service(scoped(null)).get('carton', warehouse.toString());
+      expect(view).toMatchObject({ warehouseId: warehouse.toString(), inherited: true, version: 0, updatedByName: null });
+      expect(view.steps.map((s) => s.code)).toContain('custom_abc123');
+      expect(await service(scoped(null)).snapshot('carton', warehouse.toString())).toHaveLength(sharedSteps.length);
+    });
+
+    it('lưu cho một kho → tạo bản riêng của kho đó (version 1), không đụng bản dùng chung', async () => {
+      const m = scoped(null);
+      await service(m).save('carton', { expectedVersion: 0, steps: DEFAULT_PROCEDURES.carton, reason: 'faster' }, userId, null, warehouse.toString());
+      const [[created]] = m.create.mock.calls[0] as [[{ warehouse_id: Types.ObjectId; version: number }]];
+      expect(String(created.warehouse_id)).toBe(warehouse.toString());
+      expect(created.version).toBe(1);
+      const [filter] = m.updateMany.mock.calls[0] as [{ warehouse_id: Types.ObjectId }];
+      expect(String(filter.warehouse_id)).toBe(warehouse.toString());
+    });
+
+    it('kho đã có bản riêng → dùng bản của kho, không kế thừa', async () => {
+      const own = { kind: 'carton', version: 2, steps: DEFAULT_PROCEDURES.carton, updated_by_name: 'Hoa', warehouse_id: warehouse };
+      const view = await service(scoped(own)).get('carton', warehouse.toString());
+      expect(view).toMatchObject({ inherited: false, version: 2, updatedByName: 'Hoa' });
+      expect(view.steps.map((s) => s.code)).not.toContain('custom_abc123');
+    });
   });
 
   it('DTO: thiếu expected_version hoặc lý do lạ → không hợp lệ', async () => {

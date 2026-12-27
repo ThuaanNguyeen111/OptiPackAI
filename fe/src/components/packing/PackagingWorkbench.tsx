@@ -84,7 +84,7 @@ import { BoxChoiceSteps } from './BoxChoiceSteps'
 import { ParcelPlanCard } from './ParcelPlanCard'
 import { canMoveAnyItem } from './move-item'
 import { BackToPickingForm, PlanRedoPanel, ReconfigureForm } from './ReconfigurePlanPanel'
-import { learnedMessage } from './reconfigure-draft'
+import { editSummary, learnedMessage } from './reconfigure-draft'
 import { missingReportLine } from '../../utils/missing-report'
 import {
   hasPackableOrders,
@@ -1886,7 +1886,7 @@ export function PackagingWorkbench() {
                 {canEditProcedure && guideParcel?.guide ? (
                   <p className="text-xs text-ink-muted">
                     {vi ? 'Bước chung (đặt phiếu, đếm món, dán thùng…) chưa hợp lý? ' : 'A general step (slip, count, taping…) is off? '}
-                    <Link to="/app/packing-procedure" className="font-medium text-primary hover:underline">
+                    <Link to={group?.warehouseId ? `/app/packing-procedure?warehouse=${group.warehouseId}` : '/app/packing-procedure'} className="font-medium text-primary hover:underline">
                       {vi ? 'Sửa quy trình đóng gói' : 'Edit the packing procedure'}
                     </Link>
                   </p>
@@ -2253,6 +2253,7 @@ export function PackagingWorkbench() {
                             {plan.failureReason}
                           </p>
                         ) : null}
+                        {editSummary(plan, vi) ? <p className="rounded-md bg-surface-alt px-2.5 py-2 text-xs text-ink-muted">{editSummary(plan, vi)}</p> : null}
                         {plan.profileStale ? (
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="text-xs text-warning">

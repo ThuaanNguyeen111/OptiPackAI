@@ -42,6 +42,8 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
   // AOFP-772 — duyệt từng phần đề xuất bước đặt món, lý do từ chối, và chọn nhiều mục để duyệt / bỏ một lần.
   const [unticked, setUnticked] = useState<Record<string, { steps: number[]; order: boolean }>>({})
   const [rejectNotes, setRejectNotes] = useState<Record<string, string>>({})
+  /** Admin sửa lại câu của một bước trước khi duyệt: khoá `<id góp ý>:<bước>`. */
+  const [rewrites, setRewrites] = useState<Record<string, string>>({})
   const [picked, setPicked] = useState<string[]>([])
   const [bulkReason, setBulkReason] = useState('')
   const [bulkBusy, setBulkBusy] = useState(false)
@@ -84,11 +86,19 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
     types.length === 0 ? (vi ? 'chưa rõ loại hàng' : 'unknown items') : types.map((t) => categoryLabel(t, vi)).join(' + ')
 
   /** Phần được tick của một đề xuất bước đặt món (mặc định tick hết). */
-  const partsOf = (item: GuideFeedbackItem): { approveSteps: number[]; approveOrder: boolean } => {
+  const partsOf = (item: GuideFeedbackItem): { approveSteps: number[]; approveOrder: boolean; editedSteps?: { step: number; instruction: string; tip: string | null }[] } => {
     const off = unticked[item.id]
+    const approveSteps = (item.stepEdits ?? []).map((e) => e.step).filter((step) => !off?.steps.includes(step))
+    // Chỉ gửi câu Admin đã sửa khác bản nhân viên đề xuất, và chỉ cho bước được tick.
+    const editedSteps = (item.stepEdits ?? [])
+      .filter((e) => approveSteps.includes(e.step))
+      .map((e) => ({ step: e.step, instruction: (rewrites[`${item.id}:${String(e.step)}`] ?? e.after.instruction).trim(), tip: e.after.tip, original: e.after.instruction }))
+      .filter((e) => e.instruction !== '' && e.instruction !== e.original)
+      .map(({ step, instruction, tip }) => ({ step, instruction, tip }))
     return {
-      approveSteps: (item.stepEdits ?? []).map((e) => e.step).filter((step) => !off?.steps.includes(step)),
+      approveSteps,
       approveOrder: (item.orderItemKeys ?? []).length > 0 && off?.order !== true,
+      ...(editedSteps.length > 0 ? { editedSteps } : {}),
     }
   }
   const approve = (item: GuideFeedbackItem): Promise<void> =>
@@ -252,7 +262,18 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
                             <span className="min-w-0">
                               <span className="font-medium text-ink">{vi ? `Bước ${String(edit.step)} · ${edit.sku}` : `Step ${String(edit.step)} · ${edit.sku}`}</span>
                               <span className="mt-0.5 block text-ink-muted line-through">{edit.before.instruction}</span>
-                              <span className="block text-ink">{edit.after.instruction}</span>
+                              {canDecide && !decided ? (
+                                <Textarea
+                                  aria-label={vi ? `Câu duyệt cho bước ${String(edit.step)} (sửa được)` : `Wording to approve for step ${String(edit.step)} (editable)`}
+                                  rows={2}
+                                  maxLength={400}
+                                  className="mt-1 text-xs"
+                                  value={rewrites[`${item.id}:${String(edit.step)}`] ?? edit.after.instruction}
+                                  onChange={(event) => setRewrites((all) => ({ ...all, [`${item.id}:${String(edit.step)}`]: event.target.value }))}
+                                />
+                              ) : (
+                                <span className="block text-ink">{edit.after.instruction}</span>
+                              )}
                               {edit.after.tip ? <span className="block text-ink-muted">{vi ? 'Lưu ý: ' : 'Note: '}{edit.after.tip}</span> : null}
                             </span>
                           </label>

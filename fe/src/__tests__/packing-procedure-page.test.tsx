@@ -154,6 +154,47 @@ describe('Trang Quy trình đóng gói (AOFP-772)', () => {
   })
 })
 
+describe('Trang Quy trình đóng gói — theo từng kho và kéo thả (AOFP-772)', () => {
+  const warehouses = [{ id: 'w1', code: 'KHO-HCM', name: 'Kho Tân Bình' }]
+
+  it('chọn một kho: tải quy trình của kho đó, báo đang dùng bản chung, lưu thì tạo bản riêng cho kho', async () => {
+    const inherited: Procedure = { ...carton, warehouseId: 'w1', inherited: true, version: 0, updatedByName: null, updatedAt: null }
+    const calls = stubApi(UserRole.PACKAGING_STAFF, (c) =>
+      c.method === 'PUT'
+        ? { json: { procedure: { ...carton, warehouseId: 'w1', inherited: false, version: 1 } } }
+        : { json: { procedures: c.url.includes('warehouse_id=w1') ? { carton: inherited, mailer } : { carton, mailer }, warehouses } },
+    )
+    renderPage()
+    await screen.findByText('Bản 3 · Lan sửa lúc', { exact: false })
+    fireEvent.keyDown(screen.getByLabelText('Áp cho kho'), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'KHO-HCM · Kho Tân Bình' }))
+    expect(await screen.findByText(/Kho này chưa có quy trình riêng, đang dùng bản chung/)).toBeTruthy()
+    expect(calls.some((c) => c.method === 'GET' && c.url.includes('/packing/procedures?warehouse_id=w1'))).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xoá bước 4' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Nhanh hơn' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu quy trình' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
+    const put = calls.find((c) => c.method === 'PUT')
+    expect(put?.url).toContain('/packing/procedures/carton?warehouse_id=w1')
+    expect((put?.body as { expected_version: number }).expected_version).toBe(0)
+  })
+
+  it('kéo thẻ bước 4 thả lên bước 2: thứ tự gửi đi đổi theo', async () => {
+    const calls = stubApi(UserRole.PACKAGING_STAFF, (c) => (c.method === 'PUT' ? { json: { procedure: { ...carton, version: 4 } } } : { json: { procedures: { carton, mailer }, warehouses: [] } }))
+    renderPage()
+    const dragged = (await screen.findByText('Gập nắp, dán băng keo.')).closest('li') as HTMLElement
+    const target = screen.getByText('Đặt phiếu đơn hàng lên trên chồng hàng.').closest('li') as HTMLElement
+    fireEvent.dragStart(dragged)
+    fireEvent.dragOver(target)
+    fireEvent.drop(target)
+    fireEvent.click(screen.getByRole('button', { name: 'Nhanh hơn' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu quy trình' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
+    expect((calls.find((c) => c.method === 'PUT')?.body as { steps: { code: string }[] }).steps.map((s) => s.code)).toEqual(['placements', 'close', 'slip', 'count', 'label'])
+  })
+})
+
 describe('Bước của kiện đi theo quy trình mẫu chụp trong hướng dẫn (AOFP-772)', () => {
   const placement = { itemKey: 'A#1', sku: 'A', step: 1, x: 0, y: 0, z: 0, dx: 10, dy: 10, dz: 10, orientation: 'LWH', folded: false } as PackingPlacement
   const proc = (code: string, text = code): GuideProcedureStep => ({ code, text, tip: null })

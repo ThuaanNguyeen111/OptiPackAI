@@ -647,7 +647,7 @@ export async function decideGuideFeedback(
   id: string,
   decision: 'approved' | 'rejected',
   note?: string,
-  parts?: { approveSteps: number[]; approveOrder: boolean },
+  parts?: { approveSteps: number[]; approveOrder: boolean; editedSteps?: { step: number; instruction: string; tip: string | null }[] },
 ): Promise<void> {
   await apiRequest(`/packing/guide-feedback/${id}/review`, {
     method: 'POST',
@@ -656,6 +656,7 @@ export async function decideGuideFeedback(
       decision,
       ...(note?.trim() ? { note: note.trim() } : {}),
       ...(parts ? { approve_steps: parts.approveSteps, approve_order: parts.approveOrder } : {}),
+      ...(parts?.editedSteps?.length ? { edited_steps: parts.editedSteps } : {}),
     },
   })
 }

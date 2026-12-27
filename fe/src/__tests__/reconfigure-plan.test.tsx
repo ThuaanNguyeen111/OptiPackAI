@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReconfigureOptions, ReconfigureProposal } from '../api/packing-plan.api'
 import { PlanRedoPanel, ReconfigureForm } from '../components/packing/ReconfigurePlanPanel'
-import { draftProblem, initialDraft, learnedMessage, unitId } from '../components/packing/reconfigure-draft'
+import { draftProblem, editSummary, initialDraft, learnedMessage, unitId } from '../components/packing/reconfigure-draft'
 import { ApiError } from '../lib/api'
 import type { PackingPlan } from '../types/packing-plan'
 
@@ -165,6 +165,22 @@ describe('learnedMessage — báo người vừa lưu cách sửa đã lặp bao
   it('chỉ chuyển món hoặc đổi số kiện thì không có gì để báo', () => {
     expect(learnedMessage([learned({ kind: 'move', canBecomeRule: false, count: 9 })], true)).toBe('')
     expect(learnedMessage([], true)).toBe('')
+  })
+})
+
+describe('editSummary — dòng "đã cấu hình lại" ở màn đóng gói (AOFP-772)', () => {
+  const totals = (parcels: number, cost: number) => ({ parcels, packaging_cost_vnd: cost, box_cost_vnd: cost, materials_cost_vnd: 0, zip_bags: 0, estimated_weight_g: 0, avg_fill_ratio: null })
+
+  it('nêu lý do, thay đổi và chênh lệch bao bì so với bản hệ thống tính', () => {
+    const edited = {
+      source: 'edited' as const,
+      edit: { reasonCode: 'BOX_TOO_TIGHT', note: null, changes: [{ kind: 'box' as const, from: 'CTN-005', to: 'CTN-006', skus: [], detail: 'Kiện 1: CTN-005 → CTN-006' }], materialsDelta: { before: totals(1, 4000), after: totals(2, 5200) } },
+    }
+    expect(editSummary(edited, true)).toBe('Kế hoạch đã được cấu hình lại (Thùng quá chật). Kiện 1: CTN-005 → CTN-006. So với bản hệ thống tính: bao bì +1.200 đ, +1 kiện.')
+  })
+
+  it('kế hoạch do hệ thống tính thì không có dòng này', () => {
+    expect(editSummary({ source: 'solver', edit: null }, true)).toBe('')
   })
 })
 

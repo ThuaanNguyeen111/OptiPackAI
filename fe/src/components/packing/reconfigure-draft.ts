@@ -1,6 +1,6 @@
 /** AOFP-772 — dựng / kiểm bản nháp "Cấu hình lại kế hoạch": mỗi kiện một thùng, mỗi món đúng một kiện. */
 import type { ReconfigureOptions, ReconfigureProposal } from '../../api/packing-plan.api'
-import type { AdjustmentReason, PackingPlan } from '../../types/packing-plan'
+import { PACKING_REASON_LABELS, type AdjustmentReason, type PackingPlan } from '../../types/packing-plan'
 
 export type ReconfigureUnit = ReconfigureOptions['items'][number]
 /**
@@ -102,4 +102,29 @@ export function learnedMessage(learned: readonly ReconfigureProposal[], vi: bool
     : vi
       ? 'Hệ thống đã ghi lại cách sửa này để học. Bạn không cần góp ý thêm.'
       : 'The system recorded this change to learn from it. No extra feedback needed.'
+}
+
+/**
+ * AOFP-772 — một dòng cho kế hoạch người đóng đã cấu hình lại: lý do, đã đổi gì, và bao bì chênh bao nhiêu so với
+ * bản hệ thống tính. Kế hoạch do hệ thống tính → ''.
+ */
+export function editSummary(plan: Pick<PackingPlan, 'source' | 'edit'>, vi: boolean): string {
+  const edit = plan.edit
+  if (plan.source !== 'edited' || !edit) return ''
+  const label = PACKING_REASON_LABELS[edit.reasonCode as AdjustmentReason] as { vi: string; en: string } | undefined
+  const reason = label ? (vi ? label.vi : label.en) : (edit.reasonCode ?? '')
+  const parts = [vi ? `Kế hoạch đã được cấu hình lại (${reason}${edit.note ? `: ${edit.note}` : ''})` : `This plan was reconfigured (${reason}${edit.note ? `: ${edit.note}` : ''})`]
+  if (edit.changes.length > 0) parts.push(edit.changes.map((c) => c.detail).join('; '))
+  const delta = edit.materialsDelta
+  if (delta) {
+    const cost = delta.after.packaging_cost_vnd - delta.before.packaging_cost_vnd
+    const parcels = delta.after.parcels - delta.before.parcels
+    const signed = (n: number): string => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toLocaleString('vi-VN')}`
+    parts.push(
+      vi
+        ? `So với bản hệ thống tính: bao bì ${cost === 0 ? 'không đổi' : `${signed(cost)} đ`}${parcels === 0 ? '' : `, ${signed(parcels)} kiện`}`
+        : `Versus the computed plan: packaging ${cost === 0 ? 'unchanged' : `${signed(cost)} VND`}${parcels === 0 ? '' : `, ${signed(parcels)} parcel(s)`}`,
+    )
+  }
+  return `${parts.join('. ')}.`
 }

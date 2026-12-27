@@ -2457,7 +2457,9 @@ export class PackingPlanService implements OnModuleInit {
       staff_notes: staffNotes,
     });
     await this.recordGuideLog(plan, parcelNo, guide, picked.map((p) => p.ref));
-    const procedure = await this.procedures?.snapshot(box.kind === 'mailer' ? 'mailer' : 'carton');
+    // Quy trình mẫu của KHO đang đóng nhóm này (kho chưa có bản riêng thì dùng bản chung).
+    const warehouseId = this.procedures ? ((await this.orderGroupsService.findOrderGroupById(groupId)).warehouse_id?.toString() ?? null) : null;
+    const procedure = await this.procedures?.snapshot(box.kind === 'mailer' ? 'mailer' : 'carton', warehouseId);
     const index = plan.parcels.findIndex((p) => p.parcel_no === parcelNo);
     // Không tăng version: hướng dẫn là lời, không đổi phương án.
     const updated = await this.planModel.findOneAndUpdate(
@@ -2612,6 +2614,12 @@ export class PackingPlanService implements OnModuleInit {
               excludeBoxCodes: plan.solver.options.exclude_box_codes,
             }));
         });
+        // AOFP-772 — kiện CP-SAT vừa thay cũng theo luật thứ tự đặt món như kiện bộ giải tính lần đầu.
+        const categoryOfSku = new Map(task.units.map((u) => [u.sku, u.product_category ?? null]));
+        for (const parcel of fresh) {
+          const ruled = await this.orderRuleOf(parcel.placements, (sku) => categoryOfSku.get(sku) ?? null);
+          if (ruled) Object.assign(parcel, ruled);
+        }
         update.parcels = renumberParcels([...kept, ...fresh], plan.orders.map((o) => o.order_id));
       }
       const res = await this.planModel.updateOne(

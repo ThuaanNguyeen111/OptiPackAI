@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ArrowDown, ArrowUp, History, Lock, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import {
   listProcedureHistory,
@@ -10,6 +11,7 @@ import {
   type ProcedureKind,
   type ProcedureReason,
   type ProcedureStep,
+  type ProcedureWarehouse,
 } from '../api/packing-procedure.api'
 import { MyProposals } from '../components/packing/MyProposals'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
@@ -18,6 +20,7 @@ import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Input, Textarea } from '../components/ui/Input'
 import { PageHeader } from '../components/ui/PageHeader'
+import { Select } from '../components/ui/Select'
 import { LoadingSkeleton } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { useToast } from '../components/ui/toast-context'
@@ -69,6 +72,12 @@ export function PackingProcedurePage() {
   const title = t('Quy trình đóng gói', 'Packing procedure')
 
   const [kind, setKind] = useState<ProcedureKind>('carton')
+  // Quy trình lưu theo từng kho; '' = bản dùng chung cho kho chưa có bản riêng. Mở từ màn đóng gói thì kèm ?warehouse=.
+  const [params] = useSearchParams()
+  const [warehouse, setWarehouse] = useState(params.get('warehouse') ?? '')
+  const [warehouses, setWarehouses] = useState<ProcedureWarehouse[]>([])
+  const [dragging, setDragging] = useState<string | null>(null)
+  const scope = warehouse || null
   const [saved, setSaved] = useState<Record<ProcedureKind, Procedure> | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [draft, setDraft] = useState<DraftStep[]>([])
@@ -92,11 +101,15 @@ export function PackingProcedurePage() {
 
   useEffect(() => {
     let live = true
-    listProcedures()
+    listProcedures(scope)
       .then((all) => {
         if (!live) return
-        setSaved(all)
-        setDraft(draftOf(all.carton))
+        setSaved(all.procedures)
+        setWarehouses(all.warehouses)
+        setDraft(draftOf(all.procedures[kind]))
+        setEditing(null)
+        setReason(null)
+        setNote('')
       })
       .catch((err: unknown) => {
         if (live) setLoadError(formatApiError(err))
@@ -104,14 +117,16 @@ export function PackingProcedurePage() {
     return () => {
       live = false
     }
-  }, [])
+    // Chỉ tải lại khi đổi kho; đổi tab Thùng / Túi dùng dữ liệu đã tải.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope])
 
   // Lịch sử chỉ Admin xem được; tải lại mỗi khi đổi tab hoặc vừa lưu (version đổi).
   const version = base?.version
   useEffect(() => {
     if (!isAdmin || version === undefined) return
     let live = true
-    listProcedureHistory(kind)
+    listProcedureHistory(kind, scope)
       .then((items) => {
         if (live) setHistory(items)
       })
@@ -121,23 +136,45 @@ export function PackingProcedurePage() {
     return () => {
       live = false
     }
-  }, [isAdmin, kind, version])
+  }, [isAdmin, kind, version, scope])
+
+  /** Đang sửa dở thì hỏi trước khi rời sang quy trình / kho khác. */
+  const canLeave = async (): Promise<boolean> =>
+    !dirty ||
+    confirm({
+      title: t('Bỏ thay đổi chưa lưu?', 'Discard unsaved changes?'),
+      message: t('Quy trình đang sửa chưa được lưu. Chuyển sang quy trình khác sẽ mất các thay đổi này.', 'This procedure has unsaved edits. Switching will discard them.'),
+      confirmLabel: t('Bỏ thay đổi', 'Discard'),
+      cancelLabel: t('Ở lại', 'Stay'),
+      danger: true,
+    })
 
   const switchKind = async (next: ProcedureKind): Promise<void> => {
-    if (next === kind || !saved) return
-    if (dirty) {
-      const leave = await confirm({
-        title: t('Bỏ thay đổi chưa lưu?', 'Discard unsaved changes?'),
-        message: t('Quy trình đang sửa chưa được lưu. Chuyển sang quy trình khác sẽ mất các thay đổi này.', 'This procedure has unsaved edits. Switching will discard them.'),
-        confirmLabel: t('Bỏ thay đổi', 'Discard'),
-        cancelLabel: t('Ở lại', 'Stay'),
-        danger: true,
-      })
-      if (!leave) return
-    }
+    if (next === kind || !saved || !(await canLeave())) return
     setKind(next)
     setHistory(null)
     apply(saved[next])
+  }
+
+  const switchWarehouse = async (next: string): Promise<void> => {
+    if (next === warehouse || !(await canLeave())) return
+    setSaved(null)
+    setHistory(null)
+    setWarehouse(next)
+  }
+
+  /** Kéo thả (web): thả thẻ đang kéo vào chỗ của thẻ `targetKey`. Nút ↑↓ vẫn dùng được cho bàn phím và điện thoại. */
+  const dropOn = (targetKey: string): void => {
+    setDraft((steps) => {
+      const from = steps.findIndex((s) => s.key === dragging)
+      const to = steps.findIndex((s) => s.key === targetKey)
+      const moved = steps[from]
+      if (from < 0 || to < 0 || from === to || !moved) return steps
+      const next = steps.filter((_, i) => i !== from)
+      next.splice(to, 0, moved)
+      return next
+    })
+    setDragging(null)
   }
 
   const move = (index: number, by: -1 | 1): void =>
@@ -169,7 +206,7 @@ export function PackingProcedurePage() {
     if (!base || reason === null) return
     setBusy(true)
     try {
-      apply(await saveProcedure(kind, { expected_version: base.version, steps: sentOf(draft), reason, note: note.trim() || null }))
+      apply(await saveProcedure(kind, { expected_version: base.version, steps: sentOf(draft), reason, note: note.trim() || null }, scope))
       toast({ message: t('Đã lưu quy trình. Các kiện viết hướng dẫn từ giờ dùng bản mới.', 'Procedure saved. Guides written from now on use it.'), tone: 'success' })
     } catch (err: unknown) {
       // Người khác vừa lưu trước: BE trả kèm bản mới — nạp vào để sửa tiếp, không ghi đè của họ.
@@ -192,7 +229,7 @@ export function PackingProcedurePage() {
     if (!ok) return
     setBusy(true)
     try {
-      apply(await revertProcedure(kind, toVersion, base.version))
+      apply(await revertProcedure(kind, toVersion, base.version, scope))
       toast({ message: t('Đã hoàn tác quy trình.', 'Procedure reverted.'), tone: 'success' })
     } catch (err: unknown) {
       toast({ message: formatApiError(err), tone: 'danger', persistent: true })
@@ -234,18 +271,33 @@ export function PackingProcedurePage() {
             </TabsList>
           </Tabs>
 
+          {warehouses.length > 0 ? (
+            <Select
+              label={t('Áp cho kho', 'Applies to warehouse')}
+              className="sm:w-80"
+              value={warehouse}
+              onChange={(next) => void switchWarehouse(next)}
+              options={[
+                { value: '', label: t('Mọi kho (dùng chung)', 'All warehouses (shared)') },
+                ...warehouses.map((w) => ({ value: w.id, label: `${w.code} · ${w.name}` })),
+              ]}
+            />
+          ) : null}
+
           {loadError ? <Alert tone="danger">{loadError}</Alert> : null}
           {!base && !loadError ? <LoadingSkeleton label={t('Đang tải quy trình', 'Loading the procedure')} rows={6} /> : null}
 
           {base ? (
             <>
               <p className="text-sm text-ink-muted">
-                {base.version === 0
-                  ? t('Đang dùng quy trình mặc định, chưa ai sửa.', 'Using the default procedure; nobody has edited it yet.')
-                  : t(
-                      `Bản ${String(base.version)} · ${base.updatedByName ?? ''} sửa lúc ${base.updatedAt ? formatDateTime(base.updatedAt) : ''}`,
-                      `Version ${String(base.version)} · edited by ${base.updatedByName ?? ''} at ${base.updatedAt ? formatDateTime(base.updatedAt) : ''}`,
-                    )}
+                {base.inherited
+                  ? t('Kho này chưa có quy trình riêng, đang dùng bản chung. Lưu ở đây sẽ tạo quy trình riêng cho kho này.', 'This warehouse has no procedure of its own and uses the shared one. Saving here creates its own.')
+                  : base.version === 0
+                    ? t('Đang dùng quy trình mặc định, chưa ai sửa.', 'Using the default procedure; nobody has edited it yet.')
+                    : t(
+                        `Bản ${String(base.version)} · ${base.updatedByName ?? ''} sửa lúc ${base.updatedAt ? formatDateTime(base.updatedAt) : ''}`,
+                        `Version ${String(base.version)} · edited by ${base.updatedByName ?? ''} at ${base.updatedAt ? formatDateTime(base.updatedAt) : ''}`,
+                      )}
               </p>
 
               <ol className="space-y-1" aria-label={t('Các bước của quy trình', 'Procedure steps')}>
@@ -255,7 +307,24 @@ export function PackingProcedurePage() {
                   const placements = step.type === 'placements'
                   return (
                     <Fragment key={step.key}>
-                        <li className={cn('flex gap-3 rounded-lg border px-3 py-2.5', placements ? 'border-dashed border-line bg-surface-alt' : 'border-line bg-surface')}>
+                        <li
+                          draggable={!isEditing && !busy}
+                          onDragStart={() => setDragging(step.key)}
+                          onDragEnd={() => setDragging(null)}
+                          onDragOver={(event) => {
+                            if (dragging !== null && dragging !== step.key) event.preventDefault()
+                          }}
+                          onDrop={(event) => {
+                            event.preventDefault()
+                            dropOn(step.key)
+                          }}
+                          className={cn(
+                            'flex gap-3 rounded-lg border px-3 py-2.5',
+                            placements ? 'border-dashed border-line bg-surface-alt' : 'border-line bg-surface',
+                            !isEditing && 'cursor-grab',
+                            dragging === step.key && 'opacity-50',
+                          )}
+                        >
                           <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-surface-sunken text-xs font-semibold tabular-nums text-ink-muted">
                             {i + 1}
                           </span>
@@ -407,9 +476,9 @@ export function PackingProcedurePage() {
                         </li>
                       ))}
                       <li className="flex flex-wrap items-center gap-x-3 px-3 py-2 text-sm">
-                        <span className="font-medium text-ink">{t('Quy trình mặc định', 'Default procedure')}</span>
+                        <span className="font-medium text-ink">{scope ? t('Quy trình dùng chung', 'Shared procedure') : t('Quy trình mặc định', 'Default procedure')}</span>
                         <Button variant="ghost" size="sm" className="ml-auto" icon={<RotateCcw aria-hidden />} disabled={busy || dirty} onClick={() => void revert(0)}>
-                          {t('Về mặc định', 'Back to default')}
+                          {scope ? t('Về bản dùng chung', 'Back to shared') : t('Về mặc định', 'Back to default')}
                         </Button>
                       </li>
                     </ul>

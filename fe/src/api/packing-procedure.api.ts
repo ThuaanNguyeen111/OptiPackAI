@@ -16,7 +16,11 @@ export type ProcedureStep = {
 
 export type Procedure = {
   kind: ProcedureKind
-  /** 0 = chưa ai sửa, đang dùng quy trình mặc định. */
+  /** Kho đang xem; null = quy trình dùng chung. BE trước bản theo kho không trả. */
+  warehouseId?: string | null
+  /** Kho này chưa có quy trình riêng: các bước đang lấy từ bản dùng chung. */
+  inherited?: boolean
+  /** Version của phạm vi đang xem (kho, hoặc dùng chung). 0 = chưa ai lưu cho phạm vi này. */
   version: number
   steps: ProcedureStep[]
   updatedByName: string | null
@@ -33,24 +37,32 @@ export type ProcedureHistoryEntry = Procedure & {
 /** Bước gửi lên khi lưu: bước mới thêm chưa có mã (BE tự cấp). */
 export type ProcedureStepInput = { code: string | null; text: string; tip: string | null }
 
-export async function listProcedures(): Promise<Record<ProcedureKind, Procedure>> {
-  return (await apiRequest<{ procedures: Record<ProcedureKind, Procedure> }>('/packing/procedures', { auth: true })).procedures
+export type ProcedureWarehouse = { id: string; code: string; name: string }
+
+/** `?warehouse_id=`; bỏ trống = quy trình dùng chung. */
+const scope = (warehouseId: string | null): string => (warehouseId ? `?warehouse_id=${encodeURIComponent(warehouseId)}` : '')
+
+/** Hai quy trình (thùng, túi) của một kho, kèm danh sách kho để chọn. `warehouseId: null` = bản dùng chung. */
+export async function listProcedures(warehouseId: string | null = null): Promise<{ procedures: Record<ProcedureKind, Procedure>; warehouses: ProcedureWarehouse[] }> {
+  const res = await apiRequest<{ procedures: Record<ProcedureKind, Procedure>; warehouses?: ProcedureWarehouse[] }>(`/packing/procedures${scope(warehouseId)}`, { auth: true })
+  return { procedures: res.procedures, warehouses: res.warehouses ?? [] }
 }
 
 export async function saveProcedure(
   kind: ProcedureKind,
   body: { expected_version: number; steps: ProcedureStepInput[]; reason: ProcedureReason; note: string | null },
+  warehouseId: string | null = null,
 ): Promise<Procedure> {
-  return (await apiRequest<{ procedure: Procedure }>(`/packing/procedures/${kind}`, { method: 'PUT', auth: true, body })).procedure
+  return (await apiRequest<{ procedure: Procedure }>(`/packing/procedures/${kind}${scope(warehouseId)}`, { method: 'PUT', auth: true, body })).procedure
 }
 
-export async function listProcedureHistory(kind: ProcedureKind): Promise<ProcedureHistoryEntry[]> {
-  return (await apiRequest<{ items: ProcedureHistoryEntry[] }>(`/packing/procedures/${kind}/history`, { auth: true })).items
+export async function listProcedureHistory(kind: ProcedureKind, warehouseId: string | null = null): Promise<ProcedureHistoryEntry[]> {
+  return (await apiRequest<{ items: ProcedureHistoryEntry[] }>(`/packing/procedures/${kind}/history${scope(warehouseId)}`, { auth: true })).items
 }
 
-export async function revertProcedure(kind: ProcedureKind, toVersion: number, expectedVersion: number): Promise<Procedure> {
+export async function revertProcedure(kind: ProcedureKind, toVersion: number, expectedVersion: number, warehouseId: string | null = null): Promise<Procedure> {
   return (
-    await apiRequest<{ procedure: Procedure }>(`/packing/procedures/${kind}/revert`, {
+    await apiRequest<{ procedure: Procedure }>(`/packing/procedures/${kind}/revert${scope(warehouseId)}`, {
       method: 'POST',
       auth: true,
       body: { to_version: toVersion, expected_version: expectedVersion },
