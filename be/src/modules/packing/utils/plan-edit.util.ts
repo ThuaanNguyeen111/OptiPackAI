@@ -76,8 +76,11 @@ export function planTotalsOf(parcels: readonly TotalsParcel[], profiles: readonl
   const fills = parcels.map((p) => p.fill_ratio).filter((f): f is number => typeof f === 'number');
   return {
     parcels: parcels.length,
-    // Bản so sánh là kế hoạch chưa niêm phong: túi zip tính theo dự kiến.
-    packaging_cost_vnd: sum((p) => packagingCostOf({ ...p, box_consumed: false }, profiles)),
+    // Bản so sánh là kế hoạch chưa niêm phong: túi zip tính theo dự kiến. Đọc từng trường, KHÔNG trải `...p`:
+    // kiện đọc từ DB là bản ghi mongoose, trải ra sẽ mất các trường (nằm ở getter).
+    packaging_cost_vnd: sum((p) =>
+      packagingCostOf({ box: p.box, materials_cost_vnd: p.materials_cost_vnd, zip_bags: p.zip_bags, placements: p.placements, box_consumed: false }, profiles),
+    ),
     box_cost_vnd: sum((p) => Math.round(p.box.price_vnd ?? 0)),
     materials_cost_vnd: sum((p) => Math.round(p.materials_cost_vnd)),
     zip_bags: sum((p) => expectedZipBags(p.placements, profiles).reduce((n, bag) => n + bag.quantity, 0)),

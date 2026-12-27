@@ -26,6 +26,14 @@ describe('editChangesOf', () => {
 });
 
 describe('planTotalsOf', () => {
+  it('kiện là bản ghi mongoose (trường nằm ở getter, không phải thuộc tính riêng) vẫn tính đúng', () => {
+    const fields = { box: { price_vnd: 4000 }, materials_cost_vnd: 500, zip_bags: [], placements: [{ sku: 'TEE' }], estimated_weight_g: 700, fill_ratio: 0.8 };
+    const doc = Object.create(
+      Object.defineProperties({}, Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, { get: () => value }]))),
+    ) as never;
+    expect(planTotalsOf([doc], [])).toMatchObject({ parcels: 1, packaging_cost_vnd: 4500, box_cost_vnd: 4000, estimated_weight_g: 700 });
+  });
+
   it('cộng tiền thùng, vật tư, túi zip dự kiến, cân và độ đầy trung bình', () => {
     const parcels = [
       { box: { price_vnd: 4000 }, materials_cost_vnd: 500, zip_bags: [], placements: [{ sku: 'TEE' }, { sku: 'TEE' }], estimated_weight_g: 700, fill_ratio: 0.8 },
