@@ -47,6 +47,10 @@ function toDraft(s: PackingSettings): Draft {
     splitMinSavingVnd: s.splitMinSavingVnd,
     estFeeFirstStepVnd: s.estFeeFirstStepVnd,
     estFeePerExtraStepVnd: s.estFeePerExtraStepVnd,
+    autoRuleMinCount: s.autoRuleMinCount ?? 5,
+    autoRuleMinUsers: s.autoRuleMinUsers ?? 2,
+    autoRuleReverseToDisable: s.autoRuleReverseToDisable ?? 3,
+    proposalExpireDays: s.proposalExpireDays ?? 30,
     guideStyle: s.guideStylePromptIsDefault ? null : s.guideStylePrompt,
   }
 }
@@ -139,6 +143,10 @@ export function PackingRulesCard({
         split_min_saving_vnd: draft.splitMinSavingVnd,
         est_fee_first_step_vnd: draft.estFeeFirstStepVnd,
         est_fee_per_extra_step_vnd: draft.estFeePerExtraStepVnd,
+        auto_rule_min_count: draft.autoRuleMinCount,
+        auto_rule_min_users: draft.autoRuleMinUsers,
+        auto_rule_reverse_to_disable: draft.autoRuleReverseToDisable,
+        proposal_expire_days: draft.proposalExpireDays,
         // Chỉ gửi khi đổi, để lưu ô khác không biến văn phong mặc định thành "đã chỉnh".
         ...(styleChanged ? { guide_style_prompt: draft.guideStyle } : {}),
       })
@@ -352,6 +360,45 @@ export function PackingRulesCard({
                 </p>
               </div>
             ) : null}
+          </SettingsRow>
+
+          <SettingsRow
+            title={vi ? 'Tự học từ cấu hình lại' : 'Learning from reconfigured plans'}
+            hint={
+              vi
+                ? 'Người đóng đổi thùng hoặc đổi thứ tự đặt món khi cấu hình lại kế hoạch. Cách sửa lặp lại đủ nhiều thì tự thành luật cho các kiện cùng loại hàng.'
+                : 'Packers change boxes or the placing order when reconfiguring a plan. A change repeated often enough becomes a rule for parcels with the same kinds of items.'
+            }
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(
+                [
+                  ['autoRuleMinCount', vi ? 'Tự thành luật sau số lần' : 'Becomes a rule after (times)', 2, 100],
+                  ['autoRuleMinUsers', vi ? 'Từ ít nhất số người' : 'From at least (people)', 1, 20],
+                  ['autoRuleReverseToDisable', vi ? 'Tự tắt luật khi bị sửa ngược số lần' : 'Rule turns off after reversals (times)', 1, 100],
+                  ['proposalExpireDays', vi ? 'Đề xuất lẻ hết hạn sau số ngày' : 'One-off proposals expire after (days)', 1, 365],
+                ] as const
+              ).map(([key, label, min, max]) => (
+                <FieldLabel key={key} label={label} htmlFor={key}>
+                  <Input
+                    id={key}
+                    type="number"
+                    min={min}
+                    max={max}
+                    step={1}
+                    inputMode="numeric"
+                    disabled={!canEdit}
+                    value={draft[key] ?? ''}
+                    onChange={(e) => patch({ [key]: Math.min(max, Math.max(min, Math.round(Number(e.target.value)) || min)) })}
+                  />
+                </FieldLabel>
+              ))}
+              <p className="text-xs text-ink-subtle sm:col-span-2">
+                {vi
+                  ? 'Chỉ tự thành luật khi không ai sửa ngược lại. Luật tự tắt cần ít nhất 2 người sửa ngược. Câu chữ của hướng dẫn không bao giờ tự áp, luôn chờ Admin duyệt.'
+                  : 'A change only becomes a rule when nobody reverses it. Turning a rule off needs at least 2 people reversing it. Guide wording never applies by itself; an admin always approves it.'}
+              </p>
+            </div>
           </SettingsRow>
 
           <GuideStyleRow vi={vi} canEdit={canEdit} saved={saved} value={draft.guideStyle} onChange={(v) => patch({ guideStyle: v })} />

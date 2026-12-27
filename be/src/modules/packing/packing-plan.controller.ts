@@ -11,6 +11,7 @@ import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request
 import { UserRole } from '../../common/enums/user-role.enum';
 import { PackingPlanService, type PlanVerification, type ReconfigureOptions } from './packing-plan.service';
 import type { PlanTotals } from './utils/plan-edit.util';
+import type { ReconfigureProposalView } from './reconfigure-learning.service';
 
 /** AOFP-772 — bỏ lớp bọc mongoose của tổng vật tư trước khi trả. */
 function totalsOf(t: PlanTotals): PlanTotals {
@@ -1142,14 +1143,15 @@ export class PackingPlanController {
   @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'AOFP-772 — cấu hình lại kế hoạch (thay Từ chối + Đóng thủ công) khi kế hoạch chờ chấp nhận hoặc tính lỗi: chọn thùng / túi cho từng kiện và món nào vào kiện nào (thêm, bớt kiện). Bộ giải xếp lại vị trí trong đúng thùng đã chọn; không vừa → 422 nêu kiện + thùng. Lưu là áp ngay: kế hoạch mới (source = edited) ở ready, người sửa tự chấp nhận được.',
+      'AOFP-772 — cấu hình lại kế hoạch (thay Từ chối + Đóng thủ công) khi kế hoạch chờ chấp nhận hoặc tính lỗi: chọn thùng / túi cho từng kiện và món nào vào kiện nào (thêm, bớt kiện). Bộ giải xếp lại vị trí trong đúng thùng đã chọn; không vừa → 422 nêu kiện + thùng. Lưu là áp ngay: kế hoạch mới (source = edited) ở ready, người sửa tự chấp nhận được. Các thay đổi được TỰ ghi cho AI học; `learned[]` cho biết mỗi cách sửa đã lặp bao nhiêu lần và đã thành luật chưa.',
   })
   async reconfigure(
     @Param('groupId') groupId: string,
     @Body() dto: ReconfigurePlanDto,
     @CurrentUser() user: AuthenticatedUser,
-  ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: await this.present(await this.planService.reconfigure(groupId, dto, user.userId)) };
+  ): Promise<{ plan: PackingPlanResponse; learned: ReconfigureProposalView[] }> {
+    const { plan, learned } = await this.planService.reconfigureAndLearn(groupId, dto, user.userId);
+    return { plan: await this.present(plan), learned };
   }
 
   @Get('reconfigure-options')

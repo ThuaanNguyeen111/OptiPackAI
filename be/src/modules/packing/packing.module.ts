@@ -23,6 +23,9 @@ import { PackingEstimateService } from './packing-estimate.service';
 import { PackingProcedureService } from './packing-procedure.service';
 import { PackingProcedureController } from './packing-procedure.controller';
 import { PackingProcedure, PackingProcedureSchema } from './schemas/packing-procedure.schema';
+import { ReconfigureLearningService } from './reconfigure-learning.service';
+import { PackingLearningController } from './packing-learning.controller';
+import { ReconfigureProposal, ReconfigureProposalSchema } from './schemas/reconfigure-proposal.schema';
 import { ProductMasterModule } from '../product-master/product-master.module';
 import { PackingFeedbackService } from './packing-feedback.service';
 import { PackerAssignmentService } from './packer-assignment.service';
@@ -76,6 +79,8 @@ import { ChoiceExplanationService } from './choice-explanation.service';
       { name: Warehouse.name, schema: WarehouseSchema },
       // AOFP-772 — quy trình mẫu (bước thao tác) của thùng / túi niêm phong.
       { name: PackingProcedure.name, schema: PackingProcedureSchema },
+      // AOFP-772 — cách sửa gom từ các lần cấu hình lại kế hoạch (đếm số lần, tự thành luật).
+      { name: ReconfigureProposal.name, schema: ReconfigureProposalSchema },
     ]),
     OrderGroupsModule,
     PackagingModule,
@@ -84,7 +89,7 @@ import { ChoiceExplanationService } from './choice-explanation.service';
     ProductModelsModule, // AOFP-352 — chụp mô hình 3D vào kế hoạch
     ProductMasterModule, // AOFP-763 — danh sách SKU đã đo cho bảng chi phí bao bì (ProductMasterModule không import ngược)
   ],
-  controllers: [PackingPlanController, PackingPlansController, PackingSettingsController, PackingProcedureController],
+  controllers: [PackingPlanController, PackingPlansController, PackingSettingsController, PackingProcedureController, PackingLearningController],
   providers: [
     PackingPlanService,
     PackingJobService,
@@ -93,6 +98,7 @@ import { ChoiceExplanationService } from './choice-explanation.service';
     PackingSettingsService,
     PackingReportService,
     PackingProcedureService, // AOFP-772 — quy trình mẫu
+    ReconfigureLearningService, // AOFP-772 — học từ cấu hình lại
     PackingEstimateService, // AOFP-763 — ước tính tiền bao bì bằng chạy thử bộ giải
     PackingFeedbackService,
     PackerAssignmentService,

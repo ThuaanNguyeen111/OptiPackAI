@@ -89,6 +89,7 @@ import type {
 import { editChangesOf, planTotalsOf } from './utils/plan-edit.util';
 import { describeOrderViolation, firstOrderViolation, isSameItems, orderByTypes, reorderSteps, typeSequenceOf } from './utils/placement-order.util';
 import { PackingProcedureService } from './packing-procedure.service';
+import { ReconfigureLearningService, type LearnedChange, type ReconfigureProposalView } from './reconfigure-learning.service';
 import { PackingSettingsService } from './packing-settings.service';
 import { PackerAssignmentService } from './packer-assignment.service';
 import { PackingGuideMemoryService, type GuideFeedbackView, type StepEdit } from './packing-guide-memory.service';
@@ -495,6 +496,8 @@ export class PackingPlanService implements OnModuleInit {
     @Optional() private readonly productModels?: ProductModelsService,
     // AOFP-772 — quy trình mẫu chụp vào hướng dẫn của kiện (thiếu = hướng dẫn không kèm bước thao tác).
     @Optional() private readonly procedures?: PackingProcedureService,
+    // AOFP-772 — luật tự học từ các lần cấu hình lại (thiếu = không ghi, không áp).
+    @Optional() private readonly learning?: ReconfigureLearningService,
   ) {}
 
   /**
@@ -717,7 +720,8 @@ export class PackingPlanService implements OnModuleInit {
         const solveOptions = { availability: stockForOrder, materials, excludeBoxCodes: exclude, prefer, charge, fee: mailerOptions.fee };
         // AOFP-490 — luật ưu tiên thùng học từ góp ý nhân viên (Admin đã duyệt), cùng tập loại sản phẩm.
         const types = [...new Set(units.map((u) => u.product_category).filter((c): c is string => typeof c === 'string' && c !== ''))];
-        const preference = await this.guideMemory?.boxPreferenceFor(types);
+        // AOFP-772 — không có luật từ góp ý thì xét luật tự học từ các lần cấu hình lại.
+        const preference = (await this.guideMemory?.boxPreferenceFor(types)) ?? (await this.learning?.boxRuleFor(types)) ?? null;
         const label = types.map((t) => (isProductCategory(t) ? PRODUCT_CATEGORY_LABELS[t] : t)).join(' + ');
         // AOFP-681 — giải + so sánh thùng + gợi ý kho chạy trong worker thread, không chặn API.
         const { result, comparisons, suggestion } = await runSolveBucket({
@@ -1454,6 +1458,38 @@ export class PackingPlanService implements OnModuleInit {
   }
 
   /**
+   * AOFP-772 — lưu cấu hình lại rồi TỰ ghi các thay đổi cho AI học (nhân viên không phải gửi đề xuất riêng): đổi thùng
+   * và đổi thứ tự thành đề xuất luật theo tập loại sản phẩm, chuyển món / số kiện chỉ là ví dụ. `learned` cho biết mỗi
+   * cách sửa đã lặp bao nhiêu lần và đã thành luật chưa. Ghi cho AI học lỗi thì kế hoạch đã lưu vẫn giữ.
+   */
+  async reconfigureAndLearn(groupId: string, dto: ReconfigurePlanDto, userId: string): Promise<{ plan: PackingPlanDocument; learned: ReconfigureProposalView[] }> {
+    const plan = await this.reconfigure(groupId, dto, userId);
+    if (!this.learning) return { plan, learned: [] };
+    const categoryOf = new Map(plan.item_profiles.map((p) => [p.sku, p.product_category]));
+    const codesOf = (skus: readonly string[]): string[] => [...new Set(skus.map((sku) => categoryOf.get(sku)).filter((c): c is string => typeof c === 'string' && c !== ''))];
+    /** "KINH-001 > ATHUN-021" → "accessory>t_shirt"; có SKU chưa phân loại → '' (không thành luật được). */
+    const typeSequence = (skuOrder: string): string => {
+      const types = skuOrder.split(' > ').map((sku) => categoryOf.get(sku) ?? '');
+      return types.some((t) => t === '') ? '' : types.filter((t, i) => t !== types[i - 1] && types.indexOf(t) === i).join('>');
+    };
+    const changes: LearnedChange[] = [];
+    for (const c of plan.edit_changes ?? []) {
+      if (c.kind === 'box') changes.push({ kind: 'box', productTypes: codesOf(c.skus), from: c.from, to: c.to });
+      else if (c.kind === 'order') {
+        const [from, to] = [typeSequence(c.from), typeSequence(c.to)];
+        if (to !== '') changes.push({ kind: 'order', productTypes: codesOf(c.skus), from, to });
+      } else if (c.kind === 'move') changes.push({ kind: 'move', productTypes: codesOf(c.skus), from: '', to: 'moved' });
+      else changes.push({ kind: 'parcel_count', productTypes: codesOf(plan.item_profiles.map((p) => p.sku)), from: c.from, to: c.to });
+    }
+    try {
+      return { plan, learned: await this.learning.record(changes, { userId, groupId, reasonCode: dto.reason }) };
+    } catch (error: unknown) {
+      this.logger.warn(`Không ghi được cách sửa cho AI học (nhóm ${groupId}): ${error instanceof Error ? error.message : String(error)}`);
+      return { plan, learned: [] };
+    }
+  }
+
+  /**
    * AOFP-772 — dữ liệu cho màn Cấu hình lại: mọi món của nhóm (kèm đơn và kiện hiện tại) và các thùng / túi
    * đang bật kèm số còn trống (không tính phần chính kế hoạch này đang giữ). Chỉ đọc.
    */
@@ -2094,10 +2130,11 @@ export class PackingPlanService implements OnModuleInit {
     placements: T[],
     categoryOf: (sku: string) => string | null,
   ): Promise<{ placements: T[]; order_rule: NonNullable<PlanParcel['order_rule']> } | null> {
-    if (!this.guideMemory || placements.length < 2) return null;
+    if (placements.length < 2) return null;
     const skuOf = new Map(placements.map((p) => [p.item_key, p.sku]));
     const types = [...new Set(placements.map((p) => categoryOf(p.sku)).filter((c): c is string => c !== null && c !== ''))];
-    const rule = await this.guideMemory.orderRuleFor(types);
+    // Luật từ đề xuất Admin đã duyệt trước, rồi tới luật tự học từ các lần cấu hình lại.
+    const rule = (await this.guideMemory?.orderRuleFor(types)) ?? (await this.learning?.orderRuleFor(types)) ?? null;
     if (!rule) return null;
     const order = orderByTypes(placements, (key) => categoryOf(skuOf.get(key) ?? ''), rule.typeOrder);
     const violation = firstOrderViolation(placements, order);

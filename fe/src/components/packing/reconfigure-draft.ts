@@ -1,5 +1,5 @@
 /** AOFP-772 — dựng / kiểm bản nháp "Cấu hình lại kế hoạch": mỗi kiện một thùng, mỗi món đúng một kiện. */
-import type { ReconfigureOptions } from '../../api/packing-plan.api'
+import type { ReconfigureOptions, ReconfigureProposal } from '../../api/packing-plan.api'
 import type { AdjustmentReason, PackingPlan } from '../../types/packing-plan'
 
 export type ReconfigureUnit = ReconfigureOptions['items'][number]
@@ -76,4 +76,30 @@ export function draftProblem(
   if (reason === '') return vi ? 'Chọn lý do cấu hình lại.' : 'Choose a reason.'
   if (reason === 'OTHER' && note.trim().length < 3) return vi ? 'Lý do "Khác" phải ghi rõ (ít nhất 3 ký tự).' : 'Describe the "Other" reason (3+ characters).'
   return null
+}
+
+/**
+ * AOFP-772 — báo cho người vừa lưu: cách sửa của họ đã lặp bao nhiêu lần và đã thành luật chưa, để không phải góp ý thêm.
+ * Chỉ nói về đổi thùng / đổi thứ tự (chuyển món, số kiện không thành luật). Không có gì đáng báo → ''.
+ */
+export function learnedMessage(learned: readonly ReconfigureProposal[], vi: boolean): string {
+  const rules = learned.filter((item) => item.canBecomeRule)
+  const active = rules.find((item) => item.status === 'active')
+  if (active) {
+    return vi
+      ? 'Cách sửa này đã thành luật: các kiện cùng loại hàng sau này sẽ được tính sẵn như vậy.'
+      : 'This change is now a rule: later parcels with the same kinds of items are planned this way.'
+  }
+  const most = [...rules].sort((a, b) => b.count - a.count)[0]
+  if (!most) return ''
+  if (most.contested) {
+    return vi ? 'Có người sửa ngược lại cách này, nên quản trị viên sẽ quyết.' : 'Someone made the opposite change, so an admin will decide.'
+  }
+  return most.count > 1
+    ? vi
+      ? `Đã có ${String(most.count)} lần sửa giống bạn. Đủ nhiều thì hệ thống tự áp cho các kiện sau.`
+      : `${String(most.count)} people made the same change. Once frequent enough, the system applies it by itself.`
+    : vi
+      ? 'Hệ thống đã ghi lại cách sửa này để học. Bạn không cần góp ý thêm.'
+      : 'The system recorded this change to learn from it. No extra feedback needed.'
 }

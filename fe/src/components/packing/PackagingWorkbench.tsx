@@ -84,6 +84,7 @@ import { BoxChoiceSteps } from './BoxChoiceSteps'
 import { ParcelPlanCard } from './ParcelPlanCard'
 import { canMoveAnyItem } from './move-item'
 import { BackToPickingForm, PlanRedoPanel, ReconfigureForm } from './ReconfigurePlanPanel'
+import { learnedMessage } from './reconfigure-draft'
 import { missingReportLine } from '../../utils/missing-report'
 import {
   hasPackableOrders,
@@ -2953,13 +2954,13 @@ export function PackagingWorkbench() {
               groupId={group.id}
               plan={plan}
               vi={vi}
-              onSaved={(next) => {
+              onSaved={(next, learned) => {
                 setPlan((current) => retainProfileStale(current, next))
                 setReconfigureOpen(false)
                 setGuide3dActive(false)
                 showSuccess(
                   vi ? 'Đã lưu cấu hình' : 'Configuration saved',
-                  vi ? 'Kế hoạch đã theo cấu hình mới. Bạn bấm «Bắt đầu đóng gói» được ngay.' : 'The plan follows the new configuration. You can start packing now.',
+                  `${vi ? 'Kế hoạch đã theo cấu hình mới. Bạn bấm «Bắt đầu đóng gói» được ngay.' : 'The plan follows the new configuration. You can start packing now.'} ${learnedMessage(learned, vi)}`.trim(),
                 )
                 void refreshAfterAction()
               }}

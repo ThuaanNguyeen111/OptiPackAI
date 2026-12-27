@@ -179,6 +179,7 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
   { collection: 'packing_guide_feedback', fields: ['plan_id', 'order_group_id', 'submitted_by', 'reviewed_by'] },
   { collection: 'packing_settings', fields: ['updated_by'] },
   { collection: 'packing_procedures', fields: ['updated_by'] }, // AOFP-772 — quy trình mẫu
+  { collection: 'packing_reconfigure_proposals', fields: ['decided_by', 'last_group_id'] }, // AOFP-772 — học từ cấu hình lại
   { collection: 'order_sync_settings', fields: ['updated_by'] }, // 15/10/2026
   { collection: 'role_permissions', fields: ['updated_by'] }, // 12/11/2026 — phân quyền trang
   { collection: 'ai_settings', fields: ['updated_by'] }, // 13/11/2026 — cấu hình AI trên web

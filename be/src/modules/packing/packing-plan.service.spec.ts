@@ -208,6 +208,7 @@ describe('PackingPlanService', () => {
     addStepProposal: jest.Mock;
     similarFeedback: jest.Mock;
   };
+  let learning: { record: jest.Mock; boxRuleFor: jest.Mock; orderRuleFor: jest.Mock };
   let service: PackingPlanService;
   let session: PackingSessionService;
   let settings: ActivePackingSettings;
@@ -313,6 +314,11 @@ describe('PackingPlanService', () => {
       addStepProposal: jest.fn(() => Promise.resolve()),
       similarFeedback: jest.fn(() => Promise.resolve([])),
     };
+    learning = {
+      record: jest.fn(() => Promise.resolve([])),
+      boxRuleFor: jest.fn(() => Promise.resolve(null)),
+      orderRuleFor: jest.fn(() => Promise.resolve(null)),
+    };
     transactionSession = {
       withTransaction: jest.fn((fn: () => Promise<unknown>) => fn()),
       endSession: jest.fn(() => Promise.resolve()),
@@ -334,6 +340,10 @@ describe('PackingPlanService', () => {
       undefined,
       undefined,
       guideMemory as never,
+      undefined,
+      undefined,
+      undefined,
+      learning as never,
     );
     session = new PackingSessionService(
       planModel as never,
@@ -1118,6 +1128,39 @@ describe('PackingPlanService', () => {
         const merged = await reconfigure(created, [{ box_code: 'BOX-L', items: split.flatMap((d) => d.items) }]);
         expect(merged.parcels).toHaveLength(1);
         expect(merged.parcels[0]?.order_ids?.map(String).sort()).toEqual([a.toString(), b.toString()].sort());
+      });
+
+      it('lưu cấu hình lại tự ghi cách sửa cho AI học theo MÃ loại hàng: đổi thùng kèm từ → sang; trả trạng thái để báo người sửa', async () => {
+        const plan = await computed();
+        const learnedView = [{ kind: 'box', from: 'BOX-M', to: 'BOX-L', count: 12, status: 'pending' }];
+        learning.record.mockResolvedValue(learnedView);
+        const { plan: created, learned } = await service.reconfigureAndLearn(
+          groupId,
+          { expected_version: plan.version, parcels: draftOf(plan, 'BOX-L'), reason: 'BOX_TOO_TIGHT' },
+          userId,
+        );
+        expect(created.source).toBe('edited');
+        expect(learned).toBe(learnedView);
+        const [changes, ctx] = learning.record.mock.calls[0] as [{ kind: string; productTypes: string[]; from: string; to: string }[], Record<string, string>];
+        expect(ctx).toEqual({ userId, groupId, reasonCode: 'BOX_TOO_TIGHT' });
+        expect(changes.length).toBeGreaterThan(0);
+        expect(changes.every((c) => c.kind === 'box' && c.to === 'BOX-L' && c.from !== 'BOX-L')).toBe(true);
+        expect(changes.some((c) => c.productTypes.includes('t_shirt') && c.productTypes.includes('trousers'))).toBe(true);
+      });
+
+      it('ghi cho AI học bị lỗi thì kế hoạch đã cấu hình lại vẫn được trả về', async () => {
+        const plan = await computed();
+        learning.record.mockRejectedValue(new Error('DB chậm'));
+        const { plan: created, learned } = await service.reconfigureAndLearn(groupId, { expected_version: plan.version, parcels: draftOf(plan, 'BOX-L'), reason: 'BOX_TOO_TIGHT' }, userId);
+        expect(created.status).toBe('ready');
+        expect(learned).toEqual([]);
+      });
+
+      it('không có luật thùng từ góp ý thì xét luật tự học từ cấu hình lại, cùng tập loại hàng', async () => {
+        learning.boxRuleFor.mockImplementation((types: string[]) => Promise.resolve(types.includes('t_shirt') ? { feedbackId: 'x', boxCode: 'BOX-L', productTypes: types } : null));
+        const plan = await computed();
+        expect(learning.boxRuleFor).toHaveBeenCalledWith(expect.arrayContaining(['t_shirt', 'trousers']));
+        expect(plan.parcels.find((p) => p.placements.some((q) => q.sku === 'TEE'))?.box.code).toBe('BOX-L');
       });
 
       it('reconfigure-options: mọi món kèm đơn và kiện hiện tại; thùng kèm số còn trống', async () => {

@@ -413,6 +413,44 @@ export function getReconfigureOptions(groupId: string): Promise<ReconfigureOptio
   return apiRequest<ReconfigureOptions>(groupPath(groupId, '/reconfigure-options'), { auth: true })
 }
 
+/** AOFP-772 — một cách sửa gom từ các lần cấu hình lại (BE: reconfigure-learning.service.ts). */
+export type ReconfigureProposal = {
+  id: string
+  typeKey: string
+  productTypes: string[]
+  kind: 'box' | 'order' | 'move' | 'parcel_count'
+  from: string
+  to: string
+  count: number
+  userCount: number
+  reverseCount: number
+  /** Có người sửa ngược lại: chưa thống nhất, không tự thành luật. */
+  contested: boolean
+  status: 'pending' | 'active' | 'rejected'
+  autoEnabled: boolean
+  enabledAt: string | null
+  lastSeenAt: string
+  lastReasonCode: string | null
+  lastGroupId: string | null
+  /** Chỉ đổi thùng và đổi thứ tự thành luật được. */
+  canBecomeRule: boolean
+}
+
+async function postReconfigure(groupId: string, body: Record<string, unknown>): Promise<{ plan: PackingPlan; learned: ReconfigureProposal[] }> {
+  const res = await apiRequest<{ plan: PackingPlan; learned?: ReconfigureProposal[] }>(groupPath(groupId, '/reconfigure'), { method: 'POST', auth: true, body })
+  return { plan: res.plan, learned: res.learned ?? [] }
+}
+
+/** AOFP-772 — Admin: cách sửa đang chờ quyết (`pending`) hoặc các luật đang bật (`rules`). */
+export async function listReconfigureProposals(view: 'pending' | 'rules'): Promise<ReconfigureProposal[]> {
+  return (await apiRequest<{ items: ReconfigureProposal[] }>(`/packing/reconfigure-proposals?view=${view}`, { auth: true })).items
+}
+
+/** AOFP-772 — Admin duyệt một cách sửa thành luật, bỏ nó, hoặc tắt một luật đang bật. */
+export async function decideReconfigureProposal(id: string, action: 'approve' | 'reject' | 'disable'): Promise<void> {
+  await apiRequest(`/packing/reconfigure-proposals/${id}/decision`, { method: 'POST', auth: true, body: { action } })
+}
+
 /**
  * AOFP-772 — cấu hình lại kế hoạch (thay Từ chối + Đóng thủ công): mọi món, mỗi món đúng 1 kiện, mỗi kiện một thùng / túi.
  * BE xếp lại vị trí trong đúng thùng đã chọn; lưu là áp ngay, người sửa tự chấp nhận được.
@@ -426,8 +464,8 @@ export function reconfigurePackingPlan(
     reason: AdjustmentReason
     note?: string
   },
-): Promise<PackingPlan> {
-  return readPlan(groupId, '/reconfigure', {
+): Promise<{ plan: PackingPlan; learned: ReconfigureProposal[] }> {
+  return postReconfigure(groupId, {
     expected_version: input.expectedVersion,
     parcels: input.parcels.map((p) => ({
       box_code: p.boxCode,

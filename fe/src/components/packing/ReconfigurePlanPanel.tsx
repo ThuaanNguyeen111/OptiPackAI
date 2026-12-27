@@ -6,6 +6,7 @@ import {
   recomputePackingPlan,
   reconfigurePackingPlan,
   type ReconfigureOptions,
+  type ReconfigureProposal,
 } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
 import { Button } from '../ui/Button'
@@ -14,7 +15,7 @@ import { Input } from '../ui/Input'
 import { Select } from '../ui/Select'
 import { LoadingSkeleton } from '../ui/Spinner'
 import { ADJUSTMENT_REASONS, PACKING_REASON_LABELS, type AdjustmentReason, type PackingPlan, type RejectReason } from '../../types/packing-plan'
-import { draftProblem, initialDraft, itemsOfParcel, scopeOf, unitId, unitIndexOf, type ParcelDraft, type ReconfigureUnit } from './reconfigure-draft'
+import { draftProblem, initialDraft, itemsOfParcel, learnedMessage, scopeOf, unitId, unitIndexOf, type ParcelDraft, type ReconfigureUnit } from './reconfigure-draft'
 import { formatDateTime } from '../../utils/format'
 
 /**
@@ -31,7 +32,8 @@ export function ReconfigureForm({
   groupId: string
   plan: PackingPlan
   vi: boolean
-  onSaved: (next: PackingPlan) => void
+  /** `learned`: các cách sửa vừa được tự ghi cho AI học, kèm số lần đã lặp và đã thành luật chưa. */
+  onSaved: (next: PackingPlan, learned: ReconfigureProposal[]) => void
 }) {
   const t = (a: string, b: string): string => (vi ? a : b)
   const [options, setOptions] = useState<ReconfigureOptions | null>(null)
@@ -85,8 +87,7 @@ export function ReconfigureForm({
     if (issue || reason === '') return
     setBusy(true)
     try {
-      onSaved(
-        await reconfigurePackingPlan(groupId, {
+      const { plan: next, learned } = await reconfigurePackingPlan(groupId, {
           expectedVersion: plan.version,
           parcels: parcels.map((p) => ({
             boxCode: p.boxCode,
@@ -95,8 +96,8 @@ export function ReconfigureForm({
           })),
           reason,
           note: note.trim() || undefined,
-        }),
-      )
+        })
+      onSaved(next, learned)
     } catch (err: unknown) {
       // VD "Kiện 2 (CTN-005): không xếp vừa … — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác."
       // hoặc "Kiện 1 — Bước 1: AO nằm trên KINH, phải đặt KINH trước." khi thứ tự tự chọn sai luật.
@@ -475,9 +476,11 @@ export function PlanRedoPanel({
             groupId={groupId}
             plan={plan}
             vi={vi}
-            onSaved={(next) => {
+            onSaved={(next, learned) => {
               onPlan(next)
-              onDone(t('Đã lưu cấu hình. Nhóm chuyển sang «Chờ chấp nhận kế hoạch», bạn chấp nhận được ngay.', 'Configuration saved. The group is pending approval and you can accept it.'))
+              onDone(
+                `${t('Đã lưu cấu hình. Nhóm chuyển sang «Chờ chấp nhận kế hoạch», bạn chấp nhận được ngay.', 'Configuration saved. The group is pending approval and you can accept it.')} ${learnedMessage(learned, vi)}`.trim(),
+              )
             }}
           />
         </div>

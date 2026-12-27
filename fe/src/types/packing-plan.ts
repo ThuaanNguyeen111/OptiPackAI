@@ -422,6 +422,11 @@ export type PackingSettings = {
   splitMinSavingVnd: number
   estFeeFirstStepVnd: number
   estFeePerExtraStepVnd: number
+  /** AOFP-772 — ngưỡng tự học từ cấu hình lại (BE cũ không trả → dùng mặc định 5 / 2 / 3 / 30). */
+  autoRuleMinCount?: number
+  autoRuleMinUsers?: number
+  autoRuleReverseToDisable?: number
+  proposalExpireDays?: number
   /** Phần văn phong system prompt AI hướng dẫn đóng gói đang dùng (đã bù mặc định). */
   guideStylePrompt: string
   guideStylePromptIsDefault: boolean

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import type { ReconfigureOptions } from '../api/packing-plan.api'
+import type { ReconfigureOptions, ReconfigureProposal } from '../api/packing-plan.api'
 import { PlanRedoPanel, ReconfigureForm } from '../components/packing/ReconfigurePlanPanel'
-import { draftProblem, initialDraft, unitId } from '../components/packing/reconfigure-draft'
+import { draftProblem, initialDraft, learnedMessage, unitId } from '../components/packing/reconfigure-draft'
 import { ApiError } from '../lib/api'
 import type { PackingPlan } from '../types/packing-plan'
 
@@ -97,7 +97,7 @@ describe('ReconfigureForm', () => {
   it('thiếu lý do thì không gửi; chọn lý do rồi lưu: gửi đủ mọi kiện kèm đơn của từng món', async () => {
     options.mockResolvedValue(loaded)
     const next = { ...plan, version: 1, source: 'edited' } as unknown as PackingPlan
-    reconfigure.mockResolvedValue(next)
+    reconfigure.mockResolvedValue({ plan: next, learned: [] })
     const onSaved = vi.fn()
     render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={onSaved} />)
     await screen.findByRole('button', { name: 'Lưu cấu hình' })
@@ -107,7 +107,7 @@ describe('ReconfigureForm', () => {
 
     await pickReason()
     fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
-    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(next))
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(next, []))
     expect(reconfigure).toHaveBeenCalledWith('g1', {
       expectedVersion: 4,
       reason: 'BOX_TOO_TIGHT',
@@ -121,7 +121,7 @@ describe('ReconfigureForm', () => {
 
   it('tự chọn thứ tự đặt món bằng nút lên / xuống: gửi đúng thứ tự mới kèm cờ ordered; kiện 1 món không có nút', async () => {
     options.mockResolvedValue(loaded)
-    reconfigure.mockResolvedValue({ ...plan, version: 1 })
+    reconfigure.mockResolvedValue({ plan: { ...plan, version: 1 }, learned: [] })
     render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
     await screen.findByRole('button', { name: 'Lưu cấu hình' })
     expect(screen.getAllByRole('button', { name: 'Tự chọn thứ tự đặt món' })).toHaveLength(1)
@@ -146,6 +146,25 @@ describe('ReconfigureForm', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Kiện 2 (CTN-001): không xếp vừa CAP')
     expect(onSaved).not.toHaveBeenCalled()
     expect(screen.getAllByText('Kiện 2').length).toBeGreaterThan(0)
+  })
+})
+
+describe('learnedMessage — báo người vừa lưu cách sửa đã lặp bao nhiêu lần (AOFP-772)', () => {
+  const learned = (extra: Partial<ReconfigureProposal>): ReconfigureProposal => ({
+    id: 'x', typeKey: 't_shirt', productTypes: ['t_shirt'], kind: 'box', from: 'CTN-005', to: 'CTN-006', count: 1, userCount: 1, reverseCount: 0, contested: false,
+    status: 'pending', autoEnabled: false, enabledAt: null, lastSeenAt: '2026-12-27T03:00:00.000Z', lastReasonCode: null, lastGroupId: null, canBecomeRule: true, ...extra,
+  })
+
+  it('đã thành luật, đã có N lần, có người sửa ngược, lần đầu', () => {
+    expect(learnedMessage([learned({ status: 'active', count: 5 })], true)).toMatch(/đã thành luật/)
+    expect(learnedMessage([learned({ count: 12 })], true)).toBe('Đã có 12 lần sửa giống bạn. Đủ nhiều thì hệ thống tự áp cho các kiện sau.')
+    expect(learnedMessage([learned({ count: 4, contested: true })], true)).toMatch(/sửa ngược lại/)
+    expect(learnedMessage([learned({})], true)).toMatch(/đã ghi lại cách sửa này để học/)
+  })
+
+  it('chỉ chuyển món hoặc đổi số kiện thì không có gì để báo', () => {
+    expect(learnedMessage([learned({ kind: 'move', canBecomeRule: false, count: 9 })], true)).toBe('')
+    expect(learnedMessage([], true)).toBe('')
   })
 })
 

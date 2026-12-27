@@ -1827,3 +1827,21 @@ Nhân viên đề xuất sửa **câu** và **thứ tự** của các bước đ
 - Hình 3D từng bước, câu hướng dẫn và phiếu cùng đọc `placements[].step`, nên đổi thứ tự là đổi cả ba.
 - Sửa lỗi: ví dụ mẫu và lưu ý đã duyệt lưu theo **mã** loại sản phẩm nhưng trước đây tra bằng **tên tiếng Việt**, nên lưu ý gắn loại hàng không bao giờ khớp. Nay tra theo mã.
 - Web: nút "Góp ý cho AI" bỏ chủ đề "Có thùng hợp hơn" (muốn đổi thùng thì Cấu hình lại); góp ý thùng cũ vẫn xem được.
+
+## 71. 🆕 27/12/2026 — Tự học từ cấu hình lại: gom trùng, tự bật / tự tắt luật (AOFP-772, lát 4)
+
+Mỗi lần người đóng **Lưu cấu hình lại**, BE tự ghi các thay đổi vào `packing_reconfigure_proposals`. Nhân viên không gửi đề xuất riêng.
+
+| Method | Route | Quyền | Ghi chú |
+|---|---|---|---|
+| 🔄 POST | `/order-groups/:groupId/packing-plan/reconfigure` | như cũ | Response thêm `learned[]`: mỗi cách sửa vừa ghi kèm `count`, `userCount`, `status`, `contested`, `canBecomeRule`. Dùng để báo "Đã có 12 lần sửa giống bạn" / "Đã thành luật". Ghi cho AI học lỗi thì `learned: []`, kế hoạch vẫn lưu |
+| 🆕 GET | `/packing/reconfigure-proposals?view=pending\|rules` | Admin | `pending`: ca chưa thống nhất hoặc chưa đủ ngưỡng, nhiều lần nhất trước (đề xuất chỉ 1 lần quá hạn không hiện). `rules`: các luật đang bật |
+| 🆕 POST | `/packing/reconfigure-proposals/:id/decision` | Admin | Body `{ action: "approve" \| "reject" \| "disable" }`. `approve` chỉ cho `box` / `order`; `disable` tắt luật đang bật (về danh sách chờ). Sai trạng thái → 409 |
+| 🔄 GET / PUT | `/packing/settings` | như cũ | Thêm `autoRuleMinCount` (5), `autoRuleMinUsers` (2), `autoRuleReverseToDisable` (3), `proposalExpireDays` (30). PUT nhận `auto_rule_min_count`, `auto_rule_min_users`, `auto_rule_reverse_to_disable`, `proposal_expire_days` |
+
+- **Mã nhận dạng** một cách sửa (trùng tuyệt đối, không dùng AI): tập mã loại sản phẩm của kiện + kiểu (`box` / `order` / `move` / `parcel_count`) + từ → sang. Trùng khoá → cùng 1 đề xuất, `count` tăng bằng `$inc` + upsert trên unique index, `users` thêm bằng `$addToSet`.
+- Có người sửa **ngược** (`to → from`) → `reverseCount` tăng, `contested: true`, không tự bật.
+- **Tự thành luật** khi `count ≥ autoRuleMinCount`, `userCount ≥ autoRuleMinUsers`, không ai sửa ngược. Chỉ `box` (luật ưu tiên thùng) và `order` (luật thứ tự). `move` và `parcel_count` chỉ là ví dụ. Admin nhận thông báo, tắt được bất cứ lúc nào.
+- **Luật tự tắt** khi bị sửa ngược `≥ autoRuleReverseToDisable` lần từ ≥ 2 người (đếm từ lúc luật được bật).
+- Lúc tính kế hoạch: luật từ góp ý Admin duyệt được xét trước, không có thì xét luật ở đây (cùng tập loại sản phẩm).
+- Câu chữ của hướng dẫn **không bao giờ** tự áp; luôn qua Admin duyệt (mục 70).

@@ -1715,3 +1715,12 @@ API ở `API_LIST.md` mục 70.
 - [x] Web, hộp Cấu hình lại: **Tự chọn thứ tự đặt món** bằng nút ↑↓ cho từng kiện.
 - [ ] App React Native: các màn trên — làm ở lát app của AOFP-772.
 - [ ] Tab riêng "Luật tự bật" và ngưỡng tự bật / tự tắt — lát 4.
+
+## 55. 🆕 27/12/2026 — Tự học từ cấu hình lại (AOFP-772, lát 4)
+
+API ở `API_LIST.md` mục 71.
+
+- [x] Web: sau khi lưu cấu hình lại, câu báo cho người sửa ("Đã có N lần sửa giống bạn", "Đã thành luật", "Có người sửa ngược").
+- [x] Web, Cài đặt đóng gói & AI: thẻ **Cách sửa từ cấu hình lại kế hoạch** có tab "Chờ quyết" (gom theo loại hàng + thùng gốc, tick nhiều mục) và tab "Luật đang bật" (tự bật / Admin duyệt, tắt được).
+- [x] Web: 4 ô ngưỡng trong thẻ Quy tắc đóng gói.
+- [ ] App React Native: câu báo sau khi lưu cấu hình lại — làm ở lát app.
