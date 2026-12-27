@@ -1689,3 +1689,42 @@ API ở `API_LIST.md` mục 60. Làm cho cả web và app.
 - [ ] `estimated` hoặc `shippingEstimated` là `true`: ghi "ước tính". `unitsWithoutCost` khác 0: ghi chưa đủ giá nhập.
 - [ ] "Chi phí vận hành mỗi đơn" chuyển sang `current.operating`, `previous.operating`, để cùng phạm vi với khung tiền.
 - [ ] 4 ô đầu trang: gọi `salesTiles(orders, { ownStoresOnly: true })`. Số lớn chỉ còn AURELLE và Chợ Phiên; `marketplaces` là phần Lazada, Tiki, hiện riêng. **Khác luật cũ "4 ô tính cả 4 sàn"**, Thuận xác nhận trước khi đổi. Không truyền tham số thì chạy như cũ.
+
+## 52. 🆕 27/12/2026 — Quy trình mẫu của thùng / túi niêm phong (AOFP-772, lát 1)
+
+API ở `API_LIST.md` mục 68. Web đã làm; app xem hướng dẫn qua trang nhúng của web nên tự theo.
+
+- [x] Trang "Quy trình đóng gói" (`/app/packing-procedure`, quyền trang `packing_procedure`): thẻ từng bước, nút Sửa / ↑ ↓ / Xoá, "+ Thêm bước ở đây", chip lý do, nút "Lưu quy trình"; Admin có lịch sử và hoàn tác.
+- [x] Danh sách bước và khung 3D của kiện đọc `guide.procedure`: bước chung hiện nguyên câu đã lưu, theo đúng thứ tự đã sắp. Hướng dẫn cũ không có `procedure` thì giữ thứ tự cố định cũ.
+- [ ] App React Native: màn sửa quy trình (thẻ + nút ↑↓, bảng chọn từ dưới lên) — làm ở lát app của AOFP-772.
+
+## 53. 🆕 27/12/2026 — Cấu hình lại kế hoạch thay Từ chối / Đóng thủ công (AOFP-772, lát 2)
+
+API ở `API_LIST.md` mục 69.
+
+- [x] Web: nút **Cấu hình lại** thay nút Từ chối ở màn đóng gói; hộp thoại chọn thùng / túi cho từng kiện, chuyển món, thêm / bớt kiện, lý do; trong cùng hộp có lối **Trả về lấy hàng**.
+- [x] Web: kế hoạch tính lỗi hoặc bị từ chối từ trước hiện 3 lối ra: Tính lại, Cấu hình lại, Trả về lấy hàng.
+- [x] App React Native: gỡ nút và bảng Từ chối kế hoạch (route đã bị gỡ ở BE), thay bằng câu chỉ sang bản web.
+- [ ] App React Native: màn Cấu hình lại (mỗi kiện một thẻ, chọn thùng bằng danh sách, "Chuyển sang kiện…") — làm ở lát app của AOFP-772.
+- [ ] Hiện "đã cấu hình lại, vật tư chênh bao nhiêu" (`plan.edit`) ở màn đóng gói và báo cáo Góp ý đóng gói — làm cùng lát đề xuất.
+
+## 54. 🆕 27/12/2026 — Đề xuất bước đặt món, "+1", duyệt hàng loạt (AOFP-772, lát 3)
+
+API ở `API_LIST.md` mục 70.
+
+- [x] Web, tab Hướng dẫn của màn đóng gói: nút **Đề xuất sửa bước** (sửa câu từng bước, "Làm lại từ đầu" chạm lần lượt để chọn thứ tự, báo ngay bước sai, chip lý do, "Gửi đề xuất").
+- [x] Web: nút **Góp ý cho AI** chọn được bước; hiện góp ý đã có cho đúng bước đó kèm số người và nút "+1 Tôi cũng thấy vậy"; bỏ chủ đề thùng.
+- [x] Web, Cài đặt đóng gói & AI: thẻ góp ý duyệt **từng phần** đề xuất (tick từng câu, tick thứ tự), từ chối phải ghi lý do, tick nhiều mục rồi **duyệt / bỏ một lần**, bật / tắt luật thứ tự.
+- [x] Web, trang Quy trình đóng gói: mục **Đề xuất của tôi** (chờ duyệt, phần được duyệt, bị từ chối kèm lý do).
+- [x] Web, hộp Cấu hình lại: **Tự chọn thứ tự đặt món** bằng nút ↑↓ cho từng kiện.
+- [ ] App React Native: các màn trên — làm ở lát app của AOFP-772.
+- [ ] Tab riêng "Luật tự bật" và ngưỡng tự bật / tự tắt — lát 4.
+
+## 55. 🆕 27/12/2026 — Tự học từ cấu hình lại (AOFP-772, lát 4)
+
+API ở `API_LIST.md` mục 71.
+
+- [x] Web: sau khi lưu cấu hình lại, câu báo cho người sửa ("Đã có N lần sửa giống bạn", "Đã thành luật", "Có người sửa ngược").
+- [x] Web, Cài đặt đóng gói & AI: thẻ **Cách sửa từ cấu hình lại kế hoạch** có tab "Chờ quyết" (gom theo loại hàng + thùng gốc, tick nhiều mục) và tab "Luật đang bật" (tự bật / Admin duyệt, tắt được).
+- [x] Web: 4 ô ngưỡng trong thẻ Quy tắc đóng gói.
+- [ ] App React Native: câu báo sau khi lưu cấu hình lại — làm ở lát app.

@@ -457,3 +457,25 @@ BE: `POST /auth/google/mobile` body `{ id_token }` → trả **cùng dạng `POS
 ## 🆕 25/12/2026 — Kiểm hàng trả: tình trạng thùng
 
 `POST /returns/:id/inspect` nhận thêm `box_state` (không bắt buộc): `own_reusable` (thùng của shop, dùng lại được; phải kèm dòng `packaging` hạng A), `own_damaged` (thùng của shop, không dùng lại được), `other_packaging` (bao bì khác; không gửi `packaging`). Không khớp → 400 `RMA_BOX_STATE_MISMATCH`. Chưa gửi thì phiếu ghi "chưa kiểm thùng" và thùng tính như mất.
+
+## 🆕 27/12/2026 — Bao bì ở nhóm đơn và nhãn tính chất SKU (AOFP-763) — ĐÃ LÀM trong app React Native
+
+- Màn nhóm đơn: dòng **Bao bì**. Nhóm chưa có kế hoạch gọi `GET /order-groups/:id/packing-plan/estimate` và hiện "Ước tính ~N kiện · X ₫" (có SKU chưa đo thì "Chưa ước tính được: N SKU chưa đo"); nhóm đã có kế hoạch đọc `totals` của `GET /order-groups/:id/packing-plan`. Tải lỗi thì ẩn dòng.
+- Tồn kho, tra cứu SKU: nhãn "Hộp hãng · đóng riêng" và "Ép được N%" từ `hasBrandBox`, `compressiblePct` của `GET /warehouse/warehouses/:id/sku-bin-assignments`.
+- Danh sách quyền trang của app thêm `packaging_costs` cho khớp BE (app không có trang này; bảng chi phí chỉ có trên web).
+- **Còn nợ:** phát hành APK mới để nhân viên nhận hai thay đổi trên (tăng `versionCode`, `extra.release` bằng commit phát hành riêng như các lần trước).
+
+## 🆕 27/12/2026 — Cấu hình lại kế hoạch, quy trình đóng gói, đề xuất sửa bước (AOFP-772) — ĐÃ LÀM trong app React Native
+
+API ở `API_LIST.md` mục 68–72.
+
+- **Gỡ Từ chối kế hoạch:** nút và bảng lý do từ chối đã bỏ (BE trả 404 cho `POST …/packing-plan/reject`). Thay bằng nút **Cấu hình lại**.
+- **Màn Cấu hình lại kế hoạch** (`/packing-reconfigure/[id]`): mỗi kiện một thẻ; chọn thùng / túi bằng danh sách (kèm số còn trống); "Chuyển sang kiện…" (chỉ các kiện cùng đơn hoặc cùng nhóm gộp, và "Kiện mới"); thứ tự đặt món bằng ↑↓; chọn lý do; lưu gọi `POST …/packing-plan/reconfigure`. Lỗi không vừa / sai thứ tự hiện nguyên câu máy chủ trả. Sau khi lưu báo "Đã có N lần sửa giống bạn" hoặc "Đã thành luật" từ `learned[]`. Mở được cả khi kế hoạch tính lỗi.
+- **Màn Quy trình đóng gói** (`/packing-procedure`): 2 bản Thùng / Túi niêm phong, chọn kho; mỗi bước một thẻ có Sửa, ↑↓, Xoá (bước bắt buộc không có nút Xoá); "Thêm bước ở đây" mở bảng chọn từ dưới lên có sẵn việc hay dùng; chip lý do; "Lưu quy trình". Bị người khác lưu trước (409) thì nạp bản mới và báo tên người sửa. Lối vào ở cuối màn nhóm đơn, chỉ hiện khi vai trò có quyền trang `packing_procedure`.
+- **Đề xuất của tôi:** nằm cuối màn Quy trình đóng gói (chờ duyệt, phần được duyệt, bị từ chối kèm lý do).
+- **Màn Đề xuất sửa bước** (`/packing-proposal/[id]?parcel=`): sửa câu / mẹo từng bước đặt món (câu phải giữ mã SKU), đổi thứ tự đặt bằng ↑↓, chip lý do, "Gửi đề xuất". Mỗi bước có nút **Góp ý**: hiện góp ý đã có cho đúng bước đó kèm số người và nút "+1 Tôi cũng thấy vậy". Lối vào ở thẻ kiện đã có hướng dẫn.
+- Khác web: app đổi thứ tự bằng ↑↓ (không chạm lần lượt), và không kiểm trước luật "món đỡ đặt trước" trên máy — máy chủ báo bước sai khi gửi.
+- **Trả về lấy hàng** (màn nhóm đóng gói, khi kế hoạch chờ chấp nhận hoặc tính lỗi): tấm chọn món phải lấy lại theo SKU của kế hoạch, số lượng bằng −/+, ô "Lấy nhầm, hàng còn tốt (nhập lại kệ)" (không tích = hàng hỏng, ghi huỷ), ghi chú. Gọi `POST …/packing-plan/back-to-picking`. Kế hoạch tính lỗi chưa xếp món nào thì khai ở bản web.
+- **Lịch sử sửa và hoàn tác quy trình** (chỉ Admin, cuối màn Quy trình đóng gói): "Xem lịch sử" → từng bản (người sửa, giờ, lý do), nút "Hoàn tác về bản này". Gọi `GET …/procedures/:kind/history`, `POST …/procedures/:kind/revert`.
+- **Chưa có trên app:** màn duyệt đề xuất của Admin và tính lại kế hoạch (làm trên web).
+- **Phát hành:** bản `android-2026.12.27`. BE, web và app lên cùng đợt vì route Từ chối đã bị gỡ.

@@ -116,6 +116,8 @@ export function resolveNotificationPath(
   if (type === 'consolidation_name_mismatch') {
     return '/app/order-groups'
   }
+  // AOFP-772 — kết quả duyệt góp ý / đề xuất: mở "Đề xuất của tôi" ở trang Quy trình đóng gói.
+  if (type === 'packing_proposal_reviewed') return '/app/packing-procedure'
   // Báo hỏng/thiếu lúc lấy/đóng: Admin mở trang Sự cố đúng nhóm (trang chỉ dành cho Admin).
   if (type === 'packing_issue' && role === UserRole.ADMIN) {
     return entityId ? `${INCIDENTS_PATH}?group=${encodeURIComponent(entityId)}` : INCIDENTS_PATH

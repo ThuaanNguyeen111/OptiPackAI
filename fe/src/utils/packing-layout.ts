@@ -1,4 +1,5 @@
 import type {
+  GuideProcedureStep,
   PackingItemProfile,
   PackingMm,
   PackingPlacement,
@@ -93,6 +94,7 @@ export function sortedPlacements(parcel: PackingPlanParcel): PackingPlacement[] 
  * fill: chèn vật liệu lấp trống (gối hơi, giấy) — làm xong mới đặt phiếu rồi gập nắp.
  * close: gập nắp thùng.
  * Túi niêm phong (PACKAGING_STANDARD mục 10) thay close bằng bagIn → seal → label.
+ * note: bước thao tác của quy trình mẫu không có hoạt ảnh riêng (đếm món, dán tem thùng, bước kho tự thêm).
  */
 export type PackStepKind =
   | 'prepare'
@@ -112,11 +114,14 @@ export type PackStepKind =
   | 'bagIn'
   | 'seal'
   | 'label'
+  | 'note'
 
 export type PackStep = {
   kind: PackStepKind
   /** Vị trí trong `sortedPlacements`; null cho prepare / close. */
   item: number | null
+  /** AOFP-772 — bước thao tác lấy từ quy trình mẫu: câu và lưu ý đã lưu, hiện nguyên văn. */
+  procedure?: GuideProcedureStep
 }
 
 export type PackStepOptions = {
@@ -126,7 +131,17 @@ export type PackStepOptions = {
   mailer?: boolean
   /** Thùng có vật liệu chèn: chèn xong xuôi rồi mới đặt phiếu đơn hàng và gập nắp. */
   fill?: boolean
+  /** AOFP-772 — quy trình mẫu chụp trong hướng dẫn của kiện; không có thì dùng thứ tự cố định cũ. */
+  procedure?: GuideProcedureStep[]
 }
+
+/** Bước của quy trình mẫu có hoạt ảnh riêng trong cảnh 3D; còn lại đứng yên (`note`). */
+const ANIMATED: Record<'carton' | 'mailer', readonly PackStepKind[]> = {
+  carton: ['fill', 'slip', 'close'],
+  mailer: ['slip', 'bagIn', 'seal', 'label'],
+}
+
+export const PLACEMENTS_CODE = 'placements'
 
 export function buildPackSteps(
   placements: PackingPlacement[],
@@ -134,7 +149,7 @@ export function buildPackSteps(
   options: PackStepOptions = {},
 ): PackStep[] {
   const steps: PackStep[] = [{ kind: 'prepare', item: null }]
-  placements.forEach((p, item) => {
+  const placeItems = (): void => placements.forEach((p, item) => {
     const profile = profileFor(profiles, p.sku)
     const model = resolveItemModel(profile)
     if (model?.kind === 'garment') steps.push({ kind: 'fold', item })
@@ -148,6 +163,17 @@ export function buildPackSteps(
     if (options.wrapItem?.(profile)) steps.push({ kind: 'wrap', item }, { kind: 'tape', item })
     steps.push({ kind: 'place', item })
   })
+  if (options.procedure?.length) {
+    const animated = ANIMATED[options.mailer ? 'mailer' : 'carton']
+    for (const procedure of options.procedure) {
+      if (procedure.code === PLACEMENTS_CODE) placeItems()
+      // Bước chèn chỉ có khi kiện thật sự có vật liệu chèn (AOFP-349).
+      else if (procedure.code !== 'fill' || options.fill)
+        steps.push({ kind: animated.find((k) => k === procedure.code) ?? 'note', item: null, procedure })
+    }
+    return steps
+  }
+  placeItems()
   if (options.fill && !options.mailer) steps.push({ kind: 'fill', item: null })
   // AOFP-474 — mọi kiện: in phiếu đơn hàng (mỗi đơn trong kiện 1 tờ), đặt lên trên hàng rồi mới đóng.
   steps.push({ kind: 'slip', item: null })
@@ -187,11 +213,11 @@ export function actionNote(kind: PackStepKind, vi: boolean): string | null {
 export function packStepsForParcel(
   parcel: PackingPlanParcel,
   profiles: PackingItemProfile[] | undefined,
-  options: Omit<PackStepOptions, 'mailer'> = {},
+  options: Omit<PackStepOptions, 'mailer' | 'procedure'> = {},
 ): { placements: PackingPlacement[]; steps: PackStep[]; mailer: boolean } {
   const placements = sortedPlacements(parcel)
   const mailer = parcel.box.kind === 'mailer'
-  return { placements, steps: buildPackSteps(placements, profiles, { ...options, mailer }), mailer }
+  return { placements, steps: buildPackSteps(placements, profiles, { ...options, mailer, procedure: parcel.guide?.procedure }), mailer }
 }
 
 /** Món ở vị trí `item` đang ở trạng thái nào khi xem bước `index`. */
@@ -206,8 +232,17 @@ export function itemRole(steps: PackStep[], index: number, item: number): ItemRo
   return 'hidden'
 }
 
-export function stepLabel(kind: PackStepKind, vi: boolean, mailer = false): string {
+/** Tên ngắn của bước thao tác không có hoạt ảnh riêng. */
+function noteLabel(code: string | undefined, vi: boolean): string {
+  if (code === 'count') return vi ? 'Đếm đủ món' : 'Count the items'
+  if (code === 'label') return vi ? 'Dán tem mã nhóm' : 'Apply the group label'
+  return vi ? 'Bước của kho' : 'Warehouse step'
+}
+
+export function stepLabel(kind: PackStepKind, vi: boolean, mailer = false, code?: string): string {
   switch (kind) {
+    case 'note':
+      return noteLabel(code, vi)
     case 'prepare':
       if (mailer) return vi ? 'Chuẩn bị túi niêm phong' : 'Prepare the mailer'
       return vi ? 'Chuẩn bị thùng và vật tư' : 'Prepare box and materials'
@@ -267,6 +302,8 @@ export const STEP_SECONDS: Record<PackStepKind, number> = {
   bagIn: 3,
   seal: 2.2,
   label: 1,
+  // Không có hoạt ảnh: dừng đủ lâu để đọc câu.
+  note: 1.5,
 }
 
 /** Phần thời gian của bước gấp dành cho clip; phần còn lại là lật món lên. */

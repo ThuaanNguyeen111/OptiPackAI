@@ -50,6 +50,8 @@ export enum NotificationType {
   PICKING_ASSIGNED = 'picking_assigned',
   PACKING_PARCEL_HELD = 'packing_parcel_held', // kiện lệch cân đang chờ người khác xem lại
   PACKING_ISSUE = 'packing_issue', // báo món hỏng/thiếu/sai lúc đóng
+  // AOFP-772 — Admin duyệt / từ chối góp ý hoặc đề xuất bước đặt món: báo người gửi.
+  PACKING_PROPOSAL_REVIEWED = 'packing_proposal_reviewed',
   UNPACK_REQUIRED = 'unpack_required', // đơn hủy sau khi đóng — phải tháo kiện trả hàng về kệ
   RETURN_TO_SHELF = 'return_to_shelf', // đơn hủy trước khi đóng — đem hàng đã lấy trả về đúng ô
   // 23/10/2026 — đơn gộp: nhóm có ≥ 2 người nhận KHÁC TÊN (cùng SĐT + địa chỉ)

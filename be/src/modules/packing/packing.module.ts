@@ -19,6 +19,14 @@ import {
 import { PackingSessionService } from './packing-session.service';
 import { PackingSettingsService } from './packing-settings.service';
 import { PackingReportService } from './packing-report.service';
+import { PackingEstimateService } from './packing-estimate.service';
+import { PackingProcedureService } from './packing-procedure.service';
+import { PackingProcedureController } from './packing-procedure.controller';
+import { PackingProcedure, PackingProcedureSchema } from './schemas/packing-procedure.schema';
+import { ReconfigureLearningService } from './reconfigure-learning.service';
+import { PackingLearningController } from './packing-learning.controller';
+import { ReconfigureProposal, ReconfigureProposalSchema } from './schemas/reconfigure-proposal.schema';
+import { ProductMasterModule } from '../product-master/product-master.module';
 import { PackingFeedbackService } from './packing-feedback.service';
 import { PackerAssignmentService } from './packer-assignment.service';
 import { PackingSettings, PackingSettingsSchema } from './schemas/packing-settings.schema';
@@ -69,14 +77,19 @@ import { ChoiceExplanationService } from './choice-explanation.service';
       { name: PackingGuideFeedback.name, schema: PackingGuideFeedbackSchema },
       // AOFP-332 — chỉ đọc danh sách kho cho ô "lấy món thay" khi báo sự cố.
       { name: Warehouse.name, schema: WarehouseSchema },
+      // AOFP-772 — quy trình mẫu (bước thao tác) của thùng / túi niêm phong.
+      { name: PackingProcedure.name, schema: PackingProcedureSchema },
+      // AOFP-772 — cách sửa gom từ các lần cấu hình lại kế hoạch (đếm số lần, tự thành luật).
+      { name: ReconfigureProposal.name, schema: ReconfigureProposalSchema },
     ]),
     OrderGroupsModule,
     PackagingModule,
     PackagingMaterialsModule, // thu hồi thùng khi tháo kiện
     NotificationsModule,
     ProductModelsModule, // AOFP-352 — chụp mô hình 3D vào kế hoạch
+    ProductMasterModule, // AOFP-763 — danh sách SKU đã đo cho bảng chi phí bao bì (ProductMasterModule không import ngược)
   ],
-  controllers: [PackingPlanController, PackingPlansController, PackingSettingsController],
+  controllers: [PackingPlanController, PackingPlansController, PackingSettingsController, PackingProcedureController, PackingLearningController],
   providers: [
     PackingPlanService,
     PackingJobService,
@@ -84,6 +97,9 @@ import { ChoiceExplanationService } from './choice-explanation.service';
     PackingSessionService,
     PackingSettingsService,
     PackingReportService,
+    PackingProcedureService, // AOFP-772 — quy trình mẫu
+    ReconfigureLearningService, // AOFP-772 — học từ cấu hình lại
+    PackingEstimateService, // AOFP-763 — ước tính tiền bao bì bằng chạy thử bộ giải
     PackingFeedbackService,
     PackerAssignmentService,
     PackingGuideMemoryService,

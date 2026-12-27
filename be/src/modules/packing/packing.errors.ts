@@ -1,6 +1,7 @@
 /** Mã lỗi module packing (kế hoạch đóng gói `packing_plans`, 04/10/2026). */
 export const PACKING_ERROR_CODES = {
   INVALID_ID: 'PACKING_INVALID_ID',
+  ESTIMATE_PRODUCT_NOT_FOUND: 'PACKING_ESTIMATE_PRODUCT_NOT_FOUND', // AOFP-763 — sản phẩm cần ước tính không tồn tại
   PLAN_NOT_FOUND: 'PACKING_PLAN_NOT_FOUND', // nhóm chưa có kế hoạch đang hoạt động
   PLAN_COMPUTING: 'PACKING_PLAN_COMPUTING', // đang có lần tính khác của cùng nhóm
   WRONG_PLAN_STATUS: 'PACKING_WRONG_PLAN_STATUS', // thao tác không hợp với trạng thái kế hoạch/nhóm
@@ -44,9 +45,15 @@ export const PACKING_ERROR_CODES = {
   UNSEAL_NOT_ALLOWED: 'PACKING_UNSEAL_NOT_ALLOWED', // nhóm đã packed: chỉ Admin/Store Owner hoàn tác niêm phong
   UNDO_APPROVE_NOT_ALLOWED: 'PACKING_UNDO_APPROVE_NOT_ALLOWED', // quay lại chờ chấp nhận khi đã niêm phong hoặc có kiện phải tháo
   SAME_BOX: 'PACKING_SAME_BOX', // đổi thùng lúc đóng nhưng chọn đúng thùng đang dùng và khai chưa dùng
-  MANUAL_PACK_INVALID: 'PACKING_MANUAL_PACK_INVALID', // đóng thủ công: thiếu/trùng/sai món, quá tải thùng
+  RECONFIGURE_INVALID: 'PACKING_RECONFIGURE_INVALID', // AOFP-772 — cấu hình lại: thiếu / trùng / sai món
   BACK_TO_PICKING_INVALID: 'PACKING_BACK_TO_PICKING_INVALID', // trả về lấy hàng: SKU không thuộc nhóm / vượt số đã lấy
   RECOVER_MATERIAL_INVALID: 'PACKING_RECOVER_MATERIAL_INVALID', // thu hồi vật tư không có trong kiện / vượt số lượng
+  // ---- AOFP-772 thứ tự đặt món + đề xuất bước đặt món
+  ORDER_INVALID: 'PACKING_ORDER_INVALID', // thứ tự đặt món thiếu / thừa món, hoặc đặt món nằm trên trước món đỡ
+  PROPOSAL_INVALID: 'PACKING_PROPOSAL_INVALID', // đề xuất không có thay đổi, câu thiếu mã SKU, bước không tồn tại
+  // ---- AOFP-772 quy trình mẫu
+  PROCEDURE_INVALID: 'PACKING_PROCEDURE_INVALID', // quy trình thiếu bước bắt buộc / sai mã bước / thiếu câu
+  PROCEDURE_CONFLICT: 'PACKING_PROCEDURE_CONFLICT', // 409 quy trình vừa được người khác lưu
   // ---- nguồn thùng (21/10/2026)
   BOX_SOURCE_REASON_REQUIRED: 'PACKING_BOX_SOURCE_REASON_REQUIRED', // chọn nguồn thùng khác gợi ý mà không có lý do
   BOX_ALREADY_CONSUMED: 'PACKING_BOX_ALREADY_CONSUMED', // chọn nguồn thùng cho kiện đã trừ thùng (mở ra đóng lại)

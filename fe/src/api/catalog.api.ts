@@ -103,6 +103,11 @@ export type ProductMasterRow = {
   zipBagCode: string | null
   zipBagFolded: boolean
   canFoldInHalf: boolean
+  /** AOFP-763 — có hộp hãng: luôn đóng kiện riêng, bọc thùng ngoài. */
+  hasBrandBox: boolean
+  /** AOFP-763 — hàng mềm ép được % thể tích (null = không ép); có cạnh sắc / nhô góc. */
+  compressiblePct: number | null
+  hasSharpEdges: boolean
   /** AOFP-318 — GSM vải (quần áo). null = dùng GSM mặc định theo loại. */
   fabricGsm: number | null
   /** AOFP-318 — chỉ có ở response lưu hồ sơ: cảnh báo không chặn (vd độ dày lệch GSM). */
@@ -138,6 +143,9 @@ export type ConfirmPackagingProfileInput = {
   zip_bag_folded?: boolean
   can_fold_in_half?: boolean
   outer_requirement?: OuterRequirement | null
+  has_brand_box?: boolean
+  compressible_pct?: number | null
+  has_sharp_edges?: boolean
   /** AOFP-352 — bắt buộc. */
   model_id: string
   /** 07/12 — gửi true sau khi người dùng xác nhận số đo bất thường là đúng. */
@@ -571,6 +579,9 @@ function mapProductMaster(raw: unknown): ProductMasterRow | null {
     zipBagCode: pickString(row.zipBagCode, row.zip_bag_code) || null,
     zipBagFolded: row.zipBagFolded === true || row.zip_bag_folded === true,
     canFoldInHalf: row.canFoldInHalf === true || row.can_fold_in_half === true,
+    hasBrandBox: row.hasBrandBox === true || row.has_brand_box === true,
+    compressiblePct: pickNumber(row.compressiblePct, row.compressible_pct),
+    hasSharpEdges: row.hasSharpEdges === true || row.has_sharp_edges === true,
     fabricGsm: pickNumber(row.fabricGsm, row.fabric_gsm),
     warnings: Array.isArray(row.warnings)
       ? row.warnings.filter((w): w is string => typeof w === 'string')

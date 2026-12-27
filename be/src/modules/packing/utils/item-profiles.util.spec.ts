@@ -36,4 +36,14 @@ describe('toItemProfiles — túi zip mặc định cho quần áo (16/11/2026)'
   it('không túi nào vừa → để trống, không đoán', () => {
     expect(toItemProfiles([item('AO', 't_shirt')], bags.slice(0, 1))[0]?.zip_bag_code).toBeNull();
   });
+
+  it('AOFP-763 — chụp giá túi zip vào hồ sơ; túi chưa nhập giá hoặc món không có túi → null', () => {
+    const priced = [
+      { code: 'ZIP-S', width_mm: 200, length_mm: 250, price_vnd: 300 },
+      { code: 'ZIP-M', width_mm: 300, length_mm: 400 },
+    ];
+    expect(toItemProfiles([item('AO', 't_shirt', 'ZIP-S')], priced)[0]?.zip_bag_price_vnd).toBe(300);
+    expect(toItemProfiles([item('AO', 't_shirt')], priced)[0]?.zip_bag_price_vnd).toBeNull();
+    expect(toItemProfiles([item('KINH', 'accessory')], priced)[0]?.zip_bag_price_vnd).toBeNull();
+  });
 });

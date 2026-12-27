@@ -3,6 +3,8 @@ import { getPackingFeedback } from '../../api/packing-plan.api'
 import type { Loaded } from '../../hooks/useLoad'
 import { useLoad } from '../../hooks/useLoad'
 import { formatPackDuration } from '../../lib/packing-report-display'
+import { vnd } from '../../lib/packing-estimate-view'
+import { categoryLabel } from '../packing/product-models'
 import type { PackingFeedbackReport, PackingReport } from '../../types/packing-plan'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { LoadBlock } from './LoadBlock'
@@ -104,6 +106,39 @@ export function PackingReportTab({
           </Table>
         )}
       </section>
+
+      {data.byCategory && data.byCategory.length > 0 ? (
+        <section className="ov-card" aria-busy={report.loading}>
+          <div className="ov-head">
+            <h2>{t('Tiền bao bì theo loại hàng', 'Packaging cost by product type')}</h2>
+            <span className="ov-muted">
+              {t(`Tổng ${vnd(data.packagingCostVnd, true)}; kiện nhiều loại chia theo thể tích món`, `Total ${vnd(data.packagingCostVnd, false)}; mixed parcels split by item volume`)}
+            </span>
+          </div>
+          <Table dense className="mt-3">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('Loại hàng', 'Type')}</TableHead>
+                <TableHead numeric>{t('Đơn', 'Orders')}</TableHead>
+                <TableHead numeric>{t('Bao bì mỗi đơn', 'Per order')}</TableHead>
+                <TableHead numeric>{t('Đi túi niêm phong', 'In mailers')}</TableHead>
+                <TableHead numeric>{t('Tổng bao bì', 'Total')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.byCategory.map((row) => (
+                <TableRow key={row.category}>
+                  <TableCell className="font-medium">{categoryLabel(row.category, vi)}</TableCell>
+                  <TableCell numeric>{num(row.orders)}</TableCell>
+                  <TableCell numeric>{row.avgPerOrderVnd === null ? '—' : vnd(row.avgPerOrderVnd, vi)}</TableCell>
+                  <TableCell numeric>{formatPct(row.mailerRate)}</TableCell>
+                  <TableCell numeric>{vnd(row.packagingCostVnd, vi)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </section>
+      ) : null}
     </>
   )
 }

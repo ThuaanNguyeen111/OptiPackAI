@@ -1,6 +1,7 @@
 import { AiConnectionCard } from '../components/packaging-rules/AiConnectionCard'
 import { AiTaskParamsCard } from '../components/packaging-rules/AiTaskParamsCard'
 import { GuideFeedbackCard } from '../components/packaging-rules/GuideFeedbackCard'
+import { ReconfigureProposalsCard } from '../components/packaging-rules/ReconfigureProposalsCard'
 import { PackingRulesCard } from '../components/packaging-rules/PackingRulesCard'
 import { SenderCard } from '../components/packaging-rules/SenderCard'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
@@ -41,6 +42,7 @@ export function PackagingRulesPage() {
           {isAdmin ? <AiConnectionCard vi={vi} /> : null}
           {isAdmin ? <AiTaskParamsCard vi={vi} /> : null}
           {canEdit ? <GuideFeedbackCard vi={vi} canDecide={isAdmin} /> : null}
+ {isAdmin ? <ReconfigureProposalsCard vi={vi} /> : null}
         </div>
       </main>
     </>

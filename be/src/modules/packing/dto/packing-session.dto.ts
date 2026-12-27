@@ -344,6 +344,34 @@ export class UpdatePackingSettingsDto {
   @IsBoolean({ message: 'require_seal_photo phải là true/false' })
   require_seal_photo?: boolean;
 
+  @ApiProperty({ required: false, example: 5, description: 'AOFP-772 — cách sửa khi cấu hình lại lặp đủ số lần này (2–100) thì xét tự thành luật.' })
+  @IsOptional()
+  @IsInt({ message: 'auto_rule_min_count phải là số nguyên' })
+  @Min(2, { message: 'auto_rule_min_count tối thiểu 2' })
+  @Max(100, { message: 'auto_rule_min_count tối đa 100' })
+  auto_rule_min_count?: number;
+
+  @ApiProperty({ required: false, example: 2, description: 'AOFP-772 — …và từ đủ số người này (1–20).' })
+  @IsOptional()
+  @IsInt({ message: 'auto_rule_min_users phải là số nguyên' })
+  @Min(1, { message: 'auto_rule_min_users tối thiểu 1' })
+  @Max(20, { message: 'auto_rule_min_users tối đa 20' })
+  auto_rule_min_users?: number;
+
+  @ApiProperty({ required: false, example: 3, description: 'AOFP-772 — luật đang bật bị sửa ngược đủ số lần này (1–100, từ ≥ 2 người) thì tự tắt.' })
+  @IsOptional()
+  @IsInt({ message: 'auto_rule_reverse_to_disable phải là số nguyên' })
+  @Min(1, { message: 'auto_rule_reverse_to_disable tối thiểu 1' })
+  @Max(100, { message: 'auto_rule_reverse_to_disable tối đa 100' })
+  auto_rule_reverse_to_disable?: number;
+
+  @ApiProperty({ required: false, example: 30, description: 'AOFP-772 — đề xuất chỉ có 1 lần, quá số ngày này (1–365) không lặp lại thì rời danh sách chờ.' })
+  @IsOptional()
+  @IsInt({ message: 'proposal_expire_days phải là số nguyên' })
+  @Min(1, { message: 'proposal_expire_days tối thiểu 1' })
+  @Max(365, { message: 'proposal_expire_days tối đa 365' })
+  proposal_expire_days?: number;
+
   @ApiProperty({ required: false, description: 'AOFP-224 — bật phương án túi niêm phong cho hàng mềm.' })
   @IsOptional()
   @IsBoolean({ message: 'mailer_enabled phải là true/false' })

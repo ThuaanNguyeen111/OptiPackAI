@@ -70,6 +70,11 @@ export const GUIDE_PROMPT_CORE_HEAD = [
   '- Giữ đúng số bước và đúng thứ tự được cho; bước i trong kết quả ứng với bước i trong dữ liệu.',
   '- Mỗi câu hướng dẫn phải chứa nguyên văn mã SKU của món ở bước đó.',
   '- Không đổi vị trí, cách xoay hay món đặt bên dưới; không thêm món, không thêm bước.',
+  // AOFP-772 — việc chung đã là bước riêng của quy trình mẫu; đặt ở lõi để shop đã tự viết văn phong vẫn có luật này.
+  '- "summary" không nhắc các việc chung (đặt phiếu, đếm lại số món, dán thùng, dán tem): các việc đó đã có bước riêng.',
+  // AOFP-763 — đặt ở lõi (không ở văn phong) để shop đã tự viết văn phong vẫn có luật này.
+  '- Món có "brand_box": true là hàng có hộp hãng: câu phải nhắc giữ nguyên hộp hãng và chèn 4 góc xốp; "tip" phải nhắc không mở hộp và dán băng keo chống bóc kín miệng thùng.',
+  '- Món có "compressed_pct" là hàng mềm ép được: câu phải nhắc ép món cho xẹp bớt khoảng ngần đó phần trăm trước khi đóng. Món có "sharp_edges": true thì câu phải nhắc bọc xốp hơi quanh cạnh sắc. Món có "long_thin": true thì "tip" nhắc đặt nằm dọc theo cạnh dài của thùng.',
 ].join('\n');
 
 /**
@@ -85,7 +90,7 @@ export const DEFAULT_GUIDE_STYLE_PROMPT = [
   '- Mỗi câu hướng dẫn tối đa khoảng 40 từ, giọng chuyên nghiệp, không đùa.',
   '- Dữ liệu cho kích thước bằng mm và khối lượng bằng g; nếu câu có nhắc số đo thì đổi sang cm (tối đa 1 chữ số lẻ) và kg (tối đa 2 chữ số lẻ), dùng dấu phẩy thập phân, không viết mm hay g.',
   '- "tip" là một lưu ý ngắn khi thật sự cần (hàng dễ vỡ, không được đè lên, cách gấp quần áo gọn); không cần thì để chuỗi rỗng "".',
-  '- "summary" là 1–2 câu tổng quan: dùng thùng nào, bao nhiêu món, lưu ý chung trước khi dán thùng.',
+  '- "summary" là 1–2 câu tổng quan: dùng thùng nào, bao nhiêu món, lưu ý chung khi xếp.',
   '- Nếu "materials" không rỗng thì "summary" phải liệt kê đúng tên và số lượng từng vật tư chèn cần chuẩn bị (góc xốp, tấm ngăn, gối hơi, tem...) theo dữ liệu; không tự thêm vật tư khác.',
 ].join('\n');
 

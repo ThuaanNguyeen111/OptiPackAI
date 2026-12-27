@@ -58,7 +58,7 @@ export function stripMoneyComparison(text: string): string {
 
 interface PlanLike {
   status?: PackingPlanStatus;
-  source?: 'solver' | 'manual';
+  source?: 'solver' | 'manual' | 'edited';
   solver: { options: { prefer: SolvePreference }; inputs?: { volumetric_divisor: number; billing_step_g: number } | null };
   orders: (Pick<PlanOrder, 'order_id' | 'proof' | 'lower_bound_parcels' | 'strategy' | 'search' | 'cp_sat' | 'cp_sat_checks' | 'cp_sat_checked' | 'explanation'> &
     Partial<Pick<PlanOrder, 'platform_order_id' | 'status' | 'unplaced' | 'stock_suggestion'>>)[];
@@ -504,23 +504,26 @@ function manualPlanFacts(
   const subject = isShared
     ? `${n(count)} đơn${parcelOrderCodes.length > 0 ? ` (${parcelOrderCodes.join(', ')})` : ''} được xếp chung vào ${unit} ${code}`
     : `Đơn${orderCode ? ` ${orderCode}` : ''} được xếp vào ${unit} ${code}`;
-  const manualAdj = [...(plan.adjustments ?? [])].reverse().find((a) => a.kind === 'manual_pack');
+  // AOFP-772 — kế hoạch người đóng cấu hình lại: thùng do người chọn, vị trí do bộ giải xếp trong đúng thùng đó.
+  const edited = plan.source === 'edited';
+  const how = edited ? 'kế hoạch người đóng đã cấu hình lại' : 'kế hoạch đóng tay';
+  const manualAdj = [...(plan.adjustments ?? [])].reverse().find((a) => a.kind === (edited ? 'reconfigure' : 'manual_pack'));
   const noteParts = [
     manualAdj?.reason ? `Lý do ghi nhận: ${manualAdj.reason}.` : '',
     manualAdj?.note ? `Ghi chú: ${manualAdj.note}.` : '',
   ].filter(Boolean);
-  const summary = `${subject} theo kế hoạch đóng tay. Kế hoạch này không lưu phép so sánh với ${unit} khác.`;
+  const summary = `${subject} theo ${how}. Kế hoạch này không lưu phép so sánh với ${unit} khác.`;
   const sourcePoint: ChoicePoint = {
     title: 'Nguồn kế hoạch',
     body: [
-      `${subject} do người xử lý lập kế hoạch thủ công.`,
+      edited ? `${subject} do người đóng chọn khi cấu hình lại; bộ giải chỉ xếp vị trí từng món trong ${unit} đó.` : `${subject} do người xử lý lập kế hoạch thủ công.`,
       ...noteParts,
-      `Kế hoạch đóng tay không chạy bộ giải tự động và không lưu bảng so sánh với ${unit} khác.`,
+      edited ? `Bộ giải không chọn ${unit} cho kế hoạch này nên không có bảng so sánh với ${unit} khác.` : `Kế hoạch đóng tay không chạy bộ giải tự động và không lưu bảng so sánh với ${unit} khác.`,
     ].join('\n'),
   };
   const conclusion: ChoicePoint = {
     title: 'Chốt lại',
-    body: `Chọn ${unit} ${code} (${parcel.box.name}) cho kiện ${String(parcel.parcel_no)} theo kế hoạch đóng tay.\nChưa có số liệu so sánh tự động với ${unit} khác.`,
+    body: `Chọn ${unit} ${code} (${parcel.box.name}) cho kiện ${String(parcel.parcel_no)} theo ${how}.\nChưa có số liệu so sánh tự động với ${unit} khác.`,
   };
   const lines = [summary, sourcePoint.body, conclusion.body];
   const numbers = new Set(lines.flatMap(numbersIn));
@@ -564,7 +567,7 @@ export function choiceFacts(plan: PlanLike, parcelNo: number, options: ChoiceOpt
   const isMailer = parcel.box.kind === 'mailer';
   const code = parcel.box.code;
 
-  if (plan.source === 'manual') {
+  if (plan.source === 'manual' || plan.source === 'edited') {
     return manualPlanFacts(plan, parcel, unit, parcelOrderCodes, isShared, order?.platform_order_id ?? null, canRecompute);
   }
 

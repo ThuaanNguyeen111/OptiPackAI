@@ -34,3 +34,12 @@ describe('detectCategory', () => {
     expect(detectCategory('Mẫu mới 2026 đỏ', 'SHORT-1')).toBe(ProductCategory.SHORTS);
   });
 });
+
+describe('detectCategory — gấu bông (AOFP-763)', () => {
+  it('nhận gấu bông, thú bông, gối ôm theo tên và theo mã', () => {
+    expect(detectCategory('Gấu bông Teddy 60cm', 'X-1')).toBe(ProductCategory.PLUSH);
+    expect(detectCategory('Gối ôm hình cá mập', 'X-2')).toBe(ProductCategory.PLUSH);
+    expect(detectCategory(null, 'GAUBONG-60')).toBe(ProductCategory.PLUSH);
+    expect(detectCategory('Túi xách da', 'X-3')).toBe(ProductCategory.BAG);
+  });
+});

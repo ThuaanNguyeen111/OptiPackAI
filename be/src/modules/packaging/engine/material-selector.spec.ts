@@ -1,4 +1,4 @@
-import { DEFAULT_MATERIAL_RULES, selectMaterials } from './material-selector';
+import { BRAND_BOX_MATERIAL_RULES, DEFAULT_MATERIAL_RULES, selectMaterials, SHARP_EDGE_MATERIAL_RULES, withBrandBoxRules } from './material-selector';
 import { packOrder } from './greedy-packer';
 import { UPRIGHT_ORIENTATIONS } from './types';
 import type {
@@ -247,5 +247,50 @@ describe('packOrder + vật tư (28/09/2026)', () => {
     expect(result.materials_weight_g).toBe(21);
     expect(result.materials_cost_vnd).toBe(1400);
     expect(result.estimated_package_weight_g).toBe(500 + 200 + 21);
+  });
+});
+
+/** AOFP-763 — hàng có hộp hãng: 4 góc xốp mỗi hộp + 1 băng keo chống bóc mỗi kiện. */
+describe('luật vật tư cho hộp hãng', () => {
+  const tape: MaterialSpec = { code: 'TAMPER', name: 'Băng keo chống bóc', type: 'tamper_tape', unit: 'đoạn', weight_g_per_unit: 2, price_vnd_per_unit: 500 };
+  const planning: MaterialPlanning = { catalog: [...catalog, tape], rules: DEFAULT_MATERIAL_RULES };
+  const brand = unit('TUI-HIEU#1', { brand_box: true, product_category: 'accessory' });
+
+  it('món có hộp hãng → góc xốp ×4 và băng keo chống bóc ×1; món thường không có', () => {
+    const lines = selectMaterials([brand], 0.9, planning);
+    expect(lines.find((l) => l.type === 'foam_corner')?.quantity).toBe(4);
+    expect(lines.find((l) => l.type === 'tamper_tape')?.quantity).toBe(1);
+    expect(selectMaterials([unit('KHAC#1', { product_category: 'accessory' })], 0.9, planning).some((l) => l.type === 'tamper_tape')).toBe(false);
+  });
+
+  it('hộp giày có hộp hãng: theo luật hộp hãng, không cộng dồn thêm 4 góc xốp của luật giày', () => {
+    const lines = selectMaterials([unit('GIAY#1', { brand_box: true, product_category: 'shoes' })], 0.9, planning);
+    expect(lines.find((l) => l.type === 'foam_corner')?.quantity).toBe(4);
+    expect(lines.find((l) => l.type === 'tamper_tape')?.quantity).toBe(1);
+  });
+
+  it('bộ luật Admin lưu trước khi có phạm vi hộp hãng được bù luật mặc định; đã có luật hộp hãng thì giữ nguyên', () => {
+    const old = DEFAULT_MATERIAL_RULES.filter((r) => r.applies_to !== 'brand_box' && r.applies_to !== 'sharp_edge');
+    expect(withBrandBoxRules(old).filter((r) => r.applies_to === 'brand_box')).toEqual(BRAND_BOX_MATERIAL_RULES);
+    const custom = [...old, ...SHARP_EDGE_MATERIAL_RULES, { material_type: 'tamper_tape' as const, applies_to: 'brand_box' as const, basis: 'per_carton' as const, quantity: 2 }];
+    expect(withBrandBoxRules(custom)).toBe(custom);
+  });
+});
+
+/** AOFP-763 — món có cạnh sắc: bọc xốp hơi riêng. */
+describe('luật vật tư cho hàng có cạnh sắc', () => {
+  const planning: MaterialPlanning = { catalog, rules: DEFAULT_MATERIAL_RULES };
+
+  it('món cạnh sắc → 1 xốp hơi mỗi món; hàng dễ vỡ có cạnh sắc không bị bọc hai lần', () => {
+    const wrap = (units: PackingUnit[]): number | undefined => selectMaterials(units, 0.9, planning).find((l) => l.type === 'bubble_wrap')?.quantity;
+    expect(wrap([unit('MOC#1', { sharp_edges: true }), unit('MOC#2', { sharp_edges: true })])).toBe(2);
+    expect(wrap([unit('KINH#1', { sharp_edges: true, is_fragile: true })])).toBe(1);
+    expect(wrap([unit('AO#1')])).toBeUndefined();
+  });
+
+  it('bộ luật cũ được bù cả luật hộp hãng lẫn luật cạnh sắc', () => {
+    const old = DEFAULT_MATERIAL_RULES.filter((r) => r.applies_to !== 'brand_box' && r.applies_to !== 'sharp_edge');
+    expect(withBrandBoxRules(old).filter((r) => r.applies_to === 'sharp_edge')).toEqual(SHARP_EDGE_MATERIAL_RULES);
+    expect(withBrandBoxRules(DEFAULT_MATERIAL_RULES)).toBe(DEFAULT_MATERIAL_RULES);
   });
 });

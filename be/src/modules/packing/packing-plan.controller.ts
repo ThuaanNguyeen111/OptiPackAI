@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, Get, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ChoiceExplanationService } from './choice-explanation.service';
 import { stripMoneyComparison } from './solver/choice-explanation';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
@@ -9,7 +9,22 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../../common/enums/user-role.enum';
-import { PackingPlanService, type PlanVerification } from './packing-plan.service';
+import { PackingPlanService, type PlanVerification, type ReconfigureOptions } from './packing-plan.service';
+import type { PlanTotals } from './utils/plan-edit.util';
+import type { ReconfigureProposalView } from './reconfigure-learning.service';
+
+/** AOFP-772 — bỏ lớp bọc mongoose của tổng vật tư trước khi trả. */
+function totalsOf(t: PlanTotals): PlanTotals {
+  return {
+    parcels: t.parcels,
+    packaging_cost_vnd: t.packaging_cost_vnd,
+    box_cost_vnd: t.box_cost_vnd,
+    materials_cost_vnd: t.materials_cost_vnd,
+    zip_bags: t.zip_bags,
+    estimated_weight_g: t.estimated_weight_g,
+    avg_fill_ratio: t.avg_fill_ratio,
+  };
+}
 import {
   PackingSessionService,
   type BoxSourcePreview,
@@ -22,6 +37,7 @@ import type { PackagingUsageLine } from './utils/packaging-usage.util';
 import { PackingSettingsService, type ActivePackingSettings } from './packing-settings.service';
 import { allowedWeightRangeG, type WeightRangeG } from './utils/weight-tolerance.util';
 import { PackingReportService, type PackingReport } from './packing-report.service';
+import { PackingEstimateService, type PackingEstimate, type SkuCostPage } from './packing-estimate.service';
 import { PackingFeedbackService, type FeedbackReport } from './packing-feedback.service';
 import { PackerAssignmentService } from './packer-assignment.service';
 import { PackingGuideMemoryService, type GuideFeedbackView } from './packing-guide-memory.service';
@@ -38,15 +54,17 @@ import {
   ChangeBoxInSessionDto,
   GuideDto,
   BackToPickingDto,
-  ManualPackDto,
   MoveItemDto,
   PackPlanDto,
   RateGuideDto,
   GuideFeedbackDto,
   DecideGuideFeedbackDto,
   FeedbackRuleDto,
+  EstimatePackingDto,
+  SkuCostsQueryDto,
   RecomputePlanDto,
-  RejectPlanDto,
+  ReconfigurePlanDto,
+  StepProposalDto,
   VersionedDto,
 } from './dto/packing-plan.dto';
 import {
@@ -449,6 +467,8 @@ export interface PackingPlanResponse {
     } | null;
     /** true = kiện nhập tay, không có tọa độ xếp thật (3D không dựng được). */
     manualLayout: boolean;
+    /** AOFP-772 — luật thứ tự đặt món có áp cho kiện này không (null = không có luật nào khớp). */
+    orderRule: { feedbackId: string; applied: boolean; reason: string | null } | null;
     itemsWeightG: number;
     estimatedWeightG: number;
     /** Cân được cho qua theo cài đặt đang dùng (g); null = không có cân ước tính. */
@@ -584,8 +604,15 @@ export interface PackingPlanResponse {
     resolution: 'recompute' | 'manual' | 'back_to_picking' | null;
     resolvedAt: Date | null;
   } | null;
-  /** solver = bộ giải tính; manual = đóng thủ công sau khi từ chối. */
-  source: 'solver' | 'manual';
+  /** solver = bộ giải tính; edited = người đóng cấu hình lại (AOFP-772); manual = đóng thủ công sau khi từ chối (chỉ còn ở dữ liệu cũ). */
+  source: 'solver' | 'manual' | 'edited';
+  /** AOFP-772 — chỉ có khi source = edited: lý do, các thay đổi và vật tư chênh lệch so với bản bộ giải tính. */
+  edit: {
+    reasonCode: string | null;
+    note: string | null;
+    changes: { kind: 'box' | 'move' | 'parcel_count' | 'order'; from: string; to: string; skus: string[]; detail: string }[];
+    materialsDelta: { before: PlanTotals; after: PlanTotals } | null;
+  } | null;
   packedAt: Date | null;
   createdAt: Date | null;
   updatedAt: Date | null;
@@ -728,6 +755,7 @@ export function toPlanResponse(
           }
         : null,
       manualLayout: p.manual_layout,
+      orderRule: p.order_rule ? { feedbackId: p.order_rule.feedback_id.toString(), applied: p.order_rule.applied, reason: p.order_rule.reason } : null,
       itemsWeightG: p.items_weight_g,
       estimatedWeightG: p.estimated_weight_g,
       allowedWeightG: null,
@@ -756,6 +784,7 @@ export function toPlanResponse(
             fallbackReason: p.guide.fallback_reason,
             summary: p.guide.summary,
             steps: p.guide.steps.map((s) => ({ step: s.step, instruction: s.instruction, tip: s.tip })),
+            ...(p.guide.procedure && p.guide.procedure.length > 0 && { procedure: p.guide.procedure.map((s) => ({ code: s.code, text: s.text, tip: s.tip })) }),
             generatedAt: p.guide.generated_at,
             examplesUsed: p.guide.examples_used ?? 0,
             rating: p.guide.rating
@@ -895,7 +924,7 @@ export function toPlanResponse(
       const live = plan.parcels.filter((p) => p.status !== 'to_unpack' && p.status !== 'voided');
       return {
         parcels: live.length,
-        packagingCostVnd: live.reduce((s, p) => s + packagingCostOf(p), 0),
+        packagingCostVnd: live.reduce((s, p) => s + packagingCostOf(p, plan.item_profiles), 0),
         estimatedWeightG: live.reduce((s, p) => s + p.estimated_weight_g, 0),
         avgFill: averageFill(live.map((p) => ({ box: { inner: p.box.inner_mm }, placements: p.placements }))),
       };
@@ -917,6 +946,15 @@ export function toPlanResponse(
         }
       : null,
     source: plan.source,
+    edit:
+      plan.source === 'edited'
+        ? {
+            reasonCode: plan.edit_reason_code ?? null,
+            note: plan.edit_note ?? null,
+            changes: (plan.edit_changes ?? []).map((c) => ({ kind: c.kind, from: c.from, to: c.to, skus: c.skus, detail: c.detail })),
+            materialsDelta: plan.materials_delta ? { before: totalsOf(plan.materials_delta.before), after: totalsOf(plan.materials_delta.after) } : null,
+          }
+        : null,
     packedAt: plan.packed_at,
     createdAt: plan.created_at ?? null,
     updatedAt: plan.updated_at ?? null,
@@ -944,6 +982,7 @@ export class PackingPlanController {
     private readonly packerAssignment: PackerAssignmentService,
     private readonly settingsService: PackingSettingsService,
     private readonly choiceExplanation: ChoiceExplanationService,
+    private readonly estimateService: PackingEstimateService,
   ) {}
 
   /** Mọi response kế hoạch đi qua đây để kiện nào cũng kèm khoảng cân cho qua. */
@@ -966,6 +1005,22 @@ export class PackingPlanController {
     result: SessionResult,
   ): Promise<{ plan: PackingPlanResponse; completed: boolean }> {
     return { plan: await this.present(result.plan), completed: result.completed };
+  }
+
+  @Get('estimate')
+  @Roles(
+    UserRole.PACKAGING_STAFF,
+    UserRole.WAREHOUSE_STAFF,
+    UserRole.SHIPPING_COORDINATOR,
+    UserRole.STORE_OWNER,
+    UserRole.ADMIN,
+  )
+  @ApiOperation({
+    summary:
+      'AOFP-763 — ước tính số kiện và tiền bao bì của nhóm bằng cách cho bộ giải chạy thử theo số ĐẶT (dùng trước khi có kế hoạch). Không ghi gì. SKU chưa đo trả ở `notReady`.',
+  })
+  async estimate(@Param('groupId') groupId: string): Promise<{ estimate: PackingEstimate }> {
+    return { estimate: await this.estimateService.estimateGroup(groupId) };
   }
 
   @Get()
@@ -1070,29 +1125,11 @@ export class PackingPlanController {
     return { plan: await this.present(await this.planService.undoApprove(groupId, dto.expected_version, user.userId)) };
   }
 
-  @Post('reject')
-  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
-  @ApiOperation({
-    summary:
-      'Từ chối kế hoạch: lý do theo MÃ, có người xử lý + hạn (2 giờ làm việc). Nhóm về picked, không tự tính lại; lối ra: recompute, manual hoặc back-to-picking.',
-  })
-  async reject(
-    @Param('groupId') groupId: string,
-    @Body() dto: RejectPlanDto,
-    @CurrentUser() user: AuthenticatedUser,
-  ): Promise<{ plan: PackingPlanResponse }> {
-    return {
-      plan: await this.present(
-        await this.planService.reject(groupId, dto.expected_version, dto.reason, dto.note, user.userId, dto.owner_id),
-      ),
-    };
-  }
-
   @Post('back-to-picking')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'Lối ra thứ 3 sau khi từ chối: trả nhóm về bước lấy hàng. Khai món phải lấy lại (restock=true: món lấy nhầm còn tốt, cộng lại đúng ô; mặc định: món hỏng, loại bỏ). Kế hoạch cũ superseded, nhóm picked → picking; kho quét bù rồi xác nhận lấy xong, cron tự tính kế hoạch mới.',
+      'Trả nhóm về bước lấy hàng khi kế hoạch chờ chấp nhận hoặc tính lỗi (AOFP-772: gọi thẳng, không qua từ chối). Khai món phải lấy lại (restock=true: món lấy nhầm còn tốt, cộng lại đúng ô; mặc định: món hỏng, loại bỏ). Kế hoạch cũ superseded, nhóm về picking; kho quét bù rồi xác nhận lấy xong, cron tự tính kế hoạch mới.',
   })
   async backToPicking(
     @Param('groupId') groupId: string,
@@ -1102,18 +1139,28 @@ export class PackingPlanController {
     return { plan: await this.present(await this.planService.backToPicking(groupId, dto, user.userId)) };
   }
 
-  @Post('manual')
+  @Post('reconfigure')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
   @ApiOperation({
     summary:
-      'Đóng gói THỦ CÔNG sau khi từ chối: nhập kiện thật (thùng + món). Hệ thống kiểm đủ món, thùng còn tồn, quá tải; tạo kế hoạch mới chờ người KHÁC duyệt.',
+      'AOFP-772 — cấu hình lại kế hoạch (thay Từ chối + Đóng thủ công) khi kế hoạch chờ chấp nhận hoặc tính lỗi: chọn thùng / túi cho từng kiện và món nào vào kiện nào (thêm, bớt kiện). Bộ giải xếp lại vị trí trong đúng thùng đã chọn; không vừa → 422 nêu kiện + thùng. Lưu là áp ngay: kế hoạch mới (source = edited) ở ready, người sửa tự chấp nhận được. Các thay đổi được TỰ ghi cho AI học; `learned[]` cho biết mỗi cách sửa đã lặp bao nhiêu lần và đã thành luật chưa.',
   })
-  async manual(
+  async reconfigure(
     @Param('groupId') groupId: string,
-    @Body() dto: ManualPackDto,
+    @Body() dto: ReconfigurePlanDto,
     @CurrentUser() user: AuthenticatedUser,
-  ): Promise<{ plan: PackingPlanResponse }> {
-    return { plan: await this.present(await this.planService.manualPack(groupId, dto, user.userId)) };
+  ): Promise<{ plan: PackingPlanResponse; learned: ReconfigureProposalView[] }> {
+    const { plan, learned } = await this.planService.reconfigureAndLearn(groupId, dto, user.userId);
+    return { plan: await this.present(plan), learned };
+  }
+
+  @Get('reconfigure-options')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'AOFP-772 — dữ liệu cho màn Cấu hình lại: mọi món của nhóm (đơn, kiện hiện tại) và thùng / túi đang bật kèm số còn trống. Chỉ đọc.',
+  })
+  async reconfigureOptions(@Param('groupId') groupId: string): Promise<ReconfigureOptions> {
+    return this.planService.reconfigureOptions(groupId);
   }
 
   @Post('parcels/:parcelNo/change-box')
@@ -1198,6 +1245,37 @@ export class PackingPlanController {
   ): Promise<{ ok: true }> {
     await this.planService.submitGuideFeedback(groupId, parcelNo, dto, user);
     return { ok: true };
+  }
+
+  @Post('parcels/:parcelNo/guide/step-proposal')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'AOFP-772 — đề xuất sửa các bước đặt món của 1 kiện: câu chữ từng bước (phải giữ mã SKU) và / hoặc thứ tự đặt (vị trí giữ theo bộ giải; đặt món nằm trên trước món đỡ → 400 PACKING_ORDER_INVALID nêu bước sai). Kiện đang đóng không đổi; Admin duyệt thì AI mới học.',
+  })
+  async stepProposal(
+    @Param('groupId') groupId: string,
+    @Param('parcelNo', ParseIntPipe) parcelNo: number,
+    @Body() dto: StepProposalDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ ok: true }> {
+    await this.planService.submitStepProposal(groupId, parcelNo, dto, user);
+    return { ok: true };
+  }
+
+  @Get('parcels/:parcelNo/guide/feedback-similar')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'AOFP-772 — góp ý câu chữ đã có cho đúng bước ?step của kiện cùng tập loại sản phẩm (chưa bị từ chối), nhiều người +1 nhất trước. Giống ý mình thì gọi POST /packing/guide-feedback/:id/support thay vì viết lại.',
+  })
+  async similarFeedback(
+    @Param('groupId') groupId: string,
+    @Param('parcelNo', ParseIntPipe) parcelNo: number,
+    @Query('step', ParseIntPipe) step: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ items: GuideFeedbackView[] }> {
+    return { items: await this.planService.similarGuideFeedback(groupId, parcelNo, step, user.userId) };
   }
 
   @Get('verification')
@@ -1646,7 +1724,33 @@ export class PackingSettingsController {
     private readonly feedbackService: PackingFeedbackService,
     private readonly packerAssignment: PackerAssignmentService,
     private readonly guideMemory: PackingGuideMemoryService,
+    private readonly estimateService: PackingEstimateService,
   ) {}
+
+  @Get('sku-costs')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Features('packaging_costs')
+  @ApiOperation({
+    summary:
+      'AOFP-763 — bảng chi phí bao bì theo sản phẩm: mỗi SKU đã đo một dòng, kèm ước tính khi gửi lẻ 1 cái (?page, ?limit ≤ 50, ?category, ?search theo mã SKU). Kết quả lưu tạm, đổi giá / luật / quy cách thì tự tính lại.',
+  })
+  async skuCosts(@Query() query: SkuCostsQueryDto): Promise<SkuCostPage> {
+    return this.estimateService.skuCosts({ page: query.page ?? 1, limit: query.limit ?? 20, category: query.category, search: query.search });
+  }
+
+  @Post('estimate')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.WAREHOUSE_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
+  @Features('packaging_costs', 'inventory') // trang chi phí (chủ shop) + hộp quy cách SKU ở trang Kho
+  @ApiOperation({
+    summary:
+      'AOFP-763 — ước tính tiền bao bì khi gửi các sản phẩm này trong một đơn: bộ giải chạy thử với toàn bộ thùng / túi đang bật (không trừ tồn), trả từng kiện, từng khoản tiền và lý do. Không ghi gì.',
+  })
+  async estimate(@Body() dto: EstimatePackingDto): Promise<{ estimate: PackingEstimate }> {
+    return {
+      estimate: await this.estimateService.estimateProducts(dto.items.map((i) => ({ productId: i.product_id, quantity: i.quantity, profile: i.profile }))),
+    };
+  }
 
   @Get('staff')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.ADMIN)
@@ -1713,26 +1817,58 @@ export class PackingSettingsController {
   @ApiOperation({
     summary:
       'AOFP-490 — Admin duyệt / từ chối góp ý. Duyệt góp ý chọn thùng = bật luật ưu tiên thùng cho bộ giải; ' +
-      'duyệt chủ đề khác = lưu ý (note) gửi kèm prompt viết hướng dẫn cho kiện cùng loại sản phẩm.',
+      'duyệt chủ đề khác = lưu ý (note) gửi kèm prompt viết hướng dẫn cho kiện cùng loại sản phẩm. ' +
+      'AOFP-772 — đề xuất bước đặt món duyệt được từng phần (approve_steps, approve_order, edited_steps); từ chối phải ghi lý do ở note. Người gửi được báo kết quả.',
   })
   async reviewGuideFeedback(
     @Param('id') id: string,
     @Body() dto: DecideGuideFeedbackDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<{ ok: true }> {
-    const result = await this.guideMemory.decideFeedback(id, { decision: dto.decision, note: dto.note ?? null }, user.userId);
+    const result = await this.guideMemory.decideFeedback(
+      id,
+      {
+        decision: dto.decision,
+        note: dto.note ?? null,
+        approveSteps: dto.approve_steps,
+        approveOrder: dto.approve_order,
+        editedSteps: dto.edited_steps?.map((s) => ({ step: s.step, instruction: s.instruction, tip: s.tip ?? null })),
+      },
+      user.userId,
+    );
     if (result === 'missing') throw new NotFoundException('Không tìm thấy góp ý.');
     if (result === 'decided') throw new ConflictException('Góp ý này đã được duyệt hoặc từ chối rồi — tải lại danh sách.');
+    if (result === 'reason_required') throw new BadRequestException('Từ chối đề xuất phải ghi lý do.');
+    if (result === 'nothing_approved') throw new BadRequestException('Chọn ít nhất một thay đổi để duyệt, hoặc từ chối đề xuất.');
     return { ok: true };
+  }
+
+  @Get('guide-feedback/mine')
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @Features('packing', 'picking')
+  @ApiOperation({ summary: 'AOFP-772 — "Đề xuất của tôi": góp ý và đề xuất của chính người gọi, kèm trạng thái (chờ duyệt, đã duyệt, bị từ chối + lý do).' })
+  async myGuideFeedback(@CurrentUser() user: AuthenticatedUser): Promise<{ items: GuideFeedbackView[] }> {
+    return { items: await this.guideMemory.listMine(user.userId) };
+  }
+
+  @Post('guide-feedback/:id/support')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
+  @Features('packing', 'picking')
+  @ApiOperation({ summary: 'AOFP-772 — "+1 Tôi cũng thấy vậy" cho một góp ý. Mỗi người chỉ tính một lần; người gửi không +1 góp ý của chính mình.' })
+  async supportGuideFeedback(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser): Promise<{ supportCount: number }> {
+    const supportCount = await this.guideMemory.support(id, user.userId);
+    if (supportCount === null) throw new NotFoundException('Không tìm thấy góp ý.');
+    return { supportCount };
   }
 
   @Post('guide-feedback/:id/rule')
   @Roles(UserRole.ADMIN)
   @Features('packaging_rules')
-  @ApiOperation({ summary: 'AOFP-490 — tắt / bật lại luật ưu tiên thùng của 1 góp ý chọn thùng đã duyệt.' })
+  @ApiOperation({ summary: 'AOFP-490 / AOFP-772 — tắt / bật lại luật ưu tiên thùng hoặc luật thứ tự đặt món của 1 góp ý đã duyệt.' })
   async setGuideFeedbackRule(@Param('id') id: string, @Body() dto: FeedbackRuleDto): Promise<{ ok: true }> {
     if (!(await this.guideMemory.setRuleActive(id, dto.active))) {
-      throw new NotFoundException('Không có luật ưu tiên thùng nào từ góp ý này.');
+      throw new NotFoundException('Góp ý này không có luật nào để bật / tắt.');
     }
     return { ok: true };
   }

@@ -11,6 +11,17 @@ export {
 } from '@optipack/ops-core/packing'
 /** Khớp response `GET /order-groups/:groupId/packing-plan` — chỉ các field màn đóng gói đang đọc. */
 
+/** AOFP-772 — tổng vật tư của một bản kế hoạch (BE: planTotalsOf). */
+export type PlanTotals = {
+  parcels: number
+  packaging_cost_vnd: number
+  box_cost_vnd: number
+  materials_cost_vnd: number
+  zip_bags: number
+  estimated_weight_g: number
+  avg_fill_ratio: number | null
+}
+
 export type PackingMm = {
   lengthMm: number
   widthMm: number
@@ -154,6 +165,8 @@ export type PackingPlanParcel = {
   sealedBy?: string | null
   /** AOFP-474 — lần in phiếu đơn hàng gần nhất; null = chưa in (BE chặn niêm phong). */
   slipPrintedAt?: string | null
+  /** AOFP-772 — luật thứ tự đặt món (đề xuất đã duyệt) có áp cho kiện này không; null = không có luật nào khớp. */
+  orderRule?: { feedbackId: string; applied: boolean; reason: string | null } | null
   boxSourceOverride?: {
     source: 'new' | 'reused'
     planned: 'new' | 'reused' | null
@@ -242,7 +255,15 @@ export type PackingPlan = {
     assignedPackerName?: string | null
   }
   /** solver = bộ giải tính; manual = đóng thủ công sau khi từ chối. */
-  source?: 'solver' | 'manual'
+  /** solver = hệ thống tính; edited = người đóng cấu hình lại (AOFP-772); manual = đóng thủ công sau từ chối (chỉ còn ở dữ liệu cũ). */
+  source?: 'solver' | 'manual' | 'edited'
+  /** AOFP-772 — chỉ có khi source = edited. */
+  edit?: {
+    reasonCode: string | null
+    note: string | null
+    changes: { kind: 'box' | 'move' | 'parcel_count' | 'order'; from: string; to: string; skus: string[]; detail: string }[]
+    materialsDelta: { before: PlanTotals; after: PlanTotals } | null
+  } | null
   /** (AOFP-322) Từ chối: lý do dạng "MÃ: ghi chú", người + giờ từ chối; null khi chưa từng bị từ chối. */
   rejectedAt?: string | null
   rejectionReason?: string | null
@@ -288,12 +309,16 @@ export type PackingBoxSources = {
   stock: { code: string; name: string; qtyNew: number; qtyReused: number; reusable: boolean }[]
 }
 
+export type GuideProcedureStep = { code: string; text: string; tip: string | null }
+
 export type PackingGuide = {
   source: 'ai' | 'template'
   model: string | null
   fallbackReason: string | null
   summary: string
   steps: { step: number; instruction: string; tip: string | null }[]
+  /** AOFP-772 — quy trình mẫu lúc viết hướng dẫn: các bước thao tác chung, `placements` là chỗ của khối bước đặt món. Hướng dẫn cũ không có. */
+  procedure?: GuideProcedureStep[]
   /** Đánh giá của người đóng gói. Hướng dẫn AI được chấm hữu ích sẽ thành ví dụ mẫu. */
   rating?: { helpful: boolean; comment: string | null } | null
   /** Số ví dụ mẫu đã gửi kèm cho AI lúc viết. */
@@ -397,6 +422,11 @@ export type PackingSettings = {
   splitMinSavingVnd: number
   estFeeFirstStepVnd: number
   estFeePerExtraStepVnd: number
+  /** AOFP-772 — ngưỡng tự học từ cấu hình lại (BE cũ không trả → dùng mặc định 5 / 2 / 3 / 30). */
+  autoRuleMinCount?: number
+  autoRuleMinUsers?: number
+  autoRuleReverseToDisable?: number
+  proposalExpireDays?: number
   /** Phần văn phong system prompt AI hướng dẫn đóng gói đang dùng (đã bù mặc định). */
   guideStylePrompt: string
   guideStylePromptIsDefault: boolean
@@ -431,6 +461,15 @@ export type PackingReport = {
     groups: number
     parcels: number
     avgPackMinutes: number | null
+  }[]
+  /** AOFP-763 — tiền bao bì theo loại hàng (`unknown` = kế hoạch cũ không ghi loại). BE cũ không trả trường này. */
+  byCategory?: {
+    category: string
+    orders: number
+    parcels: number
+    packagingCostVnd: number
+    avgPerOrderVnd: number | null
+    mailerRate: number | null
   }[]
 }
 
