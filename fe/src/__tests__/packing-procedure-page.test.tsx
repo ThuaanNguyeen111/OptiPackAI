@@ -10,7 +10,7 @@ import { writeSession } from '../lib/auth-storage'
 import { PackingProcedurePage } from '../pages/PackingProcedurePage'
 import { UserRole } from '../types/auth'
 import type { GuideProcedureStep, PackingPlacement } from '../types/packing-plan'
-import { buildPackSteps } from '../utils/packing-layout'
+import { buildPackSteps, cartonLidAt, countedAt } from '../utils/packing-layout'
 import { generalStepNote, packOptionsFor } from '../utils/packing-materials'
 
 const step = (code: string, text: string, extra: Partial<ProcedureStep> = {}): ProcedureStep => ({ code, text, tip: null, type: 'builtin', locked: false, ...extra })
@@ -200,11 +200,32 @@ describe('Bước của kiện đi theo quy trình mẫu chụp trong hướng d
   const proc = (code: string, text = code): GuideProcedureStep => ({ code, text, tip: null })
   const pillows = [{ name: 'Gối hơi', code: 'AIR_PILLOW', quantity: 2 }]
 
-  it('thùng: bước chung nằm đúng chỗ đã sắp; đếm món, dán tem và bước kho tự thêm là bước đứng yên', () => {
+  it('thùng: bước chung nằm đúng chỗ đã sắp; đếm món và dán tem có hoạt ảnh, bước kho tự thêm đứng yên', () => {
     const procedure = [proc('custom_ab12cd', 'Dựng thùng, dán đáy chữ H.'), proc('placements'), proc('fill'), proc('slip'), proc('count'), proc('close'), proc('label')]
     const steps = buildPackSteps([placement], undefined, { ...packOptionsFor(pillows), procedure })
-    expect(steps.map((s) => s.kind)).toEqual(['prepare', 'note', 'place', 'fill', 'slip', 'note', 'close', 'note'])
+    expect(steps.map((s) => s.kind)).toEqual(['prepare', 'note', 'place', 'fill', 'slip', 'count', 'close', 'label'])
     expect(steps[1]?.procedure?.text).toBe('Dựng thùng, dán đáy chữ H.')
+  })
+
+  it('AOFP-846 — sau bước gập nắp thùng vẫn đóng; tem mã nhóm hạ xuống ở bước dán tem rồi nằm yên', () => {
+    const procedure = [proc('placements'), proc('slip'), proc('close'), proc('label'), proc('custom_ab12cd', 'Xếp lên xe đẩy.')]
+    const steps = buildPackSteps([placement], undefined, { ...packOptionsFor([]), procedure })
+    const at = (kind: string): number => steps.findIndex((s) => s.kind === kind)
+    expect(cartonLidAt(steps, at('slip'))).toEqual({ closing: false, closed: false, label: 'none' })
+    expect(cartonLidAt(steps, at('close'))).toEqual({ closing: true, closed: false, label: 'none' })
+    expect(cartonLidAt(steps, at('label'))).toEqual({ closing: false, closed: true, label: 'applying' })
+    // Bước kho tự thêm đứng sau: thùng không mở lại, tem không rơi lại.
+    expect(cartonLidAt(steps, steps.length - 1)).toEqual({ closing: false, closed: true, label: 'on' })
+  })
+
+  it('AOFP-846 — kho xếp dán tem TRƯỚC gập nắp thì không vẽ tem lên thùng đang mở', () => {
+    const steps = buildPackSteps([placement], undefined, { ...packOptionsFor([]), procedure: [proc('placements'), proc('label'), proc('close')] })
+    expect(steps.map((s) => cartonLidAt(steps, steps.indexOf(s)).label)).toEqual(['none', 'none', 'none', 'none'])
+  })
+
+  it('AOFP-846 — bước đếm: dấu hiện lần lượt, hết bước thì đủ số món, không bao giờ vượt', () => {
+    expect([0, 0.2, 0.26, 0.5, 0.76, 1, 3].map((p) => countedAt(3, p))).toEqual([0, 0, 1, 2, 3, 3, 3])
+    expect(countedAt(0, 1)).toBe(0)
   })
 
   it('kiện không có vật liệu chèn thì bỏ bước chèn của quy trình', () => {
@@ -214,7 +235,7 @@ describe('Bước của kiện đi theo quy trình mẫu chụp trong hướng d
 
   it('túi niêm phong: dán tem có hoạt ảnh riêng; hướng dẫn cũ không kèm quy trình giữ thứ tự cũ', () => {
     const steps = buildPackSteps([placement], undefined, { mailer: true, procedure: [proc('placements'), proc('slip'), proc('count'), proc('bagIn'), proc('seal'), proc('label')] })
-    expect(steps.map((s) => s.kind)).toEqual(['prepare', 'place', 'slip', 'note', 'bagIn', 'seal', 'label'])
+    expect(steps.map((s) => s.kind)).toEqual(['prepare', 'place', 'slip', 'count', 'bagIn', 'seal', 'label'])
     expect(buildPackSteps([placement], undefined, { mailer: true }).map((s) => s.kind)).toEqual(['prepare', 'place', 'slip', 'bagIn', 'seal', 'label'])
   })
 
