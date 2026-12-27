@@ -6,7 +6,7 @@ import { AuthProvider } from '../context/auth-provider'
 import { PortalProvider } from '../context/portal-provider'
 import { ThemeProvider } from '../hooks/theme-provider'
 import { writeSession } from '../lib/auth-storage'
-import { estimateSummary } from '../lib/packing-estimate-view'
+import { estimateParts, estimateSummary, estimateWhy } from '../lib/packing-estimate-view'
 import { GroupPackingEstimate } from '../pages/order-groups/GroupPackingEstimate'
 import { PackagingCostsPage } from '../pages/PackagingCostsPage'
 import { UserRole } from '../types/auth'
@@ -64,19 +64,38 @@ describe('Chi phí bao bì theo sản phẩm (AOFP-763)', () => {
     return calls
   }
 
-  it('mỗi sản phẩm một dòng có bao bì và tiền; bấm mã SKU thì hiện từng khoản và lý do', async () => {
+  it('mỗi dòng tự giải thích: đóng bằng gì, vì sao, tiền gồm những khoản nào; bấm mã SKU thì hiện bảng từng khoản', async () => {
     renderPage()
     const toggle = await screen.findByRole('button', { name: 'KINH-001' })
     expect(screen.getByText('6.900 đ')).toBeTruthy()
     expect(screen.getByText('Dễ vỡ')).toBeTruthy()
-    expect(screen.queryByText('Xốp hơi')).toBeNull()
+    // AOFP-847 — chưa bấm mở đã thấy lý do và các khoản cộng thành tiền.
+    expect(screen.getByText(/^Hàng dễ vỡ nên bắt buộc thùng/)).toBeTruthy()
+    expect(screen.getByText('Xốp hơi')).toBeTruthy()
+    expect(screen.getByText('1.600 đ')).toBeTruthy()
+    expect(screen.queryByText('Bao bì khi gửi lẻ 1 cái')).toBeNull()
 
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getByText('Xốp hơi')).toBeTruthy()
-    expect(screen.getByText('1.600 đ')).toBeTruthy()
+    expect(screen.getAllByText('Xốp hơi')).toHaveLength(2)
     expect(screen.getByText(/Vì sao: hàng dễ vỡ nên bắt buộc thùng/)).toBeTruthy()
     expect(screen.getByText('Bao bì khi gửi lẻ 1 cái')).toBeTruthy()
+  })
+
+  it('AOFP-847 — các khoản gộp qua mọi kiện và cộng lại đúng bằng tổng', () => {
+    const line = (kind: 'box' | 'mailer' | 'material' | 'zip_bag', code: string, name: string, costVnd: number) => ({ kind, code, name, quantity: 1, costVnd })
+    const parcel = (lines: ReturnType<typeof line>[], reasons: ('fragile' | 'mailer' | 'zip_bag')[]) => ({ boxCode: 'X', boxName: 'X', boxKind: 'box' as const, items: [], lines, costVnd: 0, reasons })
+    const estimate = {
+      parcelCount: 2, totalVnd: 7_400, notReady: [], unplaced: [],
+      parcels: [
+        parcel([line('box', 'CTN-003', 'Thùng 3', 4_000), line('material', 'BUBBLE-WRAP', 'Xốp hơi', 800)], ['fragile']),
+        parcel([line('mailer', 'MAILER-20X30', 'Túi', 1_500), line('material', 'BUBBLE-WRAP', 'Xốp hơi', 800), line('zip_bag', 'ZIP-S', 'Túi zip S', 300)], ['mailer', 'zip_bag', 'fragile']),
+      ],
+    }
+    const parts = estimateParts(estimate, true)
+    expect(parts.map((p) => `${p.label} ${String(p.costVnd)}`)).toEqual(['Thùng 4000', 'Xốp hơi 1600', 'Túi niêm phong 1500', 'Túi zip 300'])
+    expect(parts.reduce((sum, p) => sum + p.costVnd, 0)).toBe(estimate.totalVnd)
+    expect(estimateWhy(estimate, true)).toBe('Hàng dễ vỡ nên bắt buộc thùng và có vật tư chống sốc; hàng mềm nên đi túi niêm phong; món được bọc túi zip.')
   })
 
   it('sản phẩm không thùng nào chứa vừa: ghi rõ, không có nút mở chi tiết', async () => {

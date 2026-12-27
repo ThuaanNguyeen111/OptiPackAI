@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Check, X } from 'lucide-react'
-import { decideReconfigureProposal, listReconfigureProposals, type ReconfigureProposal } from '../../api/packing-plan.api'
+import { Check, ChevronRight, X } from 'lucide-react'
+import { decideReconfigureProposal, getPackingSettings, listReconfigureProposals, type ReconfigureProposal } from '../../api/packing-plan.api'
 import { categoryLabel } from '../packing/product-models'
 import { formatApiError } from '../../lib/api'
 import { formatDateTime } from '../../utils/format'
@@ -26,6 +26,13 @@ export function ReconfigureProposalsCard({ vi }: { vi: boolean }) {
   const [error, setError] = useState<string | null>(null)
   const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  // Ngưỡng đang cài (thẻ Quy tắc đóng gói): hiện kèm để thấy mỗi ca còn cách "tự thành luật" bao xa. Không tải được thì chỉ hiện số đếm.
+  const [limits, setLimits] = useState<{ count: number; users: number; reverse: number } | null>(null)
+  useEffect(() => {
+    getPackingSettings()
+      .then((s) => setLimits({ count: s.autoRuleMinCount ?? 5, users: s.autoRuleMinUsers ?? 2, reverse: s.autoRuleReverseToDisable ?? 3 }))
+      .catch(() => setLimits(null))
+  }, [])
 
   const load = useCallback((which: View) => {
     listReconfigureProposals(which)
@@ -76,8 +83,8 @@ export function ReconfigureProposalsCard({ vi }: { vi: boolean }) {
     <SettingsCard
       title={t('Cách sửa từ cấu hình lại kế hoạch', 'Changes from reconfigured plans')}
       description={t(
-        'Mỗi lần người đóng lưu cấu hình lại, hệ thống tự ghi cách sửa. Sửa giống nhau cộng vào một dòng; đủ nhiều và không ai sửa ngược thì tự thành luật. Ở đây chỉ còn ca cần bạn quyết.',
-        'Each time a packer saves a reconfigured plan, the change is recorded. Identical changes add up; frequent, uncontested ones become rules by themselves. Only the cases that need you are listed.',
+        'Hệ thống tự học từ những lần người đóng cấu hình lại kế hoạch. Ở đây chỉ còn ca cần bạn quyết và các luật đang bật.',
+        'The system learns from the plans packers reconfigure. Only the cases that need you and the active rules are listed here.',
       )}
       aside={
         <Tabs value={view} onValueChange={(next) => { setItems(null); setPicked([]); setView(next as View) }}>
@@ -89,6 +96,24 @@ export function ReconfigureProposalsCard({ vi }: { vi: boolean }) {
       }
     >
       <div className="space-y-3 py-4">
+        {limits ? (
+          <ol className="flex flex-wrap items-center gap-x-1 gap-y-2 text-xs text-ink-muted" aria-label={t('Cách hệ thống tự học', 'How the system learns')}>
+            {[
+              t('Người đóng lưu cấu hình lại', 'A packer saves a reconfigured plan'),
+              t('Cách sửa giống nhau cộng vào một dòng', 'Identical changes add up on one line'),
+              t(
+                `Đủ ${String(limits.count)} lần từ ${String(limits.users)} người, không ai sửa ngược: tự thành luật`,
+                `${String(limits.count)} times from ${String(limits.users)} people, nobody reversing: becomes a rule`,
+              ),
+              t(`Luật bị sửa ngược ${String(limits.reverse)} lần từ 2 người: tự tắt, về Chờ quyết`, `A rule reversed ${String(limits.reverse)} times by 2 people: turns off, back to Needs a decision`),
+            ].map((stage, index, stages) => (
+              <li key={stage} className="flex items-center gap-1">
+                <span className="rounded-full border border-line px-2.5 py-1">{stage}</span>
+                {index < stages.length - 1 ? <ChevronRight aria-hidden className="size-3.5 shrink-0 text-ink-subtle" /> : null}
+              </li>
+            ))}
+          </ol>
+        ) : null}
         {error ? (
           <p className="text-sm text-danger" role="alert">
             {error}
@@ -98,6 +123,11 @@ export function ReconfigureProposalsCard({ vi }: { vi: boolean }) {
         {items?.length === 0 ? (
           <EmptyState
             title={view === 'pending' ? t('Không có ca nào cần quyết', 'Nothing needs a decision') : t('Chưa có luật nào đang bật', 'No active rules yet')}
+            description={
+              view === 'pending'
+                ? t('Cách sửa chưa đủ ngưỡng hoặc có người sửa ngược sẽ hiện ở đây. Cách sửa đủ ngưỡng tự thành luật và nằm ở tab Luật đang bật.', 'Changes below the threshold, or contested ones, show up here. Changes that reach the threshold become rules and move to Active rules.')
+                : t('Luật xuất hiện khi một cách sửa đủ ngưỡng, hoặc khi bạn duyệt một ca ở tab Chờ quyết.', 'Rules appear when a change reaches the threshold, or when you approve one under Needs a decision.')
+            }
           />
         ) : null}
 
@@ -131,7 +161,13 @@ export function ReconfigureProposalsCard({ vi }: { vi: boolean }) {
                   ) : null}
                   <span className="min-w-0 text-ink">{whatOf(item)}</span>
                   <span className="text-xs text-ink-muted">
-                    {t(`${String(item.count)} lần · ${String(item.userCount)} người`, `${String(item.count)} times · ${String(item.userCount)} people`)}
+                    {/* Ca chờ quyết thành luật được: ghi kèm ngưỡng, để thấy còn thiếu bao nhiêu thì tự bật. */}
+                    {view === 'pending' && limits && item.canBecomeRule
+                      ? t(
+                          `${String(item.count)}/${String(limits.count)} lần · ${String(item.userCount)}/${String(limits.users)} người`,
+                          `${String(item.count)}/${String(limits.count)} times · ${String(item.userCount)}/${String(limits.users)} people`,
+                        )
+                      : t(`${String(item.count)} lần · ${String(item.userCount)} người`, `${String(item.count)} times · ${String(item.userCount)} people`)}
                   </span>
                   {item.contested ? <Badge tone="warning">{t(`Chưa thống nhất · ${String(item.reverseCount)} lần sửa ngược`, `Contested · ${String(item.reverseCount)} reversals`)}</Badge> : null}
                   {!item.canBecomeRule ? <Badge tone="default">{t('Ví dụ, không thành luật', 'Example only')}</Badge> : null}

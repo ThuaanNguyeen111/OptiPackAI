@@ -79,7 +79,7 @@ describe('Trang Quy trình đóng gói (AOFP-772)', () => {
     // 5 bước: chỉ bước 4 (gập nắp) xoá được; bước 1 là khối đặt món nên không có nút sửa.
     expect(screen.getAllByRole('button', { name: /^Xoá bước/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Xoá bước 4'])
     expect(screen.queryByRole('button', { name: 'Sửa bước 1' })).toBeNull()
-    expect(screen.getAllByText(/Bước bắt buộc/)).toHaveLength(3)
+    expect(screen.getAllByText('Bắt buộc')).toHaveLength(3)
     expect(screen.queryByText('Lịch sử sửa')).toBeNull()
     expect(calls.some((c) => c.url.includes('/history'))).toBe(false)
   })
