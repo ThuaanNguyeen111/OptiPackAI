@@ -1751,5 +1751,5 @@ Máy chủ đã xong (AOFP-852). Đo trên web thật trước khi sửa: mở h
 - [x] Ô **Nói điều bạn muốn** ở đầu hộp: gõ câu ("tôi muốn lót 1 lớp chống sốc dưới đáy thùng") → `POST …/reconfigure-instruction` → áp vào các kiện, báo "Đã áp: …" và "Chưa làm được: …". AI lỗi thì báo ngay dưới ô, vẫn chọn tay được.
 - [x] Hình 3D + danh sách bước: bước **Lót đáy thùng** đứng ngay sau bước chuẩn bị; tấm lót phủ kín đáy, dày đúng `thicknessMm`; mọi món và vật liệu chèn nâng lên đúng độ dày đó. Nguồn chung `buildPackSteps` (`pad`) nên hình 3D và bước chữ luôn khớp.
 - [x] `workMaterials(parcel)`: vật tư của kiện trừ phần lót, dùng ở mọi chỗ dựng bước / vẽ vật tư trong thùng (lót xốp hơi không sinh bước bọc phụ kiện, lót gối hơi không sinh bước chèn).
+- [x] Màn Đóng gói (web): bỏ hai nút **Đổi thùng** và **Chuyển món** cùng hộp thoại của chúng (user chốt 29/12/2026) — cả hai việc đã có trong Cấu hình lại (có xem thử, giữ được lớp lót). Còn bốn nút, bốn việc: Viết lại lời hướng dẫn (AI, chỉ câu chữ) · Tính lại (hệ thống tính từ đầu) · Cấu hình lại (người đóng tự sắp) · Bắt đầu đóng gói. API `change-box` / `move-item` của BE giữ nguyên (app còn dùng); Đổi thùng TRONG phiên đóng không đổi.
 - [ ] App React Native: chưa có ô lót đáy và chưa vẽ tấm lót.
-

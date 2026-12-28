@@ -80,52 +80,6 @@ export async function undoApprovePackingPlan(
   return res.plan
 }
 
-export async function changeParcelBox(
-  groupId: string,
-  parcelNo: number,
-  input: {
-    expectedVersion: number
-    boxCode: string
-    reason: AdjustmentReason
-    note?: string
-  },
-): Promise<PackingPlan> {
-  const res = await apiRequest<{ plan: PackingPlan }>(
-    groupPath(groupId, `/parcels/${String(parcelNo)}/change-box`),
-    {
-      method: 'POST',
-      auth: true,
-      body: {
-        expected_version: input.expectedVersion,
-        box_code: input.boxCode,
-        reason: input.reason,
-        ...(input.note ? { note: input.note } : {}),
-      },
-    },
-  )
-  return res.plan
-}
-
-/** Chuyển một món sang kiện khác (toParcelNo = null: tách ra kiện mới). */
-export async function movePlanItem(
-  groupId: string,
-  parcelNo: number,
-  input: { expectedVersion: number; itemKey: string; toParcelNo: number | null; reason: AdjustmentReason; note?: string },
-): Promise<PackingPlan> {
-  const res = await apiRequest<{ plan: PackingPlan }>(groupPath(groupId, `/parcels/${String(parcelNo)}/move-item`), {
-    method: 'POST',
-    auth: true,
-    body: {
-      expected_version: input.expectedVersion,
-      item_key: input.itemKey,
-      to_parcel_no: input.toParcelNo,
-      reason: input.reason,
-      ...(input.note ? { note: input.note } : {}),
-    },
-  })
-  return res.plan
-}
-
 async function readPlan(
   groupId: string,
   suffix: string,
