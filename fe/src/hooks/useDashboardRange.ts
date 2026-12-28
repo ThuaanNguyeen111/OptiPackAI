@@ -14,7 +14,7 @@ export function useDashboardRange(
 ) {
   return useMemo(() => {
     const range = preset === 'all' && firstOrderDay === undefined ? null : resolveDateRange(preset, customFrom, customTo, now, firstOrderDay ?? null)
-    if (!range) return { range: null, singleDay: false, query: null, chartQuery: null, packingQuery: null }
+    if (!range) return { range: null, singleDay: false, query: null, chartQuery: null }
     const singleDay = range.firstDay === range.lastDay
     const wide = chartRange(range)
     const query = { from: range.from, to: range.to, platform }
@@ -24,7 +24,6 @@ export function useDashboardRange(
       query,
       // Chỉ xem một ngày thì biểu đồ vẽ 7 ngày để có trung bình mà so.
       chartQuery: singleDay ? { from: wide.from, to: wide.to, platform } : query,
-      packingQuery: { from: range.from, to: range.to },
     }
   }, [preset, customFrom, customTo, platform, now, firstOrderDay])
 }

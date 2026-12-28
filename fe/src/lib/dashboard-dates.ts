@@ -10,7 +10,7 @@ export function fullRange(first: string, last: string, vi: boolean, words = fals
 }
 
 /** Tên một cột biểu đồ: "Thứ Hai, 21/12", "Tuần 21/12 – 26/12", "Tháng 12 (01/12 – 26/12)". */
-export function plotDayName(day: PlotDay, step: PlotStep, today: string, vi: boolean): string {
+export function plotDayName(day: Pick<PlotDay, 'date' | 'until'>, step: PlotStep, today: string, vi: boolean): string {
   const until = day.until ?? day.date
   if (step === 'day') return `${day.date === today ? (vi ? 'Hôm nay' : 'Today') : weekday(day.date, vi)}, ${dayMonth(day.date)}`
   const span = fullRange(day.date, until, vi)

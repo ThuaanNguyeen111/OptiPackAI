@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MarketplaceOrderDetailScreen } from '../components/marketplace/MarketplaceOrderDetailScreen'
+import { OrderDetailPage } from '../pages/OrderDetailPage'
 import { ToastProvider } from '../components/ui/Toast'
 import { AuthProvider } from '../context/auth-provider'
 import { PortalProvider } from '../context/portal-provider'
@@ -66,6 +67,7 @@ async function open(path = '/app/admin/orders/a'): Promise<void> {
         <Route path="/app/admin/orders/:id" element={
           <MarketplaceOrderDetailScreen listPath="/app/admin/orders" detailPath={(id) => `/app/admin/orders/${id}`} groupFilterPath={(id) => `/app/admin/orders?group=${id}`} breadcrumbs={(label) => [{ label }]} />
         } />
+        <Route path="/app/orders/:id" element={<OrderDetailPage />} />
         <Route path="*" element={<p>trang khác</p>} />
       </Routes>
     </ToastProvider></PortalProvider></AuthProvider></MemoryRouter></ThemeProvider>,
@@ -78,6 +80,17 @@ const pays = (): string[] => [...document.querySelectorAll('.od-pay')].map(plain
 const title = (): string => plain(document.querySelector('.od h1'))
 
 describe('đơn gộp', () => {
+  it('Chủ cửa hàng mở đơn cũng ra trang mới, chuyển người vẫn ở đường dẫn của mình', async () => {
+    writeSession({ accessToken: 'test', refreshToken: 'test', role: UserRole.STORE_OWNER, mustChangePassword: false })
+    pair({ recipientName: 'Thuận Anh' })
+    await open('/app/orders/a')
+    expect(title()).toContain('Nhóm 2 đơn')
+    expect(document.querySelector('.od-back')?.getAttribute('href')).toBe('/app/orders')
+    fireEvent.click(screen.getByRole('button', { name: /Thuận Anh/ }))
+    await waitFor(() => expect(title()).toContain('KA-B'))
+    expect(pays()).toHaveLength(1)
+  })
+
   it('mở đơn gộp thì hiện cả nhóm trước, bấm một người mới xem riêng', async () => {
     pair({ recipientName: 'Thuận Anh' })
     await open()

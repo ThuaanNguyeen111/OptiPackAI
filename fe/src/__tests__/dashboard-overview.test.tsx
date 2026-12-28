@@ -9,6 +9,7 @@ import { PortalProvider } from '../context/portal-provider'
 import { ThemeProvider } from '../hooks/theme-provider'
 import { writeSession } from '../lib/auth-storage'
 import { chartRange, resolveDateRange } from '../lib/dashboard-range'
+import { clearDashboardCache } from '../lib/dashboard-cache'
 import { DashboardPage } from '../pages/DashboardPage'
 import { UserRole } from '../types/auth'
 
@@ -170,6 +171,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  clearDashboardCache()
   vi.unstubAllGlobals()
   localStorage.clear()
 })
@@ -445,6 +447,7 @@ describe('Tổng quan bản AOFP-762', () => {
     expect(work()).toContain(`tăng 40% so với ${label('/dashboard/orders-by-day')}`)
     expect(work()).not.toContain('giảm')
     cleanup()
+    clearDashboardCache()
     ordersFail = true
     await open()
     expect(work()?.match(/giảm 50% so với 12\/12 – 18\/12/g)).toHaveLength(2)

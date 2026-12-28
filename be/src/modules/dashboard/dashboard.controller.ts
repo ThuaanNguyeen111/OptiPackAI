@@ -54,7 +54,7 @@ export class DashboardController {
   @Features('analytics', 'dashboard')
   @ApiOperation({
     summary:
-      'Tải trang Báo cáo. ?format=xlsx|pdf|csv (bắt buộc); ?sections=channels,handling,shipping,packaging,warehouse (bỏ trống = cả 5); ?from&to&platform như summary. CSV: mỗi bảng một file, nhiều bảng thì nén zip. Khoảng không có đơn → 409 DASH_REPORT_EMPTY.',
+      'Tải trang Báo cáo. ?format=xlsx|pdf|csv (bắt buộc); ?sections=channels,handling,shipping,packaging,warehouse (bỏ trống = cả 5); ?from&to&platform như summary. ?charts=true|false (bỏ trống = có biểu đồ; CSV không có). CSV: mỗi bảng một file, nhiều bảng thì nén zip. Khoảng không có đơn → 409 DASH_REPORT_EMPTY.',
   })
   async exportReport(
     @Res() res: Response,
@@ -63,8 +63,9 @@ export class DashboardController {
     @Query('platform') platform?: string,
     @Query('sections') sections?: string,
     @Query('format') format?: string,
+    @Query('charts') charts?: string,
   ): Promise<void> {
-    const file = await this.reportExport.export({ from, to, platform, sections, format });
+    const file = await this.reportExport.export({ from, to, platform, sections, format, charts });
     res.set({
       'Content-Type': file.contentType,
       'Content-Disposition': `attachment; filename="${file.filename}"`,

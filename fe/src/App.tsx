@@ -48,8 +48,8 @@ const AdminRolesPage = lazy(() =>
 const AdminWarehousePage = lazy(() =>
   import('./pages/AdminWarehousePage').then((m) => ({ default: m.AdminWarehousePage })),
 )
-const AnalyticsRoute = lazy(() =>
-  import('./pages/AnalyticsRoute').then((m) => ({ default: m.AnalyticsRoute })),
+const ReportPage = lazy(() =>
+  import('./pages/ReportPage').then((m) => ({ default: m.ReportPage })),
 )
 const DashboardPage = lazy(() =>
   import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
@@ -195,7 +195,7 @@ function App() {
                 <Route path="packaging-costs" element={<PackagingCostsPage />} />
                 <Route path="packing-procedure" element={<PackingProcedurePage />} />
                 <Route path="staff" element={<StaffManagementPage />} />
-                <Route path="analytics" element={<AnalyticsRoute />} />
+                <Route path="analytics" element={<ReportPage />} />
                 <Route path="history" element={<HistoryPage />} />
                 <Route path="profile" element={<ProfilePage />} />
                 <Route path="settings" element={<ProfilePage />} />
