@@ -485,7 +485,7 @@ export function ReconfigureForm({
                       </ol>
                       {custom ? (
                         <p className="border-t border-line px-3.5 py-2 text-xs text-ink-muted">
-                          {t('Kéo hoặc dùng ↑↓ để đặt theo ý bạn. Món đặt trước món đỡ nó thì hệ thống chỉ nhắc, không chặn lưu.', 'Drag or use ↑↓ to order as you wish. Placing an item before the one under it only gets a reminder; saving is not blocked.')}
+                          {t('Kéo hoặc dùng ↑↓ để đặt theo ý bạn. Hệ thống xếp lại vị trí theo đúng thứ tự này, hình 3D đi theo; thùng không xếp được theo thứ tự đó thì chỉ nhắc, không chặn lưu.', 'Drag or use ↑↓ to order as you wish. The system re-arranges positions to follow this order and the 3D view follows; if the box cannot be packed that way you only get a reminder.')}
                         </p>
                       ) : null}
                     </section>

@@ -2378,11 +2378,17 @@ describe('PackingPlanService', () => {
         expect(preview.ok).toBe(true);
         for (const x of preview.parcels) {
           expect(x.code).toBeNull();
-          if (x.warning !== null) expect(x.warning).toMatch(/^Kiện \d+ — Bước \d+: .* nên đặt .* trước\.$/);
+          if (x.warning !== null) expect(x.warning).toMatch(/^Kiện \d+ — Bước \d+: .* nên đặt .* trước\. Kiện này không xếp lại được vị trí/);
         }
         const next = await service.reconfigure(groupId, { expected_version: plan.version, parcels: drafts, reason: 'OTHER', note: 'Đặt theo thói quen của kho' }, userId);
         const warned = preview.parcels.filter((x) => x.warning !== null).length;
         expect((next.adjustments[0]?.detail.match(/Lưu ý: Kiện/g) ?? []).length).toBe(warned);
+        // Kiện không có lời nhắc là kiện hệ thống đã xếp lại VỊ TRÍ theo đúng thứ tự người đóng chọn: không món nào
+        // được đặt trước món đỡ nó, nên hình 3D từng bước không có món lơ lửng.
+        for (const [index, p] of next.parcels.entries()) {
+          if (preview.parcels[index]?.warning !== null) continue;
+          expect(firstOrderViolation(p.placements, (drafts[index]?.items ?? []).map((i) => i.item_key))).toBeNull();
+        }
         for (const [index, p] of next.parcels.entries()) {
           expect([...p.placements].sort((a, b) => a.step - b.step).map((q) => q.item_key)).toEqual(drafts[index]?.items.map((i) => i.item_key));
         }

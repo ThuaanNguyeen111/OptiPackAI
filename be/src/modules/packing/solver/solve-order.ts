@@ -4,7 +4,7 @@ import { lowerBoundCartons } from '../../packaging/engine/lower-bound';
 import { orderUnits } from '../../packaging/engine/greedy-packer';
 import { ALL_ORIENTATIONS, type BoxSpec, type PackingUnit } from '../../packaging/engine/types';
 import { runBrkga, DEFAULT_BRKGA } from './brkga';
-import { cheaper, decode, nKeys, type DecodeContext } from './decoder';
+import { cheaper, decode, nKeys, packInto, type DecodeContext } from './decoder';
 import {
   DEFAULT_CHARGE_RULE,
   DEFAULT_FEE_ESTIMATE,
@@ -99,6 +99,46 @@ function fitsBox(v: Variant, box: BoxSpec): boolean {
     v.dy <= box.inner.width_mm &&
     v.dz <= box.inner.height_mm
   );
+}
+
+/** Số lượt thử cách gập / xoay khi xếp theo thứ tự cho trước; kiện nhiều món thử ít hơn vì mỗi lượt lâu hơn. */
+const IN_ORDER_TRIES = 300;
+const IN_ORDER_TRIES_LARGE = 60;
+
+/**
+ * AOFP-848 — xếp các món vào ĐÚNG một thùng, THEO ĐÚNG THỨ TỰ người đóng chọn: món đặt trước nằm dưới / trong cùng,
+ * mỗi món chỉ tựa lên đáy thùng hoặc các món đã đặt trước nó (cùng luật đỡ, dễ vỡ, tải như bộ giải). Nhờ vậy bước
+ * đặt và vị trí khớp nhau, hình 3D từng bước không có món lơ lửng. Thử nhiều cách gập / xoay từng món (xác định theo
+ * thứ tự + mã thùng, chạy lại ra cùng kết quả); không cách nào xếp hết → null, nơi gọi giữ vị trí bộ giải đã tính.
+ */
+export function packInOrder(
+  ordered: PackingUnit[],
+  box: BoxSpec,
+  options: Pick<SolveOptions, 'materials' | 'charge' | 'fee'> = {},
+): SolvedParcel | null {
+  const n = ordered.length;
+  if (n === 0 || ordered.reduce((sum, u) => sum + u.weight_g, 0) > box.max_load_g) return null;
+  const variants = ordered.map((u) => variantsOf(u).filter((v) => fitsBox(v, box)));
+  if (variants.some((vs) => vs.length === 0)) return null;
+  const ctx: DecodeContext = {
+    units: ordered,
+    variants,
+    boxesBySizeDesc: [box],
+    boxesByCostAsc: [box],
+    parcelBetter: () => false,
+    minDim: Math.min(...variants.flat().map((v) => Math.min(v.dx, v.dy, v.dz))),
+  };
+  const order = ordered.map((_, i) => i);
+  const rand = mulberry32(hashString(`${ordered.map((u) => u.item_key).join('>')}@${box.code}`));
+  const tries = n > 20 ? IN_ORDER_TRIES_LARGE : IN_ORDER_TRIES;
+  for (let attempt = 0; attempt < tries; attempt += 1) {
+    const keys = new Float64Array(nKeys(n));
+    // Lượt đầu: biến thể đầu tiên của mọi món (cách đặt tự nhiên nhất); các lượt sau đổi ngẫu nhiên cách gập / xoay.
+    if (attempt > 0) for (let i = 0; i < n; i += 1) keys[n + i] = rand();
+    const state = packInto(box, order, keys, ctx);
+    if (state) return summarizeParcel(state, options.materials, options.charge ?? DEFAULT_CHARGE_RULE, options.fee ?? DEFAULT_FEE_ESTIMATE);
+  }
+  return null;
 }
 
 /** Thứ tự kinh nghiệm → khóa (hạng/n), biến thể/thùng = 0 (biến thể đầu, thùng lớn nhất). */

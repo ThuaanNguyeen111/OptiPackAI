@@ -45,6 +45,7 @@ import {
   httpCpSatChecker,
   isFillNote,
   packIntoMailers,
+  packInOrder,
   solveOrder,
   solveWithMailers,
   upgradeWithCpSat,
@@ -1530,12 +1531,24 @@ export class PackingPlanService implements OnModuleInit {
         }
         let warning: string | null = null;
         if (d.ordered) {
-          // Người đóng tự chọn thứ tự đặt: vị trí vẫn của bộ giải, chỉ đánh lại bước. Thứ tự là quyền của người đóng
-          // (quyết định 28/12/2026): đặt món nằm trên trước món đỡ nó thì CHỈ NHẮC, vẫn theo đúng thứ tự họ chọn.
-          const order = d.units.map((u) => u.item_key);
-          const violation = firstOrderViolation(solved.placements, order);
-          if (violation) warning = `Kiện ${String(d.parcelNo)} — ${describeOrderViolation(violation, unitNamer(d.units), true)}`;
-          solved = { ...solved, placements: reorderSteps(solved.placements, order) };
+          // Thứ tự đặt là quyền của người đóng (quyết định 28/12/2026). Trước hết xếp lại VỊ TRÍ theo đúng thứ tự họ
+          // chọn — món đặt trước nằm dưới — để bước đặt và hình 3D khớp nhau, không món nào lơ lửng.
+          const sequenced =
+            solved.box.kind === 'mailer'
+              ? null
+              : packInOrder(d.units, solved.box, { materials: await this.materialService.planningData(), charge: await this.chargeOf(plan) });
+          if (sequenced) {
+            solved = sequenced;
+          } else {
+            // Không xếp được vị trí theo thứ tự đó trong thùng này (hoặc là túi niêm phong): giữ vị trí bộ giải, đánh lại
+            // bước theo thứ tự người đóng; có món đặt trước món đỡ nó thì CHỈ NHẮC, không chặn.
+            const order = d.units.map((u) => u.item_key);
+            const violation = firstOrderViolation(solved.placements, order);
+            if (violation) {
+              warning = `Kiện ${String(d.parcelNo)} — ${describeOrderViolation(violation, unitNamer(d.units), true)} Kiện này không xếp lại được vị trí theo đúng thứ tự bạn chọn, nên hình 3D giữ vị trí hệ thống đã tính.`;
+            }
+            solved = { ...solved, placements: reorderSteps(solved.placements, order) };
+          }
         }
         const parcel = rebuildParcel(solved, d.parcelNo, fragileKeysOf(d.units), {
           owners: d.owners,

@@ -1,6 +1,7 @@
 export * from './types';
 export {
   solveOrder,
+  packInOrder,
   validatePlan,
   variantsOf,
   SOLVER_VERSION,
