@@ -58,7 +58,7 @@ it('sửa đơn giá thùng', async () => {
   expect(patches[1]?.price_vnd).toBeNull()
 })
 
-it('AOFP-847 — bảng hiện đơn giá cho Admin và dẫn sang trang Chi phí bao bì; mục chưa có giá ghi rõ; nhân viên kho không thấy giá', async () => {
+it('AOFP-847 — Admin thấy đơn giá trong bảng và tab Chi phí theo sản phẩm; nhân viên kho không thấy giá lẫn tab chi phí', async () => {
   const page = (
     <ThemeProvider><MemoryRouter><AuthProvider><PortalProvider><ToastProvider><PackagingMaterialsPage /></ToastProvider></PortalProvider></AuthProvider></MemoryRouter></ThemeProvider>
   )
@@ -66,7 +66,7 @@ it('AOFP-847 — bảng hiện đơn giá cho Admin và dẫn sang trang Chi ph�
   await screen.findAllByText('CTN-001')
   expect(screen.getByRole('columnheader', { name: 'Đơn giá' })).toBeTruthy()
   expect(screen.getByText('5.000 đ')).toBeTruthy()
-  expect(screen.getByRole('link', { name: 'Chi phí bao bì theo sản phẩm' }).getAttribute('href')).toBe('/app/packaging-costs')
+  expect(screen.getByRole('tab', { name: 'Chi phí theo sản phẩm' })).toBeTruthy()
 
   cleanup()
   writeSession({ accessToken: 'test', refreshToken: 'test', role: UserRole.WAREHOUSE_STAFF, mustChangePassword: false })
@@ -74,4 +74,5 @@ it('AOFP-847 — bảng hiện đơn giá cho Admin và dẫn sang trang Chi ph�
   await screen.findAllByText('CTN-001')
   expect(screen.queryByRole('columnheader', { name: 'Đơn giá' })).toBeNull()
   expect(screen.queryByText('5.000 đ')).toBeNull()
+  expect(screen.queryByRole('tab', { name: 'Chi phí theo sản phẩm' })).toBeNull()
 })

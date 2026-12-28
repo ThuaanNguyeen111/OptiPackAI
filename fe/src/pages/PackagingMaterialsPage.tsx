@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   Box,
@@ -90,6 +90,7 @@ import { Button } from '../components/ui/Button'
 import { Checkbox, Switch } from '../components/ui/Choice'
 import { Pagination } from '../components/ui/Pagination'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
+import { PackagingCostsPanel } from './PackagingCostsPage'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { usePagedTable, type PagedTable } from '../hooks/useLocalQueuePagination'
 import { LoadingSkeleton, Spinner } from '../components/ui/Spinner'
@@ -115,9 +116,10 @@ import {
   parseDecimal,
 } from '../utils/units'
 
-type TabId = 'boxes' | 'bags' | 'mailers' | 'cushions' | 'stock'
+type TabId = 'boxes' | 'bags' | 'mailers' | 'cushions' | 'stock' | 'costs'
 
-const TABS: TabId[] = ['boxes', 'bags', 'mailers', 'cushions', 'stock']
+// AOFP-847 — `costs` (chi phí bao bì theo sản phẩm) chỉ hiện cho tài khoản có quyền `packaging_costs`.
+const TABS: TabId[] = ['boxes', 'bags', 'mailers', 'cushions', 'stock', 'costs']
 const MATERIAL_PAGE_SIZES = [10, 20, 50]
 
 function useCatalogPaging<T extends { code: string }>(items: T[], highlightCode?: string | null) {
@@ -476,14 +478,16 @@ function Field({
 
 export function PackagingMaterialsPage() {
   const { locale } = usePortal()
-  const { session } = useAuth()
+  const { session, features } = useAuth()
   const location = useLocation()
   const [params, setParams] = useSearchParams()
   const vi = locale === 'vi'
   const adminShell = location.pathname.startsWith('/app/admin')
   const access = useMaterialAccess(session?.role)
+  const canCosts = session?.role === UserRole.ADMIN || (features ?? []).includes('packaging_costs')
+  const tabs = canCosts ? TABS : TABS.filter((id) => id !== 'costs')
   const rawTab = params.get('tab')
-  const tab: TabId = TABS.includes(rawTab as TabId) ? (rawTab as TabId) : 'boxes'
+  const tab: TabId = tabs.includes(rawTab as TabId) ? (rawTab as TabId) : 'boxes'
   const onlyLow = params.get('low') === '1'
   const [query, setQuery] = useState('')
   const highlightCode = params.get('code')
@@ -517,6 +521,7 @@ export function PackagingMaterialsPage() {
     mailers: tx(vi, 'Túi niêm phong', 'Mailers'),
     cushions: tx(vi, 'Vật liệu chống sốc', 'Shock protection'),
     stock: tx(vi, 'Kho tái sử dụng', 'Reuse stock'),
+    costs: tx(vi, 'Chi phí theo sản phẩm', 'Cost by product'),
   }
 
   function goTab(id: TabId, low = false) {
@@ -558,15 +563,13 @@ export function PackagingMaterialsPage() {
           <PageHeader
             title={tx(vi, 'Vật liệu đóng gói', 'Packaging materials')}
             description={
-              access.canSeePrice ? (
-                <>
-                  {tx(vi, 'Danh mục, tồn kho và đơn giá của thùng, túi và vật liệu chống sốc. Đơn giá ở đây là số dùng để tính ', 'Catalog, stock and unit prices of boxes, bags and cushioning. These prices feed ')}
-                  <Link to="/app/packaging-costs" className="font-medium text-primary underline underline-offset-2">
-                    {tx(vi, 'Chi phí bao bì theo sản phẩm', 'Packaging cost by product')}
-                  </Link>
-                  .
-                </>
-              ) : undefined
+              access.canSeePrice
+                ? tx(
+                    vi,
+                    'Danh mục, tồn kho và đơn giá của thùng, túi và vật liệu chống sốc. Đơn giá ở đây là số đem ra tính ở tab Chi phí theo sản phẩm.',
+                    'Catalog, stock and unit prices of boxes, bags and cushioning. These prices are what the Cost by product tab adds up.',
+                  )
+                : undefined
             }
           />
 
@@ -574,7 +577,7 @@ export function PackagingMaterialsPage() {
           <WarehouseScope.Provider value={{ warehouseId, warehouses }}>
           <Tabs value={tab} onValueChange={(next) => goTab(next as TabId)} className="gap-0">
             <TabsList>
-              {TABS.map((id) => (
+              {tabs.map((id) => (
                 <TabsTrigger key={id} value={id}>
                   {tabLabel[id]}
                 </TabsTrigger>
@@ -582,7 +585,7 @@ export function PackagingMaterialsPage() {
             </TabsList>
           </Tabs>
 
-          {tab !== 'stock' ? (
+          {tab !== 'stock' && tab !== 'costs' ? (
             <div className="relative max-w-sm">
               <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-tertiary" />
               <Input
@@ -596,13 +599,16 @@ export function PackagingMaterialsPage() {
             </div>
           ) : null}
 
-          <LowStockSummary
-            vi={vi}
-            refreshKey={tab}
-            tabLabel={tabLabel}
-            onPick={(id) => goTab(id, true)}
-          />
-          {onlyLow ? (
+          {/* Tab chi phí nói về sản phẩm, không về tồn kho: không hiện cảnh báo sắp hết ở đó. */}
+          {tab !== 'costs' ? (
+            <LowStockSummary
+              vi={vi}
+              refreshKey={tab}
+              tabLabel={tabLabel}
+              onPick={(id) => goTab(id, true)}
+            />
+          ) : null}
+          {onlyLow && tab !== 'costs' ? (
             <p className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
               {tx(vi, 'Đang lọc: chỉ vật liệu sắp hết / hết.', 'Filtered: low or out of stock only.')}
               <Button variant="link" size="sm" className="text-xs" onClick={() => goTab(tab)}>
@@ -624,6 +630,7 @@ export function PackagingMaterialsPage() {
             <CushionsPanel vi={vi} access={access} onlyLow={onlyLow} query={query} highlightCode={highlightCode} />
           ) : null}
           {tab === 'stock' ? <ReuseStockPanel vi={vi} access={access} /> : null}
+          {tab === 'costs' ? <PackagingCostsPanel vi={vi} /> : null}
           </WarehouseScope.Provider>
         </div>
       </div>

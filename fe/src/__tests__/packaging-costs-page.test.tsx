@@ -1,11 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PackingEstimate } from '../api/packing-estimate.api'
 import { AuthProvider } from '../context/auth-provider'
 import { PortalProvider } from '../context/portal-provider'
 import { ThemeProvider } from '../hooks/theme-provider'
 import { writeSession } from '../lib/auth-storage'
+import { buildNav } from '../lib/nav-config'
 import { estimateParts, estimateSummary, estimateWhy } from '../lib/packing-estimate-view'
 import { GroupPackingEstimate } from '../pages/order-groups/GroupPackingEstimate'
 import { PackagingCostsPage } from '../pages/PackagingCostsPage'
@@ -135,3 +136,43 @@ describe('Dòng bao bì ở nhóm đơn (AOFP-763)', () => {
     expect(estimateSummary({ parcelCount: 0, totalVnd: 0, parcels: [], notReady: [], unplaced: [] }, true)).toBeNull()
   })
 })
+
+describe('AOFP-847 — chi phí bao bì là một tab của Vật liệu đóng gói', () => {
+  const paths = (role: UserRole, features: Parameters<typeof buildNav>[1]): string[] => buildNav(role, features).flatMap((g) => g.items.map((i) => i.to))
+
+  it('menu: có trang Vật liệu thì không còn mục Chi phí riêng; chỉ có quyền Chi phí thì vẫn có mục để vào', () => {
+    expect(paths(UserRole.ADMIN, null)).not.toContain('/app/packaging-costs')
+    expect(paths(UserRole.STORE_OWNER, ['packaging_materials', 'packaging_costs'])).not.toContain('/app/packaging-costs')
+    expect(paths(UserRole.STORE_OWNER, ['packaging_materials', 'packaging_costs'])).toContain('/app/packaging-materials')
+    expect(paths(UserRole.STORE_OWNER, ['packaging_costs'])).toContain('/app/packaging-costs')
+  })
+
+  it('đường dẫn cũ /app/packaging-costs chuyển sang tab chi phí của trang Vật liệu (Admin)', async () => {
+    writeSession({ accessToken: 't', refreshToken: 'r', role: UserRole.ADMIN, mustChangePassword: false })
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }))))
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: false, media: query, onchange: null,
+      addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+    }))
+    const Where = () => {
+      const location = useLocation()
+      return <p>{`${location.pathname}${location.search}`}</p>
+    }
+    render(
+      <ThemeProvider>
+        <MemoryRouter initialEntries={['/app/packaging-costs']}>
+          <AuthProvider>
+            <PortalProvider>
+              <Routes>
+                <Route path="/app/packaging-costs" element={<PackagingCostsPage />} />
+                <Route path="*" element={<Where />} />
+              </Routes>
+            </PortalProvider>
+          </AuthProvider>
+        </MemoryRouter>
+      </ThemeProvider>,
+    )
+    expect(await screen.findByText('/app/admin/packaging-materials?tab=costs')).toBeTruthy()
+  })
+})
+

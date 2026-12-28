@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Navigate } from 'react-router-dom'
 import { ChevronDown, ChevronRight, Search } from 'lucide-react'
 import { listSkuCosts, type PackingEstimate, type SkuCostQuery, type SkuCostRow } from '../api/packing-estimate.api'
 import { categoryLabel, PRODUCT_CATEGORY_KEYS } from '../components/packing/product-models'
@@ -12,9 +13,12 @@ import { Pagination } from '../components/ui/Pagination'
 import { Select } from '../components/ui/Select'
 import { LoadingSkeleton } from '../components/ui/Spinner'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
+import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
 import { useLoad } from '../hooks/useLoad'
 import { cn } from '../lib/cn'
+import { canAccessPath } from '../lib/rbac'
+import { UserRole } from '../types/auth'
 import { estimateKindLabel, estimateParts, estimateReasonText, estimateWhy, vnd, type EstimatePart } from '../lib/packing-estimate-view'
 
 const PAGE_SIZE = 20
@@ -27,9 +31,29 @@ const ALL = 'all'
  */
 export function PackagingCostsPage() {
   const { locale } = usePortal()
+  const { session, features } = useAuth()
   const vi = locale === 'vi'
+  const title = vi ? 'Chi phí bao bì theo sản phẩm' : 'Packaging cost by product'
+  // AOFP-847 — chi phí là một tab của trang Vật liệu đóng gói (đơn giá ở đó là đầu vào). Đường dẫn cũ chuyển sang tab;
+  // tài khoản chỉ được bật Chi phí mà không có trang Vật liệu thì vẫn xem ở trang riêng này.
+  const materialsPath = session?.role === UserRole.ADMIN ? '/app/admin/packaging-materials' : '/app/packaging-materials'
+  if (session && canAccessPath(session.role, materialsPath, features)) return <Navigate to={`${materialsPath}?tab=costs`} replace />
+  return (
+    <>
+      <PortalTopBar breadcrumbs={[{ label: 'OptiPackAI', to: '/app' }, { label: title }]} />
+      <main className="flex-1 overflow-auto portal-gutter py-6">
+        <div className="mx-auto max-w-5xl space-y-4">
+          <PageHeader title={title} />
+          <PackagingCostsPanel vi={vi} />
+        </div>
+      </main>
+    </>
+  )
+}
+
+/** Bảng chi phí bao bì theo sản phẩm: dùng ở tab "Chi phí theo sản phẩm" của trang Vật liệu đóng gói và ở trang riêng. */
+export function PackagingCostsPanel({ vi }: { vi: boolean }) {
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
-  const title = t('Chi phí bao bì theo sản phẩm', 'Packaging cost by product')
 
   const [typed, setTyped] = useState('')
   const [search, setSearch] = useState('')
@@ -58,17 +82,13 @@ export function PackagingCostsPage() {
   ]
 
   return (
-    <>
-      <PortalTopBar breadcrumbs={[{ label: 'OptiPackAI', to: '/app' }, { label: title }]} />
-      <main className="flex-1 overflow-auto portal-gutter py-6">
-        <div className="mx-auto max-w-5xl space-y-4">
-          <PageHeader
-            title={title}
-            description={t(
+    <div className="space-y-4">
+          <p className="max-w-4xl text-sm text-ink-muted">
+            {t(
               'Gửi lẻ 1 cái của mỗi sản phẩm thì tốn bao nhiêu tiền bao bì, và vì sao. Tính chất của sản phẩm quyết định bao bì; bao bì và vật tư cộng lại thành tiền. Số lấy từ chính bộ giải đóng thử nên khớp lúc đóng thật. Chưa gồm cước và tiền công.',
               'What the packaging costs when one unit of each product ships alone, and why. The product traits decide the packaging; packaging and materials add up to the cost. The solver does a trial pack, so the figure matches real packing. Shipping and labour are not included.',
             )}
-          />
+          </p>
 
           <div className="flex flex-wrap items-end gap-3">
             <Input
@@ -152,9 +172,7 @@ export function PackagingCostsPage() {
               </>
             )}
           </section>
-        </div>
-      </main>
-    </>
+    </div>
   )
 }
 

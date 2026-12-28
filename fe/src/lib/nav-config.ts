@@ -106,7 +106,6 @@ const ADMIN_NAV: NavGroup[] = [
       inventory,
       reserveStock,
       { to: '/app/admin/packaging-materials', labelVi: 'Vật liệu đóng gói', labelEn: 'Packaging materials', icon: PackageOpen },
-      packagingCosts,
     ],
   },
   {
@@ -175,10 +174,15 @@ export function buildNav(role: UserRole, features: readonly Feature[] | null): N
   if (role === UserRole.ADMIN) return ADMIN_NAV
   // Báo cáo nằm trong Tổng quan; chỉ hiện mục riêng khi tài khoản không được xem Tổng quan.
   const hasDashboard = canSeeNavItem(role, dashboard.to, features)
+  const hasMaterials = canSeeNavItem(role, '/app/packaging-materials', features)
   return (isOwnGroupsRole(role) ? FLOOR_STAFF_NAV : STAFF_NAV).map((group) => ({
     ...group,
     items: group.items.filter(
-      (item) => canSeeNavItem(role, item.to, features) && !(item === analytics && hasDashboard),
+      (item) =>
+        canSeeNavItem(role, item.to, features) &&
+        !(item === analytics && hasDashboard) &&
+        // AOFP-847 — chi phí bao bì là một tab của Vật liệu đóng gói; mục riêng chỉ còn cho tài khoản không có trang đó.
+        !(item === packagingCosts && hasMaterials),
     ),
   })).filter((group) => group.items.length > 0)
 }
