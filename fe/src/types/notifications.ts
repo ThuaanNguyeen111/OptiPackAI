@@ -47,6 +47,7 @@ export const NOTIFICATION_TYPES = [
   'restock_needed',
   'receipt_rejected',
   'receipt_ai_misread',
+  'unit_cost_changed',
 ] as const
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
@@ -144,6 +145,7 @@ export const NOTIFICATION_TYPE_LABELS: Record<
   receipt_rejected: { vi: 'Lô hàng bị từ chối nhận', en: 'Lot rejected' },
   receipt_ai_misread: { vi: 'Phiếu nhận theo số đếm tay (AI đọc sai)', en: 'Receipt received by hand count' },
   restock_needed: { vi: 'Khu lưu trữ hết hàng, cần nhập lô mới', en: 'Reserve stock empty, new lot needed' },
+  unit_cost_changed: { vi: 'Giá nhập khác lần trước', en: 'Unit cost changed' },
 }
 
 export function mapNotificationRaw(raw: NotificationApiRaw): AppNotification | null {

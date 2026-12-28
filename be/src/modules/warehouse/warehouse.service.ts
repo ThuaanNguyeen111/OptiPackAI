@@ -44,7 +44,9 @@ import { ZONE_CODE_V2_REGEX, buildBinCodeV2, computePickSequence } from './wareh
 import { LotAllocation, LotUnitCost, PickedLots, StockLot, StockLotDocument } from './schemas/stock-lot.schema';
 import { RejectedReceiptLine, StockReceipt, StockReceiptDocument, StockReceiptLine } from './schemas/stock-receipt.schema';
 import type { RejectStockReceiptDto } from './dto/receipt-actions.dto';
-import { OldestLotInfo, StockLotLedger, fifoDateOf, generateLotCode, trimOrNull, unitCostOf } from './stock-lot.ledger';
+import { MONEY_ROLES } from '../../common/utils/money-visibility.util';
+import { costChangeNotice, type CostChange } from './cost-change.util';
+import { OldestLotInfo, StockLotLedger, fifoDateOf, generateLotCode, lotSkuKey, trimOrNull, unitCostOf, type LotSku } from './stock-lot.ledger';
 import { CreateStockReceiptDto, ListStockLotsQueryDto } from './dto/stock-receipt.dto';
 import { ReceiptOcrService, type ResolvedOcrChecks } from '../receipt-ocr/receipt-ocr.service';
 import { RECEIPT_OCR_ERROR_CODES } from '../receipt-ocr/receipt-ocr.errors';
@@ -151,6 +153,13 @@ interface ReceiptEntry {
   isNew: boolean;
   keepExtra?: boolean;
   unitCostVnd?: number;
+}
+
+/** Giá vừa gõ của một mã và các dòng phiếu mang giá đó. */
+interface TypedCost {
+  sku: LotSku;
+  unitCostVnd: number;
+  lineIndexes: number[];
 }
 
 /** Giá người nhập kho ghi trên phiếu. */
@@ -852,6 +861,7 @@ export class WarehouseService {
     warehouseId: string,
     dto: AssignSkuBinDto,
     actorId = 'system',
+    opts: { showCost?: boolean } = {},
   ): Promise<SkuBinAssignmentDocument> {
     await this.assertWarehouseActive(warehouseId);
     // SỬA LỖI (26/09/2026, K1) — trước đây KHÔNG kiểm tra bin_location_id:
@@ -908,6 +918,11 @@ export class WarehouseService {
     await this.assertBinCapacity(bin, initial, dto.force === true, [master], {
       sku: { master_sku: master, platform: dto.platform, shop_id: dto.shop_id, seller_sku: dto.seller_sku },
     });
+    let costChanges = new Map<string, CostChange>();
+    if (initial > 0 && dto.unit_cost_vnd !== undefined) {
+      const sku = { master_sku: master, platform: dto.platform, shop_id: dto.shop_id, seller_sku: dto.seller_sku };
+      costChanges = await this.changedCosts([{ sku, unitCostVnd: dto.unit_cost_vnd, lineIndexes: [0] }], { confirmed: dto.confirm_cost_change, showCost: opts.showCost });
+    }
     try {
       const result = await this.runTx(async (session) => {
         const [created] = await this.assignmentModel.create([{ ...filter, master_sku: master ?? null, quantity_on_hand: initial }], { session });
@@ -920,6 +935,7 @@ export class WarehouseService {
         return created;
       });
       if (photoCheck.suspect && this.receiptOcr) await this.receiptOcr.notifyPhotoSuspect('gán SKU vào ô kèm tồn ban đầu', 'sku_bin_assignment', result._id.toString());
+      await this.notifyCostChanged(`Ô ${bin.bin_code}`, costChanges, { type: 'sku_bin_assignment', id: result._id.toString() });
       return result;
     } catch (error: unknown) {
       if (this.isDuplicateKeyError(error)) {
@@ -953,6 +969,8 @@ export class WarehouseService {
       documentNo?: string; // 06/12/2026 — số phiếu NCC
       confirmNewStock?: boolean; // 06/12/2026 — khu dự trữ còn cùng mã: xác nhận đúng là hàng mới
       unitCostVnd?: number; // giá nhập 1 cái (DTO bắt buộc)
+      confirmCostChange?: boolean; // giá khác lần nhập trước: đã xác nhận
+      showCost?: boolean; // người gọi được xem giá nhập
     } = {},
   ): Promise<SkuBinAssignmentDocument> {
     await this.assertWarehouseActive(warehouseId); // K1
@@ -975,6 +993,7 @@ export class WarehouseService {
     const document = resolveSupplierDocument(lot.documentNo, null, supplier);
     await this.assertDocumentNoUnused(document);
     let overBinCode: string | null = null;
+    let costChanges = new Map<string, CostChange>();
     // 🔄 07/10/2026 — SỬA LỖI: trước đây truy vấn `warehouse_id: warehouseId` (chuỗi) trong khi
     // DB lưu ObjectId và schema bị Mongoose hiểu là Mixed (không tự ép kiểu) -> không bao giờ tìm
     // thấy dòng tồn -> "Nhập thêm hàng" luôn 404. Schema nay đã khai đúng SchemaTypes.ObjectId
@@ -995,6 +1014,9 @@ export class WarehouseService {
           await this.assertBinHoldsOnlySku(bin, current.master_sku, current.platform, current.shop_id, current.seller_sku);
           if (await this.assertBinCapacity(bin, quantity, force, [current.master_sku], { sku: current })) overBinCode = bin.bin_code;
           await this.assertReserveNotHolding(warehouseObjectId, [current], lot.confirmNewStock === true);
+        }
+        if (lot.unitCostVnd !== undefined) {
+          costChanges = await this.changedCosts([{ sku: current, unitCostVnd: lot.unitCostVnd, lineIndexes: [0] }], { confirmed: lot.confirmCostChange, showCost: lot.showCost });
         }
       }
     }
@@ -1020,7 +1042,8 @@ export class WarehouseService {
           { returnDocument: 'after', session },
         );
         if (doc) {
-          const line = await this.receiveIntoLot(doc, quantity, { receivedAt, lotCode, receiptId, clientEventId: lot.clientEventId, unitCostVnd: lot.unitCostVnd }, actorId, session);
+          const previousUnitCostVnd = costChanges.get(lotSkuKey(doc))?.previousVnd ?? null;
+          const line = await this.receiveIntoLot(doc, quantity, { receivedAt, lotCode, receiptId, clientEventId: lot.clientEventId, unitCostVnd: lot.unitCostVnd, previousUnitCostVnd }, actorId, session);
           await this.receiptOcr?.markPhotosUsed(photoUrls, { kind: 'stock_receipt', ref: receiptId.toString() }, session);
           await this.saveReceipt(
             {
@@ -1049,6 +1072,7 @@ export class WarehouseService {
     }
     if (photoCheck.suspect && this.receiptOcr) await this.receiptOcr.notifyPhotoSuspect(`phiếu nhập ${receiptCode}`, 'stock_receipt', receiptId.toString());
     if (overBinCode) await this.notifyOverCapacity(receiptCode, [overBinCode], receiptId.toString());
+    await this.notifyCostChanged(`Phiếu ${receiptCode}`, costChanges, { type: 'stock_receipt', id: receiptId.toString() });
     return updated;
   }
 
@@ -3247,7 +3271,7 @@ export class WarehouseService {
   private async receiveIntoLot(
     doc: SkuBinAssignmentDocument,
     quantity: number,
-    lot: { receivedAt: Date; lotCode: string; receiptId: Types.ObjectId; clientEventId?: string; unitCostVnd?: number },
+    lot: { receivedAt: Date; lotCode: string; receiptId: Types.ObjectId; clientEventId?: string; unitCostVnd?: number; previousUnitCostVnd?: number | null },
     actorId: string,
     session: ClientSession,
   ): Promise<StockReceiptLine> {
@@ -3273,7 +3297,64 @@ export class WarehouseService {
       master_sku: doc.master_sku ?? null,
       quantity,
       unit_cost_vnd: lot.unitCostVnd ?? null,
+      previous_unit_cost_vnd: lot.previousUnitCostVnd ?? null,
     };
+  }
+
+  /**
+   * So giá vừa gõ với lần nhập trước. Trả các mã có giá đổi (theo `lotSkuKey`).
+   * Chưa xác nhận thì ném 409 kèm mọi mã đổi giá trong một lần. Giá cũ chỉ gửi cho người được xem
+   * tiền; người khác chỉ nhận mã và vị trí dòng, câu báo cũng không nói tăng hay giảm.
+   */
+  private async changedCosts(typed: readonly TypedCost[], opts: { confirmed?: boolean; showCost?: boolean }): Promise<Map<string, CostChange>> {
+    if (typed.length === 0) return new Map();
+    const skus = typed.map((t) => t.sku);
+    const cancelled = this.receiptModel
+      ? await this.receiptModel
+          .find({
+            status: 'cancelled',
+            $or: [
+              { 'lines.master_sku': { $in: skus.flatMap((s) => s.master_sku ?? []) } },
+              { 'lines.seller_sku': { $in: skus.map((s) => s.seller_sku) } },
+            ],
+          })
+          .distinct('_id')
+      : [];
+    const last = await this.lots.lastEnteredCosts(skus, cancelled);
+    const changed = typed.flatMap((t) => {
+      const previous = last.get(lotSkuKey(t.sku));
+      return previous === undefined || previous === t.unitCostVnd ? [] : [{ ...t, previous }];
+    });
+    if (changed.length > 0 && opts.confirmed !== true) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.UNIT_COST_CHANGED,
+        `Giá khác lần nhập trước: ${changed.map((c) => c.sku.master_sku ?? c.sku.seller_sku).join(', ')}. Kiểm lại với phiếu nhà cung cấp.`,
+        HttpStatus.CONFLICT,
+        {
+          changes: changed.map((c) => ({
+            sku: c.sku.master_sku ?? c.sku.seller_sku,
+            lineIndexes: c.lineIndexes,
+            ...(opts.showCost === true ? { previousUnitCostVnd: c.previous, unitCostVnd: c.unitCostVnd } : {}),
+          })),
+        },
+      );
+    }
+    return new Map(changed.map((c) => [lotSkuKey(c.sku), { sku: c.sku.master_sku ?? c.sku.seller_sku, previousVnd: c.previous, unitCostVnd: c.unitCostVnd }]));
+  }
+
+  /** Báo giá nhập đổi sau khi đã lưu. Nội dung có giá nên chỉ gửi vai trò được xem tiền. */
+  private async notifyCostChanged(where: string, changes: ReadonlyMap<string, CostChange>, entity: { type: string; id: string }): Promise<void> {
+    if (changes.size === 0) return;
+    for (const recipientRole of MONEY_ROLES) {
+      await this.safeNotify({
+        recipientRole,
+        type: NotificationType.UNIT_COST_CHANGED,
+        severity: 'warning',
+        ...costChangeNotice(where, [...changes.values()]),
+        relatedEntityType: entity.type,
+        relatedEntityId: entity.id,
+      });
+    }
   }
 
   private async saveReceipt(
@@ -3360,7 +3441,7 @@ export class WarehouseService {
    * Phiếu nhập NHIỀU SKU = 1 lô hàng: cùng `lot_code` + ngày nhập cho mọi dòng.
    * Mỗi dòng: cộng tồn + tạo lô + sổ cái `receive`, tất cả 1 transaction.
    */
-  async createReceipt(warehouseId: string, dto: CreateStockReceiptDto, actorId: string, opts: { isAdmin?: boolean } = {}): Promise<StockReceiptDocument> {
+  async createReceipt(warehouseId: string, dto: CreateStockReceiptDto, actorId: string, opts: { isAdmin?: boolean; showCost?: boolean } = {}): Promise<StockReceiptDocument> {
     if (!this.receiptModel) throw new Error('StockReceipt model chưa được đăng ký');
     // AOFP-328 — gửi lại cùng mã (mất phản hồi) → trả phiếu cũ, không cộng tồn lần 2.
     const replayed = await this.findReceiptByClientEventId(dto.client_event_id);
@@ -3393,7 +3474,7 @@ export class WarehouseService {
     // 06/12/2026 — dòng `assign_if_missing`: SKU chưa gán vào ô → dòng tồn MỚI, tạo trong transaction.
     const perAssignment = new Map<string, ReceiptEntry>();
     // 1 mã trên 1 phiếu chỉ có 1 giá: các dòng cùng ô được cộng dồn, phần dư còn sang Khu lưu trữ.
-    const costOfSku = new Map<string, number>();
+    const costOfSku = new Map<string, TypedCost>();
     const pendingNew = new Map<string, NewReceiptAssignment>();
     const labels: string[] = [];
     for (const [index, line] of dto.lines.entries()) {
@@ -3403,9 +3484,9 @@ export class WarehouseService {
       const key = doc._id.toString();
       const cur: ReceiptEntry = perAssignment.get(key) ?? { doc, quantity: 0, isNew: resolved.isNew, unitCostVnd: line.unit_cost_vnd };
       if (line.unit_cost_vnd !== undefined) {
-        const skuKey = doc.master_sku ?? `${doc.platform}|${doc.shop_id}|${normalizeSellerSku(doc.seller_sku)}`;
-        const firstCost = costOfSku.get(skuKey) ?? line.unit_cost_vnd;
-        if (firstCost !== line.unit_cost_vnd) {
+        const skuKey = lotSkuKey(doc);
+        const typed: TypedCost = costOfSku.get(skuKey) ?? { sku: doc, unitCostVnd: line.unit_cost_vnd, lineIndexes: [] };
+        if (typed.unitCostVnd !== line.unit_cost_vnd) {
           throw new AppException(
             WAREHOUSE_ERROR_CODES.RECEIPT_PRICE_CONFLICT,
             `Dòng ${String(index + 1)}: mã "${doc.master_sku ?? doc.seller_sku}" có 2 giá nhập khác nhau trên cùng phiếu — sửa cho giống nhau, hoặc lập 2 phiếu.`,
@@ -3413,7 +3494,8 @@ export class WarehouseService {
             { index, sku: doc.master_sku ?? doc.seller_sku },
           );
         }
-        costOfSku.set(skuKey, firstCost);
+        typed.lineIndexes.push(index);
+        costOfSku.set(skuKey, typed);
       }
       cur.quantity += line.quantity;
       // 11/12/2026 — dòng tích "giữ phần dư ở ô (+30%)": áp cho cả dòng tồn (2 dòng phiếu cùng ô thì chỉ cần 1 dòng tích).
@@ -3553,6 +3635,9 @@ export class WarehouseService {
       }
     }
 
+    // 2d. Giá khác lần nhập trước: hỏi sau cùng, khi mọi thứ khác đã đúng, để người nhập chỉ bị hỏi một lần.
+    const previousCosts = await this.changedCosts([...costOfSku.values()], { confirmed: dto.confirm_cost_change, showCost: opts.showCost });
+
     // 3. Ghi.
     const receiptId = new Types.ObjectId();
     const receiptCode = generateLotCode('PN');
@@ -3574,7 +3659,8 @@ export class WarehouseService {
           if (!updated) {
             throw new AppException(WAREHOUSE_ERROR_CODES.ASSIGNMENT_NOT_FOUND, `Dòng tồn ${doc._id.toString()} vừa bị bỏ gán.`, HttpStatus.CONFLICT);
           }
-          lines.push(await this.receiveIntoLot(updated, quantity, { receivedAt, lotCode, receiptId, unitCostVnd }, actorId, session));
+          const previousUnitCostVnd = previousCosts.get(lotSkuKey(updated))?.previousVnd ?? null;
+          lines.push(await this.receiveIntoLot(updated, quantity, { receivedAt, lotCode, receiptId, unitCostVnd, previousUnitCostVnd }, actorId, session));
         }
         await this.receiptOcr?.markPhotosUsed(photoUrls, { kind: 'stock_receipt', ref: receiptId.toString() }, session);
         return this.saveReceipt(
@@ -3598,6 +3684,7 @@ export class WarehouseService {
     }
     if (!receipt) throw new Error('Tạo phiếu nhập không trả về document');
     await this.notifyOverCapacity(receiptCode, overCapacityBins, receiptId.toString());
+    await this.notifyCostChanged(`Phiếu ${receiptCode}`, previousCosts, { type: 'stock_receipt', id: receiptId.toString() });
     // 11/12/2026 — "AI đọc sai": phiếu đã nhận theo số đếm tay → báo Admin mở phiếu xem ảnh.
     if (aiMisread) {
       const diffs = ocr.checks.filter((c) => c.ocr_quantity !== c.quantity);

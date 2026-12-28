@@ -271,6 +271,11 @@ export class CreateStockReceiptDto {
   @MaxLength(100)
   client_event_id?: string;
 
+  @ApiPropertyOptional({ example: false, description: 'Xác nhận giá nhập đúng dù khác lần nhập trước (409 WH_UNIT_COST_CHANGED)' })
+  @IsOptional()
+  @IsBoolean()
+  confirm_cost_change?: boolean;
+
   @ApiProperty({ type: [StockReceiptLineDto] })
   @IsArray()
   @ArrayMinSize(1, { message: 'Phiếu nhập phải có ít nhất 1 dòng' })

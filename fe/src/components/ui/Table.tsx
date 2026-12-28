@@ -29,8 +29,11 @@ export function Table({
   containerClassName,
   dense = false,
   stickyHeader = false,
+  stack = true,
   ...props
 }: HTMLAttributes<HTMLTableElement> & {
+  /** `false`: bảng ít chữ, giữ nguyên dạng bảng trên điện thoại. */
+  stack?: boolean
   /** Khung bọc quanh <table>. Mặc định cuộn ngang. */
   containerClassName?: string
   dense?: boolean
@@ -40,13 +43,13 @@ export function Table({
   const ref = useRef<HTMLTableElement>(null)
   useEffect(() => {
     const table = ref.current
-    if (!table) return
+    if (!table || !stack) return
     labelTableCells(table)
     // Dòng do component con vẽ lại (tải thêm, lọc) không làm Table vẽ lại — theo dõi để gắn nhãn cho dòng mới.
     const observer = new MutationObserver(() => labelTableCells(table))
     observer.observe(table, { childList: true, subtree: true, characterData: true })
     return () => observer.disconnect()
-  }, [])
+  }, [stack])
   return (
     <div className={cn('relative w-full', containerClassName ?? 'overflow-x-auto')}>
       <table

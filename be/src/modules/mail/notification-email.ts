@@ -73,6 +73,7 @@ export const NOTIFICATION_TYPE_LABEL: Record<string, string> = {
   receipt_rejected: 'Lô bị từ chối',
   receipt_ai_misread: 'AI đọc sai phiếu',
   restock_needed: 'Cần nhập hàng',
+  unit_cost_changed: 'Giá nhập thay đổi',
 };
 
 const SEVERITY_MAP: Record<string, MailSeverity> = { info: 'info', warning: 'warning', critical: 'critical' };

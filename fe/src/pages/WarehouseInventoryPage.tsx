@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent, useCallback } from 'react'
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom'
-import { MapPin, PackageSearch, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { ChevronDown, MapPin, PackageSearch, Plus, RefreshCw, Search, X } from 'lucide-react'
 import {
   listSkuBinAssignments,
   listStockMovements,
   listAssignmentLots,
+  listBinCosts,
   listStockLots,
   listStockReceipts,
   reviewStockReceipts,
@@ -28,6 +29,9 @@ import { Checkbox } from '../components/ui/Choice'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
 import { EmptyState } from '../components/ui/EmptyState'
 import { CountInput, Input } from '../components/ui/Input'
+import { BottomSheet } from '../components/ui/Modal'
+import { HelpLabel, HelpTip } from '../components/ui/HelpTip'
+import { warehouseHelp } from '../components/warehouse/warehouse-help'
 import { BinGridPicker } from '../components/ui/BinGridPicker'
 import { Select } from '../components/ui/Select'
 import { toBinGridOptions } from '../lib/bin-grid-options'
@@ -55,11 +59,12 @@ import { describeBinPlacementBlock, overCapacityQuestion } from '../lib/bin-plac
 import { cn } from '../lib/cn'
 import { stockSkuLabel } from '../lib/stock-sku-label'
 import { formatApiError, getApiErrorCode } from '../lib/api'
-import { unitCostText } from '../lib/unit-cost'
+import { formatVnd, sumLineCosts, unitCostText } from '../lib/unit-cost'
 import { formatDateTime } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
 import { newClientEventId } from '../utils/client-event-id'
 import type {
+  BinCostRecord,
   BinLocationRecord,
   BinOccupancy,
   InventoryMovementRecord,
@@ -70,6 +75,8 @@ import type {
   WarehouseZoneRecord,
 } from '../types/warehouse-admin'
 import { useConfirm } from '../components/ui/use-confirm'
+import { BinCostBreakdown, OddCost } from '../components/warehouse/BinCostBreakdown'
+import { summarizeBinCost, type BinSkuCost } from '../components/warehouse/bin-cost'
 import { LotCostDialog } from '../components/warehouse/LotCostDialog'
 import { NewReceiptForm } from '../components/warehouse/NewReceiptForm'
 import { ReceiptFlags } from '../components/warehouse/ReceiptFlags'
@@ -90,6 +97,9 @@ const EMPTY_BINS: BinLocationRecord[] = []
 const EMPTY_LOTS: StockLotRecord[] = []
 const EMPTY_RECEIPTS: StockReceiptRecord[] = []
 type ActionId = 'move' | 'lots' | 'ledger'
+
+/** Lọc sẵn tab Lô hàng theo một mã. */
+type LotSku = { label: string; master_sku?: string; seller_sku?: string }
 
 type WarehouseData = {
   key: string
@@ -136,11 +146,14 @@ export function WarehouseInventoryPage() {
   // 11/11/2026 — thông báo "lệch phiếu" mở thẳng tab Phiếu nhập (?view=receipts).
   const [pickedView, setStockView] = useState<StockView>(viewFromParam(params.get('view')))
   const [selectedId, setSelectedId] = useState(params.get('assignment') ?? '')
+  /** Tab Lô hàng mở từ giá của một ô: chỉ lấy lô của mã đó. */
+  const [lotSku, setLotSku] = useState<LotSku | null>(null)
   // Đang ở trang mà bấm thông báo khác: chuyển theo địa chỉ mới.
   const [seenParams, setSeenParams] = useState(params.toString())
   if (params.toString() !== seenParams) {
     setSeenParams(params.toString())
     setStockView(viewFromParam(params.get('view')))
+    setLotSku(null)
     setSelectedId(params.get('assignment') ?? '')
   }
   const { session } = useAuth()
@@ -200,6 +213,25 @@ export function WarehouseInventoryPage() {
       cancelled = true
     }
   }, [dataKey, activeWarehouseId, readOnlyOwner])
+
+  const [binCosts, setBinCosts] = useState<{ warehouseId: string; byAssignment: Map<string, BinCostRecord> | null } | null>(null)
+  // Chủ cửa hàng không có tab Ô kệ, nhân viên kho không được xem giá: chỉ Admin cần gọi.
+  const wantCosts = isAdmin && stockView === 'bins' && !reservePage && !receiptDraft
+  useEffect(() => {
+    if (!dataKey || !wantCosts) return
+    let cancelled = false
+    listBinCosts(activeWarehouseId)
+      .then((costs) => {
+        if (!cancelled) setBinCosts({ warehouseId: activeWarehouseId, byAssignment: new Map(costs.map((cost) => [cost.assignmentId, cost])) })
+      })
+      .catch(() => {
+        if (!cancelled) setBinCosts({ warehouseId: activeWarehouseId, byAssignment: null })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [dataKey, activeWarehouseId, wantCosts])
+  const costs = binCosts?.warehouseId === activeWarehouseId ? binCosts : null
 
   const occupancyKey = locationFilter !== 'all' && dataKey ? `${dataKey}:${locationFilter}` : ''
 
@@ -266,6 +298,18 @@ export function WarehouseInventoryPage() {
     }
     return map
   }, [current])
+
+  /** null = chưa có giá để hiện (không được xem, đang tải hoặc tải lỗi). */
+  const costByBin = useMemo(() => {
+    if (!isAdmin || !costs?.byAssignment) return null
+    const map = new Map<string, BinSkuCost[]>()
+    for (const row of current?.assignments ?? []) {
+      const skus = map.get(row.binLocationId) ?? []
+      skus.push({ assignmentId: row.id, label: stockSkuLabel(row).primary, quantity: row.quantityOnHand, cost: costs.byAssignment.get(row.id) ?? null })
+      map.set(row.binLocationId, skus)
+    }
+    return map
+  }, [isAdmin, costs, current])
 
   const binStats = useMemo(() => {
     const bins = current?.bins ?? []
@@ -369,6 +413,13 @@ export function WarehouseInventoryPage() {
     setSelectedEmptyBinId(bin.id)
   }
 
+  function openLotsOf(assignmentId: string) {
+    const row = rows.find((item) => item.id === assignmentId)
+    if (!row) return
+    setLotSku(row.masterSku ? { label: row.masterSku, master_sku: row.masterSku } : { label: row.sellerSku, seller_sku: row.sellerSku })
+    setStockView('lots')
+  }
+
   function reload() {
     setReloadToken((value) => value + 1)
   }
@@ -424,7 +475,10 @@ export function WarehouseInventoryPage() {
             actions={
               <>
               {reservePage ? null : (
-              <Tabs value={stockView} onValueChange={(next) => setStockView(next as typeof stockView)}>
+              <Tabs value={stockView} onValueChange={(next) => {
+                setLotSku(null)
+                setStockView(next as typeof stockView)
+              }}>
                 <TabsList variant="segmented">
                   {readOnlyOwner ? null : <TabsTrigger value="bins">{vi ? 'Ô kệ' : 'Bins'}</TabsTrigger>}
                   <TabsTrigger value="lots">{vi ? 'Lô hàng' : 'Lots'}</TabsTrigger>
@@ -497,7 +551,8 @@ export function WarehouseInventoryPage() {
           {activeWarehouseId && !loadError && !receiptDraft && !reservePage && stockView === 'lots' ? (
             <LotCatalog
               canEditCost={isAdmin}
-              key={activeWarehouseId}
+              key={`${activeWarehouseId}:${lotSku?.label ?? ''}`}
+              initialSku={lotSku}
               warehouseId={activeWarehouseId}
               vi={vi}
               binCodeOf={readOnlyOwner ? undefined : (id) => binById.get(id)?.binCode ?? ''}
@@ -596,7 +651,14 @@ export function WarehouseInventoryPage() {
                   </div>
                 ) : (
                   <>
+                    {isAdmin && costs && !costs.byAssignment ? (
+                      <Alert tone="warning" className="m-3 mb-0">
+                        {vi ? 'Chưa tải được giá nhập. Bấm Tải lại để thử lần nữa.' : 'Costs could not be loaded. Press Reload to try again.'}
+                      </Alert>
+                    ) : null}
                     <LocationBinTable
+                      costByBin={costByBin}
+                      onOpenLots={openLotsOf}
                       vi={vi}
                       bins={visibleLocationBins === null ? null : locationPaging.pagedItems}
                       empty={visibleLocationBins !== null && visibleLocationBins.length === 0}
@@ -852,8 +914,8 @@ function ActionPanel({
                 {vi ? 'Ô này chưa có lô còn hàng.' : 'No remaining lots in this bin.'}
               </p>
             ) : (
-              <ul className="max-h-40 divide-y divide-line overflow-y-auto text-xs">
-                {(lots ?? []).map((lot) => (
+              <ul className="max-h-40 divide-y divide-line overflow-x-hidden overflow-y-auto pb-2 text-xs">
+                {(lots ?? []).map((lot, i) => (
                   <li key={lot.id} className="py-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-ink">{lot.lotCode}</span>
@@ -866,7 +928,10 @@ function ActionPanel({
                     <div className="flex flex-wrap justify-between gap-x-2 text-ink-muted">
                       {lot.receivedAt ? <span>{formatDateTime(lot.receivedAt)}</span> : null}
                       {unitCostText(lot, vi) ? (
-                        <span className="tabular-nums">{vi ? 'Giá nhập' : 'Cost'} {unitCostText(lot, vi)}</span>
+                        <span className="tabular-nums">
+                          {vi ? 'Giá nhập' : 'Cost'} {unitCostText(lot, vi)}
+                          {i === 0 ? <HelpTip help={warehouseHelp(vi).lotCost} /> : null}
+                        </span>
                       ) : null}
                     </div>
                   </li>
@@ -984,7 +1049,7 @@ function onRowKey(select: () => void) {
 
 const LOT_SOURCE: Record<string, [string, string]> = {
   receipt: ['Phiếu nhập', 'Receipt'],
-  initial: ['Tồn đầu', 'Opening'],
+  initial: ['Nhập lúc gán ô', 'Added on bin assignment'],
   opening: ['Tồn đầu kỳ', 'Opening lot'],
   count_found: ['Kiểm kê thừa', 'Count surplus'],
   return: ['Hàng hoàn', 'Return'],
@@ -996,6 +1061,7 @@ function LotCatalog({
   vi,
   binCodeOf,
   canEditCost,
+  initialSku,
 }: {
   warehouseId: string
   vi: boolean
@@ -1003,18 +1069,21 @@ function LotCatalog({
   binCodeOf?: (binId: string) => string
   /** Chỉ Admin sửa được giá nhập. */
   canEditCost: boolean
+  initialSku: LotSku | null
 }) {
+  // Máy chủ trả tối đa 500 lô: đang lọc sẵn một mã thì hỏi đúng mã đó, kho nhiều lô vẫn không thiếu.
+  const [sku, setSku] = useState(initialSku)
   const { toast } = useToast()
   const [costLot, setCostLot] = useState<StockLotRecord | null>(null)
   const [version, setVersion] = useState(0)
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(initialSku?.label ?? '')
   const [includeEmpty, setIncludeEmpty] = useState(false)
   const [loaded, setLoaded] = useState<StockLotRecord[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
-    listStockLots(warehouseId, { include_empty: includeEmpty })
+    listStockLots(warehouseId, { include_empty: includeEmpty, master_sku: sku?.master_sku, seller_sku: sku?.seller_sku })
       .then((next) => {
         if (alive) setLoaded(next)
       })
@@ -1026,7 +1095,7 @@ function LotCatalog({
     return () => {
       alive = false
     }
-  }, [warehouseId, includeEmpty, version])
+  }, [warehouseId, includeEmpty, version, sku])
 
   // Một ô tìm cho cả mã lô, SKU nội bộ và SKU sàn (khớp một phần, không phân biệt hoa thường).
   const rows = useMemo(() => {
@@ -1041,6 +1110,7 @@ function LotCatalog({
   }, [loaded, search])
 
   const paging = usePagedTable(rows ?? EMPTY_LOTS)
+  const help = warehouseHelp(vi)
   // Chỉ Admin, Chủ cửa hàng nhận field giá; vai trò khác không có cột này.
   const showCost = (rows ?? []).some((lot) => lot.unitCostVnd !== undefined)
 
@@ -1058,6 +1128,10 @@ function LotCatalog({
             value={search}
             onChange={(e) => {
               setSearch(e.target.value)
+              if (sku) {
+                setLoaded(null)
+                setSku(null)
+              }
             }}
           />
         </div>
@@ -1087,14 +1161,18 @@ function LotCatalog({
                 <TableHead>{vi ? 'Ngày nhập' : 'Received'}</TableHead>
                 <TableHead>SKU</TableHead>
                 {binCodeOf ? <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead> : null}
-                <TableHead className="text-right">{vi ? 'Còn / nhập' : 'Left / in'}</TableHead>
-                {showCost ? <TableHead className="text-right">{vi ? 'Giá nhập 1 cái' : 'Unit cost'}</TableHead> : null}
-                <TableHead>{vi ? 'Nguồn' : 'Source'}</TableHead>
+                <TableHead className="text-right"><HelpLabel help={help.leftOverReceived}>{vi ? 'Còn / nhập' : 'Left / in'}</HelpLabel></TableHead>
+                {showCost ? (
+                  <TableHead className="text-right"><HelpLabel help={help.lotCost}>{vi ? 'Giá nhập 1 cái' : 'Unit cost'}</HelpLabel></TableHead>
+                ) : null}
+                <TableHead><HelpLabel help={help.lotSource}>{vi ? 'Nguồn' : 'Source'}</HelpLabel></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {paging.pagedItems.map((lot) => {
+              {paging.pagedItems.map((lot, i) => {
                 const source = LOT_SOURCE[lot.source]
+                // Điện thoại không có hàng tên cột: dấu "?" nằm ở thẻ đầu tiên.
+                const phoneTips = i === 0
                 return (
                   <TableRow key={lot.id}>
                     <TableCell className="font-mono text-xs">{lot.lotCode}</TableCell>
@@ -1120,11 +1198,15 @@ function LotCatalog({
                     ) : null}
                     <TableCell className="text-right text-xs tabular-nums">
                       {lot.quantityRemaining}/{lot.quantityReceived}
+                      {phoneTips ? <span className="sm:hidden"><HelpTip help={help.leftOverReceived} /></span> : null}
                     </TableCell>
                     {showCost ? (
                       <TableCell className="text-right text-xs tabular-nums">
-                        <span className="flex items-center justify-end gap-3">
-                          <span className="whitespace-nowrap">{unitCostText(lot, vi) ?? '—'}</span>
+                        <span className="flex flex-wrap items-center gap-x-3 sm:flex-nowrap sm:justify-end">
+                          <span className="whitespace-nowrap">
+                            {unitCostText(lot, vi) ?? '—'}
+                            {phoneTips ? <span className="sm:hidden"><HelpTip help={help.lotCost} /></span> : null}
+                          </span>
                         {lot.unitCostVnd !== undefined && (canEditCost || lot.costHistory?.length) ? (
                           <Button
                             variant="link"
@@ -1144,6 +1226,7 @@ function LotCatalog({
                     ) : null}
                     <TableCell className="text-xs text-ink-muted">
                       {source ? (vi ? source[0] : source[1]) : lot.source}
+                      {phoneTips ? <span className="sm:hidden"><HelpTip help={help.lotSource} /></span> : null}
                     </TableCell>
                   </TableRow>
                 )
@@ -1287,6 +1370,9 @@ function ReceiptCatalog({
   }, [rows, search])
 
   const paging = usePagedTable(shownRows ?? EMPTY_RECEIPTS)
+  // Nhân viên kho không nhận field giá: không có cột tiền.
+  const showCost = (rows ?? []).some((receipt) => receipt.lines.some((line) => line.unitCostVnd !== undefined))
+  const detailCost = detail ? sumLineCosts(detail.lines) : null
 
   return (
     <div className={cn('grid grid-cols-[minmax(0,1fr)] items-start gap-4', detail && '@4xl/receipts:grid-cols-[minmax(0,1fr)_22rem]')}>
@@ -1371,6 +1457,7 @@ function ReceiptCatalog({
                   <TableHead>{vi ? 'Ngày nhập' : 'Received'}</TableHead>
                   <TableHead className="@max-3xl:hidden">{vi ? 'Nhà cung cấp' : 'Supplier'}</TableHead>
                   <TableHead numeric>{vi ? 'Số lượng' : 'Qty'}</TableHead>
+                  {showCost ? <TableHead numeric>{vi ? 'Tổng tiền' : 'Total'}</TableHead> : null}
                   <TableHead>{vi ? 'Đối chiếu phiếu' : 'Slip check'}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -1419,6 +1506,11 @@ function ReceiptCatalog({
                     <TableCell numeric className="text-xs font-medium">
                       {receipt.totalQuantity.toLocaleString(vi ? 'vi-VN' : 'en-US')}
                     </TableCell>
+                    {showCost ? (
+                      <TableCell numeric className="text-xs">
+                        <ReceiptTotal receipt={receipt} vi={vi} />
+                      </TableCell>
+                    ) : null}
                     <TableCell>
                       <span className="flex flex-wrap gap-1">
                         <OcrStatusBadge status={receipt.ocrStatus} vi={vi} />
@@ -1510,7 +1602,7 @@ function ReceiptCatalog({
                 </span>
               </h3>
               <ul className="divide-y divide-line border-t border-line text-xs">
-                {detail.lines.map((line) => (
+                {detail.lines.map((line, i) => (
                   <li key={line.lotId} className="flex items-start justify-between gap-3 py-2">
                     <span className="min-w-0">
                       <span className="block font-medium break-words text-ink">{line.masterSku || line.sellerSku}</span>
@@ -1521,16 +1613,39 @@ function ReceiptCatalog({
                       ) : null}
                     </span>
                     <span className="shrink-0 text-right tabular-nums text-ink">
-                      {line.quantity.toLocaleString(vi ? 'vi-VN' : 'en-US')}
-                      {unitCostText(line, vi) ? (
+                      <span className="block">
+                        {line.quantity.toLocaleString(vi ? 'vi-VN' : 'en-US')}
+                        {unitCostText(line, vi) ? (
+                          <span className="text-ink-muted">
+                            {typeof line.unitCostVnd === 'number' ? ' × ' : ' · '}
+                            {unitCostText(line, vi)}
+                            {i === 0 ? <HelpTip help={warehouseHelp(vi).unitCost} /> : null}
+                          </span>
+                        ) : null}
+                      </span>
+                      {typeof line.unitCostVnd === 'number' ? (
+                        <span className="block font-medium">{formatVnd(line.quantity * line.unitCostVnd)}</span>
+                      ) : null}
+                      {typeof line.previousUnitCostVnd === 'number' && line.previousUnitCostVnd !== line.unitCostVnd ? (
                         <span className="block text-ink-muted">
-                          {vi ? 'Giá nhập' : 'Cost'} {unitCostText(line, vi)}
+                          {vi ? 'Lần trước' : 'Last time'} {formatVnd(line.previousUnitCostVnd)}
                         </span>
                       ) : null}
                     </span>
                   </li>
                 ))}
               </ul>
+              {detailCost ? (
+                <div className="flex items-baseline justify-between gap-3 border-t border-frame pt-2 text-sm font-semibold text-ink">
+                  <span>
+                    {vi ? 'Tổng tiền phiếu' : 'Receipt total'}
+                    <HelpTip help={warehouseHelp(vi).receiptTotal} />
+                  </span>
+                  <span className="text-right tabular-nums">
+                    <ReceiptTotal receipt={detail} vi={vi} />
+                  </span>
+                </div>
+              ) : null}
             </section>
 
             <section className="space-y-2">
@@ -1624,6 +1739,21 @@ function ReceiptCatalog({
   )
 }
 
+/** Phiếu hủy hoặc bị từ chối không đưa hàng vào kho nên không có tiền hàng. */
+function ReceiptTotal({ receipt, vi }: { receipt: StockReceiptRecord; vi: boolean }) {
+  const cost = receipt.status === 'cancelled' || receipt.status === 'rejected' ? null : sumLineCosts(receipt.lines)
+  if (!cost) return <span className="text-ink-muted">—</span>
+  if (cost.totalVnd === null) return <span className="text-ink-muted">{vi ? 'Chưa có giá' : 'No cost'}</span>
+  return (
+    <>
+      <span className="whitespace-nowrap">{formatVnd(cost.totalVnd)}</span>
+      {cost.missing ? (
+        <span className="block text-xs font-normal whitespace-nowrap text-warning">{vi ? 'chưa đủ giá nhập' : 'some costs missing'}</span>
+      ) : null}
+    </>
+  )
+}
+
 function ErrorBox({ message }: { message: string }) {
   return <Alert tone="danger">{message}</Alert>
 }
@@ -1666,6 +1796,8 @@ function LocationBinTable({
   assignmentByBin,
   selectedId,
   onSelect,
+  costByBin,
+  onOpenLots,
 }: {
   vi: boolean
   bins: BinLocationRecord[] | null
@@ -1674,7 +1806,13 @@ function LocationBinTable({
   assignmentByBin: Map<string, { qty: number; skus: string[]; search: string }>
   selectedId: string
   onSelect: (bin: BinLocationRecord) => void
+  /** null = không hiện cột giá nhập. */
+  costByBin: Map<string, BinSkuCost[]> | null
+  onOpenLots: (assignmentId: string) => void
 }) {
+  /** Ô đang mở bảng mức giá. `sheet`: điện thoại, mở thành ngăn từ dưới lên. */
+  const [opened, setOpened] = useState<{ binId: string; sheet: boolean } | null>(null)
+  const openedBin = bins?.find((bin) => bin.id === opened?.binId) ?? null
   const missing = vi ? 'Chưa có mã' : 'No code'
   if (bins === null) {
     return (
@@ -1696,13 +1834,16 @@ function LocationBinTable({
   }
   return (
     <div className="p-3">
-      <Table>
+      <Table className={cn(costByBin && 'sm:[&>tbody>tr>td]:px-3 sm:[&>thead>tr>th]:px-3')}>
         <TableHeader>
           <TableRow>
             <TableHead>{vi ? 'Ô' : 'Bin'}</TableHead>
             <TableHead>SKU</TableHead>
             <TableHead>{vi ? 'Tình trạng' : 'Status'}</TableHead>
             <TableHead className="text-right">{vi ? 'Tồn' : 'On hand'}</TableHead>
+            {costByBin ? (
+              <TableHead className="text-right"><HelpLabel help={warehouseHelp(vi).binCost}>{vi ? 'Giá nhập 1 cái' : 'Unit cost'}</HelpLabel></TableHead>
+            ) : null}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -1714,14 +1855,17 @@ function LocationBinTable({
             const [viLabel, enLabel] = OCCUPANCY_LABEL[occupancy]
             const over = bin.capacity !== null && qty > bin.capacity
             const skuLabels = stock?.skus ?? []
+            const skuCosts = costByBin?.get(bin.id) ?? []
+            const cost = summarizeBinCost(skuCosts, vi)
+            const expanded = opened?.binId === bin.id
             return (
+              <Fragment key={bin.id}>
               <TableRow
-                key={bin.id}
                 className={cn('cursor-pointer', selectedId === bin.id && 'bg-primary/5')}
                 onClick={() => onSelect(bin)}
               >
                 <TableCell>
-                  <p className="font-mono text-xs font-semibold text-ink">
+                  <p className="font-mono text-xs font-semibold whitespace-nowrap text-ink">
                     {binCodeLabel(bin.binCode, missing)}
                   </p>
                   {zone ? (
@@ -1747,18 +1891,60 @@ function LocationBinTable({
                 </TableCell>
                 <TableCell
                   className={cn(
-                    'text-right text-xs tabular-nums',
+                    'text-right text-xs whitespace-nowrap tabular-nums',
                     over ? 'font-medium text-danger' : 'text-ink',
                   )}
                 >
                   {qty}
                   {bin.capacity !== null ? ` / ${bin.capacity}` : ''}
                 </TableCell>
+                {costByBin ? (
+                  <TableCell className="text-right text-xs tabular-nums">
+                    {cost ? (
+                      <Button
+                        variant="ghost"
+                        aria-expanded={expanded}
+                        aria-label={`${vi ? 'Xem giá nhập ô' : 'Show costs of bin'} ${bin.binCode}: ${[cost.price, cost.note].filter(Boolean).join(', ')}`}
+                        className="-mx-2 -my-1 h-auto min-h-9 gap-1.5 px-2 py-1 text-right text-xs font-normal text-ink max-sm:text-left"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setOpened(expanded ? null : { binId: bin.id, sheet: window.matchMedia('(max-width: 639px)').matches })
+                        }}
+                      >
+                        <span>
+                          <span className="block whitespace-nowrap">{cost.price}</span>
+                          {cost.odd ? <OddCost vi={vi} /> : cost.note ? <span className="block whitespace-nowrap text-ink-muted">{cost.note}</span> : null}
+                        </span>
+                        <ChevronDown className={cn('size-4 shrink-0 text-ink-muted transition-transform motion-reduce:transition-none', expanded && 'rotate-180')} aria-hidden />
+                      </Button>
+                    ) : (
+                      // Thẳng cột với chữ giá, chừa chỗ mũi tên mở bảng.
+                      <span className="text-ink-muted sm:mr-5.5">—</span>
+                    )}
+                  </TableCell>
+                ) : null}
               </TableRow>
+              {expanded && !opened.sheet ? (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell colSpan={5} className="bg-surface-alt py-3">
+                    <BinCostBreakdown skus={skuCosts} vi={vi} onOpenLots={onOpenLots} />
+                  </TableCell>
+                </TableRow>
+              ) : null}
+              </Fragment>
             )
           })}
         </TableBody>
       </Table>
+      <BottomSheet
+        open={Boolean(openedBin && opened?.sheet)}
+        onClose={() => setOpened(null)}
+        title={vi ? 'Giá nhập trong ô' : 'Costs in this bin'}
+        description={openedBin ? binCodeLabel(openedBin.binCode, missing) : undefined}
+        closeLabel={vi ? 'Đóng' : 'Close'}
+      >
+        {openedBin ? <BinCostBreakdown skus={costByBin?.get(openedBin.id) ?? []} vi={vi} onOpenLots={onOpenLots} /> : null}
+      </BottomSheet>
     </div>
   )
 }

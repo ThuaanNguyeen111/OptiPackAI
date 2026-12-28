@@ -48,6 +48,11 @@ export function resolveNotificationEmailPath(n: NotificationLinkInput, role: Use
     if (owner) return '/app/inventory?view=lots';
     return entityId ? `/app/inventory?assignment=${entityId}` : '/app/inventory';
   }
+  // Giá nhập đổi: mở đúng phiếu; đổi lúc gán ô thì mở dòng tồn.
+  if (type === 'unit_cost_changed') {
+    if (n.relatedEntityType === 'stock_receipt') return entityId ? `/app/inventory?view=receipts&receipt=${entityId}` : '/app/inventory?view=receipts';
+    return role === UserRole.ADMIN && entityId ? `/app/inventory?assignment=${entityId}` : '/app/inventory?view=lots';
+  }
   if (type === 'cancel_confirmation_required') return entityId ? `/app/orders/${entityId}` : '/app/orders';
   if (type === 'sync_failed' || type === 'connection_lost') return role === UserRole.ADMIN ? '/app/admin/marketplace' : '/app';
   if (type === 'pending_approval' || type === 'abnormal_package') {

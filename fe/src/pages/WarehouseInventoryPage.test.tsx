@@ -117,6 +117,7 @@ vi.mock('../api/warehouse.api', () => ({
   writeStoredWarehouseId: () => {},
   listStockMovements: vi.fn(),
   listAssignmentLots: vi.fn(),
+  listBinCosts: () => Promise.resolve([]),
   listStockLots: vi.fn(),
   listStockReceipts: vi.fn(),
   getStockReceipt: vi.fn(),

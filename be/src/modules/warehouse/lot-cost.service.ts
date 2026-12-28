@@ -11,6 +11,36 @@ import { WAREHOUSE_ERROR_CODES } from './warehouse.errors';
 
 type LotRow = StockLot & { _id: Types.ObjectId };
 
+/** Các lô còn hàng cùng một giá nhập, của một mã trên một ô. */
+export interface CostLevel {
+  /** null = các lô chưa có giá nhập, không phải giá 0. */
+  unitCostVnd: number | null;
+  quantity: number;
+  lotCount: number;
+  /** Ngày nhập kho sớm nhất. */
+  receivedFrom: Date;
+  /** Có ít nhất một lô mang giá ước tính. */
+  estimated: boolean;
+  /** Chứa lô cũ nhất, đơn kế tiếp lấy từ lô này. */
+  shipsNext: boolean;
+}
+
+/** Giá nhập gộp của một mã trên một ô. Chỉ tính lô còn hàng. */
+export interface BinCost {
+  assignmentId: string;
+  binLocationId: string;
+  minUnitCostVnd: number | null;
+  maxUnitCostVnd: number | null;
+  /** Mọi lô còn hàng, gồm lô chưa có giá. */
+  lotCount: number;
+  /** Cộng các lô đã có giá. */
+  totalValueVnd: number;
+  /** Số cái thuộc lô chưa có giá, không nằm trong totalValueVnd. */
+  missingCostQuantity: number;
+  /** Cũ trước. */
+  levels: CostLevel[];
+}
+
 /**
  * Sửa giá nhập của lô đã nhập. Giá vốn luôn đọc lại từ lô nên tiền lời của ngày cũ đổi theo.
  *
@@ -28,6 +58,54 @@ export class LotCostService {
     @Optional() @InjectModel(ActivityLog.name) private readonly activityLogModel?: Model<ActivityLogDocument>,
   ) {
     this.ledger = new StockLotLedger(lotModel);
+  }
+
+  /** Giá nhập gộp theo ô và mã cho cả kho. Gộp trong MongoDB nên kho nhiều lô vẫn đủ. */
+  async costsByBin(warehouseId: string): Promise<BinCost[]> {
+    const rows = await this.lotModel.aggregate<{
+      _id: { assignment: Types.ObjectId; vnd: number | null };
+      bin: Types.ObjectId;
+      firstLot: Types.ObjectId;
+      receivedFrom: Date;
+      quantity: number;
+      lotCount: number;
+      estimated: number;
+    }>([
+      { $match: { warehouse_id: new Types.ObjectId(warehouseId), quantity_remaining: { $gt: 0 } } },
+      { $sort: { received_at: 1, _id: 1 } },
+      {
+        $group: {
+          _id: { assignment: '$assignment_id', vnd: { $ifNull: ['$unit_cost_vnd', null] } },
+          bin: { $first: '$bin_location_id' },
+          firstLot: { $first: '$_id' },
+          receivedFrom: { $first: '$received_at' },
+          quantity: { $sum: '$quantity_remaining' },
+          lotCount: { $sum: 1 },
+          estimated: { $sum: { $cond: [{ $eq: ['$unit_cost_source', 'estimated'] }, 1, 0] } },
+        },
+      },
+      { $sort: { receivedFrom: 1, firstLot: 1 } },
+    ]);
+    const bins = new Map<string, BinCost>();
+    for (const { _id, bin, ...row } of rows) {
+      const key = String(_id.assignment);
+      const cost = bins.get(key) ?? {
+        assignmentId: key, binLocationId: String(bin), minUnitCostVnd: null, maxUnitCostVnd: null, lotCount: 0, totalValueVnd: 0, missingCostQuantity: 0, levels: [],
+      };
+      const vnd = _id.vnd;
+      cost.levels.push({
+        unitCostVnd: vnd, quantity: row.quantity, lotCount: row.lotCount, receivedFrom: row.receivedFrom, estimated: vnd !== null && row.estimated > 0, shipsNext: cost.levels.length === 0,
+      });
+      cost.lotCount += row.lotCount;
+      if (vnd === null) cost.missingCostQuantity += row.quantity;
+      else {
+        cost.minUnitCostVnd = Math.min(cost.minUnitCostVnd ?? vnd, vnd);
+        cost.maxUnitCostVnd = Math.max(cost.maxUnitCostVnd ?? vnd, vnd);
+        cost.totalValueVnd += vnd * row.quantity;
+      }
+      bins.set(key, cost);
+    }
+    return [...bins.values()];
   }
 
   /** Trả về mọi bản ghi lô đã đổi giá, gồm lô được yêu cầu. */

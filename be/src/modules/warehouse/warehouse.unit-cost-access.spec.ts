@@ -48,10 +48,15 @@ describe('Ai xem được giá nhập', () => {
     expect(await errorsOn(UpdateLotCostDto, { unit_cost_vnd: 90_000, reason: 'Gõ nhầm giá' })).toEqual([]);
   });
 
+  it('giá gộp theo ô: chỉ Admin và Chủ cửa hàng gọi được', () => {
+    const handler = Object.getOwnPropertyDescriptor(WarehouseController.prototype, 'listBinCosts')?.value as object;
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual([UserRole.ADMIN, UserRole.STORE_OWNER]);
+  });
+
   const id = (): Types.ObjectId => new Types.ObjectId();
   const wh = id().toString();
   const lot = { _id: id(), warehouse_id: id(), assignment_id: id(), bin_location_id: id(), receipt_id: null, unit_cost_vnd: 90_000, unit_cost_source: 'entered' };
-  const receiptLine = { assignment_id: id(), bin_location_id: id(), lot_id: id(), quantity: 1, unit_cost_vnd: 90_000 };
+  const receiptLine = { assignment_id: id(), bin_location_id: id(), lot_id: id(), quantity: 1, unit_cost_vnd: 90_000, previous_unit_cost_vnd: 81_000 };
   const receipt = { _id: id(), warehouse_id: id(), lines: [receiptLine], ocr_checks: [], document_photo_urls: [], previous_photo_urls: [], over_capacity_bins: [], ocr_extra_lines: [], rejected_lines: [] };
   const movement = {
     _id: id(), warehouse_id: id(), assignment_id: id(), bin_location_id: id(),
@@ -83,12 +88,15 @@ describe('Ai xem được giá nhập', () => {
   }
 
   it.each([UserRole.ADMIN, UserRole.STORE_OWNER])('vai trò %s thấy giá ở lô, phiếu nhập và sổ kho', async (role) => {
-    for (const body of await everything(role)) expect(body).toContain('"unitCostVnd":90000');
+    const bodies = await everything(role);
+    for (const body of bodies) expect(body).toContain('"unitCostVnd":90000');
+    expect(bodies.filter((body) => body.includes('"previousUnitCostVnd":81000'))).toHaveLength(3); // danh sách phiếu, chi tiết phiếu, phiếu vừa lưu
   });
 
   it.each([UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF, UserRole.SHIPPING_COORDINATOR])('vai trò %s không thấy giá ở đâu cả', async (role) => {
     for (const body of await everything(role)) {
       expect(body).not.toContain('90000');
+      expect(body).not.toContain('81000'); // giá lần nhập trước
       expect(body).not.toMatch(/unit_?cost/i);
     }
   });
