@@ -9,9 +9,11 @@ export function useDashboardRange(
   customTo: string,
   platform: DashboardPlatform | '',
   now: Date,
+  /** undefined: chưa biết. Khi đó "Tất cả" phải chờ, các khoảng khác vẫn xem được. */
+  firstOrderDay: string | null | undefined,
 ) {
   return useMemo(() => {
-    const range = resolveDateRange(preset, customFrom, customTo, now)
+    const range = preset === 'all' && firstOrderDay === undefined ? null : resolveDateRange(preset, customFrom, customTo, now, firstOrderDay ?? null)
     if (!range) return { range: null, singleDay: false, query: null, chartQuery: null, packingQuery: null }
     const singleDay = range.firstDay === range.lastDay
     const wide = chartRange(range)
@@ -24,5 +26,5 @@ export function useDashboardRange(
       chartQuery: singleDay ? { from: wide.from, to: wide.to, platform } : query,
       packingQuery: { from: range.from, to: range.to },
     }
-  }, [preset, customFrom, customTo, platform, now])
+  }, [preset, customFrom, customTo, platform, now, firstOrderDay])
 }

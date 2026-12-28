@@ -1,37 +1,28 @@
 import { useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import {
   type DashboardMoneyReport,
   type DashboardPlatform,
   type MoneyLine,
   type NotCountedKey,
+  type ProfitLine,
 } from '../../api/dashboard.api'
+import { PROFIT_LINES } from '../../lib/dashboard-money'
 import type { DateRange } from '../../lib/dashboard-range'
 import { platformName } from '../../lib/platforms'
 import type { Loaded } from '../../hooks/useLoad'
-import { Button } from '../ui/Button'
-import { HelpLabel, HelpTip } from '../ui/HelpTip'
-import { MoneyDrawer } from './MoneyDrawer'
+import { MoneyDrawer, ProfitDrawer } from './MoneyDrawer'
+import { MoneyEquation, type MoneyRow } from './MoneyEquation'
+import { MONEY_NAMES, profitAmount } from './money-names'
 import { LoadBlock } from './LoadBlock'
-import { beforeText, compare, comparedDays, comparisonText, sentence, type Comparison } from './compare-dates'
-import { dayRange, money, num, signed, vnd } from './overview-format'
-import { moneyHelp } from './overview-help'
-
-/** Nghĩa của từng khoản nằm ở dấu "?", xem `moneyHelp`. */
-const LINES: Record<MoneyLine, { vi: string; en: string }> = {
-  revenue: { vi: 'Doanh thu sau hoàn trả', en: 'Revenue after refunds' },
-  packaging: { vi: 'Bao bì và vật tư đóng gói', en: 'Packaging and materials' },
-  return_shipping: { vi: 'Phí vận chuyển hàng trả và hàng đổi', en: 'Shipping of returns and exchanges' },
-  compensation: { vi: 'Bồi thường từ hãng vận chuyển', en: 'Carrier compensation' },
-  box_recovered: { vi: 'Bao bì thu hồi dùng lại được', en: 'Reusable packaging recovered' },
-  shipping_difference: { vi: 'Chênh lệch phí vận chuyển', en: 'Shipping difference' },
-}
+import { beforeText, compare, comparedDays, comparisonText, type Comparison } from './compare-dates'
+import { money, num, signed } from './overview-format'
+import { estimateText, groupHelp, moneyHelp, profitHelp } from './overview-help'
+import { fullRange } from '../../lib/dashboard-dates'
 
 const NOT_COUNTED: { key: NotCountedKey; vi: string; en: string; to?: string }[] = [
   { key: 'ordersInTransit', vi: 'đơn đang vận chuyển', en: 'orders in transit' },
   { key: 'returnsNotInspected', vi: 'phiếu trả chờ kiểm', en: 'returns to inspect', to: '/app/returns?status=received' },
-  { key: 'damagedUnits', vi: 'sản phẩm không đạt, chưa có giá nhập', en: 'rejected units without a purchase price' },
   { key: 'lostParcelsWithoutCompensation', vi: 'kiện mất hoặc hỏng chờ bồi thường', en: 'lost or damaged parcels awaiting compensation', to: '/app/shipping' },
   { key: 'groupsMissingCarrierFee', vi: 'nhóm đơn hãng chưa báo phí', en: 'groups without a carrier fee' },
 ]
@@ -41,6 +32,8 @@ type Row = { line: MoneyLine; amount: number; before: number }
 /** Chênh lệch phí vận chuyển đổi bên theo dấu, các khoản khác cố định một bên. */
 const isCost = (row: Row): boolean =>
   row.line === 'packaging' || row.line === 'return_shipping' || (row.line === 'shipping_difference' && row.amount < 0)
+
+const isProfitLine = (line: MoneyLine | ProfitLine): line is ProfitLine => PROFIT_LINES.some((item) => item === line)
 
 const total = (rows: Row[]): number => rows.reduce((sum, row) => sum + row.amount, 0)
 
@@ -61,6 +54,7 @@ export function MoneySection({
   canOpen: (path: string) => boolean
 }) {
   const [openLine, setOpenLine] = useState<MoneyLine | null>(null)
+  const [openProfit, setOpenProfit] = useState<ProfitLine | null>(null)
   const data = loaded.data
   const names = (data && data.platforms.length > 0 ? data.platforms : ['aurelle', 'chophien']).map(platformName)
 
@@ -68,8 +62,9 @@ export function MoneySection({
     <div className="ov-head">
       <h2>{vi ? 'Doanh thu và chi phí' : 'Revenue and costs'}</h2>
       <span className="ov-muted">
-        <strong>{dayRange(range.firstDay, range.lastDay)}</strong>.{' '}
-        {vi ? `Chỉ gồm đơn ${names.join(' và ')}. Đơn vị: ₫` : `${names.join(' and ')} orders only. In ₫`}
+        <strong>{fullRange(range.firstDay, range.lastDay, vi)}</strong>
+        {data?.range.previousFrom ? (vi ? `, trước đó là ${comparedDays(data.range, vi)}` : `, before means ${comparedDays(data.range, vi)}`) : ''}.{' '}
+        {vi ? `Chỉ gồm đơn ${names.join(' và ')}, đơn vị ₫` : `${names.join(' and ')} orders only, in ₫`}
       </span>
     </div>
   )
@@ -109,8 +104,6 @@ export function MoneySection({
   const offsets = others.filter((r) => !isCost(r)).sort((a, b) => b.amount - a.amount)
   const costTotal = -total(costs)
   const offsetTotal = total(offsets)
-  // Mọi thanh chung một thước: khoản lớn nhất dài hết chỗ.
-  const scale = Math.max(1, ...others.map((r) => Math.abs(r.amount)))
   const largest = costs[0]
   const estimated = current.returnLoss.estimatedCount
   const help = moneyHelp(
@@ -126,9 +119,9 @@ export function MoneySection({
     },
     vi,
   )
-  const helpLabel = vi ? 'Giải thích' : 'About'
-  const name = (line: MoneyLine): string => LINES[line][vi ? 'vi' : 'en']
+  const name = (line: MoneyLine | ProfitLine): string => MONEY_NAMES[line][vi ? 'vi' : 'en']
 
+  const hasBefore = Boolean(data.range.previousFrom)
   const days = comparedDays(data.range, vi)
   const written = (line: MoneyLine, value: number): string => (line === 'revenue' ? money(value) : signed(value))
   const shown = (r: Row): string => written(r.line, r.amount)
@@ -139,113 +132,68 @@ export function MoneySection({
     const size = (value: number): number => (r.line === 'revenue' ? value : Math.abs(value))
     return compare(size(r.amount), size(r.before), written(r.line, r.before), days, vi)
   }
-  // Nút mở chi tiết phủ cả dòng, "?" là nút riêng nằm trên: không lồng nút trong nút.
-  const opener = (r: Row): ReactNode => (
-    <Button
-      variant="ghost"
-      className="ov-cover"
-      aria-haspopup="dialog"
-      aria-expanded={openLine === r.line}
-      aria-label={vi ? `${name(r.line)}, ${shown(r)} ₫, xem chi tiết` : `${name(r.line)}, ${shown(r)} ₫, open details`}
-      onClick={() => setOpenLine(r.line)}
-    />
-  )
-
-  const line = (r: Row): ReactNode => (
-    <li key={r.line} data-empty={r.amount === 0 || undefined}>
-      {opener(r)}
-      <span className="ov-item-name">
-        <HelpLabel help={help[r.line]} label={helpLabel}>{name(r.line)}</HelpLabel>
-        {r.line === 'return_shipping' && estimated > 0 ? (
-          <> <span className="ov-estimate">{num(estimated)} {vi ? 'ước tính' : 'estimated'}</span></>
-        ) : null}
-      </span>
-      <span className="ov-item-bar" aria-hidden>{r.amount ? <i style={{ width: `${(Math.abs(r.amount) / scale) * 100}%` }} /> : null}</span>
-      <b>{signed(r.amount)}</b>
-      <span className="ov-item-before">{signed(r.before)}</span>
-      <ChevronRight aria-hidden />
-    </li>
-  )
-  const group = (kind: 'costs' | 'offsets', title: string, rows: Row[]): ReactNode => (
-    <section className="ov-items" data-side={kind}>
-      <div className="ov-items-head" data-empty={total(rows) === 0 || undefined}>
-        <h4>{title}</h4>
-        <b>{signed(total(rows))}</b>
-        <span className="ov-item-before">{signed(rows.reduce((sum, r) => sum + r.before, 0))}</span>
-      </div>
-      <ul>{rows.map(line)}</ul>
-    </section>
-  )
+  const note = (r: Row): ReactNode => {
+    if (r.line === 'return_shipping' && estimated > 0) return canOpen('/app/returns') ? <Link to="/app/returns">{estimateText(estimated, vi)}</Link> : estimateText(estimated, vi)
+    if (r.line === 'shipping_difference' && current.shippingEstimated && r.amount !== 0) return vi ? 'Ước tính' : 'Estimated'
+    return undefined
+  }
+  const fee = (r: Row): MoneyRow => ({ ...r, note: note(r), estimated: r.line === 'shipping_difference' && current.shippingEstimated ? r.amount : 0 })
+  const goods = PROFIT_LINES.map((line): MoneyRow => ({
+    line,
+    amount: profitAmount(current.profit, line),
+    before: profitAmount(previous.profit, line),
+    ...(line === 'goods_cost' && current.profit.estimatedCostVnd
+      ? { estimated: current.profit.estimatedCostVnd, note: vi ? `Gồm ${money(Math.abs(current.profit.estimatedCostVnd))} ước tính` : `Includes ${money(Math.abs(current.profit.estimatedCostVnd))} estimated` }
+      : {}),
+  }))
 
   const revenue = row('revenue')
-  const left = current.totals.remaining
-  const leftBefore = previous.totals.remaining
-  const leftChange = compare(left, leftBefore, vnd(leftBefore), days, vi)
   const pending = NOT_COUNTED.filter((item) => notCounted[item.key] > 0)
   const opened = openLine ? row(openLine) : null
 
   return (
     <section className="ov-card ov-money" aria-busy={loaded.loading} aria-label={vi ? 'Doanh thu và chi phí' : 'Revenue and costs'}>
-      <div className="ov-deep ov-left" data-long={Math.abs(left) >= 1e9 || undefined}>
-        <div>
-          <h2><HelpLabel help={help.remaining} label={helpLabel}>{vi ? 'Còn lại sau phí vận chuyển và bao bì' : 'Left after shipping and packaging'}</HelpLabel></h2>
-          <strong>{money(left)}<small> ₫</small></strong>
-          <p>{vi ? 'Chưa trừ giá nhập hàng và chi phí khác' : 'Purchase price and other costs not deducted'}</p>
-          <p className="ov-left-before">
-            {beforeText(leftBefore ? vnd(leftBefore) : null, days, vi)}
-            {leftChange.way ? (
-              <span aria-label={leftChange.rate}>
-                {leftChange.way === 'up' ? <ArrowUp aria-hidden /> : <ArrowDown aria-hidden />}{leftChange.rate.replace(/^\S+ /, '')}
-              </span>
-            ) : null}
-          </p>
-        </div>
-        <ul>
-          <li>
-            {opener(revenue)}
-            <span><HelpLabel help={help.revenue} label={helpLabel}>{name('revenue')}</HelpLabel></span>
-            <b>{money(revenue.amount)}</b>
-            <ChevronRight aria-hidden />
-          </li>
-          <li><span><HelpLabel help={help.costs} label={helpLabel}>{vi ? 'Chi phí' : 'Costs'}</HelpLabel></span><b>{signed(-costTotal)}</b></li>
-          <li><span><HelpLabel help={help.offsets} label={helpLabel}>{vi ? 'Khoản bù đắp' : 'Offsets'}</HelpLabel></span><b>{signed(offsetTotal)}</b></li>
-        </ul>
-      </div>
-
-      <div className="ov-right">
-        <div className="ov-head">
-          <h3>{vi ? 'Chi tiết các khoản' : 'Item details'}</h3>
-          <span className="ov-muted">{vi ? `${names.join(' và ')}, đơn vị ₫` : `${names.join(' and ')}, in ₫`}</span>
-        </div>
-        <div className="ov-table">
-          <p className="ov-dates-row"><span>{dayRange(range.firstDay, range.lastDay)}</span><span>{sentence(days)}</span></p>
-          {group('costs', vi ? 'Chi phí' : 'Costs', costs)}
-          {group('offsets', vi ? 'Khoản bù đắp' : 'Offsets', offsets)}
-        </div>
-        <p className="ov-uncounted">
-          {vi ? 'Chưa ghi nhận: ' : 'Not recorded yet: '}
-          {pending.length === 0 ? (vi ? 'không còn việc nào' : 'nothing left') : pending.map((item, i) => (
-            <span key={item.key}>
-              {i ? ', ' : ''}<b>{num(notCounted[item.key])}</b>{' '}
-              {item.to && canOpen(item.to) ? <Link to={item.to}>{vi ? item.vi : item.en}</Link> : vi ? item.vi : item.en}
-            </span>
-          ))}
-          <HelpTip help={help.notCounted} label={helpLabel} />
-        </p>
-      </div>
+      {heading}
+      <MoneyEquation
+        {...{ vi, current, previous, hasBefore, goods }}
+        revenue={revenue}
+        fees={{ costs: costs.map(fee), offsets: offsets.map(fee) }}
+        help={{ ...help, ...profitHelp(current, vi), ...groupHelp({ costs: costTotal, offsets: offsetTotal, profit: current.profit }, vi) }}
+        open={openLine ?? openProfit}
+        onOpen={(line) => (isProfitLine(line) ? setOpenProfit(line) : setOpenLine(line))}
+        pending={pending.length === 0 ? (vi ? 'Không còn việc nào' : 'Nothing left') : pending.map((item) => (
+          <span key={item.key}>
+            <b>{num(notCounted[item.key])}</b> {item.to && canOpen(item.to) ? <Link to={item.to}>{vi ? item.vi : item.en}</Link> : vi ? item.vi : item.en}
+          </span>
+        ))}
+      />
 
       {opened ? (
         <MoneyDrawer
           key={opened.line}
           line={opened.line}
           title={`${name(opened.line)}: ${shown(opened)} ₫`}
-          description={`${dayRange(range.firstDay, range.lastDay)}, ${comparisonText(compared(opened))}`}
+          description={`${fullRange(range.firstDay, range.lastDay, vi)}${hasBefore ? `, ${comparisonText(compared(opened))}` : ''}`}
           from={range.from}
           to={range.to}
           platform={platform}
           vi={vi}
           canOpenReturns={canOpen('/app/returns')}
           onClose={() => setOpenLine(null)}
+        />
+      ) : null}
+      {openProfit ? (
+        <ProfitDrawer
+          key={openProfit}
+          line={openProfit}
+          title={`${name(openProfit)}: ${signed(profitAmount(current.profit, openProfit))} ₫`}
+          description={`${fullRange(range.firstDay, range.lastDay, vi)}${hasBefore ? `, ${beforeText(signed(profitAmount(previous.profit, openProfit)), days, vi)}` : ''}`}
+          from={range.from}
+          to={range.to}
+          platform={platform}
+          vi={vi}
+          canOpenReturns={canOpen('/app/returns')}
+          onClose={() => setOpenProfit(null)}
         />
       ) : null}
     </section>

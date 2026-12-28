@@ -64,6 +64,7 @@ html.light {
   --status-good: #2a7d5b;
   --chart-placed: #32665d;
   --chart-delivered: #c9733f;
+  --chart-revenue: #3558c4;
   --tone-text-mix: #000000;
 
   /* Bìa carton: chân trang giới thiệu, ô nổi bật ở Tổng quan, mép sóng giấy. Giống nhau ở cả hai chế độ. */
@@ -141,6 +142,7 @@ html.dark {
 
   --chart-placed: #8fbfa9;
   --chart-delivered: #e29a68;
+  --chart-revenue: #7d9cf0;
 
   --ui-sidebar: #0a2a2f;
 }

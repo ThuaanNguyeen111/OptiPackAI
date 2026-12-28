@@ -70,11 +70,13 @@ import type {
   WarehouseZoneRecord,
 } from '../types/warehouse-admin'
 import { useConfirm } from '../components/ui/use-confirm'
+import { LotCostDialog } from '../components/warehouse/LotCostDialog'
 import { NewReceiptForm } from '../components/warehouse/NewReceiptForm'
 import { ReceiptFlags } from '../components/warehouse/ReceiptFlags'
 import { ReplenishmentPanel } from '../components/warehouse/ReplenishmentPanel'
 import { ReserveStockPanel } from '../components/warehouse/ReserveStockPanel'
 import { ReceiptActionsPanel } from '../components/warehouse/ReceiptActionsPanel'
+import { useToast } from '../components/ui/toast-context'
 import { useAuth } from '../context/use-auth'
 import { UserRole } from '../types/auth'
 import { platformName } from '../lib/platforms'
@@ -494,6 +496,7 @@ export function WarehouseInventoryPage() {
 
           {activeWarehouseId && !loadError && !receiptDraft && !reservePage && stockView === 'lots' ? (
             <LotCatalog
+              canEditCost={isAdmin}
               key={activeWarehouseId}
               warehouseId={activeWarehouseId}
               vi={vi}
@@ -992,12 +995,18 @@ function LotCatalog({
   warehouseId,
   vi,
   binCodeOf,
+  canEditCost,
 }: {
   warehouseId: string
   vi: boolean
   /** Không truyền = người xem không đọc được mã ô, ẩn chỗ hiện mã. */
   binCodeOf?: (binId: string) => string
+  /** Chỉ Admin sửa được giá nhập. */
+  canEditCost: boolean
 }) {
+  const { toast } = useToast()
+  const [costLot, setCostLot] = useState<StockLotRecord | null>(null)
+  const [version, setVersion] = useState(0)
   const [search, setSearch] = useState('')
   const [includeEmpty, setIncludeEmpty] = useState(false)
   const [loaded, setLoaded] = useState<StockLotRecord[] | null>(null)
@@ -1017,7 +1026,7 @@ function LotCatalog({
     return () => {
       alive = false
     }
-  }, [warehouseId, includeEmpty])
+  }, [warehouseId, includeEmpty, version])
 
   // Một ô tìm cho cả mã lô, SKU nội bộ và SKU sàn (khớp một phần, không phân biệt hoa thường).
   const rows = useMemo(() => {
@@ -1113,7 +1122,25 @@ function LotCatalog({
                       {lot.quantityRemaining}/{lot.quantityReceived}
                     </TableCell>
                     {showCost ? (
-                      <TableCell className="text-right text-xs tabular-nums">{unitCostText(lot, vi) ?? '—'}</TableCell>
+                      <TableCell className="text-right text-xs tabular-nums">
+                        <span className="flex items-center justify-end gap-3">
+                          <span className="whitespace-nowrap">{unitCostText(lot, vi) ?? '—'}</span>
+                        {lot.unitCostVnd !== undefined && (canEditCost || lot.costHistory?.length) ? (
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="h-7 shrink-0 px-0 text-xs"
+                            aria-haspopup="dialog"
+                            aria-label={canEditCost
+                              ? vi ? `Sửa giá lô ${lot.lotCode}, ${lot.masterSku || lot.sellerSku}` : `Edit price of lot ${lot.lotCode}, ${lot.masterSku || lot.sellerSku}`
+                              : vi ? `Lịch sử giá lô ${lot.lotCode}` : `Price history of lot ${lot.lotCode}`}
+                            onClick={() => setCostLot(lot)}
+                          >
+                            {canEditCost ? (vi ? 'Sửa giá' : 'Edit price') : vi ? 'Lịch sử giá' : 'History'}
+                          </Button>
+                        ) : null}
+                        </span>
+                      </TableCell>
                     ) : null}
                     <TableCell className="text-xs text-ink-muted">
                       {source ? (vi ? source[0] : source[1]) : lot.source}
@@ -1131,6 +1158,20 @@ function LotCatalog({
         </div>
       )}
       {rows !== null ? <StockPager vi={vi} paging={paging} /> : null}
+      {costLot ? (
+        <LotCostDialog
+          key={costLot.id}
+          lot={costLot}
+          {...{ warehouseId, vi }}
+          canEdit={canEditCost}
+          onClose={() => setCostLot(null)}
+          onSaved={(message) => {
+            setCostLot(null)
+            toast({ message, tone: 'success' })
+            setVersion((n) => n + 1)
+          }}
+        />
+      ) : null}
     </section>
   )
 }

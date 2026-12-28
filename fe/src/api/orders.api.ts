@@ -3,7 +3,7 @@ import type {
   ListOrdersParams,
   ListOrdersResponse,
   MarketplaceLabels,
-  MarketplaceOrderDetail,
+  OrderDetail,
   SyncLazadaResult,
 } from '../types/marketplace-orders'
 import type { MarketplacePlatform } from '../lib/platforms'
@@ -38,8 +38,8 @@ export async function listOrders(
 
 export async function getOrderById(
   id: string,
-): Promise<MarketplaceOrderDetail> {
-  return apiRequest<MarketplaceOrderDetail>(`/orders/${id}`, { auth: true })
+): Promise<OrderDetail> {
+  return apiRequest<OrderDetail>(`/orders/${id}`, { auth: true })
 }
 
 export async function syncPlatformOrders(
