@@ -42,9 +42,9 @@ import { CreateStockReceiptDto, ListStockLotsQueryDto, ListStockReceiptsQueryDto
 import type { OcrStatus } from '../receipt-ocr/schemas/receipt-ocr-scan.schema';
 import { StockLotDocument, type LotUnitCost, type UnitCostSource } from './schemas/stock-lot.schema';
 import { unitCostOf } from './stock-lot.ledger';
-import { LotCostService } from './lot-cost.service';
+import { LotCostService, type BinCost } from './lot-cost.service';
 import { UpdateLotCostDto } from './dto/update-lot-cost.dto';
-import { canSeeMoney } from '../../common/utils/money-visibility.util';
+import { MONEY_ROLES, canSeeMoney } from '../../common/utils/money-visibility.util';
 import { StockReceiptDocument } from './schemas/stock-receipt.schema';
 import { Features } from '../role-permissions/feature-scope';
 import { BACKDATE_REASONS, NO_PHOTO_REASONS, reasonText } from '../../common/reasons/reason-codes';
@@ -126,6 +126,8 @@ interface StockReceiptResponse {
     quantity: number;
     /** Giá nhập 1 cái ghi trên phiếu; chỉ Admin, Chủ cửa hàng nhận field này. Phiếu cũ: null. */
     unitCostVnd?: number | null;
+    /** Giá của lần nhập trước khi khác giá lần này; null = không đổi. Cùng quyền xem với `unitCostVnd`. */
+    previousUnitCostVnd?: number | null;
   }[];
   // 11/11/2026 — ảnh phiếu NCC + đối chiếu OCR
   documentPhotoUrls: string[];
@@ -208,7 +210,7 @@ function toReceiptResponse(doc: StockReceiptDocument, showCost: boolean): StockR
       sellerSku: l.seller_sku,
       masterSku: l.master_sku,
       quantity: l.quantity,
-      ...(showCost ? { unitCostVnd: l.unit_cost_vnd ?? null } : {}),
+      ...(showCost ? { unitCostVnd: l.unit_cost_vnd ?? null, previousUnitCostVnd: l.previous_unit_cost_vnd ?? null } : {}),
     })),
     documentPhotoUrls: doc.document_photo_urls,
     photoSuspect: doc.photo_suspect,
@@ -630,6 +632,7 @@ export class WarehouseController {
       warehouseId,
       dto,
       user.userId,
+      { showCost: canSeeMoney(user.role) },
     );
     // 22/10/2026 — gán kèm tồn ban đầu = có hàng mới → nhóm đang thiếu tự tính lại.
     if ((dto.initial_quantity ?? 0) > 0) this.warehouseService.notifyStockIn('gán SKU vào ô');
@@ -659,7 +662,7 @@ export class WarehouseController {
         photoUrls: dto.document_photo_urls, noPhotoReason: reasonText(NO_PHOTO_REASONS, dto.no_photo_reason_code, dto.no_photo_reason_note) ?? undefined, isAdmin: user.role === UserRole.ADMIN, // AOFP-328
         backdateReason: reasonText(BACKDATE_REASONS, dto.backdate_reason_code, dto.backdate_reason_note) ?? undefined, // 07/12/2026 (10.3)
         supplier: dto.supplier, documentNo: dto.supplier_document_no, // 06/12/2026 — số phiếu NCC
-        unitCostVnd: dto.unit_cost_vnd,
+        unitCostVnd: dto.unit_cost_vnd, confirmCostChange: dto.confirm_cost_change, showCost: canSeeMoney(user.role),
         confirmNewStock: dto.confirm_new_stock, // 06/12/2026 — khu dự trữ còn cùng mã
       },
     );
@@ -1140,7 +1143,7 @@ export class WarehouseController {
   @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({
     summary:
-      "Phiếu nhập kho theo LÔ (nhiều SKU, cùng mã lô + ngày nhập).", description: "Lấy hàng/đóng gói trừ lô có ngày nhập CŨ NHẤT trước (FIFO). bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `lines[].ocr_line_index` để đối chiếu, dòng lệch phải có `mismatch_reason_code` (07/12: chọn từ danh sách, `other` kèm `mismatch_reason_note`). 06/12/2026: `supplier_document_no` (số phiếu NCC) trùng → 409 WH_RECEIPT_DOCUMENT_REUSED; bỏ trống → vẫn lưu, `warnings` có DOCUMENT_NO_MISSING. Hàng mềm xếp vượt sức chứa tối đa +30% (409 WH_BIN_OVER_CAPACITY_LIMIT).",
+      "Phiếu nhập kho theo LÔ (nhiều SKU, cùng mã lô + ngày nhập).", description: "Lấy hàng/đóng gói trừ lô có ngày nhập CŨ NHẤT trước (FIFO). bắt buộc `document_photo_urls` (ảnh phiếu NCC); gửi `ocr_scan_id` + `lines[].ocr_line_index` để đối chiếu, dòng lệch phải có `mismatch_reason_code` (07/12: chọn từ danh sách, `other` kèm `mismatch_reason_note`). 06/12/2026: `supplier_document_no` (số phiếu NCC) trùng → 409 WH_RECEIPT_DOCUMENT_REUSED; bỏ trống → vẫn lưu, `warnings` có DOCUMENT_NO_MISSING. Hàng mềm xếp vượt sức chứa tối đa +30% (409 WH_BIN_OVER_CAPACITY_LIMIT). Giá khác lần nhập trước → 409 WH_UNIT_COST_CHANGED (`details.changes`), gửi `confirm_cost_change: true` để lưu.",
   })
   async createReceipt(
     @Param('warehouseId') warehouseId: string,
@@ -1148,7 +1151,7 @@ export class WarehouseController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<StockReceiptResponse> {
     this.assertObjectId(warehouseId, 'warehouseId');
-    const receipt = await this.warehouseService.createReceipt(warehouseId, dto, user.userId, { isAdmin: user.role === UserRole.ADMIN }); // 07/12/2026 (10.3)
+    const receipt = await this.warehouseService.createReceipt(warehouseId, dto, user.userId, { isAdmin: user.role === UserRole.ADMIN, showCost: canSeeMoney(user.role) }); // 07/12/2026 (10.3)
     this.warehouseService.notifyStockIn('phiếu nhập kho'); // 22/10/2026
     return toReceiptResponse(receipt, canSeeMoney(user.role));
   }
@@ -1292,6 +1295,16 @@ export class WarehouseController {
     const docs = await this.warehouseService.listLots(warehouseId, query);
     const showCost = canSeeMoney(user.role);
     return docs.map((doc) => toLotResponse(doc, showCost));
+  }
+
+  @Get('warehouses/:warehouseId/bin-costs')
+  @Roles(...MONEY_ROLES)
+  @ApiOperation({
+    summary: 'Giá nhập gộp theo từng ô và mã của cả kho: khoảng giá, số lô, tổng giá trị, các mức giá. Chỉ tính lô còn hàng.',
+  })
+  async listBinCosts(@Param('warehouseId') warehouseId: string): Promise<BinCost[]> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return this.lotCosts.costsByBin(warehouseId);
   }
 
   @Patch('warehouses/:warehouseId/lots/:lotId/unit-cost')

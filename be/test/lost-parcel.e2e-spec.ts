@@ -675,6 +675,32 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
         expect((await money().group(groupId)).profit).toEqual(current.profit);
       });
 
+      it('đơn đã bán giữ nguyên giá vốn và tiền lời sau khi nhập lô giá khác; khách trả thì cộng lại giá của lô cũ', async () => {
+        const [oldLot] = await priceShoes();
+        await col('stock_lots').updateMany({ seller_sku: SKU }, { $set: { unit_cost_source: 'entered' } });
+        const { web, orderId, groupId } = await placeOrder(1);
+        await carrierSays(await ship(groupId, 1), 1, 'delivered');
+        const sold = (await summary()).current;
+        const soldGroup = await money().group(groupId);
+        expect(sold.profit).toMatchObject({ goodsCostVnd: -COST, totalVnd: sold.totals.remaining - COST });
+
+        await col('bin_locations').updateOne({ _id: new Types.ObjectId(await shoeBin()) }, { $set: { capacity: 30 } });
+        const row = must(await col('sku_bin_assignments').findOne({ seller_sku: SKU }), 'dòng tồn');
+        const restock = (vnd: number): Promise<unknown> => app.get(WarehouseController).restockSku(
+          warehouseId.toString(), String(row._id), { quantity: 1, unit_cost_vnd: vnd, confirm_cost_change: true, no_photo_reason_code: 'opening_stock' } as never, admin,
+        );
+        await restock(3 * COST);
+        await restock(COST / 2);
+        expect((await lotRows()).map((l) => l.unit_cost_vnd)).toEqual([COST, COST, 3 * COST, COST / 2]);
+        const after = (await summary()).current;
+        expect([after.totals, after.profit]).toEqual([sold.totals, sold.profit]);
+        expect(await money().group(groupId)).toEqual(soldGroup);
+        expect((await col('stock_lots').findOne({ _id: oldLot }))?.quantity_remaining).toBe(0); // đơn lấy đúng lô cũ
+
+        await returnGoods(web, orderId, 'defective', InspectionResult.RESTOCK, true);
+        expect(await profitNow()).toMatchObject({ goodsCostVnd: -COST, goodsRestockedVnd: COST });
+      });
+
       it('khách trả, nhập lại kho: cộng lại đúng giá vốn đã trừ', async () => {
         await priceShoes();
         const { web, orderId, groupId } = await placeOrder(1);

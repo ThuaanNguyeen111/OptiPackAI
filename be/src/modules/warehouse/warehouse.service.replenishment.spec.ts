@@ -138,7 +138,7 @@ describe('WarehouseService — khu dự trữ / bổ sung hàng', () => {
       { create: jest.fn().mockResolvedValue([{}]) } as never,
       { find: jest.fn(() => chain(() => [])) } as never,
       undefined,
-      { create: jest.fn((d: Record<string, unknown>[]) => Promise.resolve(d)) } as never,
+      { create: jest.fn((d: Record<string, unknown>[]) => Promise.resolve(d)), find: jest.fn(() => ({ distinct: () => Promise.resolve([]) })) } as never,
       undefined,
       undefined,
       { notify } as never,

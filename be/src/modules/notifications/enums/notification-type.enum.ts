@@ -86,4 +86,6 @@ export enum NotificationType {
   RECEIPT_AI_MISREAD = 'receipt_ai_misread',
   // 10/12/2026 — ô lấy hàng dưới ngưỡng (5) mà khu dự trữ hết mã — báo Warehouse Staff + Admin + Store Owner nhập lô mới.
   RESTOCK_NEEDED = 'restock_needed',
+  // Giá nhập khác lần trước đã được xác nhận và lưu: chỉ báo Admin, Chủ cửa hàng vì nội dung có giá nhập.
+  UNIT_COST_CHANGED = 'unit_cost_changed',
 }
