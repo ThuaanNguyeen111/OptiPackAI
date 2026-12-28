@@ -11,12 +11,13 @@ import { reportHelp } from '../components/dashboard/report-help'
 import { CostParts, HandlingSection, Highlights, KeyFigures, PackagingSection, ShippingSection, WarehouseSection, type ReportProps } from '../components/dashboard/ReportSections'
 import { REPORT_VIEWS, sectionId, type ReportView } from '../components/dashboard/report-views'
 import { ScopeBar } from '../components/dashboard/ScopeBar'
+import { UpdatedAt } from '../components/dashboard/UpdatedAt'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { Button } from '../components/ui/Button'
 import { PageHeader } from '../components/ui/PageHeader'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
-import { useLoad } from '../hooks/useLoad'
+import { useCachedLoad } from '../hooks/useCachedLoad'
 import { SCOPE_PLATFORMS, useScope } from '../hooks/useScope'
 import { fullRange, plotDayName } from '../lib/dashboard-dates'
 import { plotStep, stepWords } from '../lib/dashboard-group'
@@ -48,21 +49,22 @@ export function ReportPage() {
   const [exporting, setExporting] = useState(false)
   const opener = useRef<HTMLButtonElement | null>(null)
 
-  const orders = useLoad(getOrdersByDay, query)
-  const summary = useLoad(getDashboardSummary, query)
-  const operations = useLoad(getOperations, query)
+  const orders = useCachedLoad('orders-by-day', getOrdersByDay, query)
+  const summary = useCachedLoad('summary', getDashboardSummary, query)
+  const operations = useCachedLoad('operations', getOperations, query)
   const loads = [orders, summary, operations]
   // Khoảng ngày trước lấy đúng mốc của máy chủ, để mọi số trên trang so với cùng một khoảng. "Tất cả" thì không có gì để so.
   const { previousFrom, previousTo } = orders.data?.range ?? { previousFrom: '', previousTo: '' }
   const beforeQuery = useMemo(
-    () => (preset === 'all' || orders.loading || !previousFrom || !previousTo ? null : { from: previousFrom, to: previousTo, platform }),
-    [preset, orders.loading, previousFrom, previousTo, platform],
+    () => (preset === 'all' || !previousFrom || !previousTo ? null : { from: previousFrom, to: previousTo, platform }),
+    [preset, previousFrom, previousTo, platform],
   )
-  const oldSummary = useLoad(getDashboardSummary, beforeQuery)
-  const oldOperations = useLoad(getOperations, beforeQuery)
+  // Mốc so sánh đổi theo giờ xem: chờ mốc mới rồi mới gọi, trong lúc đó vẫn hiện số so sánh đã nhớ.
+  const oldSummary = useCachedLoad('summary', getDashboardSummary, beforeQuery, orders.refreshing)
+  const oldOperations = useCachedLoad('operations', getOperations, beforeQuery, orders.refreshing)
   const olds = [oldSummary, oldOperations]
   // Máy chủ cũ chưa tách bao bì theo loại hàng trong /operations thì lấy từ báo cáo đóng gói, vốn không lọc được theo sàn.
-  const packing = useLoad(getPackingReport, platform || operations.loading || !operations.data || operations.data.byCategory ? null : query)
+  const packing = useCachedLoad('packing-report', getPackingReport, platform || operations.loading || !operations.data || operations.data.byCategory ? null : query)
 
   const ready = orders.data && summary.data && operations.data ? { orders: orders.data, summary: summary.data, ops: operations.data } : null
   const busy = loads.some((load) => load.loading)
@@ -114,7 +116,12 @@ export function ReportPage() {
         <div className="ov rp mx-auto max-w-7xl">
           <PageHeader
             title={t('Báo cáo vận hành', 'Operations report')}
-            description={t('Đơn chậm ở khâu nào, phí và bao bì thay đổi vì đâu, kho làm được bao nhiêu', 'Where orders slow down, what moves fees and packaging, how much the warehouse gets done')}
+            description={
+              <>
+                {t('Đơn chậm ở khâu nào, phí và bao bì thay đổi vì đâu, kho làm được bao nhiêu', 'Where orders slow down, what moves fees and packaging, how much the warehouse gets done')}.{' '}
+                <UpdatedAt vi={vi} stamped={[orders, summary]} others={[operations, ...olds]} />
+              </>
+            }
             actions={<Button className="ov-export-open" icon={<Download />} onClick={(event) => { opener.current = event.currentTarget; setExporting(true) }} disabled={!range}>{t('Xuất báo cáo', 'Export report')}</Button>}
           />
           <ScopeBar

@@ -8,6 +8,7 @@ import { ToastProvider } from '../components/ui/Toast'
 import { AuthProvider } from '../context/auth-provider'
 import { PortalProvider } from '../context/portal-provider'
 import { writeSession } from '../lib/auth-storage'
+import { clearDashboardCache } from '../lib/dashboard-cache'
 import { DashboardPage } from '../pages/DashboardPage'
 import { ReportPage } from '../pages/ReportPage'
 import { UserRole } from '../types/auth'
@@ -108,6 +109,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  clearDashboardCache()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   localStorage.clear()

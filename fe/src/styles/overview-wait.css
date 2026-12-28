@@ -1,0 +1,42 @@
+/* Tổng quan: giờ cập nhật, và chỗ giữ sẵn cho khối đang chờ số. Chiều cao đo trên trang thật với 30 ngày, tất cả sàn. */
+.ov-updated { white-space: nowrap; }
+.ov-updated svg { display: inline; margin-left: 6px; vertical-align: -2px; }
+.ov-updated[data-old] { white-space: normal; font-weight: 600; color: var(--ui-warning); }
+.ov-updated .ov-link { display: inline-flex; margin: -10px 0 -10px 8px; }
+
+.ov-hold { min-width: 0; }
+.ov-hold:empty, .ov-hold:has(> .ov-outlook:empty) { display: none; }
+.ov-hold[data-of] { display: grid; min-height: var(--ov-wait); }
+[data-of='strip'] { --ov-wait: 20px; }
+[data-of='sales'] { --ov-wait: 269px; }
+[data-of='money'] { --ov-wait: 461px; }
+[data-of='outlook'] { --ov-wait: 368px; }
+[data-of='goods'] { --ov-wait: 729px; }
+[data-of='costs'] { --ov-wait: 226px; }
+[data-of='work'] { --ov-wait: 385px; }
+[data-of='products'] { --ov-wait: 615px; }
+[data-of='returns'] { --ov-wait: 335px; }
+[data-of='stage'] { --ov-wait: 292px; }
+@media (max-width: 1180px) {
+  [data-of='strip'] { --ov-wait: 74px; }
+  [data-of='sales'] { --ov-wait: 295px; }
+  [data-of='money'] { --ov-wait: 878px; }
+  [data-of='outlook'] { --ov-wait: 729px; }
+  [data-of='goods'] { --ov-wait: 1279px; }
+  [data-of='costs'] { --ov-wait: 449px; }
+  [data-of='work'] { --ov-wait: 738px; }
+  [data-of='products'] { --ov-wait: 937px; }
+  [data-of='stage'] { --ov-wait: 582px; }
+}
+@media (max-width: 639px) {
+  [data-of='strip'] { --ov-wait: 134px; }
+  [data-of='sales'] { --ov-wait: 538px; }
+  [data-of='money'] { --ov-wait: 1460px; }
+  [data-of='outlook'] { --ov-wait: 1060px; }
+  [data-of='goods'] { --ov-wait: 1560px; }
+  [data-of='costs'] { --ov-wait: 756px; }
+  [data-of='work'] { --ov-wait: 799px; }
+  [data-of='products'] { --ov-wait: 1618px; }
+  [data-of='returns'] { --ov-wait: 538px; }
+  [data-of='stage'] { --ov-wait: 127px; }
+}

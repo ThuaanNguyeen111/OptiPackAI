@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
 import { getDashboardMoney, getDashboardSummary, getOrdersByDay } from '../api/dashboard.api'
 import { getOperations } from '../api/operations.api'
@@ -20,25 +20,24 @@ import {
 } from '../components/dashboard/OverviewSections'
 import { SalesTiles } from '../components/dashboard/SalesTiles'
 import { ScopeBar } from '../components/dashboard/ScopeBar'
+import { UpdatedAt } from '../components/dashboard/UpdatedAt'
 import { AlertStrip, StageSection } from '../components/dashboard/WorkSections'
-import { isoDayMonth } from '../components/dashboard/overview-format'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { PageHeader } from '../components/ui/PageHeader'
+import { Skeleton } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { useAuth } from '../context/use-auth'
 import { usePortal } from '../context/use-portal'
-import { useLoad } from '../hooks/useLoad'
+import { useCachedLoad } from '../hooks/useCachedLoad'
 import { SCOPE_PLATFORMS, useScope, withoutBefore } from '../hooks/useScope'
 import { canAccessPath } from '../lib/rbac'
 import { UserRole } from '../types/auth'
 
 type TabId = 'overview' | 'orders'
 
-function formatUpdated(iso: string): string {
-  const at = new Date(iso)
-  if (Number.isNaN(at.getTime())) return ''
-  const time = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' }).format(at)
-  return `${isoDayMonth(iso)} ${time}`
+/** Khối đang chờ số giữ sẵn chiều cao gần bằng lúc có số (overview-wait.css), để trang không nhảy khi số về. */
+function Hold({ of, on, children }: { of: string; on: boolean; children: ReactNode }) {
+  return <div className="ov-hold" data-of={on ? of : undefined}>{children}</div>
 }
 
 /**
@@ -63,15 +62,15 @@ export function DashboardPage() {
   const reportPath = `/app/analytics?${new URLSearchParams([...new URLSearchParams(scope.carried), ['muc', 'warehouse']])}`
   const day = params.get('day')
 
-  const loadedSummary = useLoad(getDashboardSummary, query)
-  const loadedMoney = useLoad(getDashboardMoney, tab === 'overview' ? query : null)
-  const loadedOrders = useLoad(getOrdersByDay, chartQuery)
+  const loadedSummary = useCachedLoad('summary', getDashboardSummary, query)
+  const loadedMoney = useCachedLoad('money', getDashboardMoney, tab === 'overview' ? query : null)
+  const loadedOrders = useCachedLoad('orders-by-day', getOrdersByDay, chartQuery)
   const [summary, money, wideOrders] = preset === 'all'
     ? [withoutBefore(loadedSummary), withoutBefore(loadedMoney), withoutBefore(loadedOrders)]
     : [loadedSummary, loadedMoney, loadedOrders]
-  const dayOrders = useLoad(getOrdersByDay, tab === 'overview' && singleDay ? query : null)
+  const dayOrders = useCachedLoad('orders-by-day', getOrdersByDay, tab === 'overview' && singleDay ? query : null)
   const orders = singleDay ? dayOrders : wideOrders
-  const operations = useLoad(getOperations, query)
+  const operations = useCachedLoad('operations', getOperations, query)
   const ops = operations.data
   const packingAll: PackingState = ops
     ? { report: { parcels: ops.packing.parcels, groups: ops.packing.groups, issues: ops.issues }, reason: null }
@@ -100,8 +99,8 @@ export function DashboardPage() {
             title={t('Tổng quan cửa hàng', 'Store overview')}
             description={
               <>
-                {new Intl.DateTimeFormat(vi ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', day: 'numeric', month: 'long' }).format(now)}.
-                {summaryRange && !summary.loading ? ` ${t('Cập nhật', 'Updated')} ${formatUpdated(summaryRange.generatedAt)}` : ''}
+                {new Intl.DateTimeFormat(vi ? 'vi-VN' : 'en-GB', { timeZone: 'Asia/Ho_Chi_Minh', weekday: 'long', day: 'numeric', month: 'long' }).format(now)}.{' '}
+                <UpdatedAt vi={vi} stamped={[summary, money, wideOrders, dayOrders]} others={[operations]} />
               </>
             }
           />
@@ -150,58 +149,69 @@ export function DashboardPage() {
 
           {range && tab === 'overview' ? (
             <div className="ov-body">
-              {data ? <AlertStrip vi={vi} queue={data.actionQueue} platform={platform} alertTarget={(to) => (canOpen(to) ? to : '/app/orders')} /> : null}
-              <SalesTiles {...{ vi, orders, platform }} />
-              <MoneySection
-                {...{ vi, range, platform, canOpen }}
-                loaded={money}
-                refundedVnd={orders.data?.total.refundedVnd ?? 0}
-              />
-              <div className="ov-outlook">
-                <ExpectedSection {...{ vi, money, range }} />
-                <LossSection {...{ vi, money, range, platform }} canOpenReturns={canOpen('/app/returns')} />
-              </div>
-              {data ? (
-                <>
-                  <GoodsSection
-                    {...{ vi, orders, range, today, help }}
-                    completion={ops ? ops.completion : undefined}
-                    summary={data}
-                    chart={wideOrders}
-                    packing={packingAll}
-                    onOpenDay={(next) => update({ tab: 'orders', day: next })}
-                    onOpenOrders={() => selectTab('orders')}
-                  />
-                  <CostsSection {...{ vi, money, platform, help }} summary={data} />
-                  <div className="ov-duo">
-                    {ops ? (
-                      <>
-                        <MaterialsCard {...{ vi, help }} materials={ops.materials} link={canOpen('/app/packaging-materials')} />
-                        <StaffCard {...{ vi, ops, help }} reportLink={canReport ? reportPath : null} />
-                      </>
-                    ) : (
-                      <section className="ov-card">
-                        <LoadBlock vi={vi} loading={operations.loading} retry={operations.retry} rows={6} detail={operations.error}
-                          title={t('Chưa tải được vật liệu và năng suất kho', 'Could not load materials and warehouse output')} />
-                      </section>
-                    )}
+              <Hold of="strip" on={summary.loading}>
+                {data ? <AlertStrip vi={vi} queue={data.actionQueue} platform={platform} alertTarget={(to) => (canOpen(to) ? to : '/app/orders')} /> : summary.loading ? <Skeleton className="h-full" /> : null}
+              </Hold>
+              <Hold of="sales" on={orders.loading}><SalesTiles {...{ vi, orders, platform }} /></Hold>
+              <Hold of="money" on={money.loading}>
+                <MoneySection
+                  {...{ vi, range, platform, canOpen }}
+                  loaded={money}
+                  refundedVnd={orders.data?.total.refundedVnd ?? 0}
+                />
+              </Hold>
+              <Hold of="outlook" on={money.loading}>
+                <div className="ov-outlook">
+                  <ExpectedSection {...{ vi, money, range }} />
+                  <LossSection {...{ vi, money, range, platform }} canOpenReturns={canOpen('/app/returns')} />
+                </div>
+              </Hold>
+              <Hold of="goods" on={wideOrders.loading}>
+                <GoodsSection
+                  {...{ vi, summary, orders, range, today, help }}
+                  completion={ops ? ops.completion : undefined}
+                  chart={wideOrders}
+                  packing={packingAll}
+                  onOpenDay={(next) => update({ tab: 'orders', day: next })}
+                  onOpenOrders={() => selectTab('orders')}
+                />
+              </Hold>
+              <Hold of="costs" on={summary.loading || money.loading}><CostsSection {...{ vi, summary, money, platform, help }} /></Hold>
+              <Hold of="work" on={operations.loading}>
+                <div className="ov-duo">
+                  {ops ? (
+                    <>
+                      <MaterialsCard {...{ vi, help }} materials={ops.materials} link={canOpen('/app/packaging-materials')} />
+                      <StaffCard {...{ vi, ops, help }} reportLink={canReport ? reportPath : null} />
+                    </>
+                  ) : (
+                    <section className="ov-card">
+                      <LoadBlock vi={vi} loading={operations.loading} retry={operations.retry} rows={6} detail={operations.error}
+                        title={t('Chưa tải được vật liệu và năng suất kho', 'Could not load materials and warehouse output')} />
+                    </section>
+                  )}
+                </div>
+              </Hold>
+              <Hold of="products" on={orders.loading}>
+                <div className="ov-products">
+                  <TopProductsSection {...{ vi, orders, range, help }} />
+                  <div>
+                    <MarketplaceSection {...{ vi, orders, platform, help }} />
+                    <StockSection {...{ vi, summary }} />
                   </div>
-                  <div className="ov-products">
-                    <TopProductsSection {...{ vi, orders, range, help }} />
-                    <div>
-                      <MarketplaceSection {...{ vi, orders, platform, help }} />
-                      <StockSection vi={vi} warehouse={data.warehouse} />
-                    </div>
-                  </div>
-                  <ReturnsSection {...{ vi, orders, money, range, help }} canOpenReturns={canOpen('/app/returns')} />
-                  <StageSection vi={vi} queue={data.actionQueue} platform={platform} />
-                </>
-              ) : (
-                <section className="ov-card">
-                  <LoadBlock vi={vi} loading={summary.loading} retry={summary.retry} rows={10} detail={summary.error}
-                    title={t('Chưa tải được số liệu', 'Could not load the figures')} />
-                </section>
-              )}
+                </div>
+              </Hold>
+              <Hold of="returns" on={orders.loading || money.loading}>
+                <ReturnsSection {...{ vi, orders, money, range, help }} canOpenReturns={canOpen('/app/returns')} />
+              </Hold>
+              <Hold of="stage" on={summary.loading}>
+                {data ? <StageSection vi={vi} queue={data.actionQueue} platform={platform} /> : (
+                  <section className="ov-card">
+                    <LoadBlock vi={vi} loading={summary.loading} retry={summary.retry} rows={5} detail={summary.error}
+                      title={t('Chưa tải được việc cần làm', 'Could not load the work queue')} />
+                  </section>
+                )}
+              </Hold>
             </div>
           ) : null}
         </div>
