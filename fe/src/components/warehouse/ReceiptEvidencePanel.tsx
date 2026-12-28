@@ -18,6 +18,7 @@ import {
   guessLine,
   MAX_LIBRARY_PICK,
   MAX_PHOTOS,
+  sameReading,
   selectedLine,
   type ReceiptEvidenceState,
 } from './receipt-evidence'
@@ -70,7 +71,7 @@ function ocrErrorHint(
     return t('Chụp lại cho rõ mặt chữ, hoặc chọn ảnh khác.', 'Retake a clearer photo, or pick another.')
   }
   if (value.ocrErrorCode === OCR_UNAVAILABLE) {
-    return t('Nhờ Admin nhập API key ở Cài đặt đóng gói & AI, rồi bấm Đọc lại.', 'Ask an Admin to add an API key in Packaging & AI settings, then retry.')
+    return t('Nhờ Admin nhập API key ở Cài đặt đóng gói & AI, rồi bấm Quét lại.', 'Ask an Admin to add an API key in Packaging & AI settings, then retry.')
   }
   if (value.ocrErrorCode === 'WH_RECEIPT_PHOTO_REUSED') {
     return t('Bỏ ảnh này. Chụp tờ phiếu của lần nhập này.', 'Remove it and photograph this delivery’s slip.')
@@ -84,7 +85,7 @@ function ocrErrorHint(
       : t('Vẫn tự đếm và lưu được.', 'You can still count and save.')
   }
   if (!photosOnly) return t('Vẫn tự đếm và lưu được.', 'You can still count and save.')
-  return t('Ảnh vẫn giữ. Bấm Đọc lại.', 'Photos are kept. Tap Retry.')
+  return t('Ảnh vẫn giữ. Bấm Quét lại.', 'Photos are kept. Tap Retry.')
 }
 
 export function ReceiptEvidencePanel({
@@ -99,6 +100,7 @@ export function ReceiptEvidencePanel({
   onQueue,
   queueRoom = 0,
   warehouseId,
+  confirmRescan,
 }: {
   vi: boolean
   /** Kho đang nhập: AI dò mã SKU và ô đang chứa theo kho này. */
@@ -119,6 +121,8 @@ export function ReceiptEvidencePanel({
   onQueue?: (items: ReceiptEvidenceState[]) => void
   /** Số phiếu nữa còn thêm được trên màn (kể cả phiếu đang mở nếu chưa có ảnh). */
   queueRoom?: number
+  /** Hỏi trước khi quét lại (kết quả mới thay số đang có); false = thôi không quét. */
+  confirmRescan?: () => Promise<boolean>
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   /** replace = đổi ảnh phiếu đang mở; queue = thêm tờ phiếu khác. */
@@ -126,6 +130,8 @@ export function ReceiptEvidencePanel({
   const [busy, setBusy] = useState<'upload' | 'scan' | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
+  /** Kết quả lần quét lại gần nhất, gắn với `scanId` để đổi phiếu là hết hiện. */
+  const [rescanned, setRescanned] = useState<{ scanId: string; same: boolean } | null>(null)
   const [libraryOpen, setLibraryOpen] = useState(false)
   /** (13/11/2026) Ảnh chụp bằng webcam, gom tới khi bấm "Dùng ảnh" rồi mới tải + đọc phiếu. */
   const [cameraOpen, setCameraOpen] = useState(false)
@@ -161,6 +167,25 @@ export function ReceiptEvidencePanel({
     } finally {
       setBusy(null)
     }
+  }
+
+  /** AI đọc xong nhưng sai: đọc lại đúng ảnh này. Lần này lỗi thì giữ kết quả cũ. */
+  async function rescan() {
+    const old = value.scan
+    if (!old || busy !== null) return
+    if (confirmRescan && !(await confirmRescan())) return
+    setUploadError(null)
+    setBusy('scan')
+    onChange({ ...value, pending: true })
+    const next = await readUrls(value.photoUrls)
+    if (next.scan) {
+      setRescanned({ scanId: next.scan.scanId, same: sameReading(old, next.scan) })
+      onChange(next)
+    } else {
+      setUploadError(t(`${next.ocrError ?? 'Chưa đọc được phiếu'}. Vẫn giữ kết quả lần trước.`, `${next.ocrError ?? 'Could not read the slip'}. The previous result is kept.`))
+      onChange({ ...value, pending: false })
+    }
+    setBusy(null)
   }
 
   async function pick(files: FileList | File[] | null, mode: 'replace' | 'queue' = pickMode.current) {
@@ -401,7 +426,7 @@ export function ReceiptEvidencePanel({
           actions={
             isReuseError(value.ocrErrorCode) ? undefined : (
               <Button variant="link" size="sm" icon={<RefreshCw />} onClick={() => void read(value.photoUrls, value)}>
-                {t('Đọc lại', 'Retry')}
+                {t('Quét lại', 'Retry')}
               </Button>
             )
           }
@@ -416,6 +441,23 @@ export function ReceiptEvidencePanel({
             `AI đọc ${value.scan.lines.length} dòng${value.scan.documentNo ? ` · ${primaryDocumentNo(value.scan.documentNo)}` : ''}${value.scan.supplier ? ` · ${value.scan.supplier}` : ''}${extraDocumentCount(value.scan.documentNo) > 1 ? ' · ảnh có nhiều số phiếu, chụp từng tờ rồi thêm phiếu' : ''}.`,
             `AI read ${value.scan.lines.length} line(s)${value.scan.documentNo ? ` · ${primaryDocumentNo(value.scan.documentNo)}` : ''}${value.scan.supplier ? ` · ${value.scan.supplier}` : ''}${extraDocumentCount(value.scan.documentNo) > 1 ? ' · several numbers in one photo; photograph each slip' : ''}.`,
           )}
+        </p>
+      ) : null}
+
+      {value.scan && busy === null ? (
+        <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-ink-muted">
+          {t('AI đọc sai?', 'Read wrong?')}
+          <Button variant="link" size="sm" icon={<RefreshCw />} onClick={() => void rescan()}>
+            {t('Quét lại', 'Scan again')}
+          </Button>
+        </p>
+      ) : null}
+
+      {rescanned && rescanned.scanId === value.scan?.scanId && busy === null ? (
+        <p role="status" className="text-xs text-ink-muted">
+          {rescanned.same
+            ? t('Quét lại vẫn ra như lần trước. Nếu còn sai, chụp lại rõ hơn hoặc sửa tay.', 'The new scan gave the same result. If it is still wrong, retake a clearer photo or edit by hand.')
+            : t('Đã thay bằng kết quả quét mới.', 'Replaced with the new scan.')}
         </p>
       ) : null}
 
