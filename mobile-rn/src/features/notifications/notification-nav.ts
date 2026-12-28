@@ -51,6 +51,13 @@ export function resolveNotificationPath(
     if (owner) return '/app/inventory?view=lots'
     return entityId ? `/app/inventory?assignment=${entityId}` : '/app/inventory'
   }
+  // Giá nhập đổi: mở đúng phiếu; đổi lúc gán ô thì mở dòng tồn.
+  if (type === 'unit_cost_changed') {
+    if (notif.relatedEntityType === 'stock_receipt') {
+      return entityId ? `/app/inventory?view=receipts&receipt=${entityId}` : '/app/inventory?view=receipts'
+    }
+    return role === UserRole.ADMIN && entityId ? `/app/inventory?assignment=${entityId}` : '/app/inventory?view=lots'
+  }
   if (type === 'cancel_confirmation_required') {
     return entityId ? `/app/orders/${entityId}` : '/app/orders'
   }

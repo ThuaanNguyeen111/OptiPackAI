@@ -1,4 +1,5 @@
 import { ClientSession, Model, Types } from 'mongoose';
+import { normalizeSellerSku } from '../master-skus/seller-sku.util';
 import { LotAllocation, LotUnitCost, StockLotDocument, StockLotSource } from './schemas/stock-lot.schema';
 
 /** Các field của 1 dòng tồn (sku_bin_assignments) mà sổ lô cần. */
@@ -49,6 +50,19 @@ export function averageUnitCost(allocations: LotAllocation[]): LotUnitCost {
   }
   if (quantity === 0) return NO_COST;
   return { unit_cost_vnd: Math.round(total / quantity), unit_cost_source: estimated ? 'estimated' : 'entered' };
+}
+
+/** Phần nhận ra một mã hàng, đủ để tìm các lô cùng mã. */
+export type LotSku = Pick<LotAssignmentRef, 'platform' | 'shop_id' | 'seller_sku' | 'master_sku'>;
+
+/** Khóa của một mã: SKU nội bộ nếu đã nối, không thì sàn + shop + SKU. */
+export function lotSkuKey(sku: LotSku): string {
+  return sku.master_sku ?? `${sku.platform}|${sku.shop_id}|${normalizeSellerSku(sku.seller_sku)}`;
+}
+
+/** Điều kiện tìm các lô cùng mã. */
+function sameSku(sku: LotSku): Record<string, string> {
+  return sku.master_sku ? { master_sku: sku.master_sku } : { platform: sku.platform, shop_id: sku.shop_id, seller_sku: sku.seller_sku };
 }
 
 /** Chuỗi đã trim; rỗng → null. */
@@ -163,13 +177,50 @@ export class StockLotLedger {
    */
   private async knownCost(a: LotAssignmentRef, session: ClientSession): Promise<LotUnitCost> {
     if (!this.model) return NO_COST;
-    const same = a.master_sku ? { master_sku: a.master_sku } : { platform: a.platform, shop_id: a.shop_id, seller_sku: a.seller_sku };
     const lot = await this.model
-      .findOne({ ...same, unit_cost_vnd: { $gt: 0 } })
+      .findOne({ ...sameSku(a), unit_cost_vnd: { $gt: 0 } })
       .sort({ received_at: -1, _id: -1 })
       .session(session)
       .lean();
     return lot ? { ...unitCostOf(lot), unit_cost_source: 'estimated' } : NO_COST;
+  }
+
+  /**
+   * Giá của lần nhập gần nhất (theo ngày nhập kho) cho từng mã, để so với giá vừa gõ.
+   * Chỉ lấy giá người nhập ghi, bỏ giá ước tính. Bỏ lô hàng hoàn, lô chuyển ô (chép giá của
+   * lô gốc) và lô của phiếu đã hủy. Mã chưa có lần nhập nào như vậy thì không có trong kết quả.
+   */
+  async lastEnteredCosts(skus: readonly LotSku[], cancelledReceipts: readonly Types.ObjectId[]): Promise<Map<string, number>> {
+    const found = new Map<string, number>();
+    if (!this.model || skus.length === 0) return found;
+    const rows = await this.model.aggregate<{ _id: LotSku; vnd: number }>([
+      {
+        $match: {
+          $or: skus.map(sameSku),
+          unit_cost_source: 'entered',
+          unit_cost_vnd: { $gt: 0 },
+          source: { $nin: ['return', 'transfer'] },
+          receipt_id: { $nin: cancelledReceipts },
+        },
+      },
+      { $sort: { received_at: -1, _id: -1 } },
+      {
+        $group: {
+          _id: { master_sku: '$master_sku', platform: '$platform', shop_id: '$shop_id', seller_sku: '$seller_sku' },
+          vnd: { $first: '$unit_cost_vnd' },
+          at: { $first: '$received_at' },
+          lot: { $first: '$_id' },
+        },
+      },
+      { $sort: { at: -1, lot: -1 } },
+    ]);
+    for (const sku of skus) {
+      const row = rows.find(({ _id }) =>
+        sku.master_sku ? _id.master_sku === sku.master_sku : _id.platform === sku.platform && _id.shop_id === sku.shop_id && _id.seller_sku === sku.seller_sku,
+      );
+      if (row) found.set(lotSkuKey(sku), row.vnd);
+    }
+    return found;
   }
 
   /** Giá nhập hiện tại của các lô. */

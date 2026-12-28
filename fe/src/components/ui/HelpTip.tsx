@@ -104,11 +104,12 @@ export function HelpTip({ help, label = 'Giải thích' }: { help: HelpContent; 
     }
     document.addEventListener('pointerdown', outside)
     document.addEventListener('focusin', outside)
-    document.addEventListener('keydown', escape, true)
+    // window chạy trước document: trong hộp thoại, Esc chỉ tắt bảng này, không đóng cả hộp.
+    window.addEventListener('keydown', escape, true)
     return () => {
       document.removeEventListener('pointerdown', outside)
       document.removeEventListener('focusin', outside)
-      document.removeEventListener('keydown', escape, true)
+      window.removeEventListener('keydown', escape, true)
     }
   }, [open, close])
 
@@ -153,9 +154,10 @@ export function HelpTip({ help, label = 'Giải thích' }: { help: HelpContent; 
               role="tooltip"
               className="help-tip-panel"
               data-below={place?.below || undefined}
+              // Hộp thoại đang mở tắt chuột ở ngoài hộp: bật lại, nếu không chạm vào bảng là đóng hộp.
               style={
                 place
-                  ? ({ left: place.left, top: place.top, '--help-arrow': `${place.arrow}px` } as React.CSSProperties)
+                  ? ({ left: place.left, top: place.top, pointerEvents: 'auto', '--help-arrow': `${place.arrow}px` } as React.CSSProperties)
                   : { left: 0, top: 0, visibility: 'hidden' }
               }
               onPointerEnter={() => clearTimeout(timer.current)}

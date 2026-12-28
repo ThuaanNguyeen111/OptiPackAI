@@ -21,6 +21,8 @@ export class StockReceiptLine {
   @Prop({ type: Number, required: true, min: 1 }) quantity!: number;
   /** Giá nhập 1 cái ghi lúc lập phiếu. Phiếu cũ không có. Chỉ Admin, Chủ cửa hàng được xem. */
   @Prop({ type: Number, default: null, min: 1 }) unit_cost_vnd?: number | null;
+  /** Giá của lần nhập trước, chỉ ghi khi khác giá lần này. null = giá không đổi hoặc chưa từng có giá để so. */
+  @Prop({ type: Number, default: null, min: 1 }) previous_unit_cost_vnd?: number | null;
 }
 export const StockReceiptLineSchema = SchemaFactory.createForClass(StockReceiptLine);
 

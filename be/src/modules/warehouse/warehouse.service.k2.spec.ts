@@ -98,7 +98,7 @@ describe('WarehouseService — bố cục kho mới K2', () => {
     });
 
     it('force=true -> cho cộng dù vượt', async () => {
-      assignmentModel.findOneAndUpdate.mockResolvedValue({ _id: assignmentId });
+      assignmentModel.findOneAndUpdate.mockResolvedValue({ _id: assignmentId, platform: 'lazada', shop_id: 's', seller_sku: 'AO-1' });
       await expect(service.restockSku(warehouseId.toString(), assignmentId, 10, true, 'u1', ADMIN_NO_PHOTO)).resolves.toBeDefined();
     });
   });

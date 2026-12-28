@@ -57,4 +57,9 @@ export class AssignSkuBinDto {
   @IsOptional()
   @IsBoolean()
   confirm_other_bin?: boolean;
+
+  @ApiPropertyOptional({ example: false, description: 'Xác nhận giá nhập đúng dù khác lần nhập trước (409 WH_UNIT_COST_CHANGED)' })
+  @IsOptional()
+  @IsBoolean()
+  confirm_cost_change?: boolean;
 }
