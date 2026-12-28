@@ -417,18 +417,21 @@ describe('AOFP-848 — xếp thử lại không xoá trắng kết quả cũ', (
 })
 
 describe('AOFP-881 — lót đáy thùng', () => {
-  it('tỉ lệ lấp đầy ước tính của một thùng: theo thể tích, trừ lớp lót; món cao hơn lòng còn lại thì chắc chắn không vừa', () => {
-    // Kiện thật NG-261221-E96EA10576: kính cao 70 mm trong thùng lòng 300×230×70, thể tích hàng 80%.
+  it('tỉ lệ lấp đầy ước tính của một thùng: theo thể tích, trừ lớp lót; món không lọt lòng thùng ở mọi dáng thì chắc chắn không vừa', () => {
+    // Kiện thật NG-261221-E96EA10576: kính 170×80×70 mm; áo khoác gập hết mức còn 220×150×20 mm.
+    const glasses = { ...item('o1', 'KINH#1', 1), volumeMm3: 952_000, shapesMm: [[170, 80, 70], [80, 170, 70], [170, 70, 80], [70, 170, 80], [80, 70, 170], [70, 80, 170]] }
+    const jacket = { ...item('o1', 'AO#1', 1), volumeMm3: 2_912_000, shapesMm: [[440, 300, 22], [300, 440, 22], [220, 300, 44], [300, 220, 44], [220, 150, 88], [150, 220, 88]] }
     const box = { code: 'CTN-127', name: 'CTN-127', kind: 'box' as const, sizeCm: [30, 23, 7], available: 9 }
-    const items = [
-      { ...item('o1', 'KINH#1', 1), volumeMm3: 952_000, minSideMm: 70 },
-      { ...item('o1', 'AO#1', 1), volumeMm3: 2_912_000, minSideMm: 5 },
-    ]
+    const items = [glasses, jacket]
     expect(boxFill(box, items, null)).toEqual({ ratio: 0.8, fits: true })
-    // Lót 1 lớp xốp hơi (5 mm): lòng còn cao 65 mm < kính 70 mm → không vừa dù thể tích mới ~86%.
+    // Lót 1 lớp xốp hơi (5 mm): lòng còn cao 65 mm, kính cao 70 mm không lọt ở hướng nào → không vừa dù thể tích mới ~86%.
     const padded = boxFill(box, items, { materialType: 'bubble_wrap', layers: 1 })
     expect(padded?.fits).toBe(false)
     expect(Math.round((padded?.ratio ?? 0) * 100)).toBe(86)
+    // Ca "đầy ~97% mà không vừa": thùng 20×20×10 đủ thể tích nhưng áo khoác gập hết mức vẫn dài 22 cm.
+    const small = boxFill({ ...box, code: 'CTN-026', sizeCm: [20, 20, 10] }, items, null)
+    expect(Math.round((small?.ratio ?? 0) * 100)).toBe(97)
+    expect(small?.fits).toBe(false)
     // Thể tích vượt lòng thùng; túi niêm phong / thiếu số đo / kiện rỗng thì không ước.
     expect(boxFill({ ...box, sizeCm: [20, 10, 7] }, items, null)?.fits).toBe(false)
     expect(boxFill({ ...box, kind: 'mailer', sizeCm: [30, 20] }, items, null)).toBeNull()

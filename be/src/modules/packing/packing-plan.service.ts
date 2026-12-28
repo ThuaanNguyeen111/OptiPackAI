@@ -49,6 +49,7 @@ import {
   isFillNote,
   packIntoMailers,
   packInOrder,
+  variantsOf,
   solveOrder,
   solveWithMailers,
   upgradeWithCpSat,
@@ -183,6 +184,29 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
   return () => (pending ??= load());
 }
 
+/**
+ * AOFP-881 — vì sao các món không xếp vừa một thùng dù thể tích còn trống: có món không lọt lòng thùng ở mọi hướng và
+ * mọi mức gập (nêu món + dáng gọn nhất của nó), hoặc hàng chiếm gần hết thể tích nên không còn chỗ xếp. null = không
+ * có lý do cụ thể hơn câu chung.
+ */
+export function whyNotFit(parcelNo: number, box: BoxSpec, units: PackingUnit[]): string | null {
+  const { length_mm: l, width_mm: w, height_mm: h } = box.inner;
+  const cm = (mm: number): string => String(Math.round(mm) / 10);
+  const head = `Kiện ${String(parcelNo)} (${box.code})`;
+  for (const u of units) {
+    const shapes = variantsOf(u);
+    if (shapes.some((v) => v.dx <= l && v.dy <= w && v.dz <= h)) continue;
+    // Dáng gọn nhất: cạnh dài nhất nhỏ nhất (gập hết mức).
+    const best = shapes.reduce((a, b) => (Math.max(b.dx, b.dy, b.dz) < Math.max(a.dx, a.dy, a.dz) ? b : a));
+    const dims = [best.dx, best.dy, best.dz].sort((a, b) => b - a).map(cm).join(' × ');
+    return `${head}: ${u.sku} không lọt lòng thùng ${cm(l)} × ${cm(w)} × ${cm(h)} cm dù đã thử mọi hướng${u.foldable === true ? ' và gập hết mức' : ''} (gọn nhất còn ${dims} cm) — chọn thùng lớn hơn hoặc chuyển món này sang kiện khác.`;
+  }
+  const fill = units.reduce((sum, u) => sum + u.length_mm * u.width_mm * u.height_mm, 0) / (l * w * h);
+  if (fill < 0.8) return null;
+  const skus = [...new Set(units.map((u) => u.sku))];
+  return `${head}: hàng chiếm khoảng ${String(Math.round(fill * 100))}% thể tích lòng thùng nên không còn chỗ để xếp ${skus.join(', ')} — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.`;
+}
+
 interface PackContainer {
   code: string;
   mailer: MailerSpec | null;
@@ -241,10 +265,11 @@ export interface ReconfigurePreview {
 /** AOFP-772 — dữ liệu cho màn Cấu hình lại kế hoạch. */
 export interface ReconfigureOptions {
   /**
-   * `volumeMm3` / `minSideMm` (AOFP-881): thể tích và cạnh ngắn nhất của món đúng như bộ xếp tính (gồm đệm hàng dễ vỡ),
-   * để màn hình tự ước tỉ lệ lấp đầy của từng thùng trong danh sách mà không phải gọi máy chủ cho mỗi thùng.
+   * `volumeMm3` / `shapesMm` (AOFP-881): thể tích và mọi dáng đặt được của món (dài × rộng × cao theo từng hướng cho
+   * phép và từng mức gập) đúng như bộ xếp tính, gồm đệm hàng dễ vỡ. Màn hình dùng để tự ước tỉ lệ lấp đầy và loại
+   * thùng mà món không lọt, không phải gọi máy chủ cho mỗi thùng.
    */
-  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null; volumeMm3: number; minSideMm: number }[];
+  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null; volumeMm3: number; shapesMm: number[][] }[];
   boxes: { code: string; name: string; kind: 'box' | 'mailer'; sizeCm: number[]; available: number }[];
 }
 
@@ -1584,7 +1609,8 @@ export class PackingPlanService implements OnModuleInit {
               pad && container?.box
                 ? // Lót đáy chiếm chiều cao thật: nói rõ lòng thùng còn cao bao nhiêu, vì thể tích còn trống vẫn có thể không lọt món cao.
                   `Kiện ${String(d.parcelNo)} (${d.boxCode}): lót đáy dày ${String(padMm)} mm thì lòng thùng chỉ còn cao ${String(container.box.inner.height_mm - padMm)} mm, không xếp vừa ${skus.join(', ')} — giảm lớp lót, chọn thùng cao hơn hoặc để hệ thống tự chọn thùng.`
-                : `Kiện ${String(d.parcelNo)} (${d.boxCode}): không xếp vừa ${skus.join(', ')} — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.`,
+                : (container?.box ? whyNotFit(d.parcelNo, container.box, d.units) : null) ??
+                  `Kiện ${String(d.parcelNo)} (${d.boxCode}): không xếp vừa ${skus.join(', ')} — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.`,
               HttpStatus.UNPROCESSABLE_ENTITY,
               { parcelNo: d.parcelNo, boxCode: d.boxCode, skus },
             );
@@ -1813,7 +1839,7 @@ export class PackingPlanService implements OnModuleInit {
           parcelNo: at?.parcelNo ?? null,
           shareGroup: shareOf.get(a.order_id) ?? null,
           volumeMm3: unit.length_mm * unit.width_mm * unit.height_mm,
-          minSideMm: Math.min(unit.length_mm, unit.width_mm, unit.height_mm),
+          shapesMm: [...new Map(variantsOf(unit).map((v) => [`${String(v.dx)}x${String(v.dy)}x${String(v.dz)}`, [v.dx, v.dy, v.dz]])).values()],
         });
       }
     }
