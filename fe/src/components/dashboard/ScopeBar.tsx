@@ -89,7 +89,6 @@ export function ScopeBar({
   customFrom: string
   customTo: string
   platform: DashboardPlatform | ''
-  /** Rỗng: phần đang xem không lọc theo sàn được, ẩn nhóm nút sàn. */
   platforms: readonly DashboardPlatform[]
   onPreset: (preset: RangePreset) => void
   onCustom: (from: string, to: string) => void
@@ -156,7 +155,7 @@ export function ScopeBar({
           />
         ) : null}
       </div>
-      {platforms.length ? <ScopeGroup<DashboardPlatform | ''>
+      <ScopeGroup<DashboardPlatform | ''>
         className="ov-scope-platforms"
         label={t('Sàn', 'Platform')}
         value={platform}
@@ -170,7 +169,7 @@ export function ScopeBar({
             label: <>{platformName(code)}{code === platform ? <X aria-hidden className="ov-scope-clear" /> : null}</>,
           })),
         ]}
-      /> : null}
+      />
     </div>
   )
 }

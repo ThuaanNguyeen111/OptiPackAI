@@ -123,13 +123,14 @@ describe('icon menu', () => {
   })
 })
 
-describe('Báo cáo gộp vào Tổng quan', () => {
-  it('Admin và người xem được Tổng quan không còn mục Báo cáo', () => {
-    expect(paths(UserRole.ADMIN, null)).not.toContain('/app/analytics')
-    expect(paths(UserRole.STORE_OWNER, ['dashboard', 'analytics'])).toEqual(['/app'])
+describe('mục Báo cáo', () => {
+  it('hiện ngay dưới Tổng quan với Admin và Chủ cửa hàng', () => {
+    expect(paths(UserRole.ADMIN, null).slice(0, 2)).toEqual(['/app', '/app/analytics'])
+    expect(paths(UserRole.STORE_OWNER, ['dashboard', 'analytics'])).toEqual(['/app', '/app/analytics'])
   })
 
-  it('chỉ được cấp Báo cáo thì vẫn có mục menu để vào', () => {
+  it('không được cấp Báo cáo thì không thấy, chỉ được cấp Báo cáo thì vẫn vào được', () => {
+    expect(paths(UserRole.STORE_OWNER, ['dashboard'])).toEqual(['/app'])
     expect(paths(UserRole.STORE_OWNER, ['analytics'])).toContain('/app/analytics')
   })
 })

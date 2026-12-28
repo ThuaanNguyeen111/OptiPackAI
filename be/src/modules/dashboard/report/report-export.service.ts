@@ -18,6 +18,9 @@ const CONTENT_TYPE = {
   zip: 'application/zip',
 } as const;
 
+/** Bỏ trống = có biểu đồ. CSV không chứa được biểu đồ nên bỏ qua. */
+const CHARTS: readonly string[] = ['true', 'false'];
+
 const slashed = (day: string): string => day.split('-').reverse().join('/');
 
 /** 26/12/2026 — Xuất trang Báo cáo. Số lấy đúng từ các service đang trả cho màn hình, không có câu truy vấn riêng. */
@@ -29,10 +32,11 @@ export class ReportExportService {
     private readonly operations: OperationsService,
   ) {}
 
-  async export(query: { from?: string; to?: string; platform?: string; sections?: string; format?: string }, now: Date = new Date()): Promise<ReportFile> {
+  async export(query: { from?: string; to?: string; platform?: string; sections?: string; format?: string; charts?: string }, now: Date = new Date()): Promise<ReportFile> {
     const format = REPORT_FORMATS.find((f) => f === query.format);
     if (!format) throw this.invalid('format', query.format, REPORT_FORMATS);
     const ids = this.sectionIds(query.sections);
+    if (query.charts !== undefined && !CHARTS.includes(query.charts)) throw this.invalid('charts', query.charts, CHARTS);
     const range = this.money.range(query.from, query.to, now);
     const platform = this.money.platform(query.platform);
     // Ba phần cùng một khoảng, kể cả khi `to` bỏ trống.
@@ -47,7 +51,7 @@ export class ReportExportService {
         from: args[0], to: args[1], platform: platform ?? null,
       });
     }
-    const sections = reportSections({ orders, summary, operations }, ids);
+    const sections = reportSections({ orders, summary, operations }, ids, query.charts !== 'false');
     const first = vnDayKey(range.from);
     const last = vnDayKey(new Date(range.to.getTime() - 1));
     const heading = {

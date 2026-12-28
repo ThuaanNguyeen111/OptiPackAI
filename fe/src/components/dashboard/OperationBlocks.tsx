@@ -6,7 +6,7 @@ import { orderSteps, type OrderStep } from '../../lib/dashboard-money'
 import { materialTotals, perWorkDay, staffName, timeStages, type TimeStage } from '../../lib/operations'
 import { HelpLabel, type HelpContent } from '../ui/HelpTip'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
-import { num, percent, vnd } from './overview-format'
+import { minutes, num, percent, vnd } from './overview-format'
 import type { OperationsHelpKey } from './operations-help'
 
 export type Help = Record<OperationsHelpKey, HelpContent>
@@ -136,8 +136,6 @@ export function ReuseBar({ vi, fresh, reused }: { vi: boolean; fresh: number; re
   )
 }
 
-const minutes = (value: number | null, vi: boolean): string => (value === null ? missing(vi) : `${num(value, 1)} ${vi ? 'phút' : 'min'}`)
-
 /** Ai lấy bao nhiêu món, đóng bao nhiêu kiện. Bản đủ nằm ở trang Báo cáo. */
 export function StaffCard({ vi, ops, help, reportLink }: { vi: boolean; ops: Operations; help: Help; reportLink: string | null }) {
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
@@ -153,7 +151,7 @@ export function StaffCard({ vi, ops, help, reportLink }: { vi: boolean; ops: Ope
     <section className="ov-card ov-staff">
       <div className="ov-head">
         <h2><HelpLabel help={help.staffWork} label={about}>{t('Năng suất kho', 'Warehouse output')}</HelpLabel></h2>
-        {reportLink ? <Link to={reportLink} className="ov-link">{t('Xem đủ ở Báo cáo', 'Full view in Reports')}</Link> : null}
+        {reportLink ? <Link to={reportLink} className="ov-link">{t('Xem đủ ở Báo cáo vận hành', 'Full view in Operations report')}</Link> : null}
       </div>
       {ops.staff.length === 0 ? <Empty text={t('Chưa ai lấy hàng hay đóng gói trong các ngày này', 'Nobody picked or packed on these days')} /> : (
         <>
