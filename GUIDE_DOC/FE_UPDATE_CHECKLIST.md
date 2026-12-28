@@ -94,6 +94,8 @@ API ở `API_LIST.md` mục 58. Nháp giao diện: `_to_delete/xem-thu-bao-cao/`
 - [ ] Trang Báo cáo: 5 mục, quyền `analytics`.
 - [ ] Số `null` ghi "Chưa có"; riêng túi zip `costVnd: null` ghi "Chưa tính". Dòng nhân viên `id: ''` ghi "Không rõ người".
 - [ ] Nút xuất: `apiRequestBlob('/dashboard/report/export?…')`, tên file đọc ở header `Content-Disposition`. CSV có thể trả về `.csv` hoặc `.zip`. Hiện `message` khi 409 `DASH_REPORT_EMPTY`.
+- [ ] 🆕 27/12 (AOFP-849): Báo cáo dùng `operations.shipping.byCarrier[]`, `shipping.trend[]` (vận đơn, phí, giao xong theo hãng và theo ngày) và `operations.trend[].parcels`, `units` (kiện, món theo ngày đóng xong).
+- [ ] 🆕 27/12 (AOFP-848): trang Lấy hàng hiện `name`, `variation` của từng món; thêm hai trường vào `WarehousePickingListItem`. `null` thì chỉ hiện SKU.
 
 ---
 
@@ -1670,6 +1672,8 @@ Code đã nối (25/10). Các ô dưới đây là **bấm thử với dữ li�
 
 ## 50. 🆕 26/12/2026 — Tiền lời và Sửa giá lô (dòng 50)
 
+Hàm đọc có sẵn trong `@optipack/ops-core/dashboard-money` (AOFP-846): `mapDashboardMoney`, `mapProfitEntries`, `mapLossEntries`, `mapGroupMoney`. Dùng cho cả mục 51.
+
 - [ ] Tổng quan, khung tiền: thêm Giá vốn, Hàng nhập lại kho, Hàng hỏng trong kho, Tiền lời từ `current.profit` / `previous.profit`. "Còn lại" giữ nguyên chỗ và cách tính.
 - [ ] Bấm ba khoản mới mở danh sách: `entries?line=goods_cost|goods_restocked|warehouse_loss`. Dòng này không có `parts`, thay bằng SKU, số lượng, giá, mã lô.
 - [ ] `unitsWithoutCost` hoặc `groupsWithoutGoodsCost` khác 0: ghi rõ tiền lời chưa đủ dữ liệu. `estimatedCostVnd` khác 0: ghi "ước tính".
@@ -1724,3 +1728,11 @@ API ở `API_LIST.md` mục 71.
 - [x] Web, Cài đặt đóng gói & AI: thẻ **Cách sửa từ cấu hình lại kế hoạch** có tab "Chờ quyết" (gom theo loại hàng + thùng gốc, tick nhiều mục) và tab "Luật đang bật" (tự bật / Admin duyệt, tắt được).
 - [x] Web: 4 ô ngưỡng trong thẻ Quy tắc đóng gói.
 - [ ] App React Native: câu báo sau khi lưu cấu hình lại — làm ở lát app.
+
+## 52. 🆕 28/12/2026 — Mở Tổng quan, Báo cáo nhanh hơn
+
+Máy chủ đã xong (AOFP-852). Đo trên web thật trước khi sửa: mở hoặc quay lại Tổng quan mất 2 đến 3,8 giây.
+
+- [ ] Giữ số của lần xem trước trong bộ nhớ trang (theo khoảng ngày, sàn): quay lại thì hiện ngay, tải ngầm rồi thay. Đăng xuất hoặc đổi tài khoản thì xóa.
+- [ ] Luôn ghi giờ cập nhật lấy từ `range.generatedAt`. Tải ngầm lỗi thì giữ số cũ và báo "Chưa cập nhật được", không xóa số.
+- [ ] Khối nào có dữ liệu thì hiện trước, không chờ `/dashboard/summary`. Khối đang chờ giữ sẵn chiều cao để trang không giật.

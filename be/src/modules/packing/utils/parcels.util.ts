@@ -76,6 +76,14 @@ export function packagingCostOf(
   return vnd(parcel.box.price_vnd) + vnd(parcel.materials_cost_vnd) + sealedZip + plannedZip;
 }
 
+/** Phần của kế hoạch cần để tính tiền: không kéo theo tọa độ xếp, bảng so thùng, hướng dẫn của AI. */
+export const PLAN_MONEY_FIELDS = [
+  'order_group_id', 'status', 'parcels.parcel_no', 'parcels.status', 'parcels.order_id', 'parcels.order_ids', 'parcels.platform_order_id',
+  'parcels.box.code', 'parcels.box.name', 'parcels.box.kind', 'parcels.box.price_vnd', 'parcels.box.outer_mm',
+  'parcels.materials.code', 'parcels.materials.name', 'parcels.materials.quantity', 'parcels.materials.cost_vnd', 'parcels.materials_cost_vnd',
+  'parcels.zip_bags', 'parcels.placements.sku', 'parcels.placements.order_id',
+].join(' ');
+
 /** Trường phiên đóng gói của 1 kiện MỚI (chưa quét, chưa niêm phong). */
 export function freshParcelSession(hasFragile: boolean): Pick<
   PlanParcel,

@@ -55,7 +55,7 @@ export const FEATURE_LABELS: Record<Feature, { vi: string; en: string }> = {
   packaging_materials: { vi: 'Vật liệu đóng gói', en: 'Packaging materials' },
   packaging_costs: { vi: 'Chi phí bao bì theo sản phẩm', en: 'Packaging cost by product' },
   staff: { vi: 'Nhân viên', en: 'Staff directory' },
-  analytics: { vi: 'Báo cáo', en: 'Analytics' },
+  analytics: { vi: 'Báo cáo vận hành', en: 'Operations report' },
   history: { vi: 'Lịch sử thao tác', en: 'Activity history' },
 }
 

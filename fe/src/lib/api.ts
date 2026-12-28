@@ -260,7 +260,8 @@ export async function apiRequest<T>(
  */
 export async function apiRequestBlob(
   path: string,
-  options: { auth?: boolean; skipRefresh?: boolean; timeoutMs?: number } = {},
+  /** `onResponse`: đọc header của file, vd tên file trong Content-Disposition. */
+  options: { auth?: boolean; skipRefresh?: boolean; timeoutMs?: number; onResponse?: (res: Response) => void } = {},
 ): Promise<Blob> {
   const { auth = true, skipRefresh = false, timeoutMs } = options
   const headers: Record<string, string> = {}
@@ -283,6 +284,7 @@ export async function apiRequestBlob(
       parseDetails(payload),
     )
   }
+  options.onResponse?.(res)
   return res.blob()
 }
 

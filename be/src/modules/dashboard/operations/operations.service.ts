@@ -5,22 +5,26 @@ import { ActivityLog, ActivityLogDocument } from '../../activity-log/schemas/act
 import type { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 import { isStorefrontPlatform } from '../../marketplace-integration/enums/platform.enum';
 import { OrderGroup, OrderGroupDocument } from '../../order-groups/schemas/order-group.schema';
+import { OrderStatus } from '../../orders/enums/order-status.enum';
 import { Order, OrderDocument } from '../../orders/schemas/order.schema';
 import { PackagingBag, PackagingBagDocument } from '../../packaging/schemas/packaging-bag.schema';
 import { PackagingMaterial, PackagingMaterialDocument } from '../../packaging-materials/schemas/packaging-material.schema';
 import { PackagingMovement, PackagingMovementDocument } from '../../packaging-materials/schemas/packaging-movement.schema';
 import { PackingFeedbackService } from '../../packing/packing-feedback.service';
-import { NOT_DEMO, PackingReportService, type GroupScope, type PackingReport } from '../../packing/packing-report.service';
+import { NOT_DEMO, PackingReportService, type GroupScope, type PackingCategoryStats, type PackingReport } from '../../packing/packing-report.service';
 import { PackingPlan, PackingPlanDocument, type PlanParcel } from '../../packing/schemas/packing-plan.schema';
 import { isLiveParcel, packagingCostOf } from '../../packing/utils/parcels.util';
+import { ShipmentStatus } from '../../shipments/enums/shipment-status.enum';
+import { Shipment, ShipmentDocument } from '../../shipments/schemas/shipment.schema';
 import { StorefrontOrder, StorefrontOrderDocument } from '../../storefront/schemas/storefront.schema';
 import { User, UserDocument } from '../../users/schemas/user.schema';
 import { InventoryMovement, InventoryMovementDocument } from '../../warehouse/schemas/inventory-movement.schema';
 import { MoneyService } from '../money/money.service';
-import { vnDayKey, vnDaysBetween } from '../utils/dashboard-metrics.util';
+import { shippingCostOf, vnDayKey, vnDaysBetween } from '../utils/dashboard-metrics.util';
+import { ResultCache } from '../utils/result-cache.util';
 import {
-  completionOf, materialsOf, planOutcomes, staffOf, trendOf,
-  type Completion, type MaterialKind, type MaterialUsage, type StaffRow,
+  completionOf, materialsOf, planOutcomes, shippingOf, staffOf, trendOf,
+  type Completion, type MaterialKind, type MaterialUsage, type PackedDay, type ShippingReport, type StaffRow,
 } from './operations.util';
 
 export interface OperationsReport {
@@ -37,7 +41,11 @@ export interface OperationsReport {
     suggestions: string[];
   };
   issues: PackingReport['issues'];
-  trend: { date: string; costVnd: number; orders: number }[];
+  /** Tiền bao bì theo loại hàng, đã lọc theo sàn; cộng `packagingCostVnd` = `packagingCostVnd` của Tổng quan (lệch tối đa phần làm tròn). */
+  byCategory: PackingCategoryStats[];
+  /** Theo ngày đóng xong. */
+  trend: PackedDay[];
+  shipping: ShippingReport;
 }
 
 type PlanLean = Pick<PackingPlan, 'order_group_id' | 'packing_started_at' | 'packed_by' | 'orders'> & { _id: Types.ObjectId; packed_at: Date; parcels: PlanParcel[] };
@@ -52,8 +60,7 @@ const PICK_RESTARTED = 'order_group.pick_round_restarted';
 const SUGGESTION_LIMIT = 5;
 /** `.lean()` không điền giá trị mặc định: kế hoạch cũ thiếu mảng. */
 const arr = <T>(rows: T[] | null | undefined): T[] => rows ?? [];
-const CACHE_TTL_MS = 5_000;
-const CACHE_MAX_KEYS = 50;
+const HOUR_MS = 60 * 60_000;
 
 /**
  * 26/12/2026 — Số vận hành cho Tổng quan và trang Báo cáo: thời gian hoàn thành đơn, vật liệu, năng suất kho,
@@ -75,24 +82,14 @@ export class OperationsService {
     private readonly packingReport: PackingReportService,
     private readonly packingFeedback: PackingFeedbackService,
     private readonly money: MoneyService,
+    @InjectModel(Shipment.name) private readonly shipmentModel: Model<ShipmentDocument>,
   ) {}
 
-  private readonly cache = new Map<string, { expiresAt: number; value: Promise<OperationsReport> }>();
+  private readonly reports = new ResultCache<OperationsReport>();
 
-  /** Lưu tạm 5 giây theo bộ tham số, như `DashboardService.cachedSummary`. Lỗi thì không lưu. */
+  /** Giữ kết quả 30 giây theo khoảng ngày và sàn. */
   cachedReport(from?: string, to?: string, platform?: string): Promise<OperationsReport> {
-    const nowMs = Date.now();
-    const key = [from ?? '', to ?? '', platform ?? ''].join('|');
-    const hit = this.cache.get(key);
-    if (hit && hit.expiresAt > nowMs) return hit.value;
-    if (this.cache.size >= CACHE_MAX_KEYS) this.cache.clear();
-    const value = this.report(from, to, platform, new Date(nowMs));
-    const entry = { expiresAt: nowMs + CACHE_TTL_MS, value };
-    this.cache.set(key, entry);
-    value.catch(() => {
-      if (this.cache.get(key) === entry) this.cache.delete(key);
-    });
-    return value;
+    return this.reports.get({ from, to, platform }, (now) => this.report(from, to, platform, now));
   }
 
   /** Ngày (giờ VN) của đơn thật đầu tiên, cho nút "Tất cả". Cùng tập đơn nhận của `orders-by-day`. */
@@ -108,12 +105,16 @@ export class OperationsService {
   async report(fromIso?: string, toIso?: string, platformRaw?: string, now: Date = new Date()): Promise<OperationsReport> {
     const range = this.money.range(fromIso, toIso, now);
     const platform = this.money.platform(platformRaw);
+    // Không cần danh sách nhóm nên chạy trước.
+    const finished = this.completion(range.from.toISOString(), range.to.toISOString(), platformRaw, now);
+    finished.catch(() => undefined); // lỗi vẫn ném ra ở Promise.all bên dưới
     const groupIds: Types.ObjectId[] = await this.groupModel.distinct('_id', platform ? { platform, ...NOT_DEMO } : { is_demo: true });
     const scope: GroupScope = platform ? { $in: groupIds } : { $nin: groupIds };
     const from = range.from.toISOString();
     const to = range.to.toISOString();
 
-    const [plans, packing, created, feedback, completion] = await Promise.all([
+    const days = vnDaysBetween(range.from, range.to);
+    const [plans, packing, created, feedback, shipping, completion] = await Promise.all([
       this.planModel
         .find({ status: 'packed', packed_at: { $gte: range.from, $lt: range.to }, order_group_id: scope })
         .select(PLAN_FIELDS)
@@ -124,10 +125,13 @@ export class OperationsService {
         .select('rejected_at adjustments.kind')
         .lean<Pick<PackingPlan, 'rejected_at' | 'adjustments'>[]>(),
       this.packingFeedback.report(from, to, undefined, scope),
-      this.completion(from, to, platformRaw, now),
+      this.shipping(range, scope, days),
+      finished,
     ]);
-    const [materials, people] = await Promise.all([this.materials(plans), this.staff(plans)]);
+    const [materials, { unitsByGroup, ...people }] = await Promise.all([this.materials(plans), this.staff(plans)]);
 
+    // Món của một nhóm ghi vào lần đóng xong gần nhất, để cộng các ngày không đếm hai lần.
+    const lastPlan = new Map([...plans].sort((a, b) => a.packed_at.getTime() - b.packed_at.getTime()).map((p) => [String(p.order_group_id), String(p._id)]));
     return {
       range: { from: range.from, to: range.to, platform, generatedAt: now },
       completion,
@@ -147,12 +151,58 @@ export class OperationsService {
         suggestions: feedback.suggestions.slice(0, SUGGESTION_LIMIT).map((s) => s.message),
       },
       issues: packing.issues,
-      trend: trendOf(vnDaysBetween(range.from, range.to), plans.map((p) => ({
-        at: p.packed_at,
-        costVnd: p.parcels.filter(isLiveParcel).reduce((sum, parcel) => sum + packagingCostOf(parcel), 0),
-        orders: p.orders.filter((o) => o.status !== 'canceled').length,
-      }))),
+      byCategory: packing.byCategory,
+      trend: trendOf(days, plans.map((p) => {
+        const live = p.parcels.filter(isLiveParcel);
+        return {
+          at: p.packed_at,
+          costVnd: live.reduce((sum, parcel) => sum + packagingCostOf(parcel), 0),
+          orders: p.orders.filter((o) => o.status !== 'canceled').length,
+          parcels: live.length,
+          units: lastPlan.get(String(p.order_group_id)) === String(p._id) ? (unitsByGroup.get(String(p.order_group_id)) ?? 0) : 0,
+        };
+      })),
+      shipping,
     };
+  }
+
+  // ------------------------------------------------------------ vận chuyển
+
+  /** Cùng điều kiện lọc với `DashboardService.deliveryAndCosts`. */
+  private async shipping(range: { from: Date; to: Date }, scope: GroupScope, days: readonly string[]): Promise<ShippingReport> {
+    const inRange = { $gte: range.from, $lt: range.to };
+    const [created, delivered] = await Promise.all([
+      this.shipmentModel
+        .find({ order_group_id: scope, created_at: inRange, status: { $ne: ShipmentStatus.CANCELLED } })
+        .select('order_group_id carrier_code carrier_name created_at estimated_cost_vnd carrier_parcels')
+        .lean<(Pick<Shipment, 'order_group_id' | 'carrier_code' | 'carrier_name' | 'estimated_cost_vnd' | 'carrier_parcels'> & { created_at: Date })[]>(),
+      this.shipmentModel
+        .find({ order_group_id: scope, status: ShipmentStatus.DELIVERED, delivered_at: inRange })
+        .select('carrier_code carrier_name created_at delivered_at attempt_count')
+        .lean<(Pick<Shipment, 'carrier_code' | 'carrier_name' | 'attempt_count'> & { created_at?: Date; delivered_at: Date })[]>(),
+    ]);
+    // Mỗi nhóm chỉ có một vận đơn đi (index duy nhất), nên cộng theo vận đơn không đếm trùng đơn.
+    const orders = await this.shippedOrders(created.map((s) => s.order_group_id));
+    const carrier = (s: { carrier_code: string | null; carrier_name: string | null }): { carrier: string | null; carrierName: string | null } =>
+      ({ carrier: s.carrier_code, carrierName: s.carrier_name });
+    return shippingOf(
+      days,
+      created.map((s) => ({ ...carrier(s), at: s.created_at, feeVnd: shippingCostOf(s), orders: orders.get(String(s.order_group_id)) ?? 0 })),
+      delivered.map((s) => ({
+        ...carrier(s), at: s.delivered_at, firstAttempt: s.attempt_count <= 1,
+        hours: s.created_at ? (s.delivered_at.getTime() - s.created_at.getTime()) / HOUR_MS : null,
+      })),
+    );
+  }
+
+  /** Số đơn chưa hủy của từng nhóm đã gửi, cùng cách đếm với `costs.ordersShipped`. */
+  private async shippedOrders(groupIds: Types.ObjectId[]): Promise<Map<string, number>> {
+    if (groupIds.length === 0) return new Map();
+    const rows = await this.orderModel.aggregate<{ _id: Types.ObjectId; orders: number }>([
+      { $match: { consolidated_group_id: { $in: groupIds }, status: { $ne: OrderStatus.CANCELED } } },
+      { $group: { _id: '$consolidated_group_id', orders: { $sum: 1 } } },
+    ]);
+    return new Map(rows.map((r) => [String(r._id), r.orders]));
   }
 
   // ------------------------------------------------------------ thời gian hoàn thành đơn
@@ -161,35 +211,33 @@ export class OperationsService {
   private async completion(from: string, to: string, platform: string | undefined, now: Date): Promise<Completion | null> {
     const delivered = await this.money.deliveredOrders(from, to, platform, now);
     if (delivered.length === 0) return null;
-    const groupIds = [...new Set(delivered.map((d) => d.groupId))].map((id) => new Types.ObjectId(id));
-    const [orders, plans] = await Promise.all([
-      this.orderModel
-        .find({ _id: { $in: delivered.map((d) => new Types.ObjectId(d.orderId)) }, resend_root_order_id: null })
-        .select('platform platform_order_number created_at')
-        .lean<{ _id: Types.ObjectId; platform: string; platform_order_number?: string; created_at?: Date }[]>(),
+    // Đơn gửi lại vì mất kiện không tính.
+    const first = delivered.filter((d) => !d.order.resend_root_order_id);
+    // Đơn của OptiPack chỉ có giờ đơn về. AURELLE, Chợ Phiên có giờ khách đặt ở đơn website; Lazada, Tiki thì không.
+    const numbers = first.flatMap(({ order }) => (isStorefrontPlatform(order.platform) && order.platform_order_number ? [order.platform_order_number] : []));
+    const groupIds = [...new Set(first.map((d) => d.groupId))].map((id) => new Types.ObjectId(id));
+    const [plans, shipments, web] = await Promise.all([
       this.planModel
         .find({ order_group_id: { $in: groupIds }, is_active: true, status: 'packed' })
         .select('order_group_id packed_at')
         .lean<{ order_group_id: Types.ObjectId; packed_at: Date | null }[]>(),
+      this.shipmentModel
+        .find({ order_group_id: { $in: groupIds }, direction: 'forward', status: { $ne: ShipmentStatus.CANCELLED } })
+        .select('order_group_id created_at')
+        .lean<{ order_group_id: Types.ObjectId; created_at?: Date }[]>(),
+      numbers.length === 0
+        ? []
+        : this.storefrontOrderModel.find({ order_number: { $in: numbers } }).select('order_number placed_at').lean<{ order_number: string; placed_at?: Date | null }[]>(),
     ]);
-    // Đơn của OptiPack chỉ có giờ đơn về. AURELLE, Chợ Phiên có giờ khách đặt ở đơn website; Lazada, Tiki thì không.
-    const numbers = orders.flatMap((o) => (isStorefrontPlatform(o.platform) && o.platform_order_number ? [o.platform_order_number] : []));
-    const web = numbers.length === 0
-      ? []
-      : await this.storefrontOrderModel.find({ order_number: { $in: numbers } }).select('order_number placed_at').lean<{ order_number: string; placed_at?: Date | null }[]>();
     const placedAt = new Map(web.map((w) => [w.order_number, w.placed_at ?? null]));
     const packedAt = new Map(plans.map((p) => [String(p.order_group_id), p.packed_at]));
-    const orderOf = new Map(orders.map((o) => [String(o._id), o]));
-    return completionOf(delivered.flatMap((d) => {
-      const o = orderOf.get(d.orderId);
-      if (!o) return [];
-      return [{
-        placedAt: placedAt.get(o.platform_order_number ?? '') ?? o.created_at ?? null,
-        packedAt: packedAt.get(d.groupId) ?? null,
-        shippedAt: d.shipmentCreatedAt,
-        deliveredAt: d.at,
-      }];
-    }));
+    const shippedAt = new Map(shipments.map((s) => [String(s.order_group_id), s.created_at ?? null]));
+    return completionOf(first.map(({ order, groupId, at }) => ({
+      placedAt: placedAt.get(order.platform_order_number ?? '') ?? order.created_at ?? null,
+      packedAt: packedAt.get(groupId) ?? null,
+      shippedAt: shippedAt.get(groupId) ?? null,
+      deliveredAt: at,
+    })));
   }
 
   // ------------------------------------------------------------ vật liệu
@@ -234,7 +282,7 @@ export class OperationsService {
 
   // ------------------------------------------------------------ năng suất kho
 
-  private async staff(plans: readonly PlanLean[]): Promise<Pick<OperationsReport, 'staff' | 'pickMinutes' | 'packMinutes'>> {
+  private async staff(plans: readonly PlanLean[]): Promise<Pick<OperationsReport, 'staff' | 'pickMinutes' | 'packMinutes'> & { unitsByGroup: Map<string, number> }> {
     const groupIds = [...new Set(plans.map((p) => String(p.order_group_id)))];
     // `pick_events` không lưu ai quét nên người lấy đọc ở sổ kho.
     const [movements, starts] = groupIds.length === 0

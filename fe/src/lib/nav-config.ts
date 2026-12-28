@@ -70,7 +70,7 @@ const pickupSchedule: NavItem = { to: PICKUP_SCHEDULE_PATH, labelVi: 'Lịch bà
 const packingProcedure: NavItem = { to: '/app/packing-procedure', labelVi: 'Quy trình đóng gói', labelEn: 'Packing procedure', icon: ListChecks }
 const packingSettings: NavItem = { to: '/app/packaging-rules', labelVi: 'Cài đặt đóng gói & AI', labelEn: 'Packing & AI settings', icon: SlidersHorizontal }
 const packagingCosts: NavItem = { to: '/app/packaging-costs', labelVi: 'Chi phí bao bì', labelEn: 'Packaging cost', icon: Receipt }
-const analytics: NavItem = { to: '/app/analytics', labelVi: 'Báo cáo', labelEn: 'Analytics', icon: BarChart3 }
+const analytics: NavItem = { to: '/app/analytics', labelVi: 'Báo cáo vận hành', labelEn: 'Operations report', icon: BarChart3 }
 
 const warehouseHeader = { id: 'warehouse', label: { vi: 'Vận hành kho', en: 'Warehouse operations' }, icon: Container }
 
@@ -82,8 +82,7 @@ const ADMIN_NAV: NavGroup[] = [
   {
     id: 'overview',
     label: null,
-    // Báo cáo là một tab của Tổng quan.
-    items: [dashboard],
+    items: [dashboard, analytics],
   },
   {
     id: 'orders',
@@ -172,17 +171,12 @@ const FLOOR_STAFF_NAV: NavGroup[] = STAFF_NAV.map((group) => {
 /** Menu của một tài khoản; nhóm không còn mục nào thì bỏ. */
 export function buildNav(role: UserRole, features: readonly Feature[] | null): NavGroup[] {
   if (role === UserRole.ADMIN) return ADMIN_NAV
-  // Báo cáo nằm trong Tổng quan; chỉ hiện mục riêng khi tài khoản không được xem Tổng quan.
-  const hasDashboard = canSeeNavItem(role, dashboard.to, features)
   const hasMaterials = canSeeNavItem(role, '/app/packaging-materials', features)
   return (isOwnGroupsRole(role) ? FLOOR_STAFF_NAV : STAFF_NAV).map((group) => ({
     ...group,
     items: group.items.filter(
-      (item) =>
-        canSeeNavItem(role, item.to, features) &&
-        !(item === analytics && hasDashboard) &&
-        // AOFP-847 — chi phí bao bì là một tab của Vật liệu đóng gói; mục riêng chỉ còn cho tài khoản không có trang đó.
-        !(item === packagingCosts && hasMaterials),
+      // AOFP-847 — chi phí bao bì là một tab của Vật liệu đóng gói; mục riêng chỉ còn cho tài khoản không có trang đó.
+      (item) => canSeeNavItem(role, item.to, features) && !(item === packagingCosts && hasMaterials),
     ),
   })).filter((group) => group.items.length > 0)
 }

@@ -47,6 +47,13 @@ export function guessLine(scan: ReceiptScan, itemCodes: string[]): number | null
   return scan.lines.length === 1 ? (scan.lines[0]?.index ?? null) : null
 }
 
+/** Hai lần đọc ra cùng nội dung (bỏ qua mã lần đọc). */
+export function sameReading(a: ReceiptScan, b: ReceiptScan): boolean {
+  const brief = (s: ReceiptScan) =>
+    JSON.stringify([s.supplier, s.documentNo, s.documentDate, s.lotCode, s.lines.map((l) => [l.text, l.code, l.quantity, l.unitPriceVnd])])
+  return brief(a) === brief(b)
+}
+
 export function selectedLine(ev: ReceiptEvidenceState) {
   if (!ev.scan || ev.ocrLineIndex === null) return null
   return ev.scan.lines.find((l) => l.index === ev.ocrLineIndex) ?? null

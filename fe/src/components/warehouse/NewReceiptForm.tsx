@@ -49,6 +49,8 @@ import {
   buildRejectLines,
   countMismatch,
   documentNoDiffers,
+  editedSinceScan,
+  headerFromScan,
   isBackdated,
   isMismatch,
   displaySku,
@@ -58,9 +60,7 @@ import {
   extraDocumentCount,
   MAX_RECEIPT_DRAFTS,
   nextDraftAfterClose,
-  ocrDateToLocal,
   pickOverflowNote,
-  primaryDocumentNo,
   projectBinFill,
   receiptDraftKey,
   receiptDraftLabel,
@@ -244,6 +244,12 @@ export function NewReceiptForm({
   const lineIsHard = (line: Pick<ReceiptLine, 'masterSku' | 'sellerSku'>) =>
     skuIsHardCategory(line.masterSku, hardCategories) || skuIsHardCategory(line.sellerSku, hardCategories)
 
+  function patchDraft(id: string, next: (draft: ReceiptDraft) => ReceiptDraft) {
+    setSession((prev) => ({
+      ...prev,
+      drafts: prev.drafts.map((draft) => (draft.id === id ? next(draft) : draft)),
+    }))
+  }
   function patchActive(next: (draft: ReceiptDraft) => ReceiptDraft) {
     setSession((prev) => ({
       ...prev,
@@ -300,10 +306,7 @@ export function NewReceiptForm({
       evidence: next,
       header: {
         ...EMPTY_HEADER,
-        supplier: scan?.supplier || '',
-        documentNo: primaryDocumentNo(scan?.documentNo) || '',
-        lotCode: scan?.lotCode || '',
-        receivedAt: ocrDateToLocal(scan?.documentDate, isAdmin),
+        ...headerFromScan(scan, isAdmin),
       },
       photoKey: next.photoUrls.join('|'),
       seededScanId: scan?.scanId ?? '',
@@ -312,8 +315,25 @@ export function NewReceiptForm({
 
   /** AI đọc xong: điền NCC, số phiếu, ngày, và tạo dòng hàng khớp mã trên ảnh. */
   function applyEvidence(next: ReceiptEvidenceState) {
-    patchActive((draft) => {
+    // Theo đúng phiếu lúc bấm đọc: AI đọc mất vài giây, người nhập có thể đã sang tab khác.
+    patchDraft(active.id, (draft) => {
       const key = next.photoUrls.join('|')
+      // Quét lại cùng ảnh: kết quả mới thay hẳn kết quả cũ, chỉ giữ ghi chú và lý do lùi ngày.
+      if (next.scan && draft.evidence.scan && key === draft.photoKey && next.scan.scanId !== draft.evidence.scan.scanId) {
+        return {
+          ...draft,
+          evidence: next,
+          header: {
+            ...EMPTY_HEADER,
+            ...headerFromScan(next.scan, isAdmin),
+            note: draft.header.note,
+            backdateReason: draft.header.backdateReason,
+          },
+          lines: seedLinesFromScan(next.scan, rows).lines,
+          slipPick: {},
+          seededScanId: next.scan.scanId,
+        }
+      }
       let headerNext = draft.header
       let linesNext = draft.lines
       let seededScanId = draft.seededScanId
@@ -341,12 +361,13 @@ export function NewReceiptForm({
           seededScanId,
         }
       }
+      const filled = headerFromScan(scan, isAdmin)
       headerNext = {
         ...headerNext,
-        supplier: headerNext.supplier || scan.supplier || '',
-        documentNo: headerNext.documentNo || primaryDocumentNo(scan.documentNo) || '',
-        lotCode: headerNext.lotCode || scan.lotCode || '',
-        receivedAt: headerNext.receivedAt || ocrDateToLocal(scan.documentDate, isAdmin),
+        supplier: headerNext.supplier || filled.supplier,
+        documentNo: headerNext.documentNo || filled.documentNo,
+        lotCode: headerNext.lotCode || filled.lotCode,
+        receivedAt: headerNext.receivedAt || filled.receivedAt,
       }
       if (scan.scanId === seededScanId) {
         return { ...draft, evidence: next, header: headerNext, lines: autoLinkSlip(linesNext, scan), slipPick: slipPickNext, photoKey: key, seededScanId }
@@ -420,6 +441,19 @@ export function NewReceiptForm({
     }
     const firstNew = drafts.find((d) => items.some((ev) => ev.photoUrls[0] && d.evidence.photoUrls[0] === ev.photoUrls[0]))
     setSession({ drafts, activeId: firstNew?.id ?? activeId })
+  }
+
+  async function confirmRescan(): Promise<boolean> {
+    if (!evidence.scan || !editedSinceScan(evidence.scan, header, lines, rows, isAdmin)) return true
+    return confirm({
+      title: t('Quét lại phiếu này?', 'Scan this slip again?'),
+      message: t(
+        'Số lượng, giá và thông tin phiếu bạn đã sửa sẽ được thay bằng kết quả quét mới.',
+        'The counts, prices and slip details you edited will be replaced by the new scan.',
+      ),
+      confirmLabel: t('Quét lại', 'Scan again'),
+      cancelLabel: t('Giữ như cũ', 'Keep as is'),
+    })
   }
 
   async function leave() {
@@ -726,6 +760,7 @@ export function NewReceiptForm({
             onQuantityChange={() => undefined}
             value={evidence}
             onChange={applyEvidence}
+            confirmRescan={confirmRescan}
             onQueue={enqueueEvidence}
             queueRoom={Math.max(
               0,

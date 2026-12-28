@@ -1,7 +1,8 @@
-import { DASHBOARD_CACHE_TTL_MS, DashboardService, type DashboardSummary } from './dashboard.service';
+import { DashboardService, type DashboardSummary } from './dashboard.service';
+import { DASHBOARD_CACHE_TTL_MS } from './utils/result-cache.util';
 
 //!=============================================
-// 10/11/2026 — Lưu tạm GET /dashboard/summary 5 giây (BE_MOBILE_CHECKLIST mục 8).
+// 10/11/2026 — Lưu tạm GET /dashboard/summary (BE_MOBILE_CHECKLIST mục 8); 28/12/2026 — 30 giây.
 //!=============================================
 describe('DashboardService.cachedSummary', () => {
   let service: DashboardService;
@@ -24,7 +25,7 @@ describe('DashboardService.cachedSummary', () => {
     jest.restoreAllMocks();
   });
 
-  it('gọi lại trong 5 giây với cùng tham số → dùng kết quả cũ, không tính lại', async () => {
+  it('gọi lại trong 30 giây với cùng tham số → dùng kết quả cũ, không tính lại', async () => {
     const a = await service.cachedSummary('2026-10-01', '2026-10-31', 'lazada');
     nowMs += DASHBOARD_CACHE_TTL_MS - 1;
     const b = await service.cachedSummary('2026-10-01', '2026-10-31', 'lazada');
@@ -32,7 +33,7 @@ describe('DashboardService.cachedSummary', () => {
     expect(summary).toHaveBeenCalledTimes(1);
   });
 
-  it('hết 5 giây → tính lại', async () => {
+  it('hết 30 giây → tính lại', async () => {
     await service.cachedSummary();
     nowMs += DASHBOARD_CACHE_TTL_MS;
     await service.cachedSummary();

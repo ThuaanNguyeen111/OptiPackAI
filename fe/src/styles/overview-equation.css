@@ -1,0 +1,136 @@
+/* Khung tiền đọc như phép tính: doanh thu − phí − tiền hàng = tiền lời (28/12/2026).
+   data-stacked do MoneyEquation đo bề rộng rồi gắn, vì màn hẹp phải đổi cả thứ tự khối trong trang. */
+.ov-money.ov-card { padding: 18px 24px 22px; }
+.ov-money .help-tip { z-index: 2; }
+.ov-money a { position: relative; z-index: 2; color: var(--ui-link); text-decoration: underline; text-underline-offset: 3px; }
+.ov-money a:hover { color: var(--ui-ink); }
+
+.ov-eq { display: grid; grid-template-columns: minmax(0, 186fr) minmax(0, 306fr) minmax(0, 262fr) minmax(0, 250fr); gap: 0 32px; margin-top: 18px; }
+.ov-eq-part { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.ov-eq h3 { text-wrap: wrap; font-size: 14px; font-weight: 600; line-height: 22px; }
+.ov-eq-sum { position: relative; display: flex; align-items: center; font-size: 28px; font-weight: 700; letter-spacing: -0.03em; line-height: 36px; white-space: nowrap; }
+.ov-eq-sum b { font-weight: inherit; }
+/* Dấu của phép tính nằm ở khe giữa hai khối. */
+.ov-eq-sum > span { position: absolute; left: -32px; width: 32px; font-size: 26px; font-weight: 600; text-align: center; }
+.ov-eq-part[data-sign='+'] .ov-eq-sum { color: var(--ui-success); }
+.ov-eq-before { font-size: 13px; line-height: 20px; color: var(--ui-ink-subtle); }
+.ov-eq-before span { margin-left: 8px; white-space: nowrap; color: var(--ui-ink-muted); }
+.ov-eq-before svg { display: inline; width: 13px; height: 13px; vertical-align: -2px; }
+.ov-eq svg.lucide-chevron-right { width: 14px; height: 14px; color: var(--ui-ink-subtle); }
+
+.ov-eq-lead { position: relative; }
+.ov-eq:not([data-stacked]) .ov-eq-lead h3 { white-space: nowrap; }
+.ov-eq-lead .lucide-chevron-right { margin-left: 4px; opacity: 0; }
+.ov-eq-lead:is(:hover, :has(> .ov-cover:focus-visible)) .lucide-chevron-right { opacity: 1; }
+.ov-eq-lead:hover .ov-eq-sum b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+
+/* ——— 100% doanh thu đi đâu ——— */
+.ov-eq-split { position: relative; display: flex; flex: 1; flex-direction: column; gap: 4px; min-height: 200px; margin-top: 14px; }
+.ov-eq-split p { display: grid; flex-basis: 0; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 0; font-size: 13px; line-height: 18px; color: var(--ui-ink-muted); }
+.ov-eq-split i { align-self: stretch; border-radius: 3px; background: var(--bar-cost); }
+.ov-eq-split p[data-part='profit'] i { background: var(--deep); }
+.dark .ov-eq-split p[data-part='profit'] i { background: var(--chart-placed); }
+.ov-eq-split b { display: block; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 24px; color: var(--ui-ink); }
+.ov-eq-split p[data-thin] { flex: 0 0 18px; }
+.ov-eq-split p[data-thin] i { align-self: center; height: 6px; }
+.ov-eq-split p[data-thin] b { display: inline; font-size: 14px; line-height: 18px; }
+.ov-eq-split u { position: absolute; top: var(--at); left: -5px; width: 74px; border-top: 2px solid var(--ui-ink); }
+.ov-eq[data-stacked] .ov-eq-mark { margin-top: 0; }
+.ov-eq-mark { margin-top: 8px; font-size: 13px; line-height: 18px; color: var(--ui-ink-muted); }
+.ov-eq-mark i { display: inline-block; width: 18px; margin-right: 4px; border-top: 2px solid var(--ui-ink); vertical-align: 4px; }
+.ov-eq-empty { margin-top: 14px; font-size: 13px; color: var(--ui-ink-subtle); }
+
+/* ——— Khoản con: tên và số một dòng, thanh ngay dưới ——— */
+.ov-eq-items { display: grid; align-content: start; gap: 12px; margin-top: 14px; }
+.ov-eq:not([data-stacked]) .ov-eq-part[data-part='goods'] .ov-eq-items { gap: 22px; }
+.ov-eq-items li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
+.ov-eq-items li::before { position: absolute; inset: -5px -17px -5px -8px; border-radius: 4px; content: ''; }
+.ov-eq-items li:hover::before { background: var(--ui-surface-alt); }
+.ov-eq-items li:has(> [aria-expanded='true'])::before { background: var(--ui-primary-soft); }
+.ov-eq-items li > :not(.ov-cover, svg) { position: relative; }
+.ov-eq-name { font-size: 14px; line-height: 20px; }
+.ov-eq-items b { padding-left: 10px; font-size: 15px; font-weight: 600; line-height: 20px; white-space: nowrap; }
+.ov-eq-items svg.lucide-chevron-right { position: absolute; top: 3px; right: -15px; opacity: 0; }
+.ov-eq-items li:is(:hover, :has(> .ov-cover:focus-visible)) svg.lucide-chevron-right { opacity: 1; }
+.ov-eq-note { grid-column: 1 / -1; font-size: 13px; line-height: 18px; color: var(--ui-ink-subtle); }
+.ov-eq-bar { grid-column: 1 / -1; height: 8px; margin-top: 4px; border-radius: 2px; background: var(--ui-surface-alt); }
+.ov-eq-items li:hover .ov-eq-bar { background: var(--ui-surface-strong); }
+.ov-eq-bar i { position: relative; display: block; min-width: 4px; height: 100%; overflow: hidden; border-radius: 2px; background: var(--bar-cost); }
+.ov-eq-items li[data-side='plus'] .ov-eq-bar i { background: var(--bar-offset); }
+.ov-eq-bar u, .ov-eq-hatch { --hatch: var(--bar-cost); background: repeating-linear-gradient(135deg, var(--ui-surface) 0 2px, var(--hatch) 2px 6px); }
+.ov-eq-items li[data-side='plus'] .ov-eq-bar u { --hatch: var(--bar-offset); }
+.ov-eq-bar u { position: absolute; inset: 0 0 0 auto; }
+.ov-eq-hatch { display: inline-block; width: 18px; height: 9px; border-radius: 2px; }
+.ov-eq-items li[data-side='none'] :is(b, .ov-eq-name) { font-weight: 400; color: var(--ui-ink-subtle); }
+.ov-eq-items li[data-side='none'] .ov-eq-bar { display: none; }
+.ov-eq-foot { margin-top: auto; padding-top: 14px; font-size: 13px; line-height: 20px; color: var(--ui-ink-muted); }
+.ov-eq-foot span { white-space: nowrap; }
+.ov-eq-foot b { white-space: nowrap; color: var(--ui-ink); }
+
+/* ——— Tiền lời: chỗ nền đậm duy nhất ——— */
+.ov-eq-result { position: relative; display: flex; flex-direction: column; min-width: 0; margin-top: -8px; }
+.ov-eq-result::before { position: absolute; top: 34px; left: -32px; width: 32px; content: '='; font-size: 26px; font-weight: 600; line-height: 36px; text-align: center; }
+.ov-eq-card { container-type: inline-size; border-radius: 6px; background: var(--deep); padding: 12px 16px 14px; color: #fff; }
+.ov-eq-result[data-loss] .ov-eq-card { background: #8f2720; }
+.ov-eq-card h3 { font-size: 15px; }
+.ov-eq-card .help-tip, .ov-eq-card p { color: var(--deep-soft); }
+.ov-eq-result[data-loss] .ov-eq-card :is(.help-tip, p) { color: #fbe9e6; }
+.ov-eq-card .help-tip:is(:hover, [aria-describedby]) { color: #fff; }
+.ov-eq-card strong { display: block; margin: 2px 0 6px; font-size: min(42px, calc(100cqi / (var(--digits) + 1.4) / 0.55)); font-weight: 700; letter-spacing: -0.035em; line-height: 1.2; white-space: nowrap; }
+.ov-eq-card strong small { font-size: 0.55em; font-weight: 600; letter-spacing: 0; }
+.ov-eq-card p { font-size: 13px; line-height: 20px; }
+.ov-eq-result dl { display: flex; flex: 1; flex-direction: column; justify-content: space-between; margin-top: 4px; }
+.ov-eq-result dl > div { display: grid; flex: 1 0 auto; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 0 12px; padding: 9px 0; }
+.ov-eq-result dl > div + div { border-top: 1px solid var(--ui-line); }
+.ov-eq-result dt { font-size: 14px; font-weight: 600; line-height: 22px; }
+.ov-eq-result dd { font-size: 16px; font-weight: 700; line-height: 22px; white-space: nowrap; }
+.ov-eq-result .ov-eq-more { grid-column: 1 / -1; font-size: 13px; font-weight: 400; line-height: 20px; white-space: normal; color: var(--ui-ink-muted); }
+.ov-eq-more > span { display: block; }
+.ov-eq-more b { font-weight: 600; color: var(--ui-ink); }
+
+.ov-eq[data-long] .ov-eq-sum { font-size: 20px; }
+.ov-eq[data-long] .ov-eq-items b { font-size: 14px; }
+
+.ov-eq-warnings { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 12px; border-radius: 4px; background: var(--ui-warning-soft); padding: 8px 12px; font-size: 13px; font-weight: 600; }
+.ov-eq-warnings li { display: flex; align-items: center; gap: 8px; }
+.ov-eq-warnings svg { flex: none; width: 16px; height: 16px; color: var(--ui-warning); }
+
+/* ——— Màn hẹp: Tiền lời lên đầu, hai nhóm cạnh nhau rồi thành một cột ——— */
+.ov-eq[data-stacked] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px 40px; }
+.ov-eq[data-stacked] :is(.ov-eq-result, .ov-eq-part[data-part='revenue']) { grid-column: 1 / -1; }
+.ov-eq[data-stacked] .ov-eq-result { display: grid; grid-template-columns: subgrid; margin-top: 0; }
+.ov-eq[data-stacked] .ov-eq-result::before { content: none; }
+.ov-eq[data-stacked] .ov-eq-result dl { margin-top: 0; }
+.ov-eq[data-stacked] .ov-eq-sum > span { position: static; width: auto; margin-right: 6px; }
+.ov-eq[data-stacked] .ov-eq-split { flex: none; flex-direction: row; min-height: 0; }
+.ov-eq[data-stacked] .ov-eq-split p { display: block; min-width: 6px; flex: 1 1 0; }
+.ov-eq[data-stacked] .ov-eq-split p i { display: block; height: 32px; }
+.ov-eq[data-stacked] .ov-eq-split span { display: block; white-space: nowrap; }
+.ov-eq[data-stacked] .ov-eq-split p b { display: inline; font-size: 15px; line-height: 22px; }
+.ov-eq[data-stacked] .ov-eq-split p:last-of-type:not(:first-of-type) span { position: absolute; right: 0; }
+.ov-eq[data-stacked] .ov-eq-split u { top: -5px; left: var(--at); width: 0; height: 42px; border-top: 0; border-left: 2px solid var(--ui-ink); }
+@container (max-width: 680px) {
+  .ov-money.ov-card { padding: 16px; }
+  .ov-money .ov-head > :last-child:not(h2) { margin-left: 0; }
+  .ov-eq[data-stacked] { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .ov-eq[data-stacked] .ov-eq-result dl { margin-top: 6px; }
+  .ov-eq-part { border-top: 1px solid var(--ui-line-strong); padding-top: 16px; }
+  .ov-eq-items { gap: 4px; }
+  .ov-eq-items li { min-height: 44px; padding: 6px 20px 6px 0; align-content: center; }
+  .ov-eq-items li::before { inset: 0 -8px; }
+  .ov-eq-items svg.lucide-chevron-right { top: 9px; right: 0; }
+  .ov-eq-items li[data-side='none'] svg.lucide-chevron-right { top: 15px; }
+  .ov-eq-result dl > div:last-child { padding-bottom: 0; }
+  .ov-money a { padding-block: 5px; }
+}
+@container (max-width: 330px) {
+  .ov-eq[data-stacked] .ov-eq-split:has(p[data-thin]) { padding-bottom: 22px; }
+  .ov-eq[data-stacked] .ov-eq-split p[data-thin] span { position: absolute; top: 54px; }
+}
+@media (hover: none) { .ov-eq svg.lucide-chevron-right { opacity: 1 !important; } }
+@container (max-width: 680px) { .ov-eq svg.lucide-chevron-right { opacity: 1 !important; } }
+@media (prefers-reduced-motion: no-preference) {
+  .ov-eq-bar i { transition: width 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .ov-eq-split p { transition: flex-grow 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .ov-eq svg.lucide-chevron-right { transition: opacity 150ms; }
+}

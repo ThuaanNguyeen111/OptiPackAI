@@ -1,5 +1,5 @@
 import {
-  completionOf, livePicks, materialsOf, pickMinutesOf, planOutcomes, roundKeepingTotal, staffOf, trendOf,
+  completionOf, livePicks, materialsOf, pickMinutesOf, planOutcomes, roundKeepingTotal, shippingOf, staffOf, trendOf,
   type MaterialMovement, type PackedParcel, type PickMovement, type PickStart,
 } from './operations.util';
 
@@ -113,9 +113,26 @@ describe('kế hoạch, tiền theo ngày, làm tròn', () => {
     expect(planOutcomes([{ rejected: true, adjusted: true }, { rejected: false, adjusted: true }, { rejected: false, adjusted: false }])).toEqual({ plans: 3, followed: 1, adjusted: 1, rejected: 1 });
   });
   it('đủ mọi ngày, tổng bằng tổng đã làm tròn', () => {
-    const rows = trendOf(['2026-12-21', '2026-12-22', '2026-12-23'], [{ at: at('09:00'), costVnd: 100.5, orders: 2 }, { at: at('00:10', '2026-12-23'), costVnd: 200.4, orders: 1 }]);
-    expect(rows.map((r) => r.orders)).toEqual([0, 2, 1]);
+    const rows = trendOf(['2026-12-21', '2026-12-22', '2026-12-23'], [{ at: at('09:00'), costVnd: 100.5, orders: 2, parcels: 3, units: 5 }, { at: at('00:10', '2026-12-23'), costVnd: 200.4, orders: 1, parcels: 1, units: 2 }]);
+    expect(rows.map((r) => [r.orders, r.parcels, r.units])).toEqual([[0, 0, 0], [2, 3, 5], [1, 1, 2]]);
     expect(rows.reduce((sum, r) => sum + r.costVnd, 0)).toBe(301);
+  });
+  it('vận chuyển: tách theo hãng và theo ngày, vận đơn không ghi hãng đứng cuối, hãng chưa giao xong thì giờ giao là null', () => {
+    const ghn = { carrier: 'ghn', carrierName: 'GHN' };
+    const none = { carrier: null, carrierName: null };
+    const { byCarrier, trend } = shippingOf(
+      ['2026-12-22', '2026-12-23'],
+      [{ ...none, at: at('08:00'), feeVnd: 10_000, orders: 3 }, { ...none, at: at('08:30'), feeVnd: 0, orders: 0 }, { ...ghn, at: at('09:00'), feeVnd: 30_000, orders: 1 }],
+      [{ ...ghn, at: at('10:00', '2026-12-23'), firstAttempt: true, hours: 20 }, { ...ghn, at: at('11:00', '2026-12-23'), firstAttempt: false, hours: 40 }],
+    );
+    expect(byCarrier).toEqual([
+      { code: 'ghn', name: 'GHN', shipments: 1, feeVnd: 30_000, delivered: 2, firstAttempts: 1, avgDeliveryHours: 30 },
+      { code: '', name: null, shipments: 2, feeVnd: 10_000, delivered: 0, firstAttempts: 0, avgDeliveryHours: null },
+    ]);
+    expect(trend).toEqual([
+      { date: '2026-12-22', shipments: 3, orders: 4, feeVnd: 40_000, delivered: 0 },
+      { date: '2026-12-23', shipments: 0, orders: 0, feeVnd: 0, delivered: 2 },
+    ]);
   });
   it('làm tròn giữ tổng', () => {
     expect(roundKeepingTotal([1.4, 1.4, 1.4])).toEqual([2, 1, 1]);

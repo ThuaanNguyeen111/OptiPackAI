@@ -807,3 +807,12 @@ PackingPlanSchema.index({ status: 1, rejection_due_at: 1 });
 PackingPlanSchema.index({ rejected_at: -1 });
 // 13/11/2026 — GET /history: updated_at ≥ from, sắp updated_at mới → cũ + aggregate đếm mốc.
 PackingPlanSchema.index({ updated_at: -1 });
+// 28/12/2026 — Tổng quan, Báo cáo lọc theo các mốc ngày này; thiếu index thì mỗi lần mở trang quét cả bảng nhiều lần.
+// Báo cáo phản hồi dùng $or nên mọi nhánh đều phải có index.
+PackingPlanSchema.index({ created_at: -1 });
+PackingPlanSchema.index({ 'issues.at': -1 });
+PackingPlanSchema.index({ 'adjustments.at': -1 });
+PackingPlanSchema.index({ 'parcels.reviews.at': -1 });
+PackingPlanSchema.index({ 'parcels.box_source_override.at': -1 });
+// Ô "kế hoạch có kiện bị giữ" ở Tổng quan.
+PackingPlanSchema.index({ is_active: 1, 'parcels.status': 1 });
