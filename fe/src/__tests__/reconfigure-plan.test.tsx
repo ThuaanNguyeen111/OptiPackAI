@@ -441,8 +441,10 @@ describe('AOFP-881 — lót đáy thùng', () => {
 
   it('nhãn trong danh sách thùng: mỗi thùng một ý, nói thẳng lý do (đầy / quá chật / có món không lọt / quá nhỏ)', () => {
     expect(boxFillLabel({ ratio: 0.62, fits: true }, false, true)).toBe(' · đầy ~62%')
-    expect(boxFillLabel({ ratio: 0.884, fits: true }, false, true)).toBe(' · đầy ~88%')
-    expect(boxFillLabel({ ratio: 0.89, fits: true }, false, true)).toBe(' · quá chật (hàng chiếm 89%)')
+    expect(boxFillLabel({ ratio: 0.844, fits: true }, false, true)).toBe(' · đầy ~84%')
+    // Ca thật CTN-027: hàng chiếm 86% mà xếp thử không vừa → mốc "quá chật" bắt đầu từ 85%.
+    expect(boxFillLabel({ ratio: 0.85, fits: true }, false, true)).toBe(' · quá chật (hàng chiếm 85%)')
+    expect(boxFillLabel({ ratio: 0.86, fits: true }, false, true)).toBe(' · quá chật (hàng chiếm 86%)')
     expect(boxFillLabel({ ratio: 0.97, fits: true }, false, true)).toBe(' · quá chật (hàng chiếm 97%)')
     // Thể tích rộng nhưng có món không lọt (VD kính cao hơn lòng thùng sau khi lót).
     expect(boxFillLabel({ ratio: 0.6, fits: false }, false, true)).toBe(' · có món không lọt')

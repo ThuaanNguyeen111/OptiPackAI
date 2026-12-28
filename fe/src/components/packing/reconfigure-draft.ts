@@ -111,17 +111,18 @@ export function boxFill(box: ReconfigureOptions['boxes'][number], items: Reconfi
 }
 
 /**
- * Thể tích hàng từ mức này trở lên của lòng thùng thì danh sách thùng ghi "quá chật" thay cho "đầy" (quyết định của user 29/12/2026:
- * coi 89%–100% là quá khít). Đây chỉ là nhãn gợi ý: chọn thùng đó thì hệ thống vẫn xếp thử, và thùng nào lượt xếp thử
- * đã chứng minh xếp được thì không mang nhãn này. Dữ liệu thật (154 kiện thùng từ 2 món): khoảng 7% xếp được trên 90%.
+ * Thể tích hàng từ mức này trở lên của lòng thùng thì danh sách thùng ghi "quá chật" thay cho "đầy". User chốt 89% hôm
+ * 29/12/2026, rồi nới về 85% cùng ngày sau ca thật CTN-027 (hàng chiếm 86%, xếp thử không vừa). Chỉ là nhãn gợi ý:
+ * chọn thùng đó thì hệ thống vẫn xếp thử, và thùng nào lượt xếp thử đã chứng minh xếp được thì không mang nhãn này.
+ * Dữ liệu thật (154 kiện thùng từ 2 món): trung vị đầy 80%, khoảng 1/5 xếp được trên 85%.
  */
-export const TIGHT_FILL = 0.89
+export const TIGHT_FILL = 0.85
 
 /**
  * Phần đuôi ghi sau mỗi thùng trong danh sách chọn thùng. Mỗi thùng chỉ một ý, nói thẳng lý do, để người đóng không
  * phải đoán ("đầy 97%" đi cạnh "không vừa" từng gây hiểu nhầm):
  *   · đầy ~62%                      dùng được
- *   · quá chật (hàng chiếm 97%)     thể tích hàng từ 89% lòng thùng trở lên
+ *   · quá chật (hàng chiếm 97%)     thể tích hàng từ 85% lòng thùng trở lên
  *   · có món không lọt              thể tích còn rộng nhưng một món dài / cao hơn lòng thùng
  *   · quá nhỏ                       thể tích hàng lớn hơn lòng thùng
  * `proven` = lượt xếp thử vừa xếp được kiện vào đúng thùng này: ghi "đầy ~N%" dù thể tích rất khít.
