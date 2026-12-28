@@ -52,6 +52,8 @@ import { itemLabels } from '../../utils/item-label'
 
 /** Chờ một nhịp sau thao tác cuối rồi mới xếp thử, để kéo liền vài món chỉ tốn một lượt. */
 const PREVIEW_DELAY_MS = 400
+/** Thể tích hàng vượt mức này của lòng thùng thì danh sách thùng ghi chú "rất khít". */
+const TIGHT_FILL = 0.9
 /** Mã lỗi BE khi thùng không chứa vừa theo đúng thứ tự đặt người đóng tự chọn. */
 const ORDER_DOES_NOT_FIT = 'PACKING_ORDER_INVALID'
 
@@ -161,7 +163,10 @@ export function ReconfigureForm({
   const fillHint = (box: ReconfigureOptions['boxes'][number], mine: ReconfigureUnit[], pad: ParcelDraft['pad']): string => {
     const fill = boxFill(box, mine, pad)
     if (!fill) return ''
-    return fill.fits ? t(` · đầy ~${String(Math.round(fill.ratio * 100))}%`, ` · ~${String(Math.round(fill.ratio * 100))}% full`) : t(' · không vừa', ' · too small')
+    if (!fill.fits) return t(' · không vừa', ' · too small')
+    const percent = String(Math.round(fill.ratio * 100))
+    // Trên 90% thể tích thì gần như không còn khe để xếp các khối cứng: báo trước để người đóng không tưởng là chắc vừa.
+    return fill.ratio > TIGHT_FILL ? t(` · đầy ~${percent}%, rất khít, dễ không vừa`, ` · ~${percent}% full, very tight`) : t(` · đầy ~${percent}%`, ` · ~${percent}% full`)
   }
   /**
    * Danh sách thùng của một kiện, mỗi thùng kèm tỉ lệ lấp đầy ước tính với đúng các món của kiện đó (đã trừ lớp lót

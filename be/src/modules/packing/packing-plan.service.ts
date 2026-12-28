@@ -201,10 +201,12 @@ export function whyNotFit(parcelNo: number, box: BoxSpec, units: PackingUnit[]):
     const dims = [best.dx, best.dy, best.dz].sort((a, b) => b - a).map(cm).join(' × ');
     return `${head}: ${u.sku} không lọt lòng thùng ${cm(l)} × ${cm(w)} × ${cm(h)} cm dù đã thử mọi hướng${u.foldable === true ? ' và gập hết mức' : ''} (gọn nhất còn ${dims} cm) — chọn thùng lớn hơn hoặc chuyển món này sang kiện khác.`;
   }
-  const fill = units.reduce((sum, u) => sum + u.length_mm * u.width_mm * u.height_mm, 0) / (l * w * h);
+  const goods = units.reduce((sum, u) => sum + u.length_mm * u.width_mm * u.height_mm, 0);
+  const fill = goods / (l * w * h);
   if (fill < 0.8) return null;
-  const skus = [...new Set(units.map((u) => u.sku))];
-  return `${head}: hàng chiếm khoảng ${String(Math.round(fill * 100))}% thể tích lòng thùng nên không còn chỗ để xếp ${skus.join(', ')} — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.`;
+  // Tỉ lệ thể tích dưới 100% không có nghĩa là xếp vừa: nói rõ còn trống bao nhiêu và vì sao chừng đó không đủ.
+  const freeCm3 = Math.max(0, Math.round((l * w * h - goods) / 1000));
+  return `${head}: tổng thể tích hàng bằng khoảng ${String(Math.round(fill * 100))}% lòng thùng, tức thùng chỉ còn trống ${String(100 - Math.round(fill * 100))}% (khoảng ${freeCm3.toLocaleString('vi-VN')} cm³). Mỗi món là một khối có hình dạng riêng nên xếp cạnh nhau luôn còn khe hở, chừng đó chỗ trống không đủ — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.`;
 }
 
 interface PackContainer {

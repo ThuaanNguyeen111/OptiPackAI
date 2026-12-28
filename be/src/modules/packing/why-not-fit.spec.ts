@@ -17,7 +17,7 @@ describe('whyNotFit — vì sao không xếp vừa dù thể tích còn trống 
   it('món nào cũng lọt nhưng hàng chiếm gần hết thể tích: nói rõ là quá khít; còn rộng thì không có lý do riêng', () => {
     const many = expandToUnits([item('KINH', [17, 8, 7], 0.15, { qty: 4, category: 'accessory' })]);
     expect(whyNotFit(2, customBox('BOX-A', [200, 200, 100]), many)).toBe(
-      'Kiện 2 (BOX-A): hàng chiếm khoảng 95% thể tích lòng thùng nên không còn chỗ để xếp KINH — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.',
+      'Kiện 2 (BOX-A): tổng thể tích hàng bằng khoảng 95% lòng thùng, tức thùng chỉ còn trống 5% (khoảng 192 cm³). Mỗi món là một khối có hình dạng riêng nên xếp cạnh nhau luôn còn khe hở, chừng đó chỗ trống không đủ — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.',
     );
     expect(whyNotFit(2, customBox('BOX-B', [400, 300, 200]), many)).toBeNull();
   });
