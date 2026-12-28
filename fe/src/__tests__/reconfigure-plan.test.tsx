@@ -258,6 +258,24 @@ describe('ReconfigureForm', () => {
     preview.mockImplementation(() => new Promise(() => {}))
   })
 
+  it('AOFP-848 — kéo một món thả lên món khác trong cùng kiện là đổi thứ tự đặt (tự chuyển sang thứ tự người đóng chọn)', async () => {
+    options.mockResolvedValue(loaded)
+    reconfigure.mockResolvedValue({ plan: { ...plan, version: 1 }, learned: [] })
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
+    await screen.findByRole('button', { name: 'Lưu cấu hình' })
+    const rows = within(screen.getByRole('region', { name: 'Kiện 1' })).getAllByRole('listitem')
+    const [first, second] = [rows[0] as HTMLElement, rows[1] as HTMLElement]
+    fireEvent.dragStart(second, { dataTransfer: { effectAllowed: '' } })
+    fireEvent.dragOver(first)
+    fireEvent.drop(first)
+    expect(screen.getByText('Thứ tự đặt: bạn chọn')).toBeTruthy()
+    await pickReason()
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
+    await waitFor(() => expect(reconfigure).toHaveBeenCalled())
+    const sent = (reconfigure.mock.calls[0] as [string, { parcels: { items: { itemKey: string }[]; ordered: boolean }[] }])[1]
+    expect(sent.parcels[0]).toMatchObject({ ordered: true, items: [{ orderId: 'o1', itemKey: 'TEE#2' }, { orderId: 'o1', itemKey: 'TEE#1' }] })
+  })
+
   it('AOFP-848 — bỏ một kiện thì món của nó dồn sang kiện bên cạnh, không món nào bị bỏ rơi', async () => {
     options.mockResolvedValue({ ...loaded, items: [item('o1', 'TEE#1', 1), item('o1', 'TEE#2', 2), item('o2', 'CAP#1', 3)] })
     const twoParcels = { ...plan, parcels: [parcel(1, 'CTN-005', [placement('TEE#1', 'TEE', 'o1')]), parcel(2, 'CTN-001', [placement('TEE#2', 'TEE', 'o1')]), parcel(3, 'CTN-001', [placement('CAP#1', 'CAP', 'o2')])] } as unknown as PackingPlan

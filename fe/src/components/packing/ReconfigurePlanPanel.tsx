@@ -70,6 +70,8 @@ export function ReconfigureForm({
   const [problem, setProblem] = useState<string | null>(null)
   const [dragging, setDragging] = useState<string | null>(null)
   const [over, setOver] = useState<number | 'new' | null>(null)
+  // Dòng đang được kéo qua và nửa trên / nửa dưới của nó: chỗ món sẽ rơi vào khi thả để đổi thứ tự đặt.
+  const [overRow, setOverRow] = useState<{ id: string; after: boolean } | null>(null)
   // Kết quả xếp thử gắn với đúng bản nháp đã gửi (`key`): đổi bản nháp là kết quả cũ tự hết hiệu lực.
   // `ids`: kiện nào ứng với từng dòng kết quả, để còn dùng lại được thứ tự đặt của lượt xếp thử gần nhất.
   const [preview, setPreview] = useState<{ key: string; ids: number[]; data: ReconfigurePreview | null; error: string | null } | null>(null)
@@ -198,6 +200,18 @@ export function ReconfigureForm({
     const known = at >= 0 ? placingIds(preview?.data?.parcels[at]?.placing ?? [], mine) : []
     return [...known, ...shown.map(unitId).filter((x) => !known.includes(x))]
   }
+  /**
+   * Thả một món lên một dòng của kiện: chèn vào trước hoặc sau dòng đó. Cùng kiện thì là đổi thứ tự đặt; khác kiện thì
+   * vừa chuyển món sang vừa đặt đúng chỗ. Thứ tự bắt đầu từ thứ tự hệ thống đã tính, nên chỉ món vừa kéo là đổi chỗ.
+   */
+  function dropOnRow(parcel: ParcelDraft, mine: ReconfigureUnit[], shown: ReconfigureUnit[], targetId: string, after: boolean): void {
+    if (!dragging || dragging === targetId) return
+    const base = (parcel.order ?? startOrder(parcel.id, mine, shown)).filter((x) => x !== dragging)
+    const at = base.indexOf(targetId)
+    const next = at < 0 ? [...base, dragging] : [...base.slice(0, at + (after ? 1 : 0)), dragging, ...base.slice(at + (after ? 1 : 0))]
+    if (assign[dragging] !== parcel.id) moveTo(dragging, parcel.id)
+    setOrder(parcel.id, next)
+  }
   const canDrop = (scope: string): boolean => dragging !== null && unitOf(dragging) !== undefined && scopeOf(unitOf(dragging) as ReconfigureUnit) === scope
 
   async function save(): Promise<void> {
@@ -234,8 +248,8 @@ export function ReconfigureForm({
       <div className="min-w-0 space-y-5">
         <p className="text-sm text-ink-muted">
           {t(
-            'Kéo món sang kiện khác hoặc thả vào "Thêm kiện". Thùng có thể để hệ thống tự chọn. Mỗi lần đổi, hệ thống xếp thử ngay; chưa bấm Lưu thì kế hoạch chưa đổi.',
-            'Drag items to another parcel or onto "Add a parcel". The system can pick the box. Every change is trial-packed at once; nothing changes until you save.',
+            'Kéo món lên xuống để đổi thứ tự đặt, kéo sang kiện khác hoặc thả vào "Thêm kiện" để chia lại. Thùng có thể để hệ thống tự chọn. Mỗi lần đổi, hệ thống xếp thử ngay; chưa bấm Lưu thì kế hoạch chưa đổi.',
+            'Drag items up or down to change the placing order, onto another parcel or onto "Add a parcel" to regroup. The system can pick the box. Every change is trial-packed at once; nothing changes until you save.',
           )}
         </p>
         {scopes.map((scope, scopeIndex) => {
@@ -367,7 +381,13 @@ export function ReconfigureForm({
                           )}
                         </div>
                       ) : null}
-                      <ol className="divide-y divide-line border-t border-line">
+                      <ol
+                        className="divide-y divide-line border-t border-line"
+                        onDragLeave={(event) => {
+                          // Rời hẳn danh sách thì bỏ vạch chỉ chỗ thả (rời sang dòng khác trong danh sách thì giữ).
+                          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOverRow(null)
+                        }}
+                      >
                         {shown.length === 0 ? (
                           <li className="px-3.5 py-5 text-center text-sm text-ink-muted">{t('Kéo món vào đây', 'Drag items here')}</li>
                         ) : null}
@@ -386,9 +406,29 @@ export function ReconfigureForm({
                               onDragEnd={() => {
                                 setDragging(null)
                                 setOver(null)
+                                setOverRow(null)
                               }}
-                              className={cn('group/item flex min-w-0 cursor-grab items-center gap-2.5 px-3 py-1.5 hover:bg-surface-alt', dragging === id && 'opacity-50')}
+                              onDragOver={(event) => {
+                                if (!droppable || dragging === id) return
+                                event.preventDefault()
+                                const box = event.currentTarget.getBoundingClientRect()
+                                setOverRow({ id, after: event.clientY > box.top + box.height / 2 })
+                              }}
+                              onDrop={(event) => {
+                                if (!droppable) return
+                                event.preventDefault()
+                                // Thả lên dòng là chọn chỗ đặt: không để thẻ kiện xử lý thêm lần nữa.
+                                event.stopPropagation()
+                                dropOnRow(p, mineItems, shown, id, overRow?.id === id ? overRow.after : false)
+                                setOver(null)
+                                setOverRow(null)
+                                setDragging(null)
+                              }}
+                              className={cn('group/item relative flex min-w-0 cursor-grab items-center gap-2.5 px-3 py-1.5 hover:bg-surface-alt', dragging === id && 'opacity-50')}
                             >
+                              {overRow?.id === id && dragging !== id ? (
+                                <span aria-hidden className={cn('pointer-events-none absolute inset-x-0 h-0.5 bg-primary', overRow.after ? 'bottom-0' : 'top-0')} />
+                              ) : null}
                               <GripVertical aria-hidden className="size-4 shrink-0 text-ink-subtle opacity-50 group-hover/item:opacity-100" />
                               {numbered ? (
                                 <span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-sunken text-xs font-semibold tabular-nums text-ink-muted">{index + 1}</span>
