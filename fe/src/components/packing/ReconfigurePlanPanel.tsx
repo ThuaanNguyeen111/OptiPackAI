@@ -38,6 +38,7 @@ import {
   boxFill,
   boxFillLabel,
   cartonOnlyReason,
+  padParcel,
   padThicknessMm,
   draftProblem,
   initialDraft,
@@ -272,7 +273,10 @@ export function ReconfigureForm({
     }
   }
 
-  const setPad = (id: number, pad: ParcelDraft['pad']): void => setParcels((all) => all.map((x) => (x.id === id ? { ...x, pad } : x)))
+  /** Đặt lớp lót cho một kiện; thùng đang chọn chắc chắn không còn đủ chỗ thì chuyển sang để hệ thống tự chọn (xem `padParcel`). */
+  const withPad = (x: ParcelDraft, pad: ParcelDraft['pad']): ParcelDraft =>
+    padParcel(x, pad ?? null, options.boxes.find((b) => b.code === x.boxCode), itemsOfParcel(x, units, assign), options.padLayerMm)
+  const setPad = (id: number, pad: ParcelDraft['pad']): void => setParcels((all) => all.map((x) => (x.id === id ? withPad(x, pad) : x)))
   const padText = (type: PadMaterialType, layers: number): string =>
     t(`lót đáy ${String(layers)} lớp ${PAD_MATERIAL_LABELS[type].vi.toLowerCase()}`, `${String(layers)} bottom layer(s) of ${PAD_MATERIAL_LABELS[type].en.toLowerCase()}`)
 
@@ -285,7 +289,7 @@ export function ReconfigureForm({
     try {
       const live = sent.map((x) => x.id)
       const instruction = await translateReconfigureInstruction(groupId, text, Math.max(1, live.length))
-      const applied = applyInstruction(parcels, live, instruction, (code) => kindOf(code) === 'mailer')
+      const applied = applyInstruction(parcels, live, instruction, (code) => kindOf(code) === 'mailer', withPad)
       setParcels(applied.parcels)
       const where = instruction.parcel_no === null ? t('mọi kiện thùng', 'every carton parcel') : t(`kiện ${String(instruction.parcel_no)}`, `parcel ${String(instruction.parcel_no)}`)
       const done =
@@ -455,7 +459,7 @@ export function ReconfigureForm({
                           wrapperClassName="w-full min-w-0"
                           placeholder={t('Chọn thùng hoặc túi', 'Pick a box or mailer')}
                           value={p.boxCode}
-                          onChange={(next) => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: next } : x)))}
+                          onChange={(next) => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: next, switchedFrom: undefined } : x)))}
                           options={boxOptions(p.boxCode, mineItems, p.pad, result?.ok ? result.boxCode : null)}
                         />
                         {kindOf(p.boxCode) === 'mailer' ? null : (
@@ -492,6 +496,14 @@ export function ReconfigureForm({
                             ) : null}
                           </div>
                         )}
+                        {p.switchedFrom && p.boxCode === AUTO_BOX && p.pad ? (
+                          <p className="text-xs text-ink-muted" role="status">
+                            {t(
+                              `Thùng ${p.switchedFrom} không còn đủ chỗ khi có lớp lót, nên hệ thống tự chọn thùng nhỏ nhất còn chứa vừa.`,
+                              `Box ${p.switchedFrom} no longer has room with the bottom layer, so the system picks the smallest box that fits.`,
+                            )}
+                          </p>
+                        ) : null}
                         <div className={cn('transition-opacity', pending && 'opacity-50')}>
                           <ParcelCheck result={seen} empty={mineItems.length === 0} vi={vi} />
                         </div>

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReconfigureOptions, ReconfigureProposal } from '../api/packing-plan.api'
 import { PlanRedoPanel, ReconfigureForm } from '../components/packing/ReconfigurePlanPanel'
-import { applyInstruction, boxFill, boxFillLabel, cartonOnlyReason, draftProblem, padThicknessMm, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
+import { applyInstruction, boxFill, boxFillLabel, cartonOnlyReason, draftProblem, padParcel, padThicknessMm, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
 import { ApiError } from '../lib/api'
 import { itemLabels } from '../utils/item-label'
 import type { PackingPlan } from '../types/packing-plan'
@@ -468,6 +468,21 @@ describe('AOFP-881 — lót đáy thùng', () => {
     expect(cartonOnlyReason([soft], { materialType: 'bubble_wrap', layers: 1 }, true)).toBe('kiện có lót đáy, phải đi thùng')
     // Máy chủ bản cũ chưa trả `mailerOk`: không khoá mù.
     expect(cartonOnlyReason([item('o1', 'AO#1', 1)], null, true)).toBeNull()
+  })
+
+  it('lót đáy làm thùng đang chọn chắc chắn không còn đủ chỗ thì chuyển sang để hệ thống tự chọn; chỉ khít thì giữ thùng', () => {
+    // Ca thật NG-261221-E96EA10576: kính cao 70 mm, thùng CTN-127 lòng cao 70 mm — lót 1 mm cũng không lọt.
+    const glasses = { ...item('o1', 'KINH#1', 1), volumeMm3: 952_000, shapesMm: [[170, 80, 70], [80, 170, 70], [170, 70, 80], [70, 170, 80], [80, 70, 170], [70, 80, 170]] }
+    const tight = { code: 'CTN-127', name: 'CTN-127', kind: 'box' as const, sizeCm: [30, 23, 7], available: 9 }
+    const roomy = { code: 'CTN-076', name: 'CTN-076', kind: 'box' as const, sizeCm: [26, 20, 16], available: 9 }
+    const draft = { id: 1, scope: 'o1', boxCode: 'CTN-127', order: null }
+    const tissue = { materialType: 'tissue_paper' as const, layers: 1 }
+    expect(padParcel(draft, tissue, tight, [glasses], undefined)).toEqual({ ...draft, pad: tissue, boxCode: 'auto', switchedFrom: 'CTN-127' })
+    // Thùng còn đủ cao: giữ thùng, chỉ thêm lớp lót.
+    expect(padParcel({ ...draft, boxCode: 'CTN-076' }, tissue, roomy, [glasses], undefined)).toEqual({ ...draft, boxCode: 'CTN-076', pad: tissue })
+    // Bỏ lớp lót, hoặc kiện đã để hệ thống tự chọn: không đổi thùng.
+    expect(padParcel(draft, null, tight, [glasses], undefined)).toEqual({ ...draft, pad: null })
+    expect(padParcel({ ...draft, boxCode: 'auto' }, tissue, undefined, [glasses], undefined)).toEqual({ ...draft, boxCode: 'auto', pad: tissue })
   })
 
   it('áp chỉ dẫn vào bản nháp: mọi kiện thùng hoặc đúng kiện được nhắc; kiện túi bỏ qua; bỏ lót thì xoá', () => {

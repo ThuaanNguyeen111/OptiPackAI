@@ -8,7 +8,8 @@ export type ReconfigureUnit = ReconfigureOptions['items'][number]
  * `order` = thứ tự đặt món người đóng tự chọn (khoá món); null = để hệ thống tính.
  */
 /** `pad` = lớp lót đáy (AOFP-881); không có / null = không lót. */
-export type ParcelDraft = { id: number; scope: string; boxCode: string; order: string[] | null; pad?: PadInput | null }
+/** `switchedFrom` = mã thùng người đóng đang chọn trước khi hệ thống tự chuyển sang "tự chọn" vì lớp lót làm thùng đó không còn đủ chỗ. */
+export type ParcelDraft = { id: number; scope: string; boxCode: string; order: string[] | null; pad?: PadInput | null; switchedFrom?: string }
 
 /** AOFP-848 — kiện để hệ thống tự chọn bao bì nhỏ nhất còn trống chứa vừa. */
 export const AUTO_BOX = 'auto'
@@ -78,6 +79,8 @@ export function applyInstruction(
   liveIds: number[],
   instruction: ReconfigureInstruction,
   isMailer: (boxCode: string) => boolean,
+  /** Cách đặt lớp lót cho một kiện (màn hình truyền `padParcel` để đổi thùng khi cần); mặc định chỉ gán lớp lót. */
+  place: (parcel: ParcelDraft, pad: PadInput | null) => ParcelDraft = (parcel, pad) => ({ ...parcel, pad }),
 ): { parcels: ParcelDraft[]; changed: number } {
   if (instruction.action === 'none') return { parcels, changed: 0 }
   const only = instruction.parcel_no === null ? null : (liveIds[instruction.parcel_no - 1] ?? null)
@@ -87,7 +90,7 @@ export function applyInstruction(
   const next = parcels.map((p) => {
     if (!liveIds.includes(p.id) || (only !== null && p.id !== only) || (pad && isMailer(p.boxCode))) return p
     changed += 1
-    return { ...p, pad }
+    return place(p, pad)
   })
   return { parcels: next, changed }
 }
@@ -122,6 +125,25 @@ export function boxFill(box: ReconfigureOptions['boxes'][number], items: Reconfi
  * Dữ liệu thật (154 kiện thùng từ 2 món): trung vị đầy 80%, khoảng 1/5 xếp được trên 85%.
  */
 export const TIGHT_FILL = 0.85
+
+/**
+ * Đặt (hoặc bỏ) lớp lót đáy cho một kiện. Nếu lớp lót làm thùng người đóng đang chọn CHẮC CHẮN không còn đủ chỗ (VD
+ * kính cao 70 mm trong thùng lòng cao 70 mm: lót 1 mm cũng không lọt) thì chuyển kiện sang "hệ thống tự chọn" để nó
+ * lấy thùng nhỏ nhất còn chứa vừa khi có lót, và ghi lại mã thùng cũ để màn hình báo. Chỉ "có thể không vừa" thì giữ
+ * nguyên thùng, để lượt xếp thử quyết định.
+ */
+export function padParcel(
+  parcel: ParcelDraft,
+  pad: PadInput | null,
+  box: ReconfigureOptions['boxes'][number] | undefined,
+  items: ReconfigureUnit[],
+  layerMm: ReconfigureOptions['padLayerMm'],
+): ParcelDraft {
+  const next: ParcelDraft = { ...parcel, pad }
+  if (!pad || !box || parcel.boxCode === AUTO_BOX) return next
+  const fill = boxFill(box, items, padThicknessMm(pad, layerMm))
+  return fill && !fill.fits ? { ...next, boxCode: AUTO_BOX, switchedFrom: parcel.boxCode } : next
+}
 
 /**
  * Vì sao kiện này buộc phải đi thùng carton (nên các lựa chọn túi niêm phong bị khoá); null = đi túi được.
