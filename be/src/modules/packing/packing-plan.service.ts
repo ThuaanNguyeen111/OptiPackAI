@@ -87,7 +87,7 @@ import type {
   ChangeBoxInSessionDto,
   MoveItemDto, RateGuideDto, RecomputePlanDto, ReconfigureParcelDto, ReconfigurePlanDto, ReconfigurePreviewDto, StepProposalDto } from './dto/packing-plan.dto';
 import { editChangesOf, planTotalsOf } from './utils/plan-edit.util';
-import { describeOrderViolation, firstOrderViolation, isSameItems, orderByTypes, reorderSteps, typeSequenceOf } from './utils/placement-order.util';
+import { describeOrderViolation, firstOrderViolation, isSameItems, orderByTypes, reorderSteps, typeSequenceOf, unitNamer } from './utils/placement-order.util';
 import { PackingProcedureService } from './packing-procedure.service';
 import { ReconfigureLearningService, type LearnedChange, type ReconfigureProposalView } from './reconfigure-learning.service';
 import { PackingSettingsService } from './packing-settings.service';
@@ -1528,10 +1528,9 @@ export class PackingPlanService implements OnModuleInit {
           const order = d.units.map((u) => u.item_key);
           const violation = firstOrderViolation(solved.placements, order);
           if (violation) {
-            const skuOf = new Map(d.units.map((u) => [u.item_key, u.sku]));
             throw new AppException(
               PACKING_ERROR_CODES.ORDER_INVALID,
-              `Kiện ${String(d.parcelNo)} — ${describeOrderViolation(violation, (key) => skuOf.get(key) ?? key)}`,
+              `Kiện ${String(d.parcelNo)} — ${describeOrderViolation(violation, unitNamer(d.units))}`,
               HttpStatus.UNPROCESSABLE_ENTITY,
               { parcelNo: d.parcelNo, ...violation },
             );
@@ -2314,7 +2313,7 @@ export class PackingPlanService implements OnModuleInit {
     const violation = firstOrderViolation(placements, order);
     const feedback_id = new Types.ObjectId(rule.feedbackId);
     if (violation) {
-      return { placements, order_rule: { feedback_id, applied: false, reason: describeOrderViolation(violation, (key) => skuOf.get(key) ?? key) } };
+      return { placements, order_rule: { feedback_id, applied: false, reason: describeOrderViolation(violation, unitNamer(placements)) } };
     }
     return { placements: reorderSteps(placements, order), order_rule: { feedback_id, applied: true, reason: null } };
   }
@@ -2339,11 +2338,13 @@ export class PackingPlanService implements OnModuleInit {
     // Bước i của hướng dẫn = món thứ i theo thứ tự đặt.
     const placed = [...parcel.placements].sort((a, b) => a.step - b.step);
     const categoryOf = new Map(plan.item_profiles.map((p) => [p.sku, p.product_category]));
+    const unitName = unitNamer(placed);
     const nameOf = (key: string): string => {
       const sku = placed.find((p) => p.item_key === key)?.sku ?? key;
       const category = categoryOf.get(sku);
       const label = category && isProductCategory(category) ? PRODUCT_CATEGORY_LABELS[category] : 'món';
-      return `${label} ${sku}`;
+      // Hai cái cùng SKU trong kiện thì ghi thêm "· món n" để câu báo chỉ đúng cái nào.
+      return `${label} ${unitName(key)}`;
     };
 
     const stepEdits: StepEdit[] = [];

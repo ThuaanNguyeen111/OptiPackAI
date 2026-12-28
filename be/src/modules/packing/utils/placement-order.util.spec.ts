@@ -1,5 +1,6 @@
 import {
   describeOrderViolation,
+  unitNamer,
   firstOrderViolation,
   isSameItems,
   orderByTypes,
@@ -38,6 +39,19 @@ describe('thứ tự đặt món', () => {
     const names: Record<string, string> = { 'AO-A#1': 'áo thun AO-A', 'KINH#1': 'hộp kính KINH' };
     expect(describeOrderViolation(violation as never, (key) => names[key] ?? key)).toBe(
       'Bước 2: áo thun AO-A nằm trên hộp kính KINH, phải đặt hộp kính KINH trước.',
+    );
+  });
+
+  it('AOFP-848 — kiện có hai cái cùng SKU: câu báo ghi rõ "món n", không thành "X nằm trên X"', () => {
+    const units = [
+      { item_key: 'KHOAC#1', sku: 'KHOAC' },
+      { item_key: '720000096/KHOAC#2', sku: 'KHOAC' },
+      { item_key: 'KINH#1', sku: 'KINH' },
+    ];
+    const nameOf = unitNamer(units);
+    expect([nameOf('KHOAC#1'), nameOf('720000096/KHOAC#2'), nameOf('KINH#1')]).toEqual(['KHOAC · món 1', 'KHOAC · món 2', 'KINH']);
+    expect(describeOrderViolation({ step: 1, item_key: '720000096/KHOAC#2', missing: ['KHOAC#1'] }, nameOf)).toBe(
+      'Bước 1: KHOAC · món 2 nằm trên KHOAC · món 1, phải đặt KHOAC · món 1 trước.',
     );
   });
 

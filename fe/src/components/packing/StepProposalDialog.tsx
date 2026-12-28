@@ -81,7 +81,9 @@ export function StepProposalButton({ groupId, parcel, vi }: { groupId: string; p
     const violation = firstOrderViolation(placements, next)
     if (violation) {
       // Báo ngay ở bước sai, không nhận lượt chọn này.
-      setOrderError(describeOrderViolation(violation, skuOf, vi))
+      // Kiện có hai cái cùng SKU thì câu chỉ ghi SKU sẽ thành "X nằm trên X": khi đó ghi rõ "món n" (như BE).
+      const nameOf = (key: string): string => (placements.filter((p) => p.sku === skuOf(key)).length > 1 ? labelOf(key) : skuOf(key))
+      setOrderError(describeOrderViolation(violation, nameOf, vi))
       return
     }
     setOrderError(null)
