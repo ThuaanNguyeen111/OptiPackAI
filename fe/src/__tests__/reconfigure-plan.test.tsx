@@ -483,6 +483,13 @@ describe('AOFP-881 — lót đáy thùng', () => {
     const draft = { id: 1, scope: 'o1', boxCode: 'CTN-127', order: null }
     const tissue = { materialType: 'tissue_paper' as const, layers: 1 }
     expect(padParcel(draft, tissue, tight, [glasses], undefined)).toEqual({ ...draft, pad: tissue, boxCode: 'auto', switchedFrom: 'CTN-127' })
+    // Kính là món dễ vỡ đặt đứng (lớp lót thay được 5 mm đệm dưới): lót xốp hơi 5 mm thì vẫn vừa thùng cao 70 mm → giữ thùng.
+    const upright = { ...glasses, shapesMm: [[170, 80, 70], [80, 170, 70]], padCreditMm: 5 }
+    const bubble = { materialType: 'bubble_wrap' as const, layers: 1 }
+    expect(boxFill(tight, [upright], 5)?.fits).toBe(true)
+    expect(padParcel(draft, bubble, tight, [upright], undefined)).toEqual({ ...draft, pad: bubble })
+    // Lót gối hơi 20 mm thì chỉ thay được 5 mm: kính 65 mm không lọt lòng còn 50 mm → chuyển sang tự chọn thùng.
+    expect(padParcel(draft, { materialType: 'air_pillow', layers: 1 }, tight, [upright], undefined).boxCode).toBe('auto')
     // Thùng còn đủ cao: giữ thùng, chỉ thêm lớp lót.
     expect(padParcel({ ...draft, boxCode: 'CTN-076' }, tissue, roomy, [glasses], undefined)).toEqual({ ...draft, boxCode: 'CTN-076', pad: tissue })
     // Bỏ lớp lót, hoặc kiện đã để hệ thống tự chọn: không đổi thùng.

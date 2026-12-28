@@ -199,6 +199,8 @@ export class PlanBottomPad {
   @Prop({ type: String, required: true }) name!: string;
   @Prop({ type: Number, required: true }) layers!: number;
   @Prop({ type: Number, required: true }) thickness_mm!: number;
+  /** Phần đệm phía dưới của món dễ vỡ đặt đứng mà lớp lót làm thay (mm); kích thước các món đó trong `placements` đã bớt đúng số này. */
+  @Prop({ type: Number, default: 0 }) cushion_credit_mm?: number;
 }
 export const PlanBottomPadSchema = SchemaFactory.createForClass(PlanBottomPad);
 

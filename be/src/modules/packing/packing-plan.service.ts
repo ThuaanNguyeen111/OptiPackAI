@@ -1,6 +1,6 @@
 import { PackagingStockAlertService } from '../packaging-materials/packaging-stock-alert.service';
 import type { MaterialPlanning, MaterialSpec } from '../packaging/engine/types';
-import { PAD_MATERIAL_LABELS, PAD_MATERIAL_TYPES, lowerBox, padLayerMm, withBottomPad, type BottomPad, type PadMaterialType } from './utils/bottom-pad.util';
+import { PAD_MATERIAL_LABELS, PAD_MATERIAL_TYPES, allOnPad, canRestOnPad, easeOnPad, lowerBox, padCreditMm, padLayerMm, withBottomPad, type BottomPad, type PadMaterialType } from './utils/bottom-pad.util';
 import { GroupEventsService } from '../order-groups/group-events.service';
 import type { WasteResult } from '../packaging-materials/packaging-materials.service';
 import { HttpStatus, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
@@ -176,6 +176,8 @@ interface PackLookups {
   charge: () => Promise<ChargeRule>;
   mailers: () => Promise<MailerSpec[]>;
   boxes: () => Promise<BoxSpec[]>;
+  /** Bao bì để hệ thống tự chọn (nhỏ → lớn). */
+  containers: () => Promise<PackContainer[]>;
 }
 
 /** Gọi `load` đúng một lần, các lần sau dùng lại kết quả. */
@@ -270,9 +272,10 @@ export interface ReconfigureOptions {
    * `volumeMm3` / `shapesMm` (AOFP-881): thể tích và mọi dáng đặt được của món (dài × rộng × cao theo từng hướng cho
    * phép và từng mức gập) đúng như bộ xếp tính, gồm đệm hàng dễ vỡ. Màn hình dùng để tự ước tỉ lệ lấp đầy và loại
    * thùng mà món không lọt, không phải gọi máy chủ cho mỗi thùng. `mailerOk` = món đi túi niêm phong được (hàng mềm);
-   * kiện có món `false` thì màn hình khoá các lựa chọn túi.
+   * kiện có món `false` thì màn hình khoá các lựa chọn túi. `padCreditMm` = phần đệm phía dưới mà lớp lót đáy làm thay
+   * cho món này (món dễ vỡ đặt đứng; món khác là 0), để ước tính trên màn hình khớp với bộ xếp.
    */
-  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null; volumeMm3: number; shapesMm: number[][]; mailerOk: boolean }[];
+  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null; volumeMm3: number; shapesMm: number[][]; mailerOk: boolean; padCreditMm: number }[];
   boxes: { code: string; name: string; kind: 'box' | 'mailer'; sizeCm: number[]; available: number }[];
   /** AOFP-881 — vật tư lót đáy kho đang có: loại → độ dày một lớp (mm, theo danh mục; chưa khai thì mặc định theo loại). Loại không có ở đây thì kho chưa có vật tư đó. */
   padLayerMm: Partial<Record<PadMaterialType, number>>;
@@ -519,7 +522,8 @@ function restoreStoredParcel(
   p: PlanParcel,
   expanded: ReturnType<typeof expandAllocations>,
 ): { ordered: PackingUnit[]; shaped: PackingUnit[]; placements: Placement[] } | null {
-  const byKey = new Map(unitsOfParcelFrom(p, expanded).map((u) => [u.item_key, u]));
+  // AOFP-881 — kiện có lót: món dễ vỡ đặt đứng đã được bớt phần đệm dưới mà lớp lót làm thay, đúng như lúc xếp.
+  const byKey = new Map(easeOnPad(unitsOfParcelFrom(p, expanded), p.bottom_pad?.cushion_credit_mm ?? 0).map((u) => [u.item_key, u]));
   const ordered = p.placements.map((q) => byKey.get(q.item_key)).filter((u): u is PackingUnit => u !== undefined);
   if (ordered.length !== p.placements.length) return null;
   const placements: Placement[] = p.placements.map((q) => ({
@@ -1567,10 +1571,11 @@ export class PackingPlanService implements OnModuleInit {
       charge: once(() => this.chargeOf(plan)),
       mailers: once(() => this.boxService.listActiveMailerSpecs()),
       boxes: once(() => this.boxService.listActiveSpecs()),
+      containers: once(() => this.autoContainers()),
     };
     // Hỏi song song ngay từ đầu; lỗi (nếu có) sẽ nổi lên ở chỗ dùng đầu tiên.
     void Promise.allSettled([shared.materials(), shared.mailers(), shared.boxes()]);
-    let candidates: PackContainer[] | null = null;
+    const cushionMm = unitOptionsOf(plan).fragileCushionMm;
     const results: PackedDraft[] = [];
     for (const d of drafts) {
       const auto = d.boxCode === AUTO_BOX;
@@ -1581,63 +1586,30 @@ export class PackingPlanService implements OnModuleInit {
       }
       let boxCode = d.boxCode;
       try {
-        let solved: SolvedParcel;
         // AOFP-881 — có lót đáy thì xếp trong lòng thùng đã hạ đi độ dày lớp lót; chỉ thùng carton lót được.
         const pad = d.pad ? await this.bottomPadOf(d.parcelNo, d.pad, shared) : null;
         const padMm = pad?.pad.thickness_mm ?? 0;
-        let usable: PackContainer[] = [];
-        if (auto) {
-          candidates ??= await this.autoContainers();
-          usable = pad ? candidates.flatMap((c) => (c.box ? [{ ...c, box: lowerBox(c.box, padMm) }] : [])) : candidates;
-          const picked = await this.packIntoSmallest(d, plan, usable, free, shared);
-          solved = picked.solved;
-          boxCode = picked.code;
-          used.set(boxCode, (used.get(boxCode) ?? 0) + 1);
-        } else {
-          let container: PackContainer | undefined;
+        // Lớp lót làm thay đệm phía dưới của món dễ vỡ đặt đứng nằm ngay trên nó (xem `easeOnPad`): thử xếp với các món đó
+        // bớt chiều cao trước; không xếp được, hoặc có món như vậy không nằm trên sàn, thì xếp lại như bình thường.
+        const credit = pad && d.units.some(canRestOnPad) ? padCreditMm(padMm, cushionMm) : 0;
+        let packed: { solved: SolvedParcel; boxCode: string; warning: string | null } | null = null;
+        let creditUsed = 0;
+        if (credit > 0) {
+          const eased = { ...d, units: easeOnPad(d.units, credit) };
           try {
-            container = await this.containerOf(d.boxCode, shared);
-            if (pad && !container.box) {
-              throw new AppException(
-                PACKING_ERROR_CODES.PAD_UNAVAILABLE,
-                `Kiện ${String(d.parcelNo)}: túi niêm phong không lót đáy được — bỏ lớp lót hoặc chọn thùng carton.`,
-                HttpStatus.UNPROCESSABLE_ENTITY,
-                { parcelNo: d.parcelNo },
-              );
+            const tried = await this.packDraft(eased, plan, padMm, free, shared);
+            if (allOnPad(eased.units, tried.solved.placements)) {
+              packed = tried;
+              creditUsed = credit;
             }
-            solved = await this.packSingle(d.units, pad && container.box ? { ...container, box: lowerBox(container.box, padMm) } : container, plan, d.parcelNo, shared);
           } catch (error: unknown) {
-            if (!(error instanceof AppException) || error.errorCode !== PACKING_ERROR_CODES.BOX_DOES_NOT_FIT) throw error;
-            const skus = [...new Set(d.units.map((u) => u.sku))];
-            throw new AppException(
-              PACKING_ERROR_CODES.BOX_DOES_NOT_FIT,
-              pad && container?.box
-                ? // Lót đáy chiếm chiều cao thật: nói rõ lòng thùng còn cao bao nhiêu, vì thể tích còn trống vẫn có thể không lọt món cao.
-                  `Kiện ${String(d.parcelNo)} (${d.boxCode}): lót đáy dày ${String(padMm)} mm thì lòng thùng chỉ còn cao ${String(container.box.inner.height_mm - padMm)} mm, không xếp vừa ${skus.join(', ')} — giảm lớp lót, chọn thùng cao hơn hoặc để hệ thống tự chọn thùng.`
-                : (container?.box ? whyNotFit(d.parcelNo, container.box, d.units) : null) ??
-                  `Kiện ${String(d.parcelNo)} (${d.boxCode}): không xếp vừa ${skus.join(', ')} — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.`,
-              HttpStatus.UNPROCESSABLE_ENTITY,
-              { parcelNo: d.parcelNo, boxCode: d.boxCode, skus },
-            );
+            if (!(error instanceof AppException)) throw error;
           }
         }
-        let warning: string | null = null;
-        if (d.ordered && solved.box.kind !== 'mailer') {
-          // Thứ tự đặt là quyền của người đóng (quyết định 28/12/2026): xếp lại VỊ TRÍ theo đúng thứ tự họ chọn — món
-          // đặt trước nằm dưới — nên hình 3D từng bước khớp tuyệt đối, không món nào lơ lửng. Túi niêm phong là một
-          // chồng theo đúng thứ tự gửi lên nên không cần xếp lại.
-          const inOrder = await this.packOrdered(d, auto ? usable : null, solved.box, free, shared);
-          if (inOrder.code !== boxCode) {
-            used.set(boxCode, (used.get(boxCode) ?? 0) - 1);
-            boxCode = inOrder.code;
-            used.set(boxCode, (used.get(boxCode) ?? 0) + 1);
-          }
-          solved = inOrder.solved;
-          const broken = brokenRules(solved.units, solved.box, solved.placements);
-          if (broken.length > 0) {
-            warning = `Kiện ${String(d.parcelNo)} — thứ tự bạn chọn chưa đúng luật an toàn: ${broken.join('; ')}. Hình 3D xếp đúng theo thứ tự này.`;
-          }
-        }
+        packed ??= await this.packDraft(d, plan, padMm, free, shared);
+        let { solved } = packed;
+        boxCode = packed.boxCode;
+        if (auto) used.set(boxCode, (used.get(boxCode) ?? 0) + 1);
         // Trả kiện về thùng thật và cộng vật tư lót (trừ tồn, tính tiền như mọi vật tư).
         if (pad) solved = withBottomPad(solved, lowerBox(solved.box, -padMm), pad.spec, pad.pad.layers, await shared.charge());
         const parcel = rebuildParcel(solved, d.parcelNo, fragileKeysOf(d.units), {
@@ -1646,14 +1618,80 @@ export class PackingPlanService implements OnModuleInit {
           shareGroup: d.shareGroup,
           fallbackOrderId: d.firstOrderId,
         });
-        if (pad) parcel.bottom_pad = pad.pad;
-        results.push({ parcelNo: d.parcelNo, boxCode, auto, parcel, error: null, warning });
+        if (pad) parcel.bottom_pad = { ...pad.pad, cushion_credit_mm: creditUsed };
+        results.push({ parcelNo: d.parcelNo, boxCode, auto, parcel, error: null, warning: packed.warning });
       } catch (error: unknown) {
         if (!(error instanceof AppException)) throw error;
         results.push({ parcelNo: d.parcelNo, boxCode, auto, parcel: null, error, warning: null });
       }
     }
     return results;
+  }
+
+  /**
+   * Xếp MỘT kiện của bản cấu hình vào thùng người đóng chỉ định hoặc thùng hệ thống tự chọn, trong lòng thùng đã hạ
+   * `padMm` (lớp lót đáy), rồi xếp lại theo thứ tự tự chọn nếu có. Không ghi gì, không đụng số thùng đã dùng.
+   */
+  private async packDraft(
+    d: ReconfigureDraft,
+    plan: PackingPlanDocument,
+    padMm: number,
+    free: (code: string) => number,
+    shared: PackLookups,
+  ): Promise<{ solved: SolvedParcel; boxCode: string; warning: string | null }> {
+    const auto = d.boxCode === AUTO_BOX;
+    const padded = padMm > 0;
+    let boxCode = d.boxCode;
+    let solved: SolvedParcel;
+    let usable: PackContainer[] = [];
+    if (auto) {
+      const candidates = await shared.containers();
+      usable = padded ? candidates.flatMap((c) => (c.box ? [{ ...c, box: lowerBox(c.box, padMm) }] : [])) : candidates;
+      const picked = await this.packIntoSmallest(d, plan, usable, free, shared);
+      solved = picked.solved;
+      boxCode = picked.code;
+    } else {
+      let container: PackContainer | undefined;
+      try {
+        container = await this.containerOf(d.boxCode, shared);
+        if (padded && !container.box) {
+          throw new AppException(
+            PACKING_ERROR_CODES.PAD_UNAVAILABLE,
+            `Kiện ${String(d.parcelNo)}: túi niêm phong không lót đáy được — bỏ lớp lót hoặc chọn thùng carton.`,
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            { parcelNo: d.parcelNo },
+          );
+        }
+        solved = await this.packSingle(d.units, padded && container.box ? { ...container, box: lowerBox(container.box, padMm) } : container, plan, d.parcelNo, shared);
+      } catch (error: unknown) {
+        if (!(error instanceof AppException) || error.errorCode !== PACKING_ERROR_CODES.BOX_DOES_NOT_FIT) throw error;
+        const skus = [...new Set(d.units.map((u) => u.sku))];
+        throw new AppException(
+          PACKING_ERROR_CODES.BOX_DOES_NOT_FIT,
+          padded && container?.box
+            ? // Lót đáy chiếm chiều cao thật: nói rõ lòng thùng còn cao bao nhiêu, vì thể tích còn trống vẫn có thể không lọt món cao.
+              `Kiện ${String(d.parcelNo)} (${d.boxCode}): lót đáy dày ${String(padMm)} mm thì lòng thùng chỉ còn cao ${String(container.box.inner.height_mm - padMm)} mm, không xếp vừa ${skus.join(', ')} — giảm lớp lót, chọn thùng cao hơn hoặc để hệ thống tự chọn thùng.`
+            : (container?.box ? whyNotFit(d.parcelNo, container.box, d.units) : null) ??
+              `Kiện ${String(d.parcelNo)} (${d.boxCode}): không xếp vừa ${skus.join(', ')} — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.`,
+          HttpStatus.UNPROCESSABLE_ENTITY,
+          { parcelNo: d.parcelNo, boxCode: d.boxCode, skus },
+        );
+      }
+    }
+    let warning: string | null = null;
+    if (d.ordered && solved.box.kind !== 'mailer') {
+      // Thứ tự đặt là quyền của người đóng (quyết định 28/12/2026): xếp lại VỊ TRÍ theo đúng thứ tự họ chọn — món
+      // đặt trước nằm dưới — nên hình 3D từng bước khớp tuyệt đối, không món nào lơ lửng. Túi niêm phong là một
+      // chồng theo đúng thứ tự gửi lên nên không cần xếp lại.
+      const inOrder = await this.packOrdered(d, auto ? usable : null, solved.box, free, shared);
+      boxCode = inOrder.code;
+      solved = inOrder.solved;
+      const broken = brokenRules(solved.units, solved.box, solved.placements);
+      if (broken.length > 0) {
+        warning = `Kiện ${String(d.parcelNo)} — thứ tự bạn chọn chưa đúng luật an toàn: ${broken.join('; ')}. Hình 3D xếp đúng theo thứ tự này.`;
+      }
+    }
+    return { solved, boxCode, warning };
   }
 
   /** Túi niêm phong (nhỏ → lớn) rồi thùng (lòng nhỏ → lớn, cùng cỡ thì rẻ trước): thứ tự thử khi để hệ thống chọn. */
@@ -1845,6 +1883,7 @@ export class PackingPlanService implements OnModuleInit {
           shareGroup: shareOf.get(a.order_id) ?? null,
           volumeMm3: unit.length_mm * unit.width_mm * unit.height_mm,
           mailerOk: unit.mailer_ok === true,
+          padCreditMm: canRestOnPad(unit) ? unitOptionsOf(plan).fragileCushionMm : 0,
           shapesMm: [...new Map(variantsOf(unit).map((v) => [`${String(v.dx)}x${String(v.dy)}x${String(v.dz)}`, [v.dx, v.dy, v.dz]])).values()],
         });
       }

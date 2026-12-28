@@ -1,4 +1,4 @@
-import type { BoxSpec, MaterialLine, MaterialSpec } from '../../packaging/engine/types';
+import { UPRIGHT_ORIENTATIONS, type BoxSpec, type MaterialLine, type MaterialSpec, type PackingUnit, type Placement } from '../../packaging/engine/types';
 import { DEFAULT_FEE_ESTIMATE, billableWeightG, estimateFeeVnd, type ChargeRule } from '../solver/objective';
 import type { SolvedParcel } from '../solver/types';
 
@@ -32,6 +32,8 @@ export interface BottomPad {
   name: string;
   layers: number;
   thickness_mm: number;
+  /** Phần đệm phía dưới của món dễ vỡ mà lớp lót làm thay (mm); 0 / thiếu = không thay. Xem `easeOnPad`. */
+  cushion_credit_mm?: number;
 }
 
 /** Lòng thùng sau khi lót `mm` (âm = trả lại chiều cao thật). */
@@ -70,3 +72,31 @@ export function withBottomPad(parcel: SolvedParcel, box: BoxSpec, spec: Material
     estimated_fee_vnd: estimateFeeVnd(billable, charge.billingStepG, DEFAULT_FEE_ESTIMATE),
   };
 }
+
+/**
+ * AOFP-881 — LỚP LÓT LÀM THAY ĐỆM PHÍA DƯỚI. Món dễ vỡ được cộng sẵn đệm ở mọi phía (kính 60 mm thành 70 mm). Khi món đó
+ * nằm NGAY TRÊN lớp lót thì đệm phía dưới của nó và lớp lót làm cùng một việc: tính cả hai là đếm đệm hai lần, khiến kiện
+ * mới đầy 80% thể tích mà không lót nổi một lớp mỏng (ca thật NG-261221-E96EA10576, phản hồi của user 29/12/2026).
+ * Vì vậy món dễ vỡ ĐẶT ĐỨNG (chiều cao luôn là trục đứng) được bớt chiều cao đi phần lớp lót thay được, tối đa bằng đệm
+ * một phía. Chỉ đúng khi món nằm trên sàn (z = 0): nơi gọi phải kiểm `allOnPad`, không đạt thì xếp lại không bớt.
+ */
+export function padCreditMm(padMm: number, cushionMm: number): number {
+  return Math.max(0, Math.min(padMm, cushionMm));
+}
+
+/** Món được lớp lót làm thay đệm dưới: dễ vỡ và chỉ đặt đứng (bớt chiều cao không lẫn sang cạnh bên). */
+export function canRestOnPad(u: Pick<PackingUnit, 'is_fragile' | 'orientations'>): boolean {
+  return u.is_fragile && u.orientations.every((o) => UPRIGHT_ORIENTATIONS.includes(o));
+}
+
+/** Các món của kiện có lót: món `canRestOnPad` bớt `creditMm` chiều cao; món khác giữ nguyên. */
+export function easeOnPad<T extends PackingUnit>(units: T[], creditMm: number): T[] {
+  return creditMm > 0 ? units.map((u) => (canRestOnPad(u) ? { ...u, height_mm: u.height_mm - creditMm } : u)) : units;
+}
+
+/** Mọi món đã được bớt đệm dưới đều nằm ngay trên lớp lót (z = 0)? */
+export function allOnPad(units: PackingUnit[], placements: Pick<Placement, 'item_key' | 'z'>[]): boolean {
+  const eased = new Set(units.filter(canRestOnPad).map((u) => u.item_key));
+  return placements.every((q) => !eased.has(q.item_key) || q.z === 0);
+}
+

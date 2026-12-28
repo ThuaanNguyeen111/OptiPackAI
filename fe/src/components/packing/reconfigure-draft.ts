@@ -119,9 +119,14 @@ export function boxFill(box: ReconfigureOptions['boxes'][number], items: Reconfi
   if (items.some((u) => u.volumeMm3 === undefined || u.shapesMm === undefined)) return null
   const height = h - padMm
   if (height <= 0) return { ratio: Number.POSITIVE_INFINITY, usable: Number.POSITIVE_INFINITY, fits: false }
-  const goods = items.reduce((sum, u) => sum + (u.volumeMm3 ?? 0), 0)
+  // Món dễ vỡ đặt đứng nằm ngay trên lớp lót không tính thêm đệm phía dưới (lớp lót làm thay) — cùng luật với máy chủ.
+  const creditOf = (u: ReconfigureUnit): number => Math.min(padMm, u.padCreditMm ?? 0)
+  const goods = items.reduce((sum, u) => {
+    const [dx = 0, dy = 0] = u.shapesMm?.[0] ?? []
+    return sum + (u.volumeMm3 ?? 0) - dx * dy * creditOf(u)
+  }, 0)
   const usable = goods / (l * w * height)
-  const everyItemGoesIn = items.every((u) => (u.shapesMm ?? []).some(([dx = 0, dy = 0, dz = 0]) => dx <= l && dy <= w && dz <= height))
+  const everyItemGoesIn = items.every((u) => (u.shapesMm ?? []).some(([dx = 0, dy = 0, dz = 0]) => dx <= l && dy <= w && dz - creditOf(u) <= height))
   return { ratio: (goods + l * w * padMm) / (l * w * h), usable, fits: usable <= 1 && everyItemGoesIn }
 }
 

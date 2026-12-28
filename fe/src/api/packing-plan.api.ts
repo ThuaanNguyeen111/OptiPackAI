@@ -407,7 +407,7 @@ export function backToPicking(
 /** AOFP-772 — món và thùng / túi cho màn Cấu hình lại kế hoạch. */
 export type ReconfigureOptions = {
   /** `volumeMm3` / `shapesMm`: thể tích và mọi dáng đặt được (dài × rộng × cao theo hướng + mức gập) của món như bộ xếp tính, để ước tỉ lệ lấp đầy và loại thùng món không lọt ngay trên màn hình. */
-  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null; volumeMm3?: number; shapesMm?: number[][]; /** false = món không đi túi niêm phong được (hàng cứng / dễ vỡ). */ mailerOk?: boolean }[]
+  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null; volumeMm3?: number; shapesMm?: number[][]; /** false = món không đi túi niêm phong được (hàng cứng / dễ vỡ). */ mailerOk?: boolean; /** Phần đệm phía dưới (mm) mà lớp lót đáy làm thay cho món này; 0 / thiếu = không. */ padCreditMm?: number }[]
   boxes: { code: string; name: string; kind: 'box' | 'mailer'; sizeCm: number[]; available: number }[]
   /** Vật tư lót đáy kho đang có: loại → độ dày một lớp (mm) theo danh mục. Loại không có ở đây thì kho chưa có vật tư đó. */
   padLayerMm?: Partial<Record<PadMaterialType, number>>

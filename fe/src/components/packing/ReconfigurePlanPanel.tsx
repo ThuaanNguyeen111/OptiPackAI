@@ -496,6 +496,14 @@ export function ReconfigureForm({
                             ) : null}
                           </div>
                         )}
+                        {p.pad && mineItems.some((u) => (u.padCreditMm ?? 0) > 0) ? (
+                          <p className="text-xs text-ink-muted">
+                            {t(
+                              'Món dễ vỡ đặt đứng nằm ngay trên lớp lót thì không tính thêm đệm phía dưới: lớp lót làm thay việc đó.',
+                              'An upright fragile item resting on the bottom layer needs no extra cushion underneath: the layer does that job.',
+                            )}
+                          </p>
+                        ) : null}
                         {p.switchedFrom && p.boxCode === AUTO_BOX && p.pad ? (
                           <p className="text-xs text-ink-muted" role="status">
                             {t(
