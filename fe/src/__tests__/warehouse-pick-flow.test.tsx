@@ -12,7 +12,7 @@ import { UserRole } from '../types/auth'
 
 const GROUP = 'aaaaaaaaaaaaaaaaaaaaaaaa'
 const KHO = 'bbbbbbbbbbbbbbbbbbbbbbbb'
-const store = vi.hoisted(() => ({ picked: [0, 0], pick: null as null | ReturnType<typeof vi.fn> }))
+const store = vi.hoisted(() => ({ picked: [0, 0], pick: null as null | ReturnType<typeof vi.fn>, lists: 0, hold: null as null | Promise<void> }))
 vi.mock('../lib/group-events', () => ({ listenGroupEvents: () => () => {} }))
 vi.mock('../api/order-groups.api', async (importOriginal) => {
   const real = await importOriginal<typeof import('../api/order-groups.api')>()
@@ -25,7 +25,7 @@ vi.mock('../api/order-groups.api', async (importOriginal) => {
     store.picked[input.sku === 'AO' ? 0 : 1]! += input.scanned_quantity
     return Promise.resolve({ sku: input.sku, decrementedBy: input.scanned_quantity, remainingStock: 5, requestedQuantity: input.scanned_quantity, shortBy: 0 })
   })
-  return { ...real, listOrderGroups: () => Promise.resolve([current()]), listWarehouseStaffQueue: () => Promise.resolve([current()]), getOrderGroupById: () => Promise.resolve(current()), pickOrderGroupItem: store.pick }
+  return { ...real, listOrderGroups: () => Promise.resolve([current()]), listWarehouseStaffQueue: () => Promise.resolve([current()]), getOrderGroupById: () => (store.hold ?? Promise.resolve()).then(current), pickOrderGroupItem: store.pick }
 })
 vi.mock('../api/warehouse.api', async (importOriginal) => {
   const item = (sku: string, name: string, bin: string, picked: number, split: [string, number][]) => ({
@@ -37,7 +37,7 @@ vi.mock('../api/warehouse.api', async (importOriginal) => {
   return {
     ...(await importOriginal<typeof import('../api/warehouse.api')>()),
     listWarehouses: () => Promise.resolve([{ id: KHO, warehouseCode: 'WH1', warehouseName: 'Kho 1', address: '', isActive: true }]),
-    getWarehousePickingList: () => Promise.resolve([item('AO', 'Áo khoác gió', 'KA-D2-T03-T01-1', store.picked[0]!, [['o1', 1], ['o2', 2]]), item('VAY', 'Váy midi', 'KA-D2-P04-T02-1', store.picked[1]!, [['o1', 1]])]),
+    getWarehousePickingList: () => ((store.lists += 1), Promise.resolve([item('AO', 'Áo khoác gió', 'KA-D2-T03-T01-1', store.picked[0]!, [['o1', 1], ['o2', 2]]), item('VAY', 'Váy midi', 'KA-D2-P04-T02-1', store.picked[1]!, [['o1', 1]])])),
     listWarehouseBinLocations: () => Promise.resolve([bin('KA-D2-T03-T01-1'), bin('KA-D2-T01-T01-1'), bin('KA-D2-P04-T02-1')]),
   }
 })
@@ -45,6 +45,8 @@ vi.mock('../api/history.api', async (importOriginal) => ({ ...(await importOrigi
 
 beforeEach(() => {
   store.picked = [0, 0]
+  store.lists = 0
+  store.hold = null
   sessionStorage.clear()
   writeSession({ accessToken: 't', refreshToken: 't', role: UserRole.ADMIN, mustChangePassword: false })
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
@@ -110,4 +112,15 @@ it('đóng hộp thoại xong con trỏ về lại ô quét', async () => {
   fireEvent.keyDown(document.activeElement ?? dialog, { key: 'Escape' })
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   await focused()
+})
+
+it('hỏi danh sách lấy hàng cùng lúc với chi tiết nhóm, không chờ nối đuôi', async () => {
+  let release = (): void => {}
+  store.hold = new Promise((done) => { release = done })
+  localStorage.setItem('optipack.warehouseId', KHO)
+  const opened = open()
+  await waitFor(() => expect(store.lists).toBeGreaterThan(0))
+  expect(screen.queryByRole('region', { name: 'Bỏ vào khay' })).toBeNull()
+  release()
+  await opened
 })
