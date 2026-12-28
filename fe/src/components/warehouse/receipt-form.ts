@@ -389,6 +389,42 @@ export function seedLinesFromScan(scan: ReceiptScan, rows: ScanStockRow[]): {
   return { lines, unmatched }
 }
 
+/** Phần đầu phiếu lấy từ kết quả AI đọc. */
+export function headerFromScan(
+  scan: ReceiptScan | null,
+  isAdmin: boolean,
+): Pick<ReceiptHeader, 'supplier' | 'documentNo' | 'lotCode' | 'receivedAt'> {
+  return {
+    supplier: scan?.supplier || '',
+    documentNo: primaryDocumentNo(scan?.documentNo) || '',
+    lotCode: scan?.lotCode || '',
+    receivedAt: ocrDateToLocal(scan?.documentDate, isAdmin),
+  }
+}
+
+/** Người nhập đã sửa gì so với những gì AI điền chưa — có thì hỏi trước khi quét lại. */
+export function editedSinceScan(
+  scan: ReceiptScan,
+  header: ReceiptHeader,
+  lines: ReceiptLine[],
+  rows: ScanStockRow[],
+  isAdmin: boolean,
+): boolean {
+  const filled = headerFromScan(scan, isAdmin)
+  if (
+    header.supplier !== filled.supplier ||
+    header.documentNo !== filled.documentNo ||
+    header.lotCode !== filled.lotCode ||
+    header.receivedAt !== filled.receivedAt ||
+    header.aiMisread
+  ) {
+    return true
+  }
+  const brief = (list: ReceiptLine[]) =>
+    JSON.stringify(list.map((l) => [l.key, l.quantity, l.unitCost ?? null, l.slipIndex, l.keepExtra ?? false]).sort())
+  return brief(lines) !== brief(seedLinesFromScan(scan, rows).lines)
+}
+
 export function unmatchedScanLines(scan: ReceiptScan | null, lines: ReceiptLine[]): ReceiptScanLine[] {
   if (!scan) return []
   const used = new Set(lines.map((line) => line.slipIndex).filter((index): index is number => index !== null))
