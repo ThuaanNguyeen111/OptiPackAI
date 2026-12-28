@@ -16,6 +16,7 @@ export function ShelfMap({
   tiers,
   marks,
   width,
+  scale,
   layout,
   label,
   vi,
@@ -24,6 +25,8 @@ export function ShelfMap({
   tiers: number
   marks: readonly ShelfMark[]
   width: number
+  /** Chữ gốc của máy so với 16 px. */
+  scale: number
   layout: ShelfLayout
   label: string
   vi: boolean
@@ -32,7 +35,7 @@ export function ShelfMap({
   const here = marks.find((mark) => mark.state !== 'later')
   const single = racks.length === 1
   return (
-    <svg className="pk-shelf" data-single={single || undefined} width={width} height={height} viewBox={`0 0 ${String(width)} ${String(height)}`} role="img" aria-label={label}>
+    <svg className="pk-shelf" data-single={single || undefined} width={width * scale} height={height * scale} viewBox={`0 0 ${String(width)} ${String(height)}`} role="img" aria-label={label}>
       {Array.from({ length: tiers }, (_, i) => i + 1).map((tier) => (
         <text key={tier} className="pk-shelf-text" data-here={tier === here?.tier || undefined} x={left - 10} y={TOP + (tiers - tier + 0.5) * rowHeight} dominantBaseline="central" textAnchor="end">
           {`T${two(tier)}`}
@@ -43,6 +46,8 @@ export function ShelfMap({
         const near = rack.rack === here?.rack
         const cells = Math.max(1, rack.cells)
         const cellWidth = (rackWidth - POST) / cells
+        // Ô hẹp thì chỉ còn dấu tích; tên đọc màn hình vẫn nằm ở nhãn của kệ.
+        const wide = cellWidth >= 76
         return (
           <g key={rack.rack} className="pk-rack" data-here={near || undefined}>
             {rack.bins.map((bin) => {
@@ -56,14 +61,19 @@ export function ShelfMap({
                 return (
                   <g key={key} className="pk-mark" data-state={mark.state}>
                     <rect x={cx - cellWidth / 2 + POST / 2 + pad - 1} y={y + pad} width={cellWidth - POST / 2 - pad + 1} height={inner - pad} rx={3} />
-                    <text x={cx + 1} y={y + inner / 2 + 1} dominantBaseline="central" textAnchor="middle">
-                      {mark.text}
-                    </text>
+                    {mark.state === 'done' ? (
+                      <path d={`M${String(cx + (wide ? -34 : -5))} ${String(y + inner / 2 + 1)}l4 4 7-8`} />
+                    ) : null}
+                    {mark.state !== 'done' || wide ? (
+                      <text x={cx + (mark.state === 'done' ? 9 : 1)} y={y + inner / 2 + 1} dominantBaseline="central" textAnchor="middle">
+                        {mark.text}
+                      </text>
+                    ) : null}
                   </g>
                 )
               }
               if (!bin.filled) return null
-              const h = inner * 0.62
+              const h = Math.min(inner * 0.62, 26)
               const w = Math.min(cellWidth * 0.46, h * 1.6)
               return (
                 <g key={key} className="pk-box">

@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react'
+import { CircleCheck } from 'lucide-react'
 import { useElementWidth } from '../../../hooks/useElementWidth'
 import { buildShelfFace, parseBinPlace, placeDetail, placeTitle, racksAround, sameFace, type BinPlace } from '../../../lib/shelf-map'
 import type { BinLocationRecord } from '../../../types/warehouse-admin'
@@ -43,6 +44,8 @@ export function PickPlace({
   bins,
   quiet,
   next,
+  faceHeight,
+  done,
 }: {
   vi: boolean
   binCode: string
@@ -54,9 +57,14 @@ export function PickPlace({
   /** Quét đúng rồi: mã ô lùi lại cho số lượng và khay nổi lên. */
   quiet: boolean
   next: string | null
+  /** Chiều cao mặt kệ (rem) do bố cục chia sẵn, bằng nhau cho mọi ô để phần dưới không nhích. `null`: khung hẹp, cao theo số tầng. */
+  faceHeight: number | null
+  /** Đã lấy xong cả nhóm: câu này đứng vào chỗ mã ô, kệ chỉ còn để xem lại các ô đã lấy. */
+  done?: { title: string; text: string }
 }) {
   const box = useRef<HTMLDivElement>(null)
-  const width = useElementWidth(box) ?? 1078
+  const rem = (typeof window === 'undefined' ? 16 : parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16
+  const width = (useElementWidth(box) ?? 1078 * rem) / rem
   const place = useMemo(() => parseBinPlace(binCode), [binCode])
   const face = useMemo(() => (place && !unassigned ? buildShelfFace(bins, place) : null), [bins, place, unassigned])
 
@@ -66,9 +74,9 @@ export function PickPlace({
     const fit = Math.floor((width - SHELF_LEFT + RACK_GAP) / (cells * MIN_CELL + 6 + RACK_GAP))
     const racks = racksAround(face.racks, place.rack, fit)
     const single = racks.length === 1
-    const rowHeight = width < 600 && !single ? 20 : rowHeightFor(face.tiers, single)
-    // Dãy ít kệ: kệ không giãn quá 300 px cho khỏi thành dải dài, nằm giữa.
-    const rackWidth = Math.min((width - SHELF_LEFT - RACK_GAP * (racks.length - 1)) / racks.length, 300)
+    const rowHeight = faceHeight !== null ? (faceHeight * 16) / face.tiers : width < 600 && !single ? 20 : rowHeightFor(face.tiers, single)
+    // Dãy ít kệ: kệ không giãn quá 340 px cho khỏi thành dải dài, nằm giữa.
+    const rackWidth = Math.min((width - SHELF_LEFT - RACK_GAP * (racks.length - 1)) / racks.length, 340)
     const used = racks.length * rackWidth + RACK_GAP * (racks.length - 1)
     const left = SHELF_LEFT + Math.max(0, (width - SHELF_LEFT - used) / 2)
     const marks = steps.flatMap((step): ShelfMark[] => {
@@ -85,7 +93,18 @@ export function PickPlace({
   const nextAfter = map ? map.center < width * 0.55 : true
 
   return (
-    <section className="pk-place" aria-label={vi ? 'Ô cần tới' : 'Bin to go to'}>
+    <section className="pk-place" data-mapped={map ? '' : undefined} data-done={done ? '' : undefined} aria-label={done ? done.title : vi ? 'Ô cần tới' : 'Bin to go to'}>
+      {done ? (
+        <header>
+          <div className="pk-done" role="status">
+            <p>
+              <CircleCheck aria-hidden />
+              {done.title}
+            </p>
+            <span>{done.text}</span>
+          </div>
+        </header>
+      ) : (
       <header>
         <p className="pk-code" data-quiet={quiet || undefined} data-warn={unassigned || undefined}>
           {binCode}
@@ -98,6 +117,7 @@ export function PickPlace({
           </p>
         ) : null}
       </header>
+      )}
       <div ref={box} className="pk-shelf-box">
         {map && face && place ? (
           <ShelfMap
@@ -105,6 +125,7 @@ export function PickPlace({
             tiers={face.tiers}
             marks={map.marks}
             width={width}
+            scale={rem}
             layout={map.layout}
             vi={vi}
             label={
@@ -115,22 +136,23 @@ export function PickPlace({
           />
         ) : null}
       </div>
-      {map || next ? (
-        <div className="pk-aisle" data-plain={map ? undefined : ''}>
-          {map ? (
-            <span className="pk-aisle-here" style={{ left: `calc(var(--pk-gutter) + ${String(Math.round(map.center))}px)` }}>
+      {map || (next && !done) ? (
+        <div className="pk-aisle" data-plain={map ? undefined : ''} data-done={done ? '' : undefined}>
+          {done && place ? <span className="pk-aisle-next">{placeTitle(place, vi)}</span> : null}
+          {map && !done ? (
+            <span className="pk-aisle-here" style={{ left: `calc(var(--pk-gutter) + ${String(map.center / 16)}rem)` }}>
               {vi ? 'Bạn lấy ở đây' : 'Pick here'}
             </span>
           ) : null}
-          {next ? (
+          {next && !done ? (
             <span
               className="pk-aisle-next"
               title={next}
               style={
                 map
                   ? nextAfter
-                    ? { left: `calc(var(--pk-gutter) + ${String(Math.round(map.center + 78))}px)`, right: 'var(--pk-gutter)' }
-                    : { left: 'var(--pk-gutter)', right: `${String(Math.round(width - map.center + 78 + 24))}px`, textAlign: 'right' }
+                    ? { left: `calc(var(--pk-gutter) + ${String((map.center + 78) / 16)}rem)`, right: 'var(--pk-gutter)' }
+                    : { left: 'var(--pk-gutter)', right: `${String((width - map.center + 78 + 24) / 16)}rem`, textAlign: 'right' }
                   : undefined
               }
             >

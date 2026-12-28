@@ -6,19 +6,20 @@ import { ToastProvider } from '../components/ui/Toast'
 import { AuthProvider } from '../context/auth-provider'
 import { PortalProvider } from '../context/portal-provider'
 import { ThemeProvider } from '../hooks/theme-provider'
+import { ApiError } from '../lib/api'
 import { writeSession } from '../lib/auth-storage'
 import { WarehousePage } from '../pages/WarehousePage'
 import { UserRole } from '../types/auth'
 
 const GROUP = 'aaaaaaaaaaaaaaaaaaaaaaaa'
 const KHO = 'bbbbbbbbbbbbbbbbbbbbbbbb'
-const store = vi.hoisted(() => ({ picked: [0, 0], pick: null as null | ReturnType<typeof vi.fn>, lists: 0, hold: null as null | Promise<void> }))
+const store = vi.hoisted(() => ({ picked: [0, 0], pick: null as null | ReturnType<typeof vi.fn>, lists: 0, status: 'picking', staff: null as null | string, hold: null as null | Promise<void> }))
 vi.mock('../lib/group-events', () => ({ listenGroupEvents: () => () => {} }))
 vi.mock('../api/order-groups.api', async (importOriginal) => {
   const real = await importOriginal<typeof import('../api/order-groups.api')>()
   const order = (id: string, platform: string, fullName: string) => ({ id, platform, platformOrderId: id, status: 'pending', recipient: { fullName }, items: [] })
   const current = () => real.mapOrderGroup({
-    id: GROUP, groupCode: 'NG-TEST-1', platform: 'chophien', shopId: 's', orderCount: 2, activeOrderCount: 2, fulfillmentStatus: 'picking', version: 1, pickRound: 1, warehouseId: KHO,
+    id: GROUP, groupCode: 'NG-TEST-1', platform: 'chophien', shopId: 's', orderCount: 2, activeOrderCount: 2, fulfillmentStatus: store.status, assignedStaffId: store.staff, version: 1, pickRound: 1, warehouseId: KHO,
     orders: [order('o1', 'chophien', 'Trần An'), order('o2', 'aurelle', 'Phạm Hà')], createdAt: '2026-12-21T07:00:00.000Z', updatedAt: '2026-12-21T07:00:00.000Z',
   })
   store.pick = vi.fn((_id: string, input: { sku: string; scanned_quantity: number }) => {
@@ -46,6 +47,8 @@ vi.mock('../api/history.api', async (importOriginal) => ({ ...(await importOrigi
 beforeEach(() => {
   store.picked = [0, 0]
   store.lists = 0
+  store.status = 'picking'
+  store.staff = 'nv1'
   store.hold = null
   sessionStorage.clear()
   writeSession({ accessToken: 't', refreshToken: 't', role: UserRole.ADMIN, mustChangePassword: false })
@@ -62,11 +65,11 @@ afterEach(() => {
 const box = (): HTMLInputElement => document.getElementById('barcode-input') as HTMLInputElement
 const region = (name: string): HTMLElement => screen.getByRole('region', { name })
 const focused = (): Promise<void> => waitFor(() => expect(document.activeElement).toBe(box()))
-async function open(): Promise<void> {
+async function open(trays = 'Bỏ vào khay'): Promise<void> {
   render(
     <ThemeProvider><MemoryRouter initialEntries={[`/app/warehouse?groupId=${GROUP}`]}><AuthProvider><PortalProvider><ToastProvider><WarehousePage /></ToastProvider></PortalProvider></AuthProvider></MemoryRouter></ThemeProvider>,
   )
-  await screen.findByRole('region', { name: 'Bỏ vào khay' })
+  await screen.findByRole('region', { name: trays })
 }
 
 it('mở nhóm: chỉ đúng ô, đúng khay, con trỏ sẵn ở ô quét', async () => {
@@ -103,6 +106,40 @@ it('quét sai báo ngay, quét đúng rồi Enter thì khay, danh sách và ti�
   await focused()
 })
 
+it('lấy đủ: câu báo vào chỗ mã ô, kệ còn dấu đã lấy, không còn chỉ đường; nút Hoàn tất mở hộp xác nhận', async () => {
+  store.picked = [3, 1]
+  await open('Khay của nhóm')
+  const place = region('Đã lấy đủ 2/2 món')
+  expect(place.textContent).toContain('Đưa khay A, B sang bàn đóng gói')
+  await waitFor(() => expect(within(place).getByRole('img').textContent).toContain('Đã lấy'))
+  expect(place.textContent).not.toMatch(/Bạn lấy ở đây|Tiếp theo/)
+  expect(region('Khay của nhóm').textContent).toMatch(/xếp 2\/2.*xếp 2\/2/)
+  expect(screen.getAllByText(/sang bàn đóng gói/)).toHaveLength(1)
+  const complete = screen.getByRole('button', { name: 'Hoàn tất lấy hàng' })
+  expect(complete).toHaveProperty('disabled', false)
+  fireEvent.click(complete)
+  expect(await screen.findByRole('dialog')).toBeTruthy()
+})
+
+it('lấy đủ mà chưa có người nhận việc: nút Hoàn tất khóa, nói rõ phải nhận việc trước', async () => {
+  store.picked = [3, 1]
+  store.staff = null
+  await open('Khay của nhóm')
+  expect(screen.getByText(/Nhận việc trước, rồi bấm/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Hoàn tất lấy hàng' })).toHaveProperty('disabled', true)
+})
+
+it('đã bàn giao đóng gói: vẫn còn kệ, khay và món; không quét, không hoàn tất lần nữa', async () => {
+  store.picked = [3, 1]
+  store.status = 'picked'
+  await open('Khay của nhóm')
+  expect(region('Đã lấy xong').textContent).toContain('KA')
+  expect(screen.getByText('Món này đã lấy 3/3 trên phiếu. Không quét thêm ở kho.')).toBeTruthy()
+  expect(box()).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Hoàn tất lấy hàng' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Mở bàn đóng gói' })).toBeTruthy()
+})
+
 it('đóng hộp thoại xong con trỏ về lại ô quét', async () => {
   await open()
   await focused()
@@ -123,4 +160,26 @@ it('hỏi danh sách lấy hàng cùng lúc với chi tiết nhóm, không chờ
   expect(screen.queryByRole('region', { name: 'Bỏ vào khay' })).toBeNull()
   release()
   await opened
+})
+
+it('chưa có dữ liệu thì chỉ hiện khung chờ; mất mạng thì báo trong khung, bấm Thử lại là tải tiếp', async () => {
+  localStorage.setItem('optipack.warehouseId', KHO)
+  let fail: (err: Error) => void = () => {}
+  store.hold = new Promise((_done, reject) => { fail = reject })
+  render(
+    <ThemeProvider><MemoryRouter initialEntries={[`/app/warehouse?groupId=${GROUP}`]}><AuthProvider><PortalProvider><ToastProvider><WarehousePage /></ToastProvider></PortalProvider></AuthProvider></MemoryRouter></ThemeProvider>,
+  )
+  await waitFor(() => expect(store.lists).toBeGreaterThan(0))
+  expect(screen.getByText('Đang mở nhóm')).toBeTruthy()
+  expect(screen.queryByText('Áo khoác gió')).toBeNull()
+  await act(async () => {
+    fail(new ApiError(0, ['Kiểm tra backend và Redis']))
+    await Promise.resolve()
+  })
+  expect(await screen.findByText(/Hệ thống chưa trả lời/)).toBeTruthy()
+  expect(screen.queryByText(/Redis/)).toBeNull()
+  store.hold = null
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+  expect(await screen.findByRole('region', { name: 'Bỏ vào khay' })).toBeTruthy()
+  expect(screen.queryByText(/Hệ thống chưa trả lời/)).toBeNull()
 })

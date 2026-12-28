@@ -47,6 +47,9 @@ import {
 import { binDisplayCode } from '../lib/bin-occupancy'
 import { nextPlace, parseBinPlace } from '../lib/shelf-map'
 import { useWarehouseBins } from '../hooks/useWarehouseBins'
+import { layoutProps, usePickLayout } from '../hooks/usePickLayout'
+import { PickWaiting } from '../components/warehouse/pick/PickWaiting'
+import { PickQueue } from '../components/warehouse/pick/PickQueue'
 import { BinBarcode } from '../components/warehouse/pick/BinBarcode'
 import { PickList, type PickListRow } from '../components/warehouse/pick/PickList'
 import { PickPlace, type PlaceStep } from '../components/warehouse/pick/PickPlace'
@@ -64,7 +67,6 @@ import { HelpLabel } from '../components/ui/HelpTip'
 import { CountInput, Input } from '../components/ui/Input'
 import { Modal } from '../components/ui/Modal'
 import { Select } from '../components/ui/Select'
-import { LoadingSkeleton } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { useToast } from '../components/ui/toast-context'
 import { usePortal } from '../context/use-portal'
@@ -615,6 +617,17 @@ function usableWarehouseId(
   return active.some((row) => row.id === id) ? id : ''
 }
 
+/** Lỗi khi tải nhóm: mất mạng, quá giờ thì nói việc nhân viên kho làm được, không nhắc phần kỹ thuật của máy chủ. */
+function loadFailureText(err: unknown, vi: boolean): string {
+  if (err instanceof ApiError && err.status === 0) {
+    return vi
+      ? 'Hệ thống chưa trả lời. Bấm Thử lại; nếu vẫn vậy, kiểm tra Wi-Fi rồi báo quản lý kho.'
+      : 'The system has not answered. Press Try again; if it keeps failing, check the Wi-Fi and tell the warehouse manager.'
+  }
+  if (err instanceof TypeError) return vi ? 'Mất kết nối mạng. Kiểm tra Wi-Fi rồi thử lại.' : 'No network connection. Check the Wi-Fi and try again.'
+  return formatApiError(err)
+}
+
 export function WarehousePage() {
   const { locale } = usePortal()
   const { session, features } = useAuth()
@@ -654,7 +667,8 @@ export function WarehousePage() {
     latestLines.current = lines
   }, [lines])
   const [detailLoading, setDetailLoading] = useState(false)
-  const [detailError, setDetailError] = useState<string | null>(null)
+  const [detailFailure, setDetailFailure] = useState<{ err: unknown } | null>(null)
+  const detailError = detailFailure ? loadFailureText(detailFailure.err, vi) : null
   const [hasBinRoute, setHasBinRoute] = useState(false)
 
   const [activeSku, setActiveSku] = useState('')
@@ -941,15 +955,21 @@ export function WarehousePage() {
     return undefined
   }, [listLoading, groupIdParam, groups, tab])
 
+  const groupsNow = useRef<OrderGroup[]>([])
+  useEffect(() => {
+    groupsNow.current = groups
+  }, [groups])
   const loadDetail = useCallback(
     async (id: string, currentWarehouseId: string) => {
+      const known = groupsNow.current.find((row) => row.id === id)
+      if (known) setGroup((prev) => (prev?.id === id ? prev : known))
       liveGen.current += 1
       if (holdTimer.current !== null) window.clearTimeout(holdTimer.current)
       holdTimer.current = null
       setJustPicked(null)
       setLastPicked(null)
       setDetailLoading(true)
-      setDetailError(null)
+      setDetailFailure(null)
       setActionError(null)
       const run = ++detailRun.current
       // Hỏi danh sách lấy hàng cùng lúc với chi tiết nhóm; nhóm thuộc kho khác thì mới phải hỏi lại.
@@ -986,7 +1006,7 @@ export function WarehousePage() {
             // "CHƯA GÁN VỊ TRÍ" và che mất lỗi thật (kho đã tắt, không có quyền...).
             setLines([])
             setHasBinRoute(false)
-            setDetailError(formatApiError(err))
+            setDetailFailure({ err })
             return
           }
         }
@@ -999,7 +1019,7 @@ export function WarehousePage() {
         setGroup(null)
         setLines([])
         setHasBinRoute(false)
-        setDetailError(formatApiError(err))
+        setDetailFailure({ err })
       } finally {
         if (run === detailRun.current) setDetailLoading(false)
       }
@@ -1282,9 +1302,8 @@ export function WarehousePage() {
     waitingExpress ||
     (completeTargets.some((row) => row.fulfillmentStatus === 'picking') && !allScanned)
   const trayLabels = trays.map((tray) => tray.label).join(', ')
-  const doneHint = trayLabels
-    ? `Đưa khay ${trayLabels} sang bàn đóng gói rồi bấm «Hoàn tất lấy hàng».`
-    : 'Đưa hàng sang bàn đóng gói rồi bấm «Hoàn tất lấy hàng».'
+  const carryHint = trayLabels ? `Đưa khay ${trayLabels} sang bàn đóng gói` : 'Đưa hàng sang bàn đóng gói'
+  const doneHint = `${carryHint} rồi bấm «Hoàn tất lấy hàng».`
   const assignedName = useMemo(() => {
     if (!group?.assignedStaffId) return vi ? 'Chưa phân công' : 'Unassigned'
     if (meId && group.assignedStaffId === meId) return vi ? 'Bạn' : 'You'
@@ -1982,11 +2001,52 @@ export function WarehousePage() {
 
   const status = group?.fulfillmentStatus ?? ''
   const handoff = isHandoffStatus(status)
+  const finished = pickDone || handoff
 
   const canScan = canPickItems(status)
   const binUnassigned = !activeLine?.bin_location_id || !isBinAssigned(activeLine.bin_code)
   const waitingToStart = Boolean(group && status === 'awaiting_packaging' && hasPackableOrders(group))
   const shelfBins = useWarehouseBins(tab === 'returns' ? '' : warehouseId)
+  const frame = useRef<HTMLDivElement>(null)
+  const warehouseTiers = useMemo(() => shelfBins.reduce((max, bin) => Math.max(max, parseBinPlace(bin.binCode)?.tier ?? 0), 0), [shelfBins])
+  // Đổi nhóm: từ lúc bấm tới lúc đủ dữ liệu của nhóm mới thì chỉ hiện khung chờ, không để món của nhóm cũ trên màn.
+  const waiting = listLoading || Boolean(selectedId && !detailError && (detailLoading || group?.id !== selectedId))
+  const failed = !waiting && Boolean(detailError) && lines.length === 0 && Boolean(selectedId)
+  const upcoming = groups.find((row) => row.id === selectedId)
+  const shownItems = waiting || failed ? Math.max(1, upcoming?.products?.length ?? 4) : lines.length
+  const shownTrays = waiting || failed ? Math.max(1, upcoming?.activeOrderCount ?? 1) : trays.length
+  const mapped = waiting || failed ? warehouseTiers > 0 || shelfBins.length === 0 : warehouseTiers > 0 && lines.some((line) => parseBinPlace(line.bin_code))
+  const nextGroups = tabGroups.filter((row) => row.id !== selectedId)
+  const issueCount = lines.filter((line) => line.qtyPicked < line.quantity && ((damageEvents[line.group_id] ?? []).some((event) => event.sku === line.sku) || (group?.fulfillmentStatus === 'partial_needs_review' && group.missingReport?.sku === line.sku))).length
+  // Giữ tới hết nhóm: lấy xong một ô thì kế hoạch ngắn lại, chỗ chừa vẫn phải còn.
+  const [longItemGroup, setLongItemGroup] = useState('')
+  if (!waiting && selectedId && longItemGroup !== selectedId && lines.some((line) => line.pick_plan.length > 1 || line.pick_plan_shortfall > 0 || line.short_allowed_quantity > 0)) setLongItemGroup(selectedId)
+  const itemNames = waiting || failed
+    ? (upcoming?.products ?? []).map((row) => `${row.name} ${row.variation ?? ''}`.length)
+    : lines.map((line) => `${pickLineName(line)} ${line.variation ?? ''}`.length)
+  const layout = usePickLayout(frame, {
+    items: shownItems,
+    trays: shownTrays,
+    tiers: mapped ? Math.max(1, warehouseTiers) : 0,
+    plain: !waiting && !failed && !(activeLine && !binUnassigned && parseBinPlace(activeLine.bin_code)),
+    issues: waiting || failed ? 0 : issueCount,
+    longItem: longItemGroup === selectedId && selectedId !== '',
+    names: itemNames,
+    ...(!waiting && !failed && !canScan && activeLine ? { viewing: `${pickLineName(activeLine)} ${activeLine.variation ?? ''}`.length } : {}),
+    done: !waiting && !failed && finished,
+  })
+  const openGroup = (id: string): void => {
+    navigate(`/app/warehouse?groupId=${id}`)
+    setGroupPickerOpen(false)
+    setGroupSearch('')
+  }
+  const queue = layout.queue ? (
+    <PickQueue
+      vi={vi}
+      rows={nextGroups.map((row) => ({ id: row.id, code: displayRef(row.groupCode), platform: row.platform, orders: row.activeOrderCount, express: row.orderPriority === 'express' }))}
+      onOpen={openGroup}
+    />
+  ) : null
 
   // Con trỏ luôn sẵn trong ô quét để bắn súng liền tay: khi mở nhóm, sau khi ghi, đổi món, đóng hộp thoại.
   // Máy cảm ứng thì không, để bàn phím ảo khỏi bật lên che màn.
@@ -2034,18 +2094,60 @@ export function WarehousePage() {
   const stepHere = activeLine?.pick_plan.find((step) => step.bin_location_id === activeLine.bin_location_id)
   const picksText = (count: number): string => (vi ? `Lấy ${String(count)}` : `Pick ${String(count)}`)
   const activeHeld = justPicked !== null && justPicked.key === activeLine?.key
+  const doneText = vi ? 'Đã lấy' : 'Picked'
+  const doneStep = (binCode: string): PlaceStep => ({ binCode, text: doneText, state: 'done' })
+  const pickedFrom = (line: PickLine): string[] =>
+    line.picked_bins.length > 0 ? line.picked_bins.map((bin) => bin.bin_code) : line.qtyPicked > 0 ? [line.bin_code] : []
   const placeSteps: PlaceStep[] = !activeLine
     ? []
+    : finished
+      ? [...new Set([activeLine, ...lines].flatMap(pickedFrom))].map(doneStep)
     : activeHeld || remainingForActive <= 0
-      ? [{ binCode: activeHeld ? justPicked.bin || activeLine.bin_code : activeLine.bin_code, text: vi ? 'Đã lấy' : 'Picked', state: 'done' }]
+      ? [doneStep(activeHeld ? justPicked.bin || activeLine.bin_code : activeLine.bin_code)]
       : [
           { binCode: activeLine.bin_code, text: picksText(Math.min(currentQty, stepHere?.quantity ?? currentQty)), state: 'now' },
           ...activeLine.pick_plan
             .filter((step) => step.bin_location_id !== activeLine.bin_location_id)
             .map((step): PlaceStep => ({ binCode: step.bin_code, text: picksText(step.quantity), state: 'later' })),
         ]
+  const acceptedShort = lines.some((line) => line.short_allowed_quantity > 0)
+  const doneHead = !finished
+    ? undefined
+    : {
+        title: handoff
+          ? vi ? 'Đã lấy xong' : 'Picking done'
+          : acceptedShort
+            ? vi ? `Đủ để hoàn tất ${String(pickedCount)}/${String(lines.length)} món` : `${String(pickedCount)}/${String(lines.length)} items ready`
+            : vi ? `Đã lấy đủ ${String(lines.length)}/${String(lines.length)} món` : `All ${String(lines.length)} items picked`,
+        text: `${vi ? carryHint : trayLabels ? `Bring trays ${trayLabels} to the packing desk` : 'Bring the items to the packing desk'}${
+          !handoff && acceptedShort ? (vi ? '. Có món khách đồng ý thiếu.' : '. The customer accepted shortages.') : ''
+        }`,
+      }
+  /** Dòng ngay trên nút cuối khi đã lấy xong. */
+  const doneStatus: { tone: 'idle' | 'warning'; text: string } | null = !finished || !activeLine
+    ? null
+    : handoff
+      ? {
+          tone: 'idle',
+          text: vi
+            ? `Món này đã lấy ${String(activeLine.qtyPicked)}/${String(activeLine.quantity)} trên phiếu. Không quét thêm ở kho.`
+            : `Picked ${String(activeLine.qtyPicked)}/${String(activeLine.quantity)} on this slip. Scanning is off.`,
+        }
+      : unclaimedTarget
+        ? {
+            tone: 'warning',
+            text: vi
+              ? 'Nhận việc trước, rồi bấm «Hoàn tất lấy hàng» để chuyển nhóm cho nhân viên đóng gói.'
+              : 'Claim this job first, then complete picking to hand the group to packing.',
+          }
+        : {
+            tone: 'idle',
+            text: vi
+              ? 'Bấm «Hoàn tất lấy hàng» để chuyển nhóm sang hàng chờ của nhân viên đóng gói.'
+              : 'Complete picking to move the group to the packing queue.',
+          }
   const nextHint = (() => {
-    if (!activeLine || handoff) return null
+    if (!activeLine || finished) return null
     const from = parseBinPlace(activeLine.bin_code)
     const where = (code: string): string => (parseBinPlace(code) ? nextPlace(from, code, vi) : `${vi ? 'ô' : 'bin'} ${binDisplayCode(code)}`)
     const head = vi ? 'Tiếp theo: ' : 'Next: '
@@ -2199,7 +2301,7 @@ export function WarehousePage() {
         }
       />
 
-      <div className="pk">
+      <div className="pk" ref={frame}>
         <div className="pk-top">
           <Tabs value={tab} onValueChange={(next) => selectQueueTab(next as QueueTab)} className="pk-tabs">
             <TabsList>
@@ -2310,11 +2412,7 @@ export function WarehousePage() {
                             <li key={row.id}>
                               <Button
                                 variant="ghost"
-                                onClick={() => {
-                                  navigate(`/app/warehouse?groupId=${row.id}`)
-                                  setGroupPickerOpen(false)
-                                  setGroupSearch('')
-                                }}
+                                onClick={() => openGroup(row.id)}
                                 aria-pressed={active}
                                 className={cn(
                                   'h-auto w-full items-start justify-start px-2.5 py-2 text-left text-ink',
@@ -2528,7 +2626,7 @@ export function WarehousePage() {
             </Alert>
           ) : null}
           {tab !== 'returns' && listError ? <Alert tone="danger">{listError}</Alert> : null}
-          {tab !== 'returns' && detailError ? <Alert tone="danger">{detailError}</Alert> : null}
+          {tab !== 'returns' && detailError && !failed ? <Alert tone="danger">{detailError}</Alert> : null}
           {tab !== 'returns' && actionError && !messageInline(actionError) ? <Alert tone="danger">{actionError}</Alert> : null}
           {tab !== 'returns' && pickNotice && !messageInline(pickNotice) ? <Alert tone="warning">{pickNotice}</Alert> : null}
           {tab !== 'returns' && waitingExpress && group?.customerConfirmation ? (
@@ -2562,17 +2660,17 @@ export function WarehousePage() {
               onCounts={setReturnQueueCount}
             />
           </div>
-        ) : listLoading || (selectedId && detailLoading) ? (
-          <div className="pk-plain">
-            <LoadingSkeleton
-              label={
-                listLoading
-                  ? vi ? 'Đang tải hàng đợi lấy hàng…' : 'Loading pick queue…'
-                  : vi ? 'Đang tải danh sách lấy hàng…' : 'Loading picking list…'
-              }
-              rows={6}
-            />
-          </div>
+        ) : waiting || failed ? (
+          <PickWaiting
+            vi={vi}
+            layout={layout}
+            code={displayRef(upcoming?.groupCode)}
+            items={shownItems}
+            trays={shownTrays}
+            error={failed ? detailError : null}
+            onRetry={() => void loadDetail(selectedId, warehouseId)}
+            footer={queue}
+          />
         ) : !selectedId ? (
           <div className="pk-empty">
             <PackageOpen aria-hidden />
@@ -2599,19 +2697,19 @@ export function WarehousePage() {
             </div>
           )
         ) : (
-          <div className="pk-bench" data-trays={trays.length > 0 || undefined} onMouseDown={keepScanFocus}>
-            {pickDone || handoff ? null : (
-              <PickPlace
-                vi={vi}
-                binCode={binUnassigned ? UNASSIGNED_BIN : binDisplayCode(activeLine.bin_code)}
-                title={binUnassigned ? (vi ? 'Liên hệ Admin để gán ô cho mã này' : 'Ask an admin to assign a bin') : activeLine.zone_code ? `${vi ? 'Khu' : 'Zone'} ${activeLine.zone_code}` : ''}
-                unassigned={binUnassigned}
-                steps={placeSteps}
-                bins={shelfBins}
-                quiet={isVerified}
-                next={nextHint}
-              />
-            )}
+          <div className="pk-bench" data-trays={trays.length > 0 || undefined} data-done={finished || undefined} onMouseDown={keepScanFocus} {...layoutProps(layout)}>
+            <PickPlace
+              vi={vi}
+              binCode={binUnassigned ? UNASSIGNED_BIN : binDisplayCode(activeLine.bin_code)}
+              title={binUnassigned ? (vi ? 'Liên hệ Admin để gán ô cho mã này' : 'Ask an admin to assign a bin') : activeLine.zone_code ? `${vi ? 'Khu' : 'Zone'} ${activeLine.zone_code}` : ''}
+              unassigned={binUnassigned}
+              steps={placeSteps}
+              bins={shelfBins}
+              quiet={isVerified}
+              next={nextHint}
+              faceHeight={layout.wide ? layout.faceHeight : null}
+              {...(doneHead ? { done: doneHead } : {})}
+            />
             <div className="pk-work">
               <div className="pk-item">
                 <h2>
@@ -2674,18 +2772,15 @@ export function WarehousePage() {
                 ) : null}
               </div>
 
+              {doneStatus ? (
+                <p className="pk-scan-status" data-tone={doneStatus.tone} role="status" title={doneStatus.text}>
+                  {doneStatus.tone === 'warning' ? <AlertTriangle aria-hidden /> : null}
+                  <span>{doneStatus.text}</span>
+                </p>
+              ) : null}
               {handoff ? (
-                <div className="pk-finish">
-                  <p>
-                    <CheckCircle2 aria-hidden />
-                    {vi ? 'Đã lấy xong. Đưa khay sang bàn đóng gói.' : 'Picking done. Hand the tote to packing.'}
-                  </p>
-                  <span>
-                    {vi
-                      ? `Món này đã lấy ${activeLine.qtyPicked}/${activeLine.quantity} trên phiếu. Không quét thêm ở kho.`
-                      : `Picked ${activeLine.qtyPicked}/${activeLine.quantity} on this slip. Scanning is off.`}
-                  </span>
-                  {canOpenPacking ? (
+                canOpenPacking ? (
+                  <div className="pk-action">
                     <Button
                       size="lg"
                       className="pk-confirm"
@@ -2695,34 +2790,10 @@ export function WarehousePage() {
                     >
                       {vi ? 'Mở bàn đóng gói' : 'Open packing'}
                     </Button>
-                  ) : null}
-                </div>
+                  </div>
+                ) : null
               ) : (
                 <>
-                  {pickDone ? (
-                    <div className="pk-finish">
-                      <p>
-                        <CheckCircle2 aria-hidden />
-                        {lines.some((line) => line.short_allowed_quantity > 0)
-                          ? vi
-                            ? `Đủ để hoàn tất ${String(pickedCount)}/${String(lines.length)} món (có món khách đồng ý thiếu)`
-                            : `${String(pickedCount)}/${String(lines.length)} items ready (customer accepted shortages)`
-                          : vi
-                            ? `Đã lấy đủ ${String(lines.length)}/${String(lines.length)} món`
-                            : `All ${String(lines.length)} items picked`}
-                      </p>
-                      <span>
-                        {vi
-                          ? unclaimedTarget
-                            ? 'Nhận việc trước, rồi bấm «Hoàn tất lấy hàng» để chuyển nhóm cho nhân viên đóng gói.'
-                            : `${doneHint} Nhóm chuyển sang hàng chờ của nhân viên đóng gói.`
-                          : 'Bring the trays to the packing desk, then complete picking to hand the group to packing.'}
-                      </span>
-                      <Button size="lg" icon={<CheckCircle2 />} className="pk-confirm" disabled={completeBlocked} onClick={() => setCompleteOpen(true)}>
-                        {vi ? 'Hoàn tất lấy hàng' : 'Complete picking'}
-                      </Button>
-                    </div>
-                  ) : null}
                   {/* Ẩn chứ không gỡ khi lấy đủ: giữ nguyên nối điện thoại bên dưới để điện thoại bấm Hoàn tất. */}
                   <div className="pk-scan" hidden={pickDone}>
                     {binUnassigned ? null : <BinBarcode code={activeLine.bin_code} matched={isVerified} />}
@@ -2775,9 +2846,12 @@ export function WarehousePage() {
                       ) : null}
                     </div>
                   </div>
-                  {pickDone ? null : (
-                    <div className="pk-action">
-                      {waitingToStart ? (
+                  <div className="pk-action">
+                      {pickDone ? (
+                        <Button size="lg" icon={<CheckCircle2 />} className="pk-confirm" disabled={completeBlocked} onClick={() => setCompleteOpen(true)}>
+                          {vi ? 'Hoàn tất lấy hàng' : 'Complete picking'}
+                        </Button>
+                      ) : waitingToStart ? (
                         startButton('lg')
                       ) : (
                         <>
@@ -2817,8 +2891,7 @@ export function WarehousePage() {
                           </Button>
                         </>
                       )}
-                    </div>
-                  )}
+                  </div>
                 </>
               )}
             </div>
@@ -2829,6 +2902,7 @@ export function WarehousePage() {
                 verified={isVerified}
                 namesDiffer={namesDiffer}
                 unplaced={activeUnplaced}
+                done={finished}
                 {...(activeLine.order_allocations.length > 1 ? { onEdit: () => openTrayEditor(activeLine) } : {})}
               />
             ) : null}
@@ -2837,6 +2911,7 @@ export function WarehousePage() {
               rows={listRows}
               activeKey={activeLine.key}
               trays={trays}
+              footer={queue}
               onSelect={(line) => {
                 setLastPicked(null)
                 selectLine(line)
