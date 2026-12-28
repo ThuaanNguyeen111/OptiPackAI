@@ -1,3 +1,4 @@
+import { Badge } from '@/components/ui/Badge';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Keyboard, Pressable, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
@@ -236,6 +237,12 @@ export function StockItemFacts({ item }: { item: StockItem }) {
       <Text className={item.quantity === 0 ? 'text-danger' : 'text-ink'}>
         Tồn {item.quantity}{item.minQuantity === null ? '' : ` · Tối thiểu ${item.minQuantity}`}
       </Text>
+      {item.brandBox || item.compressiblePct ? (
+        <View className="flex-row flex-wrap gap-2">
+          {item.brandBox ? <Badge>Hộp hãng · đóng riêng</Badge> : null}
+          {item.compressiblePct ? <Badge>{`Ép được ${String(item.compressiblePct)}%`}</Badge> : null}
+        </View>
+      ) : null}
     </>
   );
 }

@@ -3,6 +3,14 @@ import { ORDER_STATUSES, sellerCanCancel, type MarketplaceOrderDetail, type Mark
 
 export * from '@optipack/ops-core/orders'
 
+/** Chi tiết đơn kèm cách trả và tiền thu hộ (`GET /orders/:id`). */
+export type OrderDetail = MarketplaceOrderDetail & {
+  /** null khi sàn không cho biết. */
+  paymentMethod?: string | null
+  /** Tiền hãng thu hộ của đơn, đã trừ phần giao thiếu; 0 khi không thu hộ. */
+  codAmountVnd?: number
+}
+
 export type LazadaConnectResponse = {
   authUrl: string
 }

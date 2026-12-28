@@ -3,8 +3,8 @@ import { Printer, RefreshCw } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { Button } from '../ui/Button'
 import type { PackingGuide, PackingItemProfile, PackingPlanParcel } from '../../types/packing-plan'
-import { actionNote, packStepsForParcel, stepLabel } from '../../utils/packing-layout'
-import { closeNote, fillNote, packOptionsFor } from '../../utils/packing-materials'
+import { packStepsForParcel, stepLabel } from '../../utils/packing-layout'
+import { generalStepNote, packOptionsFor } from '../../utils/packing-materials'
 
 /** Mã món trong lời hướng dẫn (vd DEMO3D-QUAN-DAI#1) — tách ra để in đậm, dễ dò khi cầm hàng. */
 const CODE = /([A-Z0-9]+(?:-[A-Z0-9]+)+(?:#\d+)?)/g
@@ -72,9 +72,9 @@ export function GuideSteps({
         return {
           key: `${step.kind}-${String(i)}`,
           slip: step.kind === 'slip',
-          title: stepLabel(step.kind, vi, pack.mailer),
-          body: step.kind === 'prepare' ? (guide?.summary ?? null) : firstOfItem ? (text?.instruction ?? null) : step.kind === 'close' ? closeNote(parcel?.materials, vi) : step.kind === 'fill' ? fillNote(parcel?.materials, vi) : actionNote(step.kind, vi),
-          tip: firstOfItem ? (text?.tip || null) : null,
+          title: stepLabel(step.kind, vi, pack.mailer, step.procedure?.code),
+          body: step.kind === 'prepare' ? (guide?.summary ?? null) : firstOfItem ? (text?.instruction ?? null) : placement ? null : generalStepNote(step, parcel?.materials, vi),
+          tip: firstOfItem ? (text?.tip || null) : (step.procedure?.tip ?? null),
           sku: placement && !firstOfItem ? placement.sku : null,
         }
       })

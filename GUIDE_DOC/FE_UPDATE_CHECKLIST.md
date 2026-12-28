@@ -94,6 +94,8 @@ API ở `API_LIST.md` mục 58. Nháp giao diện: `_to_delete/xem-thu-bao-cao/`
 - [ ] Trang Báo cáo: 5 mục, quyền `analytics`.
 - [ ] Số `null` ghi "Chưa có"; riêng túi zip `costVnd: null` ghi "Chưa tính". Dòng nhân viên `id: ''` ghi "Không rõ người".
 - [ ] Nút xuất: `apiRequestBlob('/dashboard/report/export?…')`, tên file đọc ở header `Content-Disposition`. CSV có thể trả về `.csv` hoặc `.zip`. Hiện `message` khi 409 `DASH_REPORT_EMPTY`.
+- [ ] 🆕 27/12 (AOFP-849): Báo cáo dùng `operations.shipping.byCarrier[]`, `shipping.trend[]` (vận đơn, phí, giao xong theo hãng và theo ngày) và `operations.trend[].parcels`, `units` (kiện, món theo ngày đóng xong).
+- [ ] 🆕 27/12 (AOFP-848): trang Lấy hàng hiện `name`, `variation` của từng món; thêm hai trường vào `WarehousePickingListItem`. `null` thì chỉ hiện SKU.
 
 ---
 
@@ -1670,6 +1672,8 @@ Code đã nối (25/10). Các ô dưới đây là **bấm thử với dữ li�
 
 ## 50. 🆕 26/12/2026 — Tiền lời và Sửa giá lô (dòng 50)
 
+Hàm đọc có sẵn trong `@optipack/ops-core/dashboard-money` (AOFP-846): `mapDashboardMoney`, `mapProfitEntries`, `mapLossEntries`, `mapGroupMoney`. Dùng cho cả mục 51.
+
 - [ ] Tổng quan, khung tiền: thêm Giá vốn, Hàng nhập lại kho, Hàng hỏng trong kho, Tiền lời từ `current.profit` / `previous.profit`. "Còn lại" giữ nguyên chỗ và cách tính.
 - [ ] Bấm ba khoản mới mở danh sách: `entries?line=goods_cost|goods_restocked|warehouse_loss`. Dòng này không có `parts`, thay bằng SKU, số lượng, giá, mã lô.
 - [ ] `unitsWithoutCost` hoặc `groupsWithoutGoodsCost` khác 0: ghi rõ tiền lời chưa đủ dữ liệu. `estimatedCostVnd` khác 0: ghi "ước tính".
@@ -1685,3 +1689,50 @@ API ở `API_LIST.md` mục 60. Làm cho cả web và app.
 - [ ] `estimated` hoặc `shippingEstimated` là `true`: ghi "ước tính". `unitsWithoutCost` khác 0: ghi chưa đủ giá nhập.
 - [ ] "Chi phí vận hành mỗi đơn" chuyển sang `current.operating`, `previous.operating`, để cùng phạm vi với khung tiền.
 - [ ] 4 ô đầu trang: gọi `salesTiles(orders, { ownStoresOnly: true })`. Số lớn chỉ còn AURELLE và Chợ Phiên; `marketplaces` là phần Lazada, Tiki, hiện riêng. **Khác luật cũ "4 ô tính cả 4 sàn"**, Thuận xác nhận trước khi đổi. Không truyền tham số thì chạy như cũ.
+
+## 52. 🆕 27/12/2026 — Quy trình mẫu của thùng / túi niêm phong (AOFP-772, lát 1)
+
+API ở `API_LIST.md` mục 68. Web đã làm; app xem hướng dẫn qua trang nhúng của web nên tự theo.
+
+- [x] Trang "Quy trình đóng gói" (`/app/packing-procedure`, quyền trang `packing_procedure`): thẻ từng bước, nút Sửa / ↑ ↓ / Xoá, "+ Thêm bước ở đây", chip lý do, nút "Lưu quy trình"; Admin có lịch sử và hoàn tác.
+- [x] Danh sách bước và khung 3D của kiện đọc `guide.procedure`: bước chung hiện nguyên câu đã lưu, theo đúng thứ tự đã sắp. Hướng dẫn cũ không có `procedure` thì giữ thứ tự cố định cũ.
+- [ ] App React Native: màn sửa quy trình (thẻ + nút ↑↓, bảng chọn từ dưới lên) — làm ở lát app của AOFP-772.
+
+## 53. 🆕 27/12/2026 — Cấu hình lại kế hoạch thay Từ chối / Đóng thủ công (AOFP-772, lát 2)
+
+API ở `API_LIST.md` mục 69.
+
+- [x] Web: nút **Cấu hình lại** thay nút Từ chối ở màn đóng gói; hộp thoại chọn thùng / túi cho từng kiện, chuyển món, thêm / bớt kiện, lý do; trong cùng hộp có lối **Trả về lấy hàng**.
+- [x] Web: kế hoạch tính lỗi hoặc bị từ chối từ trước hiện 3 lối ra: Tính lại, Cấu hình lại, Trả về lấy hàng.
+- [x] App React Native: gỡ nút và bảng Từ chối kế hoạch (route đã bị gỡ ở BE), thay bằng câu chỉ sang bản web.
+- [ ] App React Native: màn Cấu hình lại (mỗi kiện một thẻ, chọn thùng bằng danh sách, "Chuyển sang kiện…") — làm ở lát app của AOFP-772.
+- [ ] Hiện "đã cấu hình lại, vật tư chênh bao nhiêu" (`plan.edit`) ở màn đóng gói và báo cáo Góp ý đóng gói — làm cùng lát đề xuất.
+
+## 54. 🆕 27/12/2026 — Đề xuất bước đặt món, "+1", duyệt hàng loạt (AOFP-772, lát 3)
+
+API ở `API_LIST.md` mục 70.
+
+- [x] Web, tab Hướng dẫn của màn đóng gói: nút **Đề xuất sửa bước** (sửa câu từng bước, "Làm lại từ đầu" chạm lần lượt để chọn thứ tự, báo ngay bước sai, chip lý do, "Gửi đề xuất").
+- [x] Web: nút **Góp ý cho AI** chọn được bước; hiện góp ý đã có cho đúng bước đó kèm số người và nút "+1 Tôi cũng thấy vậy"; bỏ chủ đề thùng.
+- [x] Web, Cài đặt đóng gói & AI: thẻ góp ý duyệt **từng phần** đề xuất (tick từng câu, tick thứ tự), từ chối phải ghi lý do, tick nhiều mục rồi **duyệt / bỏ một lần**, bật / tắt luật thứ tự.
+- [x] Web, trang Quy trình đóng gói: mục **Đề xuất của tôi** (chờ duyệt, phần được duyệt, bị từ chối kèm lý do).
+- [x] Web, hộp Cấu hình lại: **Tự chọn thứ tự đặt món** bằng nút ↑↓ cho từng kiện.
+- [ ] App React Native: các màn trên — làm ở lát app của AOFP-772.
+- [ ] Tab riêng "Luật tự bật" và ngưỡng tự bật / tự tắt — lát 4.
+
+## 55. 🆕 27/12/2026 — Tự học từ cấu hình lại (AOFP-772, lát 4)
+
+API ở `API_LIST.md` mục 71.
+
+- [x] Web: sau khi lưu cấu hình lại, câu báo cho người sửa ("Đã có N lần sửa giống bạn", "Đã thành luật", "Có người sửa ngược").
+- [x] Web, Cài đặt đóng gói & AI: thẻ **Cách sửa từ cấu hình lại kế hoạch** có tab "Chờ quyết" (gom theo loại hàng + thùng gốc, tick nhiều mục) và tab "Luật đang bật" (tự bật / Admin duyệt, tắt được).
+- [x] Web: 4 ô ngưỡng trong thẻ Quy tắc đóng gói.
+- [ ] App React Native: câu báo sau khi lưu cấu hình lại — làm ở lát app.
+
+## 52. 🆕 28/12/2026 — Mở Tổng quan, Báo cáo nhanh hơn
+
+Máy chủ đã xong (AOFP-852). Đo trên web thật trước khi sửa: mở hoặc quay lại Tổng quan mất 2 đến 3,8 giây.
+
+- [ ] Giữ số của lần xem trước trong bộ nhớ trang (theo khoảng ngày, sàn): quay lại thì hiện ngay, tải ngầm rồi thay. Đăng xuất hoặc đổi tài khoản thì xóa.
+- [ ] Luôn ghi giờ cập nhật lấy từ `range.generatedAt`. Tải ngầm lỗi thì giữ số cũ và báo "Chưa cập nhật được", không xóa số.
+- [ ] Khối nào có dữ liệu thì hiện trước, không chờ `/dashboard/summary`. Khối đang chờ giữ sẵn chiều cao để trang không giật.

@@ -111,7 +111,7 @@ describe('Nhóm kẹt đóng gói vì SKU chưa đo', () => {
       clearPackingBlocked: jest.fn().mockResolvedValue(undefined),
       markPackingBlocked: jest.fn().mockResolvedValue(true),
     };
-    const job = new PackingJobService(groupModel as never, planModel as never, {} as never, {} as never, orderGroups as never);
+    const job = new PackingJobService(groupModel as never, planModel as never, {} as never, orderGroups as never);
     expect(await job.recheckBlocked()).toBe(1);
     expect(planUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ _id: plans[0]?._id, status: 'failed' }),

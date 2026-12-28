@@ -1,6 +1,5 @@
 import { api } from '@/features/auth/auth-store';
 import { mapOrderGroup, type OrderGroup } from '@optipack/ops-core/order-groups';
-import type { RejectReason } from '@optipack/ops-core/packing';
 import { PACK_TABS, readPlan, type PackTab, type PackingPlan } from './packing-model';
 
 const planPath = (groupId: string, action = '') => `/order-groups/${encodeURIComponent(groupId)}/packing-plan${action}`;
@@ -39,14 +38,15 @@ export const packing = {
   approve(groupId: string, plan: PackingPlan, overrideReason: string): Promise<PackingPlan> {
     return post(groupId, '/approve', { expected_version: plan.version, ...(overrideReason.trim() ? { override_reason: overrideReason.trim() } : {}) });
   },
-  reject(groupId: string, plan: PackingPlan, reason: RejectReason, note: string): Promise<PackingPlan> {
-    return post(groupId, '/reject', { expected_version: plan.version, reason, ...(note.trim() ? { note: note.trim() } : {}) });
-  },
   slipsPrinted(groupId: string, plan: PackingPlan, parcelNo: number): Promise<PackingPlan> {
     return post(groupId, '/slips-printed', { expected_version: plan.version, parcel_no: parcelNo });
   },
   seal(groupId: string, plan: PackingPlan, parcelNo: number, weightKg: number, photoUrls: string[]): Promise<PackingPlan> {
     return post(groupId, `/parcels/${String(parcelNo)}/seal`, { expected_version: plan.version, weight_kg: weightKg, ...(photoUrls.length ? { photo_urls: photoUrls } : {}) });
+  },
+  /** AOFP-772 — gọi thẳng khi kế hoạch chờ chấp nhận hoặc tính lỗi; kho quét bù rồi kế hoạch tự tính lại. */
+  backToPicking(groupId: string, plan: PackingPlan, items: { sku: string; quantity: number; restock?: boolean }[], note: string): Promise<PackingPlan> {
+    return post(groupId, '/back-to-picking', { expected_version: plan.version, items, ...(note.trim() ? { note: note.trim() } : {}) });
   },
   finish(groupId: string, plan: PackingPlan): Promise<PackingPlan> {
     return post(groupId, '/finish', { expected_version: plan.version });

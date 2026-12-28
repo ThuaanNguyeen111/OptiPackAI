@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsProofPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsBoolean,
@@ -18,6 +19,9 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { ACTIVE_SOLVE_PREFERENCES, type ActiveSolvePreference } from '../solver/types';
+import { PRODUCT_CATEGORY_VALUES } from '../../../common/enums/product-category.enum';
+import { OUTER_REQUIREMENTS, type OuterRequirement } from '../../../common/enums/outer-requirement.enum';
+import { PROCEDURE_REASONS, type ProcedureReason } from '../utils/procedure.util';
 
 /**
  * Lý do làm KHÁC gợi ý (chỉnh tay, từ chối). Mỗi mã ứng với một việc Admin
@@ -149,60 +153,60 @@ export class MoveItemDto extends VersionedDto {
   note?: string;
 }
 
-/** Lý do từ chối = bộ lý do chỉnh tay + 2 lý do chỉ có ở từ chối. */
-export const REJECT_REASONS = [...ADJUSTMENT_REASONS, 'SPECIAL_PACKING_NEEDED', 'PLAN_UNREALISTIC'] as const;
-export type RejectReason = (typeof REJECT_REASONS)[number];
-
-export class RejectPlanDto extends VersionedDto {
-  @ApiProperty({ enum: REJECT_REASONS, description: 'Mã lý do (thay cho chữ tự do trước 08/10/2026).' })
-  @IsIn(REJECT_REASONS, { message: 'reason không hợp lệ' })
-  reason!: RejectReason;
-
-  @ApiProperty({ required: false, minLength: 3, maxLength: 500, description: 'Bắt buộc khi reason = OTHER.' })
-  @IsOptional()
-  @IsString({ message: 'note phải là chuỗi' })
-  @MaxLength(500, { message: 'note tối đa 500 ký tự' })
-  note?: string;
-
-  @ApiProperty({
-    required: false,
-    description: 'Người chịu trách nhiệm xử lý. Bỏ trống = báo Admin + Store Owner, ai nhận thì giao lại sau.',
-  })
-  @IsOptional()
-  @IsMongoId({ message: 'owner_id phải là ObjectId hợp lệ' })
-  owner_id?: string;
-}
-
-export class ManualParcelDto {
-  @ApiProperty({ description: 'Đơn của kiện (phải thuộc kế hoạch).' })
+/** AOFP-772 — một món của kiện khi cấu hình lại. Mã món chỉ duy nhất trong 1 đơn nên phải kèm đơn. */
+export class ReconfigureItemDto {
+  @ApiProperty({ description: 'Đơn có món này (phải thuộc kế hoạch).' })
   @IsMongoId({ message: 'order_id phải là ObjectId hợp lệ' })
   order_id!: string;
 
-  @ApiProperty({ example: 'CTN-009', description: 'Thùng nhân viên THỰC TẾ dùng (trong danh mục, còn tồn).' })
+  @ApiProperty({ example: 'TEE#1', description: 'Mã món (item_key) như trong kế hoạch hoặc reconfigure-options.' })
+  @IsString({ message: 'item_key phải là chuỗi' })
+  @MinLength(1, { message: 'item_key không được trống' })
+  item_key!: string;
+}
+
+export class ReconfigureParcelDto {
+  @ApiProperty({ example: 'CTN-009', description: 'Thùng hoặc túi niêm phong của kiện (trong danh mục, còn tồn).' })
   @IsString({ message: 'box_code phải là chuỗi' })
   @MinLength(1, { message: 'box_code không được trống' })
   box_code!: string;
 
-  @ApiProperty({ type: [String], example: ['TEE#1', 'TEE#2'], description: 'Các món (item_key) nằm trong kiện.' })
-  @IsArray({ message: 'item_keys phải là mảng' })
+  @ApiProperty({ type: [ReconfigureItemDto], description: 'Các món nằm trong kiện.' })
+  @IsArray({ message: 'items phải là mảng' })
   @ArrayMinSize(1, { message: 'Mỗi kiện cần ít nhất 1 món' })
-  @IsString({ each: true, message: 'Mỗi item_key phải là chuỗi' })
-  item_keys!: string[];
+  @ArrayMaxSize(200, { message: 'Mỗi kiện tối đa 200 món' })
+  @ValidateNested({ each: true })
+  @Type(() => ReconfigureItemDto)
+  items!: ReconfigureItemDto[];
+
+  @ApiPropertyOptional({
+    description:
+      'true = `items` là THỨ TỰ ĐẶT người đóng tự chọn (vị trí vẫn do bộ giải tính). Phải đúng luật món đỡ đặt trước, sai → 422 PACKING_ORDER_INVALID. Bỏ trống = giữ thứ tự bộ giải.',
+  })
+  @IsOptional()
+  @IsBoolean({ message: 'ordered phải là true/false' })
+  ordered?: boolean;
 }
 
-export class ManualPackDto extends VersionedDto {
-  @ApiProperty({ type: [ManualParcelDto], description: 'Toàn bộ kiện thật của nhóm — phủ đủ mọi món, mỗi món đúng 1 kiện.' })
+/** AOFP-772 — cấu hình lại kế hoạch (thay Từ chối + Đóng thủ công). */
+export class ReconfigurePlanDto extends VersionedDto {
+  @ApiProperty({ type: [ReconfigureParcelDto], description: 'Toàn bộ kiện của nhóm — phủ đủ mọi món, mỗi món đúng 1 kiện.' })
   @IsArray({ message: 'parcels phải là mảng' })
   @ArrayMinSize(1, { message: 'Cần ít nhất 1 kiện' })
+  @ArrayMaxSize(100, { message: 'Tối đa 100 kiện' })
   @ValidateNested({ each: true })
-  @Type(() => ManualParcelDto)
-  parcels!: ManualParcelDto[];
+  @Type(() => ReconfigureParcelDto)
+  parcels!: ReconfigureParcelDto[];
 
-  @ApiProperty({ minLength: 3, maxLength: 500, description: 'Vì sao đóng thủ công (ghi nhận).' })
+  @ApiProperty({ enum: ADJUSTMENT_REASONS })
+  @IsIn(ADJUSTMENT_REASONS, { message: 'reason không hợp lệ' })
+  reason!: AdjustmentReason;
+
+  @ApiProperty({ required: false, maxLength: 500, description: 'Bắt buộc khi reason = OTHER.' })
+  @IsOptional()
   @IsString({ message: 'note phải là chuỗi' })
-  @MinLength(3, { message: 'note tối thiểu 3 ký tự' })
   @MaxLength(500, { message: 'note tối đa 500 ký tự' })
-  note!: string;
+  note?: string;
 }
 
 export class BackToPickingItemDto {
@@ -281,6 +285,59 @@ export class GuideFeedbackDto {
   @IsString({ message: 'suggested_box_code phải là chuỗi' })
   @MaxLength(40)
   suggested_box_code?: string;
+
+  @ApiPropertyOptional({ minimum: 1, description: 'AOFP-772 — góp ý cho đúng bước đặt món này (bỏ trống = cả kiện).' })
+  @IsOptional()
+  @IsInt({ message: 'step_no phải là số nguyên' })
+  @Min(1)
+  step_no?: number;
+}
+
+export class StepEditDto {
+  @ApiProperty({ minimum: 1, description: 'Bước đặt món trong hướng dẫn của kiện.' })
+  @IsInt({ message: 'step phải là số nguyên' })
+  @Min(1)
+  step!: number;
+
+  @ApiProperty({ maxLength: 400, description: 'Câu mới; phải còn nguyên mã SKU của món ở bước đó.' })
+  @IsString({ message: 'instruction phải là chuỗi' })
+  @MinLength(1, { message: 'instruction không được trống' })
+  @MaxLength(400, { message: 'instruction tối đa 400 ký tự' })
+  instruction!: string;
+
+  @ApiPropertyOptional({ nullable: true, maxLength: 300 })
+  @IsOptional()
+  @IsString({ message: 'tip phải là chuỗi' })
+  @MaxLength(300, { message: 'tip tối đa 300 ký tự' })
+  tip?: string | null;
+}
+
+/** AOFP-772 — đề xuất sửa các bước đặt món của 1 kiện: câu chữ và / hoặc thứ tự. Admin duyệt thì AI mới học. */
+export class StepProposalDto {
+  @ApiPropertyOptional({ type: [StepEditDto], description: 'Các bước có câu được sửa.' })
+  @IsOptional()
+  @IsArray({ message: 'steps phải là mảng' })
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => StepEditDto)
+  steps?: StepEditDto[];
+
+  @ApiPropertyOptional({ type: [String], description: 'Thứ tự đặt món mới: mọi mã món của kiện, mỗi món một lần. Vị trí giữ theo bộ giải.' })
+  @IsOptional()
+  @IsArray({ message: 'order phải là mảng' })
+  @ArrayMaxSize(200)
+  @IsString({ each: true, message: 'Mỗi phần tử của order phải là chuỗi' })
+  order?: string[];
+
+  @ApiProperty({ enum: PROCEDURE_REASONS })
+  @IsIn(PROCEDURE_REASONS, { message: 'reason không hợp lệ' })
+  reason!: ProcedureReason;
+
+  @ApiPropertyOptional({ maxLength: 500, description: 'Bắt buộc khi reason = other.' })
+  @IsOptional()
+  @IsString({ message: 'note phải là chuỗi' })
+  @MaxLength(500, { message: 'note tối đa 500 ký tự' })
+  note?: string;
 }
 
 /** AOFP-490 — Admin duyệt / từ chối góp ý; chỉ góp ý đã duyệt mới được AI dùng. */
@@ -294,6 +351,26 @@ export class DecideGuideFeedbackDto {
   @IsString({ message: 'note phải là chuỗi' })
   @MaxLength(300, { message: 'note tối đa 300 ký tự' })
   note?: string;
+
+  @ApiPropertyOptional({ type: [Number], description: 'AOFP-772 — đề xuất bước đặt món: các bước có câu được duyệt (bỏ trống = mọi câu đã sửa).' })
+  @IsOptional()
+  @IsArray({ message: 'approve_steps phải là mảng' })
+  @ArrayMaxSize(200)
+  @IsInt({ each: true, message: 'approve_steps gồm các số bước' })
+  approve_steps?: number[];
+
+  @ApiPropertyOptional({ description: 'AOFP-772 — đề xuất bước đặt món: có duyệt thứ tự mới không (bỏ trống = duyệt nếu có đổi thứ tự).' })
+  @IsOptional()
+  @IsBoolean({ message: 'approve_order phải là true/false' })
+  approve_order?: boolean;
+
+  @ApiPropertyOptional({ type: [StepEditDto], description: 'AOFP-772 — Admin sửa lại câu trước khi duyệt.' })
+  @IsOptional()
+  @IsArray({ message: 'edited_steps phải là mảng' })
+  @ArrayMaxSize(200)
+  @ValidateNested({ each: true })
+  @Type(() => StepEditDto)
+  edited_steps?: StepEditDto[];
 }
 
 export class FeedbackRuleDto {
@@ -347,4 +424,117 @@ export class PackPlanDto extends VersionedDto {
   @ValidateNested({ each: true })
   @Type(() => ParcelWeightDto)
   parcels!: ParcelWeightDto[];
+}
+
+/**
+ * AOFP-763 — quy cách ĐANG SỬA DỞ của một SKU (hộp quy cách chưa bấm lưu): ước tính dùng số này thay cho hồ sơ đã lưu,
+ * nên đổi tính chất là thấy tiền đổi ngay, kể cả với SKU chưa từng được đo.
+ */
+export class EstimateDraftProfileDto {
+  @ApiProperty() @Type(() => Number) @IsNumber() @Min(0.1) @Max(300) length_cm!: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() @Min(0.1) @Max(300) width_cm!: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() @Min(0.1) @Max(300) height_cm!: number;
+  @ApiProperty() @Type(() => Number) @IsNumber() @Min(0.001) @Max(100) weight_kg!: number;
+  @ApiProperty() @IsBoolean() is_fragile!: boolean;
+
+  @ApiPropertyOptional({ enum: PRODUCT_CATEGORY_VALUES })
+  @IsOptional()
+  @IsIn(PRODUCT_CATEGORY_VALUES, { message: 'product_category không hợp lệ' })
+  product_category?: string;
+
+  @ApiPropertyOptional({ enum: OUTER_REQUIREMENTS, nullable: true })
+  @IsOptional()
+  @IsIn(OUTER_REQUIREMENTS, { message: 'outer_requirement phải là mailer_ok hoặc box_required' })
+  outer_requirement?: OuterRequirement | null;
+
+  @ApiPropertyOptional({ enum: ['any', 'upright_only'] })
+  @IsOptional()
+  @IsIn(['any', 'upright_only'])
+  orientation_rule?: 'any' | 'upright_only';
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  max_stack_load_kg?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  zip_bag_code?: string | null;
+
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() zip_bag_folded?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() can_fold_in_half?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() has_brand_box?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() has_sharp_edges?: boolean;
+
+  @ApiPropertyOptional({ nullable: true, minimum: 1, maximum: 60 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  compressible_pct?: number | null;
+}
+
+/** AOFP-763 — một dòng cần ước tính tiền bao bì. */
+export class EstimateItemDto {
+  @ApiProperty({ description: 'Id bản ghi product_master (SKU của shop).' })
+  @IsMongoId({ message: 'product_id phải là ObjectId hợp lệ' })
+  product_id!: string;
+
+  @ApiProperty({ minimum: 1, maximum: 100 })
+  @Type(() => Number)
+  @IsInt({ message: 'quantity phải là số nguyên' })
+  @Min(1)
+  @Max(100)
+  quantity!: number;
+
+  @ApiPropertyOptional({ type: EstimateDraftProfileDto, description: 'Quy cách đang sửa dở; bỏ trống = dùng hồ sơ đã lưu.' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EstimateDraftProfileDto)
+  profile?: EstimateDraftProfileDto;
+}
+
+/** AOFP-763 — chạy thử bộ giải cho một đơn giả định gồm các sản phẩm này (không ghi gì). */
+export class EstimatePackingDto {
+  @ApiProperty({ type: [EstimateItemDto] })
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Cần ít nhất 1 sản phẩm để ước tính' })
+  @ArrayMaxSize(30, { message: 'Tối đa 30 dòng sản phẩm mỗi lần ước tính' })
+  @ValidateNested({ each: true })
+  @Type(() => EstimateItemDto)
+  items!: EstimateItemDto[];
+}
+
+/** AOFP-763 — lọc và phân trang bảng chi phí bao bì theo sản phẩm. */
+export class SkuCostsQueryDto {
+  @ApiPropertyOptional({ minimum: 1, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 50, default: 20 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit?: number;
+
+  @ApiPropertyOptional({ enum: PRODUCT_CATEGORY_VALUES })
+  @IsOptional()
+  @IsIn(PRODUCT_CATEGORY_VALUES, { message: 'category không hợp lệ' })
+  category?: string;
+
+  @ApiPropertyOptional({ description: 'Tìm theo mã SKU.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  search?: string;
 }

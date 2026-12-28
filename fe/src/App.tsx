@@ -69,6 +69,8 @@ const OrderGroupsPage = lazy(() =>
 const OrdersPage = lazy(() =>
   import('./pages/OrdersPage').then((m) => ({ default: m.OrdersPage })),
 )
+const PackingProcedurePage = lazy(() => import('./pages/PackingProcedurePage').then((m) => ({ default: m.PackingProcedurePage })))
+const PackagingCostsPage = lazy(() => import('./pages/PackagingCostsPage').then((m) => ({ default: m.PackagingCostsPage })))
 const PackagingMaterialsPage = lazy(() =>
   import('./pages/PackagingMaterialsPage').then((m) => ({ default: m.PackagingMaterialsPage })),
 )
@@ -190,6 +192,8 @@ function App() {
                 <Route path="shipping/schedule" element={<PickupSchedulePage />} />
                 <Route path="packaging-rules" element={<PackagingRulesPage />} />
                 <Route path="packaging-materials" element={<PackagingMaterialsPage />} />
+                <Route path="packaging-costs" element={<PackagingCostsPage />} />
+                <Route path="packing-procedure" element={<PackingProcedurePage />} />
                 <Route path="staff" element={<StaffManagementPage />} />
                 <Route path="analytics" element={<AnalyticsRoute />} />
                 <Route path="history" element={<HistoryPage />} />

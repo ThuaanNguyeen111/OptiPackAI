@@ -12,10 +12,12 @@ import type { ListOrderGroupsParams, OrderGroup } from '../types/order-groups'
 
 const list = vi.fn<(params: ListOrderGroupsParams) => Promise<OrderGroup[]>>()
 
+const detail = vi.fn<(id: string) => Promise<OrderGroup>>(() => new Promise(() => {}))
+
 vi.mock('../api/order-groups.api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/order-groups.api')>()),
   listOrderGroups: (params: ListOrderGroupsParams) => list(params),
-  getOrderGroupById: () => new Promise(() => {}),
+  getOrderGroupById: (id: string) => detail(id),
 }))
 vi.mock('../hooks/useShortageCount', () => ({ useShortageCount: () => 2 }))
 vi.mock('../pages/order-groups/GroupOpsPanel', () => ({ GroupOpsPanel: () => null }))
@@ -219,4 +221,11 @@ describe('Trang Nhóm đơn gộp: tab trạng thái và bộ lọc', () => {
     show()
     expect(await screen.findByText('1 quá hạn')).toBeTruthy()
   })
+})
+
+it('mở từ trang khác bằng ?group= thì chọn đúng nhóm, kể cả khi không có trong danh sách', async () => {
+  list.mockResolvedValue([EXPRESS])
+  show('?group=nhom-ngoai-danh-sach')
+  await waitFor(() => expect(rowCount()).toBe(1))
+  await waitFor(() => expect(detail).toHaveBeenLastCalledWith('nhom-ngoai-danh-sach'))
 })

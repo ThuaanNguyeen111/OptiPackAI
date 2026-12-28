@@ -260,6 +260,8 @@ export function OrderGroupsPage() {
   const filterKey = searchParams.toString()
   const filter = useMemo(() => readFilter(new URLSearchParams(filterKey)), [filterKey])
   const filtered = Object.values(filter).some(Boolean)
+  /** Mở đúng một nhóm từ trang khác (`?group=<id>`), kể cả khi nhóm nằm ngoài danh sách đã tải. */
+  const linkedGroupId = searchParams.get('group')
   /** Nhân viên kho / đóng gói: chỉ nhóm giao cho mình, chỉ xem. */
   const ownOnly = isOwnGroupsRole(role)
   const shortageCount = useShortageCount(!ownOnly)
@@ -268,7 +270,7 @@ export function OrderGroupsPage() {
   const [groups, setGroups] = useState<OrderGroup[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(linkedGroupId)
   const [detail, setDetail] = useState<OrderGroup | null>(null)
   const waitingExpressTick = useDeadlineTick(
     isWaitingExpressCustomer(detail?.customerConfirmation) ||
@@ -321,7 +323,7 @@ export function OrderGroupsPage() {
       const rows = await fetchGroups(filter, signal, ownOnly ? { mine: true } : {})
       setGroups(rows)
       setSelectedId((prev) => {
-        if (prev && rows.some((g) => g.id === prev)) return prev
+        if (prev && (prev === linkedGroupId || rows.some((g) => g.id === prev))) return prev
         return rows[0]?.id ?? null
       })
     } catch (err: unknown) {
@@ -334,7 +336,7 @@ export function OrderGroupsPage() {
         setLoadTick((tick) => tick + 1)
       }
     }
-  }, [filter, nextSignal, ownOnly])
+  }, [filter, nextSignal, ownOnly, linkedGroupId])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {

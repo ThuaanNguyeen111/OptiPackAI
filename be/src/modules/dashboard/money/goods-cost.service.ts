@@ -135,12 +135,12 @@ export class GoodsCostService {
     const shops = new Map<string, StockSku[]>();
     for (const i of wanted.values()) shops.set(`${i.platform}|${i.shopId}`, [...(shops.get(`${i.platform}|${i.shopId}`) ?? []), i]);
     const masters = new Map<string, string>();
-    for (const rows of shops.values()) {
+    await Promise.all([...shops.values()].map(async (rows) => {
       const [first] = rows;
-      if (!first) continue;
+      if (!first) return;
       const found = await resolveMasterSkus(this.mappingModel, first.platform, first.shopId, rows.map((r) => r.sku));
       for (const r of rows) { const master = found.get(r.sku); if (master) masters.set(stockSkuKey(r), master); }
-    }
+    }));
     const loose = [...wanted.values()].filter((i) => !masters.has(stockSkuKey(i)));
     const lots = await this.lotModel
       .find({

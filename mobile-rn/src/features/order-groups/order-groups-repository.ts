@@ -2,7 +2,7 @@ import { api } from '@/features/auth/auth-store';
 import { ApiError } from '@/lib/api/api-error';
 import type { GroupStageId } from '@optipack/ops-core/group-stages';
 import { mapOrderGroup, mapStaffSearchItem, type OrderGroup, type StaffSearchItem } from '@optipack/ops-core/order-groups';
-import { mergeStage, readTimeline, statusesOf, type GroupsFilter, type TimelineEntry } from './order-groups-model';
+import { mergeStage, packagingLine, readTimeline, statusesOf, type GroupsFilter, type TimelineEntry } from './order-groups-model';
 
 const path = (id: string, action = '') => `/order-groups/${encodeURIComponent(id)}${action}`;
 
@@ -53,6 +53,13 @@ export const orderGroups = {
     const raw = await api.post(path(group.id, `/orders/${encodeURIComponent(orderId)}/split`), { expected_version: group.version, note: note.trim() });
     const row = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
     return { sourceGroup: readGroup(row.sourceGroup ?? row.source_group), newGroup: readGroup(row.newGroup ?? row.new_group) };
+  },
+  /**
+   * AOFP-763 — dòng bao bì của nhóm: có kế hoạch thì số của kế hoạch, chưa có thì bộ giải chạy thử theo số đặt.
+   * null = chưa có gì để hiện (kế hoạch rỗng, hoặc ước tính không ra kiện nào).
+   */
+  async packaging(id: string, hasPlan: boolean): Promise<string | null> {
+    return packagingLine(hasPlan ? await api.get(path(id, '/packing-plan')) : await api.get(path(id, '/packing-plan/estimate')), hasPlan);
   },
   async timeline(id: string): Promise<TimelineEntry[]> {
     return readTimeline(await api.get(`/history/order-groups/${encodeURIComponent(id)}/timeline`));

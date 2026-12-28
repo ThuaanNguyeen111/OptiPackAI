@@ -15,6 +15,8 @@ export enum ProductCategory {
   /** AOFP-224 (31/10/2026) — túi xách. Không nằm phẳng/gập như quần áo. */
   BAG = 'bag',
   ACCESSORY = 'accessory',
+  /** AOFP-763 — gấu bông, gối ôm: hàng mềm, ép được, đi túi niêm phong. */
+  PLUSH = 'plush',
   OTHER = 'other',
 }
 
@@ -32,5 +34,6 @@ export const PRODUCT_CATEGORY_LABELS: Record<ProductCategory, string> = {
   [ProductCategory.SANDALS]: 'dép/sandal',
   [ProductCategory.BAG]: 'túi xách',
   [ProductCategory.ACCESSORY]: 'phụ kiện',
+  [ProductCategory.PLUSH]: 'gấu bông',
   [ProductCategory.OTHER]: 'sản phẩm',
 };

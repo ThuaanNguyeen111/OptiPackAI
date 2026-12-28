@@ -26,12 +26,11 @@ import {
   selectParcel,
   sortedPlacements,
   stepLabel,
-  actionNote,
   sceneCorners,
   MM,
   type SceneMode,
 } from '../../utils/packing-layout'
-import { closeNote, fillNote, packOptionsFor } from '../../utils/packing-materials'
+import { generalStepNote, packOptionsFor } from '../../utils/packing-materials'
 import { formatDimsMmAsCm } from '../../utils/units'
 import { categoryLabel } from './product-models'
 import { PackingScene } from './scene/PackingScene'
@@ -271,16 +270,8 @@ function ParcelGuidePlayer({
                   ? ` · ${parcel.materials.map((m) => `${m.name} × ${String(m.quantity)}`).join(', ')}`
                   : ''}
               </p>
-            ) : current?.kind === 'fill' ? (
-              <p className="mt-1 text-sm text-ink">{fillNote(parcel.materials, vi)}</p>
-            ) : current?.kind === 'close' ? (
-              <p className="mt-1 text-sm text-ink">{closeNote(parcel.materials, vi)}</p>
-            ) : current?.kind === 'slip' ? (
-              <p className="mt-1 text-sm text-ink">
-                {vi ? 'Đặt phiếu đơn hàng (mỗi đơn 1 tờ) lên trên chồng hàng' : 'Place each order\'s slip on top of the stack'}
-              </p>
-            ) : current && (current.kind === 'bagIn' || current.kind === 'seal' || current.kind === 'label') ? (
-              <p className="mt-1 text-sm text-ink">{actionNote(current.kind, vi)}</p>
+            ) : current && !placement ? (
+              <p className="mt-1 text-sm text-ink">{generalStepNote(current, parcel.materials, vi)}</p>
             ) : placement ? (
               <>
                 <p className="mt-1 text-sm text-ink">
@@ -325,7 +316,7 @@ function ParcelGuidePlayer({
             <span className="tabular-nums">
               {vi ? 'Bước' : 'Step'} {index + 1}/{steps.length}
             </span>
-            {current ? <span className="font-medium text-ink"> · {stepLabel(current.kind, vi, mailer)}</span> : null}
+            {current ? <span className="font-medium text-ink"> · {stepLabel(current.kind, vi, mailer, current.procedure?.code)}</span> : null}
           </p>
           <div className="flex shrink-0 items-center gap-1">
             <Button

@@ -45,7 +45,7 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
   const ops = new OperationsService(
     order, group, plan, material, m(PackagingBag.name, PackagingBagSchema), m(PackagingMovement.name, PackagingMovementSchema),
     stockMovement, m(ActivityLog.name, ActivityLogSchema), m(StorefrontOrder.name, StorefrontOrderSchema),
-    user, report, new PackingFeedbackService(plan), money,
+    user, report, new PackingFeedbackService(plan), money, shipment,
   );
   const dashboard = new DashboardService(
     order, group, shipment, rma, plan, m(MarketplaceStatusOutbox.name, MarketplaceStatusOutboxSchema),
@@ -89,7 +89,7 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
     ]);
     if (s.delivered) {
       await conn.collection('shipments').insertOne({
-        shipment_code: `GH-${s.number}`, order_group_id: groupId, direction: 'forward', status: 'delivered', attempt_count: 1, created_at: new Date(s.packed.getTime() + 30 * 60_000), delivered_at: s.delivered, estimated_cost_vnd: 30_000, carrier_parcels: [],
+        shipment_code: `GH-${s.number}`, order_group_id: groupId, direction: 'forward', status: 'delivered', attempt_count: s.reused ? 2 : 1, carrier_code: s.reused ? 'ahamove' : 'ghn', carrier_name: s.reused ? 'Ahamove' : 'GHN', created_at: new Date(s.packed.getTime() + 30 * 60_000), delivered_at: s.delivered, estimated_cost_vnd: 30_000, carrier_parcels: [],
       });
     }
     return { groupId, planId };
@@ -154,6 +154,41 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
       expect(web.completion).toEqual({ orders: 1, placedToPacked: 240, packedToShipped: 30, shippedToDelivered: 1440 });
       const all = await ops.report(FROM, TO, undefined, NOW);
       expect(all.completion).toEqual({ orders: 2, placedToPacked: (240 + 1560) / 2, packedToShipped: 30, shippedToDelivered: 1440 });
+    });
+
+    it('vận chuyển: cộng các hãng, các ngày ra đúng số của Tổng quan, cả khi lọc sàn', async () => {
+      for (const platform of [undefined, 'aurelle', 'lazada', 'tiki']) {
+        const [r, s] = await Promise.all([ops.report(FROM, TO, platform, NOW), dashboard.summary(FROM, TO, platform, NOW)]);
+        const sum = <T>(rows: T[], pick: (row: T) => number): number => rows.reduce((total, row) => total + pick(row), 0);
+        for (const rows of [r.shipping.byCarrier, r.shipping.trend]) {
+          expect(sum<{ shipments: number }>(rows, (x) => x.shipments)).toBe(s.delivery.shipmentsCreated);
+          expect(sum<{ delivered: number }>(rows, (x) => x.delivered)).toBe(s.delivery.shipmentsDelivered);
+          expect(sum<{ feeVnd: number }>(rows, (x) => x.feeVnd)).toBe(s.costs.shippingCostVnd);
+        }
+      }
+      const { shipping } = await ops.report(FROM, TO, undefined, NOW);
+      expect(shipping.byCarrier).toEqual([
+        { code: 'ahamove', name: 'Ahamove', shipments: 1, feeVnd: 30_000, delivered: 1, firstAttempts: 0, avgDeliveryHours: 24 },
+        { code: 'ghn', name: 'GHN', shipments: 1, feeVnd: 30_000, delivered: 1, firstAttempts: 1, avgDeliveryHours: 24 },
+      ]);
+    });
+
+    it('bốn lệnh của Tổng quan gọi cùng lúc (đọc chung dữ liệu) ra đúng số như gọi từng lệnh', async () => {
+      for (const from of [FROM, '2026-12-21T17:00:00.000Z']) {
+        const calls: (() => Promise<unknown>)[] = [
+          () => dashboard.summary(from, TO, undefined, NOW), () => money.summary(from, TO, undefined, NOW),
+          () => money.ordersByDay(from, TO, undefined, NOW), () => ops.report(from, TO, undefined, NOW),
+        ];
+        const together = await Promise.all(calls.map((call) => call()));
+        for (const [i, call] of calls.entries()) expect(together[i]).toEqual(await call());
+      }
+    });
+
+    it('món và kiện theo ngày cộng lại bằng số của nhân viên và kết quả đóng gói', async () => {
+      const r = await ops.report(FROM, TO, undefined, NOW);
+      expect(r.trend.reduce((sum, d) => sum + d.units, 0)).toBe(r.staff.reduce((sum, p) => sum + p.units, 0));
+      expect(r.trend.reduce((sum, d) => sum + d.parcels, 0)).toBe(r.packing.parcels);
+      expect(r.trend.find((d) => d.date === '2026-12-21')).toMatchObject({ units: 3, parcels: 1 });
     });
 
     it('vật liệu và tiền theo ngày cộng lại bằng tiền bao bì của Tổng quan, cả khi lọc sàn', async () => {

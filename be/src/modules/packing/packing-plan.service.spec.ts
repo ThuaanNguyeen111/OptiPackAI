@@ -10,12 +10,11 @@ import { PackingSessionService } from './packing-session.service';
 import { DEFAULT_PACKING_SETTINGS, type ActivePackingSettings } from './packing-settings.service';
 import { sunglasses } from '../packaging/engine/scenarios/order-scenarios';
 import { PACKING_ERROR_CODES } from './packing.errors';
+import { firstOrderViolation } from './utils/placement-order.util';
 import type { PackingPlanDocument } from './schemas/packing-plan.schema';
 import { toPlanResponse } from './packing-plan.controller';
 import { isFillNote, solveOrder } from './solver';
 import { prefixUnits } from './utils/shared-parcel.util';
-import { billableWeightG } from './solver/objective';
-import { volumetricWeightG } from '../../common/utils/units';
 import { expandToUnits } from '../packaging/engine/units';
 
 jest.setTimeout(60_000);
@@ -205,7 +204,11 @@ describe('PackingPlanService', () => {
     boxPreferenceFor: jest.Mock;
     pickGuideNotes: jest.Mock;
     addFeedback: jest.Mock;
+    orderRuleFor: jest.Mock;
+    addStepProposal: jest.Mock;
+    similarFeedback: jest.Mock;
   };
+  let learning: { record: jest.Mock; boxRuleFor: jest.Mock; orderRuleFor: jest.Mock };
   let service: PackingPlanService;
   let session: PackingSessionService;
   let settings: ActivePackingSettings;
@@ -307,6 +310,14 @@ describe('PackingPlanService', () => {
       boxPreferenceFor: jest.fn(() => Promise.resolve(null)),
       pickGuideNotes: jest.fn(() => Promise.resolve([])),
       addFeedback: jest.fn(() => Promise.resolve()),
+      orderRuleFor: jest.fn(() => Promise.resolve(null)),
+      addStepProposal: jest.fn(() => Promise.resolve()),
+      similarFeedback: jest.fn(() => Promise.resolve([])),
+    };
+    learning = {
+      record: jest.fn(() => Promise.resolve([])),
+      boxRuleFor: jest.fn(() => Promise.resolve(null)),
+      orderRuleFor: jest.fn(() => Promise.resolve(null)),
     };
     transactionSession = {
       withTransaction: jest.fn((fn: () => Promise<unknown>) => fn()),
@@ -329,6 +340,10 @@ describe('PackingPlanService', () => {
       undefined,
       undefined,
       guideMemory as never,
+      undefined,
+      undefined,
+      undefined,
+      learning as never,
     );
     session = new PackingSessionService(
       planModel as never,
@@ -866,67 +881,43 @@ describe('PackingPlanService', () => {
       expect(group.fulfillment_status).toBe(GroupFulfillmentStatus.PENDING_APPROVAL);
     });
 
-    it('reject: lý do theo mã, có hạn xử lý, kế hoạch rejected vẫn hoạt động, nhóm về picked, báo Admin + Store Owner', async () => {
+    /** Kế hoạch `rejected` chỉ còn ở dữ liệu cũ (AOFP-772 gỡ Từ chối): dựng bằng cách sửa thẳng bản ghi. */
+    async function legacyRejected(): Promise<PackingPlanDocument> {
       const plan = await computed();
-      const rejected = await service.reject(groupId, plan.version, 'BOX_TOO_TIGHT', 'Thùng chật hơn dự kiến', userId);
-      expect(rejected.status).toBe('rejected');
-      expect(rejected.is_active).toBe(true);
-      expect(rejected.rejection_reason_code).toBe('BOX_TOO_TIGHT');
-      expect(rejected.rejection_reason).toBe('BOX_TOO_TIGHT: Thùng chật hơn dự kiến');
-      expect(rejected.rejection_due_at).toBeInstanceOf(Date);
-      expect(rejected.rejection_owner_id).toBeNull();
-      expect(group.fulfillment_status).toBe(GroupFulfillmentStatus.PICKED);
-      expect(notificationsService.notify).toHaveBeenCalledTimes(3); // chờ duyệt + Admin + Store Owner
-      // AOFP-322 — lưu tên người từ chối để thẻ trên web hiện "bởi <người>".
-      expect(rejected.rejected_by_name).toBe('Nhân viên A');
-      expect(toPlanResponse(rejected).rejection).toMatchObject({ rejectedBy: userId, rejectedByName: 'Nhân viên A' });
-    });
+      const doc = planModel.docs.find((d) => d.is_active === true);
+      if (!doc) throw new Error('thiếu kế hoạch đang hoạt động');
+      doc.status = 'rejected';
+      doc.rejection_reason_code = 'ITEM_DAMAGED';
+      group.fulfillment_status = GroupFulfillmentStatus.PICKED;
+      return service.requireActivePlan(plan.order_group_id.toString());
+    }
 
-    it('reject: giao đích danh người xử lý thì chỉ báo người đó', async () => {
-      const plan = await computed();
-      const owner = new Types.ObjectId().toString();
-      const rejected = await service.reject(groupId, plan.version, 'ITEM_DAMAGED', undefined, userId, owner);
-      expect(rejected.rejection_owner_id?.toString()).toBe(owner);
-      expect(notificationsService.notify).toHaveBeenCalledTimes(2); // chờ duyệt + người xử lý
-    });
-
-    it('reject: lý do OTHER bắt buộc ghi chú', async () => {
-      const plan = await computed();
-      await expect(service.reject(groupId, plan.version, 'OTHER', undefined, userId)).rejects.toMatchObject({
-        errorCode: PACKING_ERROR_CODES.NOTE_REQUIRED,
-      });
-    });
-
-    it('recompute từ kế hoạch bị từ chối: ghi cách xử lý là recompute', async () => {
-      const plan = await computed();
-      const rejected = await service.reject(groupId, plan.version, 'TOO_MANY_PARCELS', undefined, userId);
+    it('recompute từ kế hoạch bị từ chối (dữ liệu cũ): ghi cách xử lý là recompute', async () => {
+      const rejected = await legacyRejected();
       await service.recompute(groupId, { expected_version: rejected.version });
       expect(planModel.docs[0]?.rejection_resolution).toBe('recompute');
       expect(planModel.docs[0]?.rejection_resolved_at).toBeInstanceOf(Date);
     });
 
-    describe('trả về lấy hàng sau khi từ chối', () => {
-      async function rejectedPlan(): Promise<PackingPlanDocument> {
-        const plan = await computed();
-        return service.reject(groupId, plan.version, 'ITEM_DAMAGED', undefined, userId);
-      }
+    describe('trả về lấy hàng (AOFP-772: gọi thẳng khi kế hoạch chờ chấp nhận, không qua từ chối)', () => {
       function firstSku(): string {
         const sku = allocations[0]?.items[0]?.sku;
         if (sku === undefined) throw new Error('fixture không có món');
         return sku;
       }
 
-      it('rút món hỏng + món lấy nhầm, kế hoạch superseded, nhóm picked → picking, giữ chỗ được tính lại', async () => {
-        const rejected = await rejectedPlan();
+      it('kế hoạch đang chờ chấp nhận: rút món hỏng + món lấy nhầm, kế hoạch superseded, nhóm pending_approval → picking', async () => {
+        const plan = await computed();
+        expect(group.fulfillment_status).toBe(GroupFulfillmentStatus.PENDING_APPROVAL);
         const sku = firstSku();
         const result = await service.backToPicking(
           groupId,
-          { expected_version: rejected.version, items: [{ sku, quantity: 1 }, { sku, quantity: 1, restock: true }], note: 'áo bẩn' },
+          { expected_version: plan.version, items: [{ sku, quantity: 1 }, { sku, quantity: 1, restock: true }], note: 'áo bẩn' },
           userId,
         );
         expect(result.status).toBe('superseded');
         expect(result.is_active).toBe(false);
-        expect(result.rejection_resolution).toBe('back_to_picking');
+        expect(result.rejection_resolution ?? null).toBeNull();
         expect(result.adjustments.at(-1)?.kind).toBe('back_to_picking');
         expect(group.fulfillment_status).toBe(GroupFulfillmentStatus.PICKING);
         expect(orderGroupsService.adjustPickedUnits).toHaveBeenCalledWith(
@@ -942,182 +933,243 @@ describe('PackingPlanService', () => {
         expect(orderGroupsService.reconcileReservation).toHaveBeenCalledWith(groupId);
       });
 
+      it('kế hoạch bị từ chối từ trước (dữ liệu cũ) vẫn trả về lấy hàng được, ghi cách xử lý', async () => {
+        const rejected = await legacyRejected();
+        const result = await service.backToPicking(groupId, { expected_version: rejected.version, items: [{ sku: firstSku(), quantity: 1 }] }, userId);
+        expect(result.rejection_resolution).toBe('back_to_picking');
+        expect(group.fulfillment_status).toBe(GroupFulfillmentStatus.PICKING);
+      });
+
       it('SKU không có trong hàng đã lấy → BACK_TO_PICKING_INVALID', async () => {
-        const rejected = await rejectedPlan();
+        const plan = await computed();
         await expect(
-          service.backToPicking(groupId, { expected_version: rejected.version, items: [{ sku: 'KHONG-CO', quantity: 1 }] }, userId),
+          service.backToPicking(groupId, { expected_version: plan.version, items: [{ sku: 'KHONG-CO', quantity: 1 }] }, userId),
         ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.BACK_TO_PICKING_INVALID });
       });
 
       it('khai vượt số đã lấy → BACK_TO_PICKING_INVALID', async () => {
-        const rejected = await rejectedPlan();
+        const plan = await computed();
         await expect(
-          service.backToPicking(groupId, { expected_version: rejected.version, items: [{ sku: firstSku(), quantity: 999 }] }, userId),
+          service.backToPicking(groupId, { expected_version: plan.version, items: [{ sku: firstSku(), quantity: 999 }] }, userId),
         ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.BACK_TO_PICKING_INVALID });
       });
 
-      it('chỉ dùng được khi kế hoạch đang bị từ chối', async () => {
+      it('đã chấp nhận, đang đóng thì không trả về bằng lối này', async () => {
         const plan = await computed();
+        const approved = await service.approve(groupId, plan.version, userId);
         await expect(
-          service.backToPicking(groupId, { expected_version: plan.version, items: [{ sku: firstSku(), quantity: 1 }] }, userId),
+          service.backToPicking(groupId, { expected_version: approved.version, items: [{ sku: firstSku(), quantity: 1 }] }, userId),
         ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.WRONG_PLAN_STATUS });
       });
     });
 
-    describe('đóng gói thủ công sau khi từ chối', () => {
-      async function rejectedPlan(): Promise<PackingPlanDocument> {
-        const plan = await computed();
-        return service.reject(groupId, plan.version, 'SPECIAL_PACKING_NEEDED', undefined, userId);
+    describe('cấu hình lại kế hoạch (AOFP-772, thay Từ chối + Đóng thủ công)', () => {
+      interface Draft {
+        box_code: string;
+        items: { order_id: string; item_key: string }[];
       }
 
-      /** Mỗi đơn gói tất cả món vào 1 kiện thùng `box` (cho dễ kiểm). */
-      function onePerOrder(plan: PackingPlanDocument, box: string): { order_id: string; box_code: string; item_keys: string[] }[] {
-        return plan.orders.map((o) => ({
-          order_id: o.order_id.toString(),
-          box_code: box,
-          item_keys: plan.parcels
-            .filter((p) => p.order_id.equals(o.order_id))
-            .flatMap((p) => p.placements.map((q) => q.item_key)),
+      /** Giữ nguyên các kiện của kế hoạch; `box` có thì mọi kiện dùng thùng đó. */
+      function draftOf(plan: PackingPlanDocument, box?: string): Draft[] {
+        return plan.parcels.map((p) => ({
+          box_code: box ?? p.box.code,
+          items: p.placements.map((q) => ({ order_id: (q.order_id ?? p.order_id).toString(), item_key: q.item_key })),
         }));
       }
+      const reconfigure = (plan: PackingPlanDocument, parcels: Draft[], extra: { reason?: 'BOX_TOO_TIGHT' | 'OTHER'; note?: string } = {}): Promise<PackingPlanDocument> =>
+        service.reconfigure(groupId, { expected_version: plan.version, parcels, reason: extra.reason ?? 'BOX_TOO_TIGHT', note: extra.note }, userId);
 
-      it('nhập đủ món + thùng còn tồn → kế hoạch mới source=manual, ready, nhóm pending_approval, kế hoạch cũ superseded', async () => {
-        const rejected = await rejectedPlan();
-        const created = await service.manualPack(
-          groupId,
-          { expected_version: rejected.version, parcels: onePerOrder(rejected, 'BOX-L'), note: 'Khách yêu cầu gói chung' },
-          userId,
-        );
-        expect(created.source).toBe('manual');
+      it('đổi thùng mọi kiện: kế hoạch mới source=edited ở ready thay bản cũ, toạ độ nằm trong thùng mới, người sửa tự chấp nhận được', async () => {
+        const plan = await computed();
+        const created = await reconfigure(plan, draftOf(plan, 'BOX-L'));
+        expect(created.source).toBe('edited');
         expect(created.status).toBe('ready');
-        expect(created.revision).toBe(rejected.revision + 1);
-        expect(created.parcels).toHaveLength(2);
-        expect(created.adjustments[0]?.kind).toBe('manual_pack');
-        expect(created.adjustments[0]?.box_codes).toEqual(['BOX-L']);
+        expect(created.revision).toBe(plan.revision + 1);
+        expect(created.edited_from_plan_id?.toString()).toBe(plan._id.toString());
+        expect(created.edit_reason_code).toBe('BOX_TOO_TIGHT');
+        expect(created.parcels).toHaveLength(plan.parcels.length);
+        for (const p of created.parcels) {
+          expect(p.box.code).toBe('BOX-L');
+          expect(p.manual_layout).toBe(false);
+          for (const q of p.placements) {
+            expect(q.x + q.dx).toBeLessThanOrEqual(p.box.inner_mm.length_mm);
+            expect(q.y + q.dy).toBeLessThanOrEqual(p.box.inner_mm.width_mm);
+            expect(q.z + q.dz).toBeLessThanOrEqual(p.box.inner_mm.height_mm);
+          }
+        }
+        expect(created.adjustments[0]?.kind).toBe('reconfigure');
+        expect(created.edit_changes?.every((c) => c.kind === 'box' && c.to === 'BOX-L')).toBe(true);
         expect(created.orders.every((o) => o.status === 'ok' && o.proof === 'heuristic')).toBe(true);
         expect(planModel.docs[0]?.status).toBe('superseded');
+        expect(planModel.docs[0]?.is_active).toBe(false);
+        expect(group.fulfillment_status).toBe(GroupFulfillmentStatus.PENDING_APPROVAL);
+        // BR-05: không còn bắt người khác duyệt.
+        const approved = await service.approve(groupId, created.version, userId);
+        expect(approved.status).toBe('packing');
+      });
+
+      it('vật tư chênh lệch so với bản bộ giải: số kiện, tiền bao bì, cân trước và sau; response trả kèm', async () => {
+        const plan = await computed();
+        const created = await reconfigure(plan, draftOf(plan, 'BOX-L'));
+        const delta = created.materials_delta;
+        expect(delta?.before.parcels).toBe(plan.parcels.length);
+        expect(delta?.after.parcels).toBe(created.parcels.length);
+        expect(delta?.before.box_cost_vnd).toBe(plan.parcels.reduce((sum, p) => sum + (p.box.price_vnd ?? 0), 0));
+        expect(delta?.after.box_cost_vnd).toBe(created.parcels.reduce((sum, p) => sum + (p.box.price_vnd ?? 0), 0));
+        expect(delta?.after.estimated_weight_g).toBe(created.parcels.reduce((sum, p) => sum + p.estimated_weight_g, 0));
+        const view = toPlanResponse(created);
+        expect(view.source).toBe('edited');
+        expect(view.edit?.reasonCode).toBe('BOX_TOO_TIGHT');
+        expect(view.edit?.materialsDelta?.after.parcels).toBe(created.parcels.length);
+      });
+
+      it('tách thêm kiện: một món sang kiện mới cùng đơn → thêm 1 kiện, ghi thay đổi chuyển món + số kiện', async () => {
+        const plan = await computed();
+        const drafts = draftOf(plan);
+        const source = drafts.find((d) => d.items.length > 1);
+        if (!source) throw new Error('fixture không có kiện nhiều món');
+        const moved = source.items.pop();
+        if (!moved) throw new Error('thiếu món');
+        drafts.push({ box_code: 'BOX-L', items: [moved] });
+        const created = await reconfigure(plan, drafts);
+        expect(created.parcels).toHaveLength(plan.parcels.length + 1);
+        expect(created.edit_changes?.map((c) => c.kind)).toEqual(expect.arrayContaining(['move', 'parcel_count']));
+        expect(created.parcels.flatMap((p) => p.placements.map((q) => q.item_key)).sort()).toEqual(
+          plan.parcels.flatMap((p) => p.placements.map((q) => q.item_key)).sort(),
+        );
+      });
+
+      it('sửa lần hai vẫn trỏ về kế hoạch gốc của bộ giải', async () => {
+        const plan = await computed();
+        const first = await reconfigure(plan, draftOf(plan, 'BOX-L'));
+        const second = await reconfigure(first, draftOf(first));
+        expect(second.edited_from_plan_id?.toString()).toBe(plan._id.toString());
+        expect(second.materials_delta?.before.parcels).toBe(plan.parcels.length);
+      });
+
+      it('món không vừa thùng đã chọn → 422 nêu đúng kiện, thùng và món; không ghi gì', async () => {
+        const plan = await computed();
+        const drafts = draftOf(plan);
+        const shoes = drafts.find((d) => d.items.some((i) => i.item_key.startsWith('SHOE')));
+        if (!shoes) throw new Error('fixture không có kiện giày');
+        shoes.box_code = 'BOX-S';
+        const index = drafts.indexOf(shoes) + 1;
+        await expect(reconfigure(plan, drafts)).rejects.toMatchObject({
+          errorCode: PACKING_ERROR_CODES.BOX_DOES_NOT_FIT,
+          message: expect.stringContaining(`Kiện ${String(index)} (BOX-S)`) as string,
+          details: { parcelNo: index, boxCode: 'BOX-S' },
+        });
+        expect(planModel.docs).toHaveLength(1);
+        expect(planModel.docs[0]?.status).toBe('ready');
+      });
+
+      it('thiếu món → RECONFIGURE_INVALID; món trùng ở 2 kiện → RECONFIGURE_INVALID', async () => {
+        const plan = await computed();
+        const missing = draftOf(plan);
+        missing.find((d) => d.items.length > 1)?.items.pop();
+        await expect(reconfigure(plan, missing)).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.RECONFIGURE_INVALID });
+        const dup = draftOf(plan);
+        const first = dup[0]?.items[0];
+        if (!first) throw new Error('thiếu dữ liệu test');
+        dup.push({ box_code: 'BOX-L', items: [first] });
+        await expect(reconfigure(plan, dup)).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.RECONFIGURE_INVALID });
+      });
+
+      it('gộp món của hai đơn khác người nhận vào một kiện → bị chặn', async () => {
+        const plan = await computed();
+        const all = draftOf(plan).flatMap((d) => d.items);
+        await expect(reconfigure(plan, [{ box_code: 'BOX-L', items: all }])).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.MOVE_ACROSS_ORDERS });
+      });
+
+      it('thùng hết tồn → PKG_BOX_OUT_OF_STOCK', async () => {
+        const plan = await computed();
+        stock.set('BOX-L', plan.parcels.length - 1);
+        await expect(reconfigure(plan, draftOf(plan, 'BOX-L'))).rejects.toMatchObject({ errorCode: 'PKG_BOX_OUT_OF_STOCK' });
+      });
+
+      it('lý do Khác phải ghi chú; version cũ → xung đột; kế hoạch đang đóng không cấu hình lại được', async () => {
+        const plan = await computed();
+        await expect(reconfigure(plan, draftOf(plan), { reason: 'OTHER' })).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.NOTE_REQUIRED });
+        await expect(
+          service.reconfigure(groupId, { expected_version: plan.version - 1, parcels: draftOf(plan), reason: 'BOX_TOO_TIGHT' }, userId),
+        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.VERSION_CONFLICT });
+        const approved = await service.approve(groupId, plan.version, userId);
+        await expect(reconfigure(approved, draftOf(approved))).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.WRONG_PLAN_STATUS });
+      });
+
+      it('kế hoạch bị từ chối từ trước (dữ liệu cũ) vẫn cấu hình lại được, nhóm về pending_approval', async () => {
+        const rejected = await legacyRejected();
+        const created = await reconfigure(rejected, draftOf(rejected, 'BOX-L'), { reason: 'OTHER', note: 'Khách yêu cầu gói riêng' });
+        expect(created.status).toBe('ready');
+        expect(created.edit_note).toBe('Khách yêu cầu gói riêng');
         expect(planModel.docs[0]?.rejection_resolution).toBe('manual');
         expect(group.fulfillment_status).toBe(GroupFulfillmentStatus.PENDING_APPROVAL);
       });
 
-      it('AOFP-357: kiện xếp tay — cân quy đổi = thể tích ngoài cm³ ÷ hệ số hãng, không gấp 1000 lần', () => {
-        interface ManualLayout { manualLayoutParcel: (...args: unknown[]) => { volumetric_weight_g: number } }
-        const [base] = sampleBoxes();
-        if (!base) throw new Error('thiếu thùng mẫu');
-        const box = { ...base, outer: { length_mm: 350, width_mm: 250, height_mm: 200 } };
-        const parcelWith = (divisor: number): number =>
-          (service as unknown as ManualLayout).manualLayoutParcel(box, expandToUnits([tee(1)]), new Types.ObjectId(), null, 1, {
-            volumetricDivisor: divisor,
-            billingStepG: 500,
-          }).volumetric_weight_g;
-        expect(parcelWith(5000)).toBe(3500);
-        expect(parcelWith(6000)).toBe(2917);
-      });
-
-      it('AOFP-357: đóng tay dùng hệ số chia khối của kế hoạch; response trả cân tính cước', async () => {
-        const rejected = await rejectedPlan();
-        if (!rejected.solver.inputs) throw new Error('kế hoạch thiếu solver.inputs');
-        rejected.solver.inputs.volumetric_divisor = 6000;
-        const created = await service.manualPack(
-          groupId,
-          { expected_version: rejected.version, parcels: onePerOrder(rejected, 'BOX-L'), note: 'Hãng hệ số 6000' },
-          userId,
-        );
-        for (const p of created.parcels) expect(p.volumetric_weight_g).toBe(volumetricWeightG(p.box.outer_mm, 6000));
-        for (const p of toPlanResponse(created).parcels) {
-          expect(p.billableWeightG).toBe(billableWeightG(p.estimatedWeightG, p.volumetricWeightG, 500));
-        }
-      });
-
-      it('người lập kế hoạch thủ công không tự duyệt được; người khác duyệt được', async () => {
-        const rejected = await rejectedPlan();
-        const created = await service.manualPack(
-          groupId,
-          { expected_version: rejected.version, parcels: onePerOrder(rejected, 'BOX-L'), note: 'Gói chung theo yêu cầu' },
-          userId,
-        );
-        await expect(service.approve(groupId, created.version, userId)).rejects.toMatchObject({
-          errorCode: PACKING_ERROR_CODES.SELF_APPROVE_FORBIDDEN,
-        });
-        const approved = await service.approve(groupId, created.version, new Types.ObjectId().toString());
-        expect(approved.status).toBe('packing');
-      });
-
-      it('chỉ dùng được khi kế hoạch đang bị từ chối', async () => {
-        const plan = await computed();
-        await expect(
-          service.manualPack(groupId, { expected_version: plan.version, parcels: onePerOrder(plan, 'BOX-L'), note: 'x y z' }, userId),
-        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.WRONG_PLAN_STATUS });
-      });
-
-      it('thiếu món → MANUAL_PACK_INVALID', async () => {
-        const rejected = await rejectedPlan();
-        const parcels = onePerOrder(rejected, 'BOX-L');
-        parcels[0]?.item_keys.pop();
-        await expect(
-          service.manualPack(groupId, { expected_version: rejected.version, parcels, note: 'thiếu món' }, userId),
-        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.MANUAL_PACK_INVALID });
-      });
-
-      it('món trùng ở 2 kiện → MANUAL_PACK_INVALID', async () => {
-        const rejected = await rejectedPlan();
-        const parcels = onePerOrder(rejected, 'BOX-L');
-        const first = parcels[0];
-        if (!first) throw new Error('thiếu dữ liệu test');
-        const dup = first.item_keys[0];
-        if (!dup) throw new Error('thiếu dữ liệu test');
-        parcels.push({ ...first, item_keys: [dup] });
-        await expect(
-          service.manualPack(groupId, { expected_version: rejected.version, parcels, note: 'trùng món' }, userId),
-        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.MANUAL_PACK_INVALID });
-      });
-
-      it('thùng hết tồn → PKG_BOX_OUT_OF_STOCK', async () => {
-        const rejected = await rejectedPlan();
-        stock.set('BOX-L', 1); // cần 2 kiện thùng L
-        await expect(
-          service.manualPack(
-            groupId,
-            { expected_version: rejected.version, parcels: onePerOrder(rejected, 'BOX-L'), note: 'hết thùng' },
-            userId,
-          ),
-        ).rejects.toMatchObject({ errorCode: 'PKG_BOX_OUT_OF_STOCK' });
-      });
-
-      it('kiện gộp 2 đơn (mã món có tiền tố đơn sàn) → tách mỗi đơn 1 kiện được, trùng món giữa 2 dạng mã vẫn bị chặn', async () => {
+      it('kiện gộp 2 đơn cùng người nhận: tách mỗi đơn 1 kiện được, gộp lại được; trùng món giữa 2 dạng mã bị chặn', async () => {
         const [a, b] = [new Types.ObjectId(), new Types.ObjectId()];
         orderGroupsService.findOrderGroupById.mockImplementation(() => Promise.resolve({ ...group, platform: 'aurelle' }));
         allocations = [
           { order_id: a.toString(), platform_order_id: 'AUR-A', consolidation_key: 'k1', recipient_name: 'Lan', recipient_phone: '0901234567', items: [tee(1)] },
           { order_id: b.toString(), platform_order_id: 'AUR-B', consolidation_key: 'k1', recipient_name: 'Lan', recipient_phone: '0901234567', items: [tee(1)] },
         ];
-        const rejected = await rejectedPlan();
-        expect(rejected.parcels).toHaveLength(1);
-        const parcels = [
-          { order_id: a.toString(), box_code: 'BOX-L', item_keys: ['AUR-A/TEE#1'] },
-          { order_id: b.toString(), box_code: 'BOX-L', item_keys: ['AUR-B/TEE#1'] },
+        const plan = await computed();
+        expect(plan.parcels).toHaveLength(1);
+        const split: Draft[] = [
+          { box_code: 'BOX-L', items: [{ order_id: a.toString(), item_key: 'AUR-A/TEE#1' }] },
+          { box_code: 'BOX-L', items: [{ order_id: b.toString(), item_key: 'AUR-B/TEE#1' }] },
         ];
         await expect(
-          service.manualPack(
-            groupId,
-            { expected_version: rejected.version, parcels: [...parcels, { order_id: a.toString(), box_code: 'BOX-L', item_keys: ['TEE#1'] }], note: 'trùng' },
-            userId,
-          ),
-        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.MANUAL_PACK_INVALID });
-        const created = await service.manualPack(groupId, { expected_version: rejected.version, parcels, note: 'tách đơn' }, userId);
+          reconfigure(plan, [...split, { box_code: 'BOX-L', items: [{ order_id: a.toString(), item_key: 'TEE#1' }] }]),
+        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.RECONFIGURE_INVALID });
+        const created = await reconfigure(plan, split);
         expect(created.parcels).toHaveLength(2);
         expect(created.parcels.flatMap((p) => p.placements.map((q) => q.item_key)).sort()).toEqual(['AUR-A/TEE#1', 'AUR-B/TEE#1']);
+        const merged = await reconfigure(created, [{ box_code: 'BOX-L', items: split.flatMap((d) => d.items) }]);
+        expect(merged.parcels).toHaveLength(1);
+        expect(merged.parcels[0]?.order_ids?.map(String).sort()).toEqual([a.toString(), b.toString()].sort());
       });
 
-      it('version cũ → xung đột', async () => {
-        const rejected = await rejectedPlan();
-        await expect(
-          service.manualPack(
-            groupId,
-            { expected_version: rejected.version - 1, parcels: onePerOrder(rejected, 'BOX-L'), note: 'cũ rồi' },
-            userId,
-          ),
-        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.VERSION_CONFLICT });
+      it('lưu cấu hình lại tự ghi cách sửa cho AI học theo MÃ loại hàng: đổi thùng kèm từ → sang; trả trạng thái để báo người sửa', async () => {
+        const plan = await computed();
+        const learnedView = [{ kind: 'box', from: 'BOX-M', to: 'BOX-L', count: 12, status: 'pending' }];
+        learning.record.mockResolvedValue(learnedView);
+        const { plan: created, learned } = await service.reconfigureAndLearn(
+          groupId,
+          { expected_version: plan.version, parcels: draftOf(plan, 'BOX-L'), reason: 'BOX_TOO_TIGHT' },
+          userId,
+        );
+        expect(created.source).toBe('edited');
+        expect(learned).toBe(learnedView);
+        const [changes, ctx] = learning.record.mock.calls[0] as [{ kind: string; productTypes: string[]; from: string; to: string }[], Record<string, string>];
+        expect(ctx).toEqual({ userId, groupId, reasonCode: 'BOX_TOO_TIGHT' });
+        expect(changes.length).toBeGreaterThan(0);
+        expect(changes.every((c) => c.kind === 'box' && c.to === 'BOX-L' && c.from !== 'BOX-L')).toBe(true);
+        expect(changes.some((c) => c.productTypes.includes('t_shirt') && c.productTypes.includes('trousers'))).toBe(true);
+      });
+
+      it('ghi cho AI học bị lỗi thì kế hoạch đã cấu hình lại vẫn được trả về', async () => {
+        const plan = await computed();
+        learning.record.mockRejectedValue(new Error('DB chậm'));
+        const { plan: created, learned } = await service.reconfigureAndLearn(groupId, { expected_version: plan.version, parcels: draftOf(plan, 'BOX-L'), reason: 'BOX_TOO_TIGHT' }, userId);
+        expect(created.status).toBe('ready');
+        expect(learned).toEqual([]);
+      });
+
+      it('không có luật thùng từ góp ý thì xét luật tự học từ cấu hình lại, cùng tập loại hàng', async () => {
+        learning.boxRuleFor.mockImplementation((types: string[]) => Promise.resolve(types.includes('t_shirt') ? { feedbackId: 'x', boxCode: 'BOX-L', productTypes: types } : null));
+        const plan = await computed();
+        expect(learning.boxRuleFor).toHaveBeenCalledWith(expect.arrayContaining(['t_shirt', 'trousers']));
+        expect(plan.parcels.find((p) => p.placements.some((q) => q.sku === 'TEE'))?.box.code).toBe('BOX-L');
+      });
+
+      it('reconfigure-options: mọi món kèm đơn và kiện hiện tại; thùng kèm số còn trống', async () => {
+        const plan = await computed();
+        const options = await service.reconfigureOptions(groupId);
+        expect(options.items).toHaveLength(plan.parcels.reduce((n, p) => n + p.placements.length, 0));
+        expect(options.items.every((i) => i.parcelNo !== null)).toBe(true);
+        expect(options.boxes.map((b) => b.code)).toEqual(expect.arrayContaining(['BOX-S', 'BOX-M', 'BOX-L']));
+        expect(options.boxes.find((b) => b.code === 'BOX-L')?.available).toBe(50);
       });
     });
   });
@@ -2118,6 +2170,180 @@ describe('PackingPlanService', () => {
       expect(guideMemory.removeExample).toHaveBeenCalledTimes(1);
     });
 
+    describe('AOFP-772 — đề xuất bước đặt món và luật thứ tự', () => {
+      const user = { userId, email: 'nv@x.vn' };
+      const ruleId = new Types.ObjectId().toString();
+      /** Hướng dẫn có đủ bước, mỗi câu nhắc mã SKU của món (như AI thật phải làm). */
+      async function guided(): Promise<PackingPlanDocument> {
+        guideAi.writeGuide.mockImplementation((input: { facts: { step: number; sku: string }[] }) =>
+          Promise.resolve({
+            source: 'ai',
+            model: 'groq/test',
+            fallback_reason: null,
+            summary: 's',
+            steps: input.facts.map((f) => ({ step: f.step, instruction: `Đặt ${f.sku} vào thùng.`, tip: null })),
+            trace: { system_prompt: 'SYS', user_payload: '{"steps":[]}', raw_response: '{}', examples_used: 0, latency_ms: 5 },
+          }),
+        );
+        await computed();
+        return service.getOrCreateGuide(groupId, 1, false);
+      }
+      const stepsOf = (plan: PackingPlanDocument): string[] =>
+        [...(plan.parcels[0]?.placements ?? [])].sort((a, b) => a.step - b.step).map((p) => p.item_key);
+      /** Ép món thứ hai nằm chồng lên món thứ nhất để có luật "món đỡ đặt trước" mà kiểm. */
+      function stackSecondOnFirst(): void {
+        const placements = (planModel.docs.find((d) => d.is_active === true)?.parcels as { placements: Record<string, number>[] }[])[0]?.placements ?? [];
+        const [below, above] = [...placements].sort((a, b) => (a.step ?? 0) - (b.step ?? 0));
+        if (!below || !above) throw new Error('fixture cần kiện có từ 2 món');
+        Object.assign(above, { x: below.x, y: below.y, z: (below.z ?? 0) + (below.dz ?? 0), dx: below.dx, dy: below.dy });
+      }
+
+      it('ví dụ mẫu và lưu ý đã duyệt được tra theo MÃ loại sản phẩm, không phải tên tiếng Việt', async () => {
+        await guided();
+        expect(guideMemory.pickGuideNotes).toHaveBeenCalledWith(expect.arrayContaining(['t_shirt', 'trousers']));
+        expect(guideMemory.pickExamples).toHaveBeenCalledWith(expect.arrayContaining(['t_shirt', 'trousers']), expect.anything());
+      });
+
+      it('sửa câu một bước: lưu bản trước / sau, loại hàng theo mã, kèm dữ kiện đã gửi AI', async () => {
+        const plan = await guided();
+        const first = stepsOf(plan)[0]?.split('#')[0] ?? '';
+        await service.submitStepProposal(groupId, 1, { steps: [{ step: 1, instruction: `  Trải phẳng ${first}   rồi đặt sát đáy. `, tip: 'Vuốt nếp.' }], reason: 'safer' }, user);
+        expect(guideMemory.addStepProposal).toHaveBeenCalledWith(
+          expect.objectContaining({
+            parcelNo: 1,
+            reasonCode: 'safer',
+            comment: 'Sửa câu bước 1',
+            productTypes: expect.arrayContaining(['t_shirt', 'trousers']) as string[],
+            stepEdits: [{ step: 1, sku: first, before: { instruction: `Đặt ${first} vào thùng.`, tip: null }, after: { instruction: `Trải phẳng ${first} rồi đặt sát đáy.`, tip: 'Vuốt nếp.' } }],
+            orderItemKeys: [],
+            orderTypes: [],
+            factsPayload: '{"steps":[]}',
+          }),
+        );
+      });
+
+      it('câu mới bỏ mất mã SKU, bước không tồn tại, không đổi gì, lý do Khác thiếu ghi chú → bị chặn', async () => {
+        const plan = await guided();
+        const first = stepsOf(plan)[0]?.split('#')[0] ?? '';
+        await expect(service.submitStepProposal(groupId, 1, { steps: [{ step: 1, instruction: 'Đặt áo vào thùng.' }], reason: 'safer' }, user)).rejects.toMatchObject({
+          errorCode: PACKING_ERROR_CODES.PROPOSAL_INVALID,
+          message: expect.stringContaining(first) as string,
+        });
+        await expect(service.submitStepProposal(groupId, 1, { steps: [{ step: 99, instruction: 'x' }], reason: 'safer' }, user)).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.PROPOSAL_INVALID });
+        await expect(
+          service.submitStepProposal(groupId, 1, { steps: [{ step: 1, instruction: `Đặt ${first} vào thùng.` }], order: stepsOf(plan), reason: 'safer' }, user),
+        ).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.PROPOSAL_INVALID, message: 'Chưa có thay đổi nào để gửi.' });
+        await expect(service.submitStepProposal(groupId, 1, { order: stepsOf(plan).reverse(), reason: 'other' }, user)).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.NOTE_REQUIRED });
+        expect(guideMemory.addStepProposal).not.toHaveBeenCalled();
+      });
+
+      it('"làm lại từ đầu": thứ tự thiếu món → chặn; đặt món nằm trên trước món đỡ → báo đúng bước sai', async () => {
+        const plan = await guided();
+        const order = stepsOf(plan);
+        await expect(service.submitStepProposal(groupId, 1, { order: order.slice(1), reason: 'faster' }, user)).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.ORDER_INVALID });
+        stackSecondOnFirst();
+        const [below, above, ...rest] = order;
+        await expect(service.submitStepProposal(groupId, 1, { order: [above ?? '', below ?? '', ...rest], reason: 'faster' }, user)).rejects.toMatchObject({
+          errorCode: PACKING_ERROR_CODES.ORDER_INVALID,
+          message: expect.stringMatching(/^Bước 1: .* nằm trên .*, phải đặt .* trước\.$/) as string,
+          details: expect.objectContaining({ step: 1, item_key: above, missing: [below] }) as object,
+        });
+        expect(guideMemory.addStepProposal).not.toHaveBeenCalled();
+      });
+
+      it('thứ tự mới hợp lệ: lưu thứ tự theo mã món và theo mã loại sản phẩm (để thành luật cho kiện khác)', async () => {
+        const plan = await guided();
+        const current = stepsOf(plan);
+        const placements = plan.parcels[0]?.placements ?? [];
+        // Thử mọi hoán vị (kiện mẫu ≤ 3 món), lấy thứ tự khác hiện tại mà vẫn đúng luật món đỡ đặt trước.
+        const permutations = (keys: string[]): string[][] =>
+          keys.length <= 1 ? [keys] : keys.flatMap((key, i) => permutations([...keys.slice(0, i), ...keys.slice(i + 1)]).map((rest) => [key, ...rest]));
+        const order = permutations(current).find((candidate) => candidate.join() !== current.join() && firstOrderViolation(placements, candidate) === null);
+        if (!order) {
+          // Các món chồng thành một cột: không có thứ tự nào khác hợp lệ, mọi cách đổi đều phải bị chặn.
+          await expect(service.submitStepProposal(groupId, 1, { order: [...current].reverse(), reason: 'faster' }, user)).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.ORDER_INVALID });
+          return;
+        }
+        await service.submitStepProposal(groupId, 1, { order, reason: 'faster' }, user);
+        const saved = (guideMemory.addStepProposal.mock.calls[0] as [{ orderItemKeys: string[]; orderTypes: string[]; comment: string }])[0];
+        expect(saved.orderItemKeys).toEqual(order);
+        expect(saved.orderTypes.length).toBeGreaterThan(0);
+        expect(saved.orderTypes.every((t) => ['t_shirt', 'trousers'].includes(t))).toBe(true);
+        expect(saved.comment).toMatch(/^Đổi thứ tự đặt: /);
+      });
+
+      it('luật thứ tự khi tính kế hoạch: kiện cùng tập loại hàng có vết luật; áp hay không thì không món nào bị đặt trước món đỡ nó', async () => {
+        guideMemory.orderRuleFor.mockImplementation((types: string[]) =>
+          Promise.resolve(types.includes('trousers') ? { feedbackId: ruleId, typeOrder: ['trousers', 't_shirt'] } : null),
+        );
+        const plan = await computed();
+        const parcel = plan.parcels.find((p) => p.placements.some((q) => q.sku === 'JEAN'));
+        if (!parcel) throw new Error('fixture không có kiện chứa JEAN');
+        expect(parcel.order_rule?.feedback_id.toString()).toBe(ruleId);
+        const ordered = [...parcel.placements].sort((a, b) => a.step - b.step);
+        expect(ordered.map((p) => p.step)).toEqual(ordered.map((_, i) => i + 1));
+        // Bước nào cũng có đủ món đỡ bên dưới đặt trước (không món nào lơ lửng trong hình 3D từng bước).
+        for (const [index, p] of ordered.entries()) {
+          const below = ordered.filter((q) => q !== p && p.z > 0 && q.z + q.dz === p.z && q.x < p.x + p.dx && p.x < q.x + q.dx && q.y < p.y + p.dy && p.y < q.y + q.dy);
+          for (const q of below) expect(ordered.indexOf(q)).toBeLessThan(index);
+        }
+        if (parcel.order_rule?.applied) expect(ordered[0]?.sku).toBe('JEAN');
+        else expect(parcel.order_rule?.reason).toMatch(/phải đặt .* trước/);
+        // Kiện khác tập loại hàng (hộp giày) không có luật.
+        expect(plan.parcels.find((p) => p.placements.every((q) => q.sku !== 'JEAN' && q.sku !== 'TEE'))?.order_rule).toBeUndefined();
+        expect(toPlanResponse(plan).parcels.find((p) => p.parcelNo === parcel.parcel_no)?.orderRule).toMatchObject({ feedbackId: ruleId });
+      });
+
+      it('luật thứ tự: hai món cạnh nhau thì đổi được; món nằm trên món khác thì giữ thứ tự bộ giải và ghi lý do', async () => {
+        interface WithRule { orderRuleOf: (placements: unknown[], categoryOf: (sku: string) => string | null) => Promise<{ placements: { item_key: string; step: number }[]; order_rule: { applied: boolean; reason: string | null } } | null> }
+        guideMemory.orderRuleFor.mockResolvedValue({ feedbackId: ruleId, typeOrder: ['t_shirt', 'accessory'] });
+        const categoryOf = (sku: string): string | null => (sku === 'KINH' ? 'accessory' : 't_shirt');
+        const at = (item_key: string, step: number, x: number, z: number): Record<string, unknown> => ({ item_key, sku: item_key.split('#')[0], step, x, y: 0, z, dx: 100, dy: 100, dz: 50 });
+        const run = (placements: Record<string, unknown>[]): ReturnType<WithRule['orderRuleOf']> => (service as unknown as WithRule).orderRuleOf(placements, categoryOf);
+
+        const sideBySide = await run([at('KINH#1', 1, 0, 0), at('AO#1', 2, 100, 0)]);
+        expect(sideBySide?.placements.map((p) => [p.item_key, p.step])).toEqual([['AO#1', 1], ['KINH#1', 2]]);
+        expect(sideBySide?.order_rule).toMatchObject({ applied: true, reason: null });
+
+        const stacked = await run([at('KINH#1', 1, 0, 0), at('AO#1', 2, 0, 50)]);
+        expect(stacked?.placements.map((p) => [p.item_key, p.step])).toEqual([['KINH#1', 1], ['AO#1', 2]]);
+        expect(stacked?.order_rule).toMatchObject({ applied: false, reason: 'Bước 1: AO nằm trên KINH, phải đặt KINH trước.' });
+
+        guideMemory.orderRuleFor.mockResolvedValue(null);
+        expect(await run([at('KINH#1', 1, 0, 0), at('AO#1', 2, 100, 0)])).toBeNull();
+      });
+
+      it('cấu hình lại kèm thứ tự đặt tự chọn: hợp lệ thì các bước theo đúng thứ tự gửi lên; sai thì báo kiện và bước', async () => {
+        const plan = await computed();
+        const drafts = plan.parcels.map((p) => ({
+          box_code: p.box.code,
+          ordered: true,
+          items: [...p.placements].sort((a, b) => b.step - a.step).map((q) => ({ order_id: (q.order_id ?? p.order_id).toString(), item_key: q.item_key })),
+        }));
+        const attempt = service.reconfigure(groupId, { expected_version: plan.version, parcels: drafts, reason: 'OTHER', note: 'Đặt theo thói quen của kho' }, userId);
+        const created = await attempt.catch((error: unknown) => error as { errorCode?: string; message?: string });
+        if ('errorCode' in created) {
+          expect(created.errorCode).toBe(PACKING_ERROR_CODES.ORDER_INVALID);
+          expect(created.message).toMatch(/^Kiện \d+ — Bước \d+: /);
+          return;
+        }
+        const next = created as PackingPlanDocument;
+        for (const [index, p] of next.parcels.entries()) {
+          expect([...p.placements].sort((a, b) => a.step - b.step).map((q) => q.item_key)).toEqual(drafts[index]?.items.map((i) => i.item_key));
+        }
+        expect(next.edit_changes?.some((c) => c.kind === 'order')).toBe(plan.parcels.some((p) => new Set(p.placements.map((q) => q.sku)).size > 1));
+      });
+
+      it('góp ý chữ tự do gắn với một bước: lưu số bước; bước không có trong kiện → chặn', async () => {
+        await guided();
+        await service.submitGuideFeedback(groupId, 1, { topic: 'unclear', comment: 'bước này khó hiểu', step_no: 1 }, user);
+        expect(guideMemory.addFeedback).toHaveBeenCalledWith(expect.objectContaining({ stepNo: 1, productTypes: expect.arrayContaining(['t_shirt']) as string[] }));
+        await expect(service.submitGuideFeedback(groupId, 1, { topic: 'unclear', comment: 'bước này khó hiểu', step_no: 99 }, user)).rejects.toMatchObject({
+          errorCode: PACKING_ERROR_CODES.PROPOSAL_INVALID,
+        });
+      });
+    });
+
     it('05/11/2026 — chưa có hướng dẫn thì không chấm được', async () => {
       await computed();
       await expect(service.rateGuide(groupId, 1, { helpful: true }, userId)).rejects.toMatchObject({
@@ -2322,7 +2548,7 @@ describe('PackingPlanService', () => {
           select: () => ({ sort: () => ({ limit: () => ({ lean: () => Promise.resolve([{ _id: group._id }]) }) }) }),
         })),
       };
-      const job = new PackingJobService(groupModel as never, planModel as never, service, notificationsService as never);
+      const job = new PackingJobService(groupModel as never, planModel as never, service);
       expect(await job.computePending()).toBe(1);
       group.fulfillment_status = GroupFulfillmentStatus.PICKED; // giả lập: vẫn picked nhưng đã có kế hoạch
       expect(await job.computePending()).toBe(0);
@@ -2330,11 +2556,13 @@ describe('PackingPlanService', () => {
 
     it('nhóm có kế hoạch failed/rejected bị loại khỏi lô trước khi lấy (không chiếm chỗ nhóm mới)', async () => {
       const plan = await computed();
-      await service.reject(groupId, plan.version, 'ITEM_DAMAGED', undefined, userId);
+      const active = planModel.docs.find((d) => d.is_active === true);
+      if (active) active.status = 'rejected'; // chỉ còn ở dữ liệu cũ (AOFP-772 gỡ Từ chối)
+      expect(plan.status).toBe('ready');
       const find = jest.fn(() => ({
         select: () => ({ sort: () => ({ limit: () => ({ lean: () => Promise.resolve([]) }) }) }),
       }));
-      const job = new PackingJobService({ find } as never, planModel as never, service, notificationsService as never);
+      const job = new PackingJobService({ find } as never, planModel as never, service);
       await job.computePending();
       const filter = (find.mock.calls[0] as unknown as [{ _id: { $nin: unknown[] } }])[0];
       expect(filter._id.$nin.map(String)).toContain(groupId);
@@ -2342,7 +2570,7 @@ describe('PackingPlanService', () => {
 
     it('kế hoạch kẹt computing quá 5 phút bị đánh failed', async () => {
       const updateMany = jest.fn(() => Promise.resolve({ modifiedCount: 2 }));
-      const job = new PackingJobService({} as never, { updateMany } as never, service, notificationsService as never);
+      const job = new PackingJobService({} as never, { updateMany } as never, service);
       const now = new Date('2026-10-09T10:00:00Z');
       expect(await job.failStaleComputing(now)).toBe(2);
       const [filter, update] = (updateMany.mock.calls[0] as unknown as [
@@ -2352,30 +2580,6 @@ describe('PackingPlanService', () => {
       expect(filter.status).toBe('computing');
       expect(filter.created_at.$lt.getTime()).toBe(now.getTime() - 5 * 60 * 1000);
       expect(update.$set.status).toBe('failed');
-    });
-
-    it('nhắc kế hoạch bị từ chối quá hạn: Admin + Store Owner + người được giao, mỗi kế hoạch đúng 1 lần', async () => {
-      const owner = new Types.ObjectId();
-      const overdue = [
-        { _id: new Types.ObjectId(), order_group_id: group._id, rejection_owner_id: owner, rejection_reason: 'BOX_TOO_TIGHT' },
-        { _id: new Types.ObjectId(), order_group_id: group._id, rejection_owner_id: null, rejection_reason: 'OTHER: x' },
-      ];
-      const claimed = new Set<string>();
-      const overduePlanModel = {
-        find: jest.fn(() => ({ select: () => ({ limit: () => ({ lean: () => Promise.resolve(overdue) }) }) })),
-        updateOne: jest.fn((f: { _id: Types.ObjectId }) => {
-          const first = !claimed.has(f._id.toString());
-          claimed.add(f._id.toString());
-          return Promise.resolve({ matchedCount: first ? 1 : 0 });
-        }),
-      };
-      const job = new PackingJobService({} as never, overduePlanModel as never, service, notificationsService as never);
-      expect(await job.remindOverdueRejections()).toBe(2);
-      // kế hoạch 1: Admin + Store Owner + owner = 3; kế hoạch 2: Admin + Store Owner = 2
-      expect(notificationsService.notify).toHaveBeenCalledTimes(5);
-      notificationsService.notify.mockClear();
-      expect(await job.remindOverdueRejections()).toBe(0); // đã nhắc rồi → không nhắc lại
-      expect(notificationsService.notify).not.toHaveBeenCalled();
     });
   });
 });

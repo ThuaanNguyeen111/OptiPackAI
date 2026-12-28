@@ -20,6 +20,27 @@ import type {
  * luật yêu cầu → bỏ qua luật đó (không lỗi), nhân viên tự bổ sung danh mục.
  * ===================================================================
  */
+/**
+ * AOFP-763 — hàng có hộp hãng (PACKAGING_STANDARD §12): hộp hãng bọc thùng ngoài, 4 góc xốp giữ hộp không móp,
+ * miệng thùng dán băng keo chống bóc. Tách riêng để luật đã lưu trước khi có phạm vi `brand_box` vẫn được bù (xem withBrandBoxRules).
+ */
+export const BRAND_BOX_MATERIAL_RULES: MaterialRule[] = [
+  { material_type: 'foam_corner', applies_to: 'brand_box', basis: 'per_unit', quantity: 4 },
+  { material_type: 'tamper_tape', applies_to: 'brand_box', basis: 'per_carton', quantity: 1 },
+];
+
+/** AOFP-763 — món có cạnh sắc / nhô góc: bọc xốp hơi riêng từng món để không làm rách đồ bên cạnh. */
+export const SHARP_EDGE_MATERIAL_RULES: MaterialRule[] = [{ material_type: 'bubble_wrap', applies_to: 'sharp_edge', basis: 'per_unit', quantity: 1 }];
+
+/**
+ * Bộ luật Admin đã lưu chưa có dòng nào cho một phạm vi mới (hộp hãng, cạnh sắc) thì bù luật mặc định của phạm vi đó;
+ * đã có thì giữ nguyên của Admin. Trả lại đúng mảng cũ khi không phải bù gì.
+ */
+export function withBrandBoxRules(rules: MaterialRule[]): MaterialRule[] {
+  const missing = [BRAND_BOX_MATERIAL_RULES, SHARP_EDGE_MATERIAL_RULES].filter((defaults) => !rules.some((r) => r.applies_to === defaults[0]?.applies_to));
+  return missing.length === 0 ? rules : [...rules, ...missing.flat()];
+}
+
 export const DEFAULT_MATERIAL_RULES: MaterialRule[] = [
   // Giày trong hộp cứng: góc xốp bảo vệ góc hộp, mỗi hộp 4 góc.
   {
@@ -73,6 +94,8 @@ export const DEFAULT_MATERIAL_RULES: MaterialRule[] = [
     basis: 'per_carton',
     quantity: 1,
   },
+  ...BRAND_BOX_MATERIAL_RULES,
+  ...SHARP_EDGE_MATERIAL_RULES,
 ];
 
 function inScope(
@@ -89,9 +112,15 @@ function inScope(
     case 'fragile':
       return unit.is_fragile;
     case 'shoes':
-      return isShoes;
+      // AOFP-763 — hộp giày có hộp hãng đi theo luật hộp hãng (đã có 4 góc xốp), không cộng thêm 4 góc của luật giày.
+      return isShoes && unit.brand_box !== true;
     case 'fragile_or_shoes':
       return unit.is_fragile || isShoes;
+    case 'brand_box':
+      return unit.brand_box === true;
+    case 'sharp_edge':
+      // Hàng dễ vỡ đã được bọc xốp hơi theo luật `fragile`: không bọc hai lần.
+      return unit.sharp_edges === true && !unit.is_fragile;
     case 'any':
       return true;
   }

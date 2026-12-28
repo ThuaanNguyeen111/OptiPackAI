@@ -83,6 +83,12 @@ describe('Feature gate trên controller thật', () => {
     expect(gate('PackingSettingsController.feedback')).toEqual(['analytics']);
   });
 
+  it('AOFP-772: sửa quy trình mẫu theo trang Quy trình đóng gói — Admin tắt trang cho vai trò nào thì vai trò đó nhận 403', () => {
+    const gate = (id: string): Feature[] | null | undefined => handlers.find((h) => h.id === id)?.gate;
+    expect(gate('PackingProcedureController.list')).toEqual(['packing_procedure']);
+    expect(gate('PackingProcedureController.save')).toEqual(['packing_procedure']);
+  });
+
   it('tìm thấy endpoint gắn trang', () => {
     expect(handlers.filter((h) => h.gate).length).toBeGreaterThan(100);
   });

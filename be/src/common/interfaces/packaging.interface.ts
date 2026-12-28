@@ -30,6 +30,12 @@ export interface PackableItem {
   can_fold_in_half?: boolean;
   /** AOFP-224 — lớp vận chuyển kho đặt cho SKU; null/thiếu = theo loại (resolveOuterRequirement). */
   outer_requirement?: 'mailer_ok' | 'box_required' | null;
+  /** AOFP-763 — có hộp hãng: luôn đóng kiện riêng, bọc thùng ngoài. */
+  has_brand_box?: boolean;
+  /** AOFP-763 — hàng mềm ép được bao nhiêu % thể tích (1–60); null/thiếu = không ép. Hàng dễ vỡ thì bỏ qua. */
+  compressible_pct?: number | null;
+  /** AOFP-763 — có cạnh sắc / nhô góc: bọc xốp hơi riêng để không rách đồ bên cạnh. */
+  has_sharp_edges?: boolean;
 }
 
 /**
@@ -39,6 +45,9 @@ export interface PackableItem {
  */
 export interface PickableItem {
   sku: string;
+  /** 27/12/2026 — tên hàng và phân loại trên đơn (đơn đặt trước đứng trước), để kho nhận ra món. null = đơn không ghi. */
+  name?: string | null;
+  variation?: string | null;
   /** Số lượng ĐẶT còn phải giao (đơn còn hiệu lực, item chưa hủy). */
   quantity: number;
   /** Đã quét trong LƯỢT LẤY hiện tại. */

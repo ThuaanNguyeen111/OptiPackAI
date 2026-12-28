@@ -142,7 +142,7 @@ const STEPS: Record<TrendStep, { name: string; column: string }> = {
 const trendStep = (days: number): TrendStep => (days <= 60 ? 'ngay' : days <= 182 ? 'tuan' : 'thang');
 
 /** Tuần bắt đầu từ thứ Hai. Tuần đầu, tuần cuối chỉ ghi những ngày nằm trong khoảng. */
-export function groupTrend(trend: OperationsReport['trend'], step: TrendStep): { label: string; orders: number; costVnd: number }[] {
+export function groupTrend(trend: readonly { date: string; orders: number; costVnd: number }[], step: TrendStep): { label: string; orders: number; costVnd: number }[] {
   const groups = new Map<string, { first: string; last: string; orders: number; costVnd: number }>();
   for (const day of trend) {
     const monday = new Date(`${day.date}T00:00:00Z`);

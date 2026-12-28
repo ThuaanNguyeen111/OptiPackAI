@@ -1,6 +1,6 @@
 import type { PackingItemProfile, PackingMm, PackingPlacement } from '../types/packing-plan'
 import { itemModelFor } from '../components/packing/product-models'
-import { MM, placementToThree, type Vec3 } from './packing-layout'
+import { MM, actionNote, placementToThree, type PackStep, type Vec3 } from './packing-layout'
 
 /**
  * Hàm thuần cho phần vẽ vật tư chèn trong cảnh 3D (xốp hơi, gối hơi, tem…): nhận biết loại vật tư,
@@ -304,6 +304,21 @@ export function closeNote(materials: MaterialRow[] | undefined, vi: boolean): st
   const tape = materialCounts(materials).has('fragile_tape')
   if (vi) return `Gập 2 nắp ngắn rồi 2 nắp dài, dán băng keo${tape ? ', dán tem cảnh báo dễ vỡ lên nắp' : ''}.`
   return `Fold short flaps then long flaps, tape the box${tape ? ', put the fragile label on the lid' : ''}.`
+}
+
+/**
+ * Lời của một bước chung (không gắn món): câu đã lưu trong quy trình mẫu (AOFP-772), hiện nguyên văn;
+ * hướng dẫn cũ chưa kèm quy trình thì dùng lời cố định như trước.
+ */
+export function generalStepNote(step: PackStep, materials: MaterialRow[] | undefined, vi: boolean): string | null {
+  if (step.procedure) {
+    // Tem cảnh báo dễ vỡ tuỳ từng kiện nên không nằm trong câu đã lưu.
+    const tape = step.kind === 'close' && materialCounts(materials).has('fragile_tape')
+    return `${step.procedure.text}${tape ? (vi ? ' Dán tem cảnh báo dễ vỡ lên nắp.' : ' Put the fragile label on the lid.') : ''}`
+  }
+  if (step.kind === 'close') return closeNote(materials, vi)
+  if (step.kind === 'fill') return fillNote(materials, vi)
+  return actionNote(step.kind, vi)
 }
 
 /** Tuỳ chọn dựng bước của một kiện theo vật tư — danh sách bước chữ và hoạt ảnh 3D dùng chung. */

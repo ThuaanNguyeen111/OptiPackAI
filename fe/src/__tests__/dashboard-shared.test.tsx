@@ -1,5 +1,7 @@
 import { mapDashboardSummary } from '@optipack/ops-core/dashboard'
-import { mapOrdersByDay, operatingCosts, orderSteps, salesTiles } from '@optipack/ops-core/dashboard-money'
+import {
+  mapDashboardMoney, mapGroupMoney, mapLossEntries, mapOrdersByDay, mapProfitEntries, operatingCosts, orderSteps, salesTiles,
+} from '@optipack/ops-core/dashboard-money'
 import { describe, expect, it } from 'vitest'
 
 /** Phép tính dùng chung cho Tổng quan web và app (AOFP-762). */
@@ -64,4 +66,39 @@ it('chi phí vận hành chia cho đúng doanh thu đặt hàng đang hiện', (
 it('đọc sản phẩm bán chạy và phiếu trả theo loại', () => {
   expect(orders.topProducts).toEqual([{ sku: 'AO-M', name: 'Áo', variation: null, quantity: 9, revenueVnd: 900_000, orders: 5 }])
   expect(orders.returns).toEqual({ closed: 1, rate: 0.25, byType: [{ type: 'exchange', count: 1 }] })
+})
+
+describe('giá vốn, tiền lời, dự kiến (AOFP-845)', () => {
+  const profit = { goodsCostVnd: -450_000, goodsRestockedVnd: 90_000, warehouseLossVnd: -90_000, totalVnd: 520_000, estimatedCostVnd: -120_000, unitsWithoutCost: 2, groupsWithoutGoodsCost: 1 }
+
+  it('đọc đủ các khối mới, giữ null cho số chưa có', () => {
+    const money = mapDashboardMoney({
+      current: {
+        totals: { remaining: 970_000 }, profit, shippingEstimated: true,
+        loss: { totalVnd: 30_000, estimated: true, byKind: [{ kind: 'return_shipping', lossVnd: 30_000, count: 1 }] },
+        operating: { deliveredOrders: 0, shippingPerOrderVnd: null, rate: null },
+      },
+      expected: { ordersPlaced: 10, profit: { doneVnd: 840_000, ifAllDeliveredVnd: 1_269_000 }, estimate: { packagingPerOrderVnd: null, ordersWithoutPacking: 1 } },
+    })
+    expect(money.current.profit).toEqual(profit)
+    expect(money.current.totals.remaining + profit.goodsCostVnd + profit.goodsRestockedVnd + profit.warehouseLossVnd).toBe(money.current.profit.totalVnd)
+    expect(money.current.loss.byKind).toHaveLength(6)
+    expect(money.current.loss.byKind.find((row) => row.kind === 'return_shipping')).toEqual({ kind: 'return_shipping', lossVnd: 30_000, count: 1 })
+    expect(money.current.operating.perOrderVnd).toBeNull()
+    expect(money.expected.profit.ifAllDeliveredVnd).toBe(1_269_000)
+    expect(money.expected.estimate.packagingPerOrderVnd).toBeNull()
+  })
+
+  it('máy chủ bản cũ chưa có khối mới: mọi số là 0, không lỗi', () => {
+    expect(mapDashboardMoney({ current: {} }).current).toMatchObject({ profit: { totalVnd: 0 }, loss: { totalVnd: 0 }, shippingEstimated: false })
+  })
+
+  it('dòng chi tiết: món chưa có giá là null, không phải 0', () => {
+    const item = { sku: 'AO-M', quantity: 2, unitCostVnd: null, unitsWithoutCost: 2, lotCodes: ['L1'], amountVnd: 0, orders: [] }
+    expect(mapProfitEntries({ items: [item], total: 1 }).items[0]).toMatchObject({ sku: 'AO-M', unitCostVnd: null, unitsWithoutCost: 2, lotCodes: ['L1'] })
+    expect(mapLossEntries({ items: [{ kind: 'lost_goods', lossVnd: 45_000 }], totalVnd: 45_000 })).toMatchObject({ totalVnd: 45_000, items: [{ kind: 'lost_goods', lossVnd: 45_000 }] })
+    const group = mapGroupMoney({ applicable: true, profit, entries: [{ line: 'revenue', amountVnd: 1 }], profitEntries: [{ ...item, line: 'goods_cost' }] })
+    expect(group.entries.map((e) => e.line)).toEqual(['revenue'])
+    expect(group.profitEntries[0]).toMatchObject({ line: 'goods_cost', sku: 'AO-M' })
+  })
 })

@@ -47,7 +47,14 @@ function ordersByDay(url: URL) {
 
 let estimatedCount = 1
 
+/** Tiền lời của khoảng đang xem: đúng ví dụ 970.000 − 450.000 + 90.000 − 90.000 = 520.000. */
+let profit = { goodsCostVnd: -450_000, goodsRestockedVnd: 90_000, warehouseLossVnd: -90_000, totalVnd: 520_000, estimatedCostVnd: 0, unitsWithoutCost: 0, groupsWithoutGoodsCost: 0 }
+let expected = { ordersPlaced: 10, ordersDelivered: 6, ordersPending: 4, revenue: { doneVnd: 600_000, ifAllDeliveredVnd: 1_000_000 }, profit: { doneVnd: 200_000, ifAllDeliveredVnd: 330_000 }, pending: { revenueVnd: 400_000, shippingDifferenceVnd: -2_000, packagingVnd: -8_000, goodsCostVnd: -260_000 }, estimate: { packagingPerOrderVnd: 2_000, ordersWithoutPacking: 0, ordersWithEstimatedCost: 0, unitsWithoutCost: 0 } }
+
 const period = (remaining: number, shipping: number) => ({
+  profit,
+  loss: { totalVnd: 120_000, estimated: true, unitsWithoutCost: 0, byKind: [{ kind: 'warehouse_loss', lossVnd: 90_000, count: 1 }, { kind: 'return_shipping', lossVnd: 30_000, count: 2 }] },
+  operating: { deliveredOrders: 14, shippingVnd: 350_000, packagingVnd: 60_000, shippingPerOrderVnd: 25_000, packagingPerOrderVnd: 4_286, perOrderVnd: 29_286, rate: 0.41 },
   totals: { revenue: 1_000_000, packaging: -60_000, return_shipping: -20_000, shipping_difference: shipping, compensation: 0, box_recovered: 5_000, remaining },
   deliveredOrders: 14,
   returnLoss: { totalVnd: 30_000, count: 1, estimatedCount, byReason: [{ reasonCode: 'damaged', label: 'Hàng lỗi', totalVnd: 30_000, count: 1 }] },
@@ -75,9 +82,16 @@ function respond(input: string): Promise<Response> {
         platforms: platform === 'lazada' ? [] : ['aurelle', 'chophien'],
         current: period(915_000 + shippingDifference + 10_000, shippingDifference),
         previous: period(800_000, 4_000),
+        expected,
         notCounted: { ordersInTransit: 2, returnsNotInspected: 0, damagedUnits: 0, lostParcelsWithoutCompensation: 0, groupsMissingCarrierFee: 0 },
       },
     }))
+  }
+  if (path === '/dashboard/money/losses') {
+    return Promise.resolve(Response.json({ items: [{ date: '2026-12-22T03:00:00.000Z', kind: 'warehouse_loss', reason: 'rejected_at_packing', lossVnd: 90_000, estimated: true, unitsWithoutCost: 0, groupId: 'g1', groupCode: 'NG-1', orders: [], returnId: null, rmaCode: null }], total: 1, page: 1, limit: 20, totalVnd: 90_000 }))
+  }
+  if (path === '/dashboard/money/entries' && url.searchParams.get('line') === 'goods_cost') {
+    return Promise.resolve(Response.json({ items: [{ date: '2026-12-22T03:00:00.000Z', line: 'goods_cost', reason: 'delivered', amountVnd: -450_000, estimated: false, estimatedVnd: 0, sku: 'ATHUN-021-TRANG-M', quantity: 3, unitCostVnd: 150_000, unitsWithoutCost: 0, lotCodes: ['LO-A'], groupId: 'g1', groupCode: 'NG-1', orders: [], returnId: null, rmaCode: null }], total: 1, page: 1, limit: 20, totalVnd: -450_000 }))
   }
   if (path === '/dashboard/money/entries') {
     const page = Number(url.searchParams.get('page'))
@@ -130,7 +144,8 @@ async function open(path = '/app') {
 }
 
 const money = (): HTMLElement => screen.getByRole('region', { name: 'Doanh thu và chi phí' })
-const side = (name: string): HTMLElement => within(money()).getByRole('heading', { name, level: 4 }).closest('section') as HTMLElement
+const part = (name: string): HTMLElement => within(money()).getByRole('region', { name })
+const FEES = 'Phí vận chuyển và bao bì'
 const column = (name: string): HTMLElement => screen.getByRole('heading', { name: new RegExp(`^${name}`), level: 2 }).parentElement as HTMLElement
 
 const lastCall = (path: string): URL | undefined => calls.filter((url) => url.pathname.endsWith(path)).at(-1)
@@ -163,21 +178,21 @@ describe('khoảng ngày', () => {
   const now = new Date('2026-12-25T06:00:00.000Z')
 
   it('"7 ngày" là hôm nay và 6 ngày trước, từ 0 giờ Việt Nam', () => {
-    expect(resolveDateRange('7', '', '', now)).toEqual({
+    expect(resolveDateRange('7', '', '', now, null)).toEqual({
       from: '2026-12-18T17:00:00.000Z', to: '2026-12-25T06:00:00.000Z', firstDay: '2026-12-19', lastDay: '2026-12-25',
     })
   })
   it('sau 17 giờ UTC đã là ngày mới ở Việt Nam', () => {
-    expect(resolveDateRange('today', '', '', new Date('2026-12-24T18:00:00.000Z'))?.firstDay).toBe('2026-12-25')
+    expect(resolveDateRange('today', '', '', new Date('2026-12-24T18:00:00.000Z'), null)?.firstDay).toBe('2026-12-25')
   })
   it('tự chọn: gồm cả ngày cuối, chặn ngược ngày, quá 366 ngày, ngày tương lai', () => {
-    expect(resolveDateRange('custom', '2026-12-01', '2026-12-10', now)?.to).toBe('2026-12-10T17:00:00.000Z')
-    expect(resolveDateRange('custom', '2026-12-10', '2026-12-01', now)).toBeNull()
-    expect(resolveDateRange('custom', '2025-12-01', '2026-12-10', now)).toBeNull()
-    expect(resolveDateRange('custom', '2026-12-20', '2026-12-26', now)).toBeNull()
+    expect(resolveDateRange('custom', '2026-12-01', '2026-12-10', now, null)?.to).toBe('2026-12-10T17:00:00.000Z')
+    expect(resolveDateRange('custom', '2026-12-10', '2026-12-01', now, null)).toBeNull()
+    expect(resolveDateRange('custom', '2025-12-01', '2026-12-10', now, null)).toBeNull()
+    expect(resolveDateRange('custom', '2026-12-20', '2026-12-26', now, null)).toBeNull()
   })
   it('xem một ngày thì biểu đồ vẽ 7 ngày', () => {
-    const day = resolveDateRange('today', '', '', now)
+    const day = resolveDateRange('today', '', '', now, null)
     expect(day && chartRange(day).firstDay).toBe('2026-12-19')
   })
 })
@@ -196,7 +211,7 @@ describe('cách viết số', () => {
 describe('so sánh với ngày thật', () => {
   const now = new Date('2026-12-26T04:26:00.000Z')
   const days = (preset: 'today' | '7' | '30' | 'custom', from = '', to = '', viText = true): string => {
-    const range = resolveDateRange(preset, from, to, now)
+    const range = resolveDateRange(preset, from, to, now, null)
     if (!range) throw new Error('khoảng ngày sai')
     const start = Date.parse(range.from)
     return comparedDays({ previousFrom: new Date(2 * start - Date.parse(range.to)).toISOString(), previousTo: range.from, generatedAt: now.toISOString() }, viText)
@@ -241,35 +256,35 @@ describe('so sánh với ngày thật', () => {
 })
 
 describe('Tổng quan', () => {
-  it('khung tiền dùng số của API; chênh lệch phí vận chuyển âm nằm bên Chi phí', async () => {
+  it('khung tiền dùng số của API, đọc như phép tính: doanh thu − phí − tiền hàng = tiền lời', async () => {
+    shippingDifference = 45_000
     await open()
-    expect(money().querySelector('strong')?.textContent).toBe('915.000 ₫')
-    const costs = side('Chi phí')
-    expect(within(costs).getByText('−90.000')).toBeTruthy()
-    expect(within(costs).getByText('−10.000')).toBeTruthy()
-    // Cột trước đó: từng khoản và tổng của đúng các khoản đang nằm trong nhóm.
-    expect(within(costs).getByText('+4.000')).toBeTruthy()
-    expect(within(costs).getByText('−76.000')).toBeTruthy()
-    // Ngày chỉ ghi ở đầu hai cột và ô so sánh của số lớn.
-    expect(money().textContent?.split(label('/dashboard/money'))).toHaveLength(3)
+    expect([...money().querySelectorAll('.ov-eq-sum')].map((item) => item.textContent)).toEqual(['1.000.000', '−30.000', '−450.000'])
+    expect(part('Tiền lời').querySelector('strong')?.textContent).toBe('520.000 ₫')
+    expect(within(part('Tiền lời')).getByText('Bằng 52% doanh thu')).toBeTruthy()
+    expect(within(part('Tiền lời')).getByText('970.000')).toBeTruthy()
+    expect(money().querySelector('.ov-head')?.textContent).toContain(`trước đó là ${label('/dashboard/money')}`)
   })
 
-  it('phí hàng trả ghi số phiếu ước tính, không có phiếu ước tính thì ẩn nhãn', async () => {
+  it('chênh lệch phí vận chuyển âm tính vào Chi phí, dương tính vào bù đắp', async () => {
+    await open()
+    expect(part(FEES).textContent).toContain('Chi phí −90.000, bù đắp +5.000')
+    expect(within(part(FEES)).getByText('Trước đó −71.000')).toBeTruthy()
+    cleanup()
+    shippingDifference = 7_000
+    await open()
+    expect(part(FEES).textContent).toContain('Chi phí −80.000, bù đắp +12.000')
+    expect(within(part(FEES)).getByText('+7.000')).toBeTruthy()
+  })
+
+  it('phí hàng trả ghi số phiếu ước tính, không có phiếu ước tính thì ẩn', async () => {
     estimatedCount = 11
     await open()
-    expect(within(side('Chi phí')).getByText('11 ước tính').closest('li')?.textContent).toContain('Phí vận chuyển hàng trả và hàng đổi')
+    expect(within(part(FEES)).getByText('11 phiếu chưa có phí thật').closest('li')?.textContent).toContain('Phí vận chuyển hàng trả, hàng đổi và giao thất bại')
     cleanup()
     estimatedCount = 0
     await open()
-    expect(within(side('Chi phí')).queryByText(/ước tính/)).toBeNull()
-  })
-
-  it('chênh lệch phí vận chuyển dương chuyển sang Khoản bù đắp', async () => {
-    shippingDifference = 7_000
-    await open()
-    const offsets = side('Khoản bù đắp')
-    expect(within(offsets).getByText('+7.000')).toBeTruthy()
-    expect(within(offsets).getByText('+12.000')).toBeTruthy()
+    expect(within(part(FEES)).queryByText(/phí thật/)).toBeNull()
   })
 
   it('mở chi tiết một khoản, xem thêm đủ dòng, tổng khớp', async () => {
@@ -285,6 +300,81 @@ describe('Tổng quan', () => {
     expect(within(drawer).queryByRole('button', { name: /Xem thêm/ })).toBeNull()
   })
 
+  describe('tiền lời', () => {
+    const zero = { ...profit }
+    const usual = expected
+    afterEach(() => {
+      profit = zero
+      expected = usual
+    })
+
+    it('tiền hàng ghi đủ ba khoản; không thiếu dữ liệu thì không cảnh báo, không ghi ước tính', async () => {
+      await open()
+      expect([...part('Tiền hàng').querySelectorAll('li > b')].map((b) => b.textContent)).toEqual(['−450.000', '+90.000', '−90.000'])
+      expect(screen.queryByText(/cao hơn thật/)).toBeNull()
+      expect(within(money()).queryByText(/ước tính/)).toBeNull()
+    })
+
+    it('đang lỗ thì nói lỗ và chỉ chỗ hết doanh thu; chưa có doanh thu thì không chia phần trăm', async () => {
+      profit = { ...zero, goodsCostVnd: -1_100_000, totalVnd: -185_000 }
+      await open()
+      expect(within(part('Tiền lời')).getByText('Đang lỗ, bằng 19% doanh thu')).toBeTruthy()
+      expect(within(money()).getByText('hết doanh thu')).toBeTruthy()
+    })
+
+    it('thiếu giá nhập, nhóm cũ thiếu dữ liệu, giá ước tính: đều ghi ra', async () => {
+      profit = { ...zero, unitsWithoutCost: 2, groupsWithoutGoodsCost: 1, estimatedCostVnd: -100_000 }
+      await open()
+      expect(screen.getByText('Có 2 món chưa có giá nhập, tiền lời đang cao hơn thật')).toBeTruthy()
+      expect(screen.getByText('Có 1 nhóm đơn cũ thiếu dữ liệu, tiền lời đang cao hơn thật')).toBeTruthy()
+      expect(within(part('Tiền hàng')).getByText('Gồm 100.000 ước tính')).toBeTruthy()
+    })
+
+    it('bấm Giá vốn hàng bán mở từng món kèm giá nhập và mã lô', async () => {
+      await open()
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: /Giá vốn hàng bán, −450.000 ₫, xem chi tiết/ })))
+      const row = (await screen.findByText('LO-A')).closest('tr')?.textContent
+      expect(lastCall('/dashboard/money/entries')?.searchParams.get('line')).toBe('goods_cost')
+      expect(row).toContain('ATHUN-021-TRANG-M')
+      expect(row).toContain('150.000')
+    })
+
+    it('ô Nếu giao hết ghi cả hai số và nói rõ tính theo ngày đặt; chưa có đơn thì báo', async () => {
+      await open()
+      const card = screen.getByRole('heading', { name: /^Nếu giao hết/ }).closest('section') as HTMLElement
+      expect([...card.querySelectorAll('dd b')].map((b) => b.textContent)).toEqual(['600.000 ₫', '1.000.000 ₫', '200.000 ₫', '330.000 ₫'])
+      expect(card.textContent).toContain('tính theo ngày đặt')
+      expect(card.textContent).toContain('10 đơn đặt, 6 đã giao, 4 chưa giao')
+      cleanup()
+      expected = { ...usual, ordersPlaced: 0 }
+      await open()
+      expect(screen.getByText(/^Chưa có đơn nào đặt/)).toBeTruthy()
+    })
+
+    it('các khoản lỗ xếp lớn trước, đủ 6 loại, bấm mở đúng loại', async () => {
+      await open()
+      const card = screen.getByRole('heading', { name: /^Các khoản lỗ/ }).closest('section') as HTMLElement
+      expect(card.textContent).toContain('Đã trừ sẵn trong Tiền lời, không trừ thêm')
+      const rows = [...card.querySelectorAll('.ov-items li')]
+      expect(rows).toHaveLength(6)
+      expect(rows[0].textContent).toContain('Hàng hỏng trong kho')
+      await act(async () => fireEvent.click(within(card).getByRole('button', { name: /Hàng hỏng trong kho, 90.000 ₫, xem chi tiết/ })))
+      expect(await screen.findByText('Bị loại lúc đóng gói')).toBeTruthy()
+      expect(lastCall('/dashboard/money/losses')?.searchParams.get('kind')).toBe('warehouse_loss')
+    })
+
+    it('chi phí mỗi đơn lấy cùng phạm vi khung tiền; Lazada thì không tính', async () => {
+      await open()
+      const card = (): HTMLElement => screen.getByRole('heading', { name: /^Chi phí vận hành mỗi đơn/ }).closest('section') as HTMLElement
+      expect(card().textContent).toContain('29.286 ₫')
+      expect(card().textContent).toContain('14 đơn AURELLE và Chợ Phiên đã giao')
+      cleanup()
+      await open('/app?platform=lazada')
+      expect(card().textContent).toContain('Không tính cho sàn đang chọn')
+      expect(screen.queryByText('Nếu giao hết')).toBeNull()
+    })
+  })
+
   it('khung tiền lỗi thì các phần khác vẫn hiện, bấm Thử lại thì tải lại', async () => {
     moneyFails = true
     await open()
@@ -292,10 +382,10 @@ describe('Tổng quan', () => {
     expect(screen.getByText('Việc theo bước')).toBeTruthy()
     moneyFails = false
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
+      fireEvent.click(screen.getAllByRole('button', { name: 'Thử lại' })[0])
       await new Promise((done) => setTimeout(done, 20))
     })
-    expect(money().querySelector('strong')?.textContent).toBe('915.000 ₫')
+    expect(within(part('Tiền lời')).getByText('915.000')).toBeTruthy()
   })
 
   it('lọc Lazada: khung tiền báo không tính, API nhận đúng sàn', async () => {
@@ -318,7 +408,7 @@ describe('Tổng quan', () => {
 })
 
 describe('Tổng quan bản AOFP-762', () => {
-  it('bảng doanh thu: hai hàng sàn cộng lại bằng số lớn; lọc một sàn thì ẩn hai hàng', async () => {
+  it('bảng doanh thu: các dòng sàn cộng lại bằng số lớn; lọc một sàn thì ẩn các dòng', async () => {
     await open()
     const placed = column('Doanh thu đặt hàng')
     const delivered = column('Doanh thu đã giao')
@@ -331,13 +421,14 @@ describe('Tổng quan bản AOFP-762', () => {
     expect(within(column('Giá trị trung bình mỗi đơn')).queryByText(/^\d+ đơn$/)).toBeNull()
     cleanup()
     await open('/app?platform=aurelle')
-    expect(within(column('Doanh thu đã giao')).queryByText('Lazada và Tiki')).toBeNull()
+    expect(within(column('Doanh thu đã giao')).queryByText('Lazada')).toBeNull()
   })
 
-  it('điện thoại: nút xem riêng từng sàn báo đang mở hay đóng', async () => {
+  it('4 sàn luôn có đủ 4 dòng riêng, không phải bấm mở', async () => {
     await open()
-    fireEvent.click(screen.getByRole('button', { name: 'Xem riêng từng sàn' }))
-    expect(screen.getByRole('button', { name: 'Thu gọn từng sàn' }).getAttribute('aria-expanded')).toBe('true')
+    const delivered = column('Doanh thu đã giao')
+    for (const name of ['AURELLE', 'Chợ Phiên', 'Lazada', 'Tiki']) expect(within(delivered).getByText(name)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Xem riêng từng sàn' })).toBeNull()
   })
 
   it('các bước: tỷ lệ tính theo bước trước, trên đơn nhận những ngày đang xem', async () => {

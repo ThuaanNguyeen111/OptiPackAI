@@ -132,6 +132,7 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
     collection: 'packing_plans',
     fields: [
       'order_group_id',
+      'edited_from_plan_id', // AOFP-772 — kế hoạch gốc của bản đã cấu hình lại
       'approved_by',
       'rejected_by',
       'rejection_owner_id',
@@ -152,6 +153,7 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
       'parcels.reviews.by',
       'parcels.unpack.by',
       'parcels.box_source_override.by', // 21/10/2026 — chọn nguồn thùng khác gợi ý
+      'parcels.order_rule.feedback_id', // AOFP-772 — luật thứ tự đặt món đã áp / không áp
       'parcels.placements.order_id', // AOFP-224 (31/10/2026) — chủ món trong kiện gộp nhiều đơn
       'parcels.guide.rating.by', // 05/11/2026 — người chấm hướng dẫn đóng gói
     ],
@@ -176,6 +178,8 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
   { collection: 'packing_guide_examples', fields: ['plan_id', 'rated_by'] },
   { collection: 'packing_guide_feedback', fields: ['plan_id', 'order_group_id', 'submitted_by', 'reviewed_by'] },
   { collection: 'packing_settings', fields: ['updated_by'] },
+  { collection: 'packing_procedures', fields: ['warehouse_id', 'updated_by'] }, // AOFP-772 — quy trình mẫu theo từng kho
+  { collection: 'packing_reconfigure_proposals', fields: ['decided_by', 'last_group_id'] }, // AOFP-772 — học từ cấu hình lại
   { collection: 'order_sync_settings', fields: ['updated_by'] }, // 15/10/2026
   { collection: 'role_permissions', fields: ['updated_by'] }, // 12/11/2026 — phân quyền trang
   { collection: 'ai_settings', fields: ['updated_by'] }, // 13/11/2026 — cấu hình AI trên web

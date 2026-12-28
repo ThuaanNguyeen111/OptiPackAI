@@ -23,6 +23,7 @@ export const UNUSUAL_MEASUREMENT_LIMITS: Readonly<Partial<Record<ProductCategory
   [ProductCategory.SANDALS]: { maxSideCm: 40, maxWeightKg: 1.5 },
   [ProductCategory.BAG]: { maxSideCm: 60, maxWeightKg: 3 },
   [ProductCategory.ACCESSORY]: { maxSideCm: 40, maxWeightKg: 1 },
+  [ProductCategory.PLUSH]: { maxSideCm: 120, maxWeightKg: 3 },
 };
 
 export interface UnusualMeasurement {
