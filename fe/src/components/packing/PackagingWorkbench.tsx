@@ -750,22 +750,38 @@ export function PackagingWorkbench() {
   }, [loadList, loadBoxStock])
 
   // Máy chủ báo «nhóm vừa đổi» qua `/realtime/order-groups` khi có thao tác ghi trên /order-groups/:id
-  // (quét món, Hoàn tất lấy hàng, báo thiếu/hỏng, quyết định thiếu hàng, phân công…; API đóng gói KHÔNG báo).
-  // Gom các tin trong 1 giây rồi tải lại hàng đợi ngầm; các nhóm hiện ở trang này không đổi thì giữ nguyên
-  // danh sách cũ (không chạy lại gì). Tab Kẹt vẫn tự hỏi lại 15 giây như cũ.
-  const reloadOnGroupEvent = useRef<() => void>(() => undefined)
+  // (quét món, Hoàn tất lấy hàng, báo thiếu/hỏng, quyết định thiếu hàng, phân công…) và, từ AOFP-874, trên kế hoạch
+  // đóng gói (tính lại, cấu hình lại, quét, niêm phong, việc chạy nền). Gom các tin trong 1 giây rồi tải lại hàng đợi
+  // ngầm; nhóm đang mở mà vừa đổi thì tải lại luôn kế hoạch của nó, nên cả màn (kiện, hình 3D, hướng dẫn) theo kịp
+  // máy khác mà không phải bấm tải lại. Tab Kẹt vẫn tự hỏi lại 15 giây như cũ.
+  const reloadOnGroupEvent = useRef<(changed: Set<string>) => void>(() => undefined)
+  const livePlanRequest = useRef(0)
   useEffect(() => {
-    reloadOnGroupEvent.current = () => {
+    reloadOnGroupEvent.current = (changed) => {
       void loadList({ silent: true })
+      if (!selectedId || !changed.has(selectedId)) return
+      const request = ++livePlanRequest.current
+      void getPackingPlan(selectedId)
+        .then((next) => {
+          // Tin đến sau một lần tải mới hơn, hoặc kế hoạch đã bị thay (nhóm rời tab): bỏ, danh sách tự xử.
+          if (request !== livePlanRequest.current || !next) return
+          setPlan((current) => (current && current.orderGroupId === next.orderGroupId ? retainProfileStale(current, next) : current))
+          setParcelNo((no) => (next.parcels.some((p) => p.parcelNo === no) ? no : (next.parcels[0]?.parcelNo ?? null)))
+        })
+        .catch(() => undefined) // tải ngầm: lỗi thì giữ màn đang xem, tin sau sẽ tải lại
     }
-  }, [loadList])
+  }, [loadList, selectedId])
   useEffect(() => {
     let timer: number | null = null
-    const stop = listenGroupEvents(() => {
+    let changed = new Set<string>()
+    const stop = listenGroupEvents((groupId) => {
+      changed.add(groupId)
       if (timer !== null) window.clearTimeout(timer)
       timer = window.setTimeout(() => {
         timer = null
-        reloadOnGroupEvent.current()
+        const batch = changed
+        changed = new Set()
+        reloadOnGroupEvent.current(batch)
       }, 1000)
     })
     return () => {

@@ -99,6 +99,6 @@ import { CustomerConfirmationScheduler } from './customer-confirmation.scheduler
     StockReservationService,
     CustomerConfirmationScheduler, // Hạn khách xác nhận giao thiếu
   ],
-  exports: [OrderGroupsService, StaffAssignmentService, StockReservationService], // Đẩy tồn sang AURELLE
+  exports: [OrderGroupsService, StaffAssignmentService, StockReservationService, GroupEventsService], // Đẩy tồn sang AURELLE
 })
 export class OrderGroupsModule {}

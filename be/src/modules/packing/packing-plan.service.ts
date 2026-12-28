@@ -1,4 +1,5 @@
 import { PackagingStockAlertService } from '../packaging-materials/packaging-stock-alert.service';
+import { GroupEventsService } from '../order-groups/group-events.service';
 import type { WasteResult } from '../packaging-materials/packaging-materials.service';
 import { HttpStatus, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
 import { ProductMaster, ProductMasterDocument } from '../product-master/schemas/product-master.schema';
@@ -558,7 +559,14 @@ export class PackingPlanService implements OnModuleInit {
     @Optional() private readonly procedures?: PackingProcedureService,
     // AOFP-772 — luật tự học từ các lần cấu hình lại (thiếu = không ghi, không áp).
     @Optional() private readonly learning?: ReconfigureLearningService,
+    // AOFP-874 — báo «nhóm vừa đổi» cho việc chạy nền (thao tác qua API đã có interceptor).
+    @Optional() private readonly groupEvents?: GroupEventsService,
   ) {}
+
+  /** AOFP-874 — việc chạy nền (tự tính kế hoạch, CP-SAT) vừa ghi kế hoạch của nhóm: báo cho màn đang mở. */
+  notifyChanged(groupId: string): void {
+    this.groupEvents?.notify(groupId);
+  }
 
   /**
    * AOFP-224 — luật cân tính cước cho bộ giải: hãng mặc định trong shipping_settings,
@@ -2845,7 +2853,10 @@ export class PackingPlanService implements OnModuleInit {
         { _id: plan._id, version: plan.version },
         canReplace ? { $set: update, $inc: { version: 1 } } : { $set: update },
       );
-      if (res.matchedCount > 0) return;
+      if (res.matchedCount > 0) {
+        this.notifyChanged(plan.order_group_id.toString());
+        return;
+      }
     }
     this.logger.warn(`Không ghi được kết quả CP-SAT cho đơn ${task.orderId} (kế hoạch đổi liên tục).`);
   }

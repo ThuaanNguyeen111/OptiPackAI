@@ -1736,3 +1736,10 @@ Máy chủ đã xong (AOFP-852). Đo trên web thật trước khi sửa: mở h
 - [ ] Giữ số của lần xem trước trong bộ nhớ trang (theo khoảng ngày, sàn): quay lại thì hiện ngay, tải ngầm rồi thay. Đăng xuất hoặc đổi tài khoản thì xóa.
 - [ ] Luôn ghi giờ cập nhật lấy từ `range.generatedAt`. Tải ngầm lỗi thì giữ số cũ và báo "Chưa cập nhật được", không xóa số.
 - [ ] Khối nào có dữ liệu thì hiện trước, không chờ `/dashboard/summary`. Khối đang chờ giữ sẵn chiều cao để trang không giật.
+
+
+## 57. AOFP-874 — Màn Đóng gói tự cập nhật theo máy khác (28/12/2026)
+
+- [x] BE: thao tác ghi trên kế hoạch đóng gói phát tin «nhóm vừa đổi» qua `/realtime/order-groups` (trước chỉ thao tác lấy hàng / phân công mới phát).
+- [x] Web `/app/packing`: nhận tin của nhóm ĐANG MỞ thì tải lại kế hoạch của nhóm đó (kiện, hình 3D, hướng dẫn, phiên đóng gói), giữ kiện đang xem nếu còn. Nhóm khác đổi thì chỉ tải lại hàng đợi như cũ.
+- [ ] App React Native: chưa nghe kênh này ở màn Đóng gói.

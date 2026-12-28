@@ -1,4 +1,5 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards, UseInterceptors } from '@nestjs/common';
+import { NotifyGroupChangedInterceptor, SkipGroupNotify } from '../order-groups/notify-group-changed.interceptor';
 import { ChoiceExplanationService } from './choice-explanation.service';
 import { stripMoneyComparison } from './solver/choice-explanation';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
@@ -976,6 +977,8 @@ export function toPlanResponse(
 @Features('packing', 'picking', 'shipping', 'order_groups')
 @Controller('order-groups/:groupId/packing-plan')
 @UseGuards(JwtAuthGuard, RolesGuard)
+// AOFP-874 — mọi thao tác ghi lên kế hoạch báo «nhóm vừa đổi» để màn Đóng gói đang mở ở máy khác tự tải lại.
+@UseInterceptors(NotifyGroupChangedInterceptor)
 export class PackingPlanController {
   constructor(
     private readonly planService: PackingPlanService,
@@ -1156,6 +1159,7 @@ export class PackingPlanController {
   }
 
   @Post('reconfigure-preview')
+  @SkipGroupNotify()
   @HttpCode(HttpStatus.OK)
   @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
   @ApiOperation({
@@ -1215,6 +1219,8 @@ export class PackingPlanController {
   }
 
   @Post('parcels/:parcelNo/guide')
+  // Hướng dẫn sinh lười rồi lưu đệm, màn nào mở kiện cũng tự xin: không phải thay đổi cần báo.
+  @SkipGroupNotify()
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Hướng dẫn đóng gói từng bước cho 1 kiện (AI viết lời, có câu mẫu dự phòng).' })
