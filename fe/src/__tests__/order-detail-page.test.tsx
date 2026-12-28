@@ -15,6 +15,7 @@ let rows: Row[] = []
 let timeline: Row[] = []
 let shipment: Row | null = null
 let returns: Row[] = []
+let samePhone: Row[] = []
 let failing: (url: string) => boolean = () => false
 let calls: string[] = []
 
@@ -34,7 +35,7 @@ const pair = (second: Row): void => {
 }
 
 beforeEach(() => {
-  timeline = []; shipment = null; returns = []; failing = () => false; calls = []
+  timeline = []; shipment = null; returns = []; samePhone = []; failing = () => false; calls = []
   writeSession({ accessToken: 'test', refreshToken: 'test', role: UserRole.ADMIN, mustChangePassword: false })
   window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
   vi.stubGlobal('fetch', async (input: RequestInfo) => {
@@ -45,6 +46,7 @@ beforeEach(() => {
     if (url.includes('/shipments/group/')) return Response.json(shipment)
     if (url.includes('/returns')) return Response.json({ items: returns, total: returns.length, page: 1, limit: 20 })
     if (url.includes('/dashboard/money/')) return Response.json({ applicable: true, entries: [] })
+    if (/\/orders\?.*q=/.test(url)) return Response.json({ orders: samePhone, nextCursor: null })
     if (/\/orders\?/.test(url)) return Response.json({ orders: rows, nextCursor: null })
     const id = url.match(/\/orders\/(\w+)$/)?.[1]
     if (id) {
@@ -72,11 +74,12 @@ async function open(path = '/app/admin/orders/a'): Promise<void> {
       </Routes>
     </ToastProvider></PortalProvider></AuthProvider></MemoryRouter></ThemeProvider>,
   )
-  await waitFor(() => expect(document.querySelector('.od-pay, .od [role=alert]')).toBeTruthy())
+  await waitFor(() => expect(document.querySelector('.od-pay, .od-bill, .od [role=alert]')).toBeTruthy())
   await act(async () => { await Promise.resolve() })
 }
 const plain = (node: Element | null): string => (node?.textContent ?? '').replace(/\s+/g, ' ')
 const pays = (): string[] => [...document.querySelectorAll('.od-pay')].map(plain)
+const bill = (): string => plain(document.querySelector('.od-bill'))
 const title = (): string => plain(document.querySelector('.od h1'))
 
 describe('đơn gộp', () => {
@@ -159,7 +162,7 @@ describe('đơn gộp', () => {
     pair({ recipientName: 'Thuận Anh' })
     failing = (url) => /\/orders\?/.test(url)
     await open()
-    expect(pays()[0]).toContain('630.000')
+    expect(bill()).toContain('630.000')
     expect(screen.getByText('Không tải được các đơn khác trong nhóm')).toBeTruthy()
   })
 })
@@ -168,14 +171,14 @@ describe('tiền khách phải trả', () => {
   it('giao thiếu: trừ phần thiếu và lấy đúng số hãng thu', async () => {
     rows = [order('a', { codAmountVnd: 510_000 })]
     await open()
-    expect(plain(document.querySelector('.od-eq'))).toMatch(/Trừ phần giao thiếu.*−120\.000/)
-    expect(pays()[0]).toContain('510.000')
+    expect(bill()).toMatch(/Trừ phần giao thiếu.*−120\.000/)
+    expect(bill()).toMatch(/Khách phải trả.*510\.000/)
   })
 
   it('Lazada: không đoán cách trả, không gọi khoản chênh là phí vận chuyển', async () => {
     rows = [order('a', { platform: 'lazada', paymentMethod: null, codAmountVnd: 0, totalAmount: 570_000, recipientPhone: '84******16' })]
     await open()
-    const text = plain(document.querySelector('.od-eq'))
+    const text = bill()
     expect(text).toContain('Chênh lệch so với tiền hàng')
     expect(text).toContain('570.000')
     expect(text).toContain('Sàn không cho biết cách trả')
@@ -186,7 +189,7 @@ describe('tiền khách phải trả', () => {
   it('đã giao: ghi hãng thu hộ, không ghi đã thu tiền', async () => {
     rows = [order('a', { status: 'delivered', fulfillmentStatus: 'delivered' })]
     await open()
-    expect(pays()[0]).toContain('Hãng thu hộ khi giao')
+    expect(bill()).toContain('Hãng thu hộ khi giao')
     expect(document.body.textContent).not.toContain('Đã thu tiền')
   })
 })
@@ -248,5 +251,56 @@ describe('giao hàng và thao tác', () => {
     await open()
     expect(screen.getByText('Không tải được đơn hàng')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Thử lại' })).toBeTruthy()
+  })
+})
+
+describe('đơn lẻ', () => {
+  it('tiền cộng dọc: tiền hàng, phí, khách phải trả; đơn hủy thì tắt màu', async () => {
+    rows = [order('a')]
+    await open()
+    expect(bill()).toMatch(/Tiền hàng, 4 món\s*600\.000.*Phí vận chuyển khách trả\s*30\.000.*Khách phải trả\s*630\.000.*Chưa thu tiền/)
+    expect(pays()).toHaveLength(0)
+    cleanup()
+    rows = [order('a', { status: 'canceled', sellerCanceled: true })]
+    await open()
+    expect(document.querySelector('.od-bill')?.hasAttribute('data-canceled')).toBe(true)
+  })
+
+  it('từ 5 loại hàng: Giao hàng nằm cạnh tiền, không lặp lại bên dưới', async () => {
+    rows = [order('a', { items: ['A', 'B', 'C', 'D', 'E'].map((sku) => item(sku, 1, 100_000)) })]
+    await open()
+    expect(screen.getByRole('heading', { name: 'Sản phẩm, 5 loại' })).toBeTruthy()
+    expect(document.querySelectorAll('.od-delivery')).toHaveLength(1)
+    expect(document.querySelector('.od-single > .od-delivery')).toBeTruthy()
+  })
+
+  it('đơn cùng số: tìm bằng 9 số cuối, bỏ đơn đang xem, khác tên thì ghi tên, có đường dẫn xem hết', async () => {
+    rows = [order('a')]
+    samePhone = [rows[0], order('c1', { createdAt: '2026-12-01T01:00:00.000Z' }), order('c2', { createdAt: '2026-12-10T01:00:00.000Z', recipientName: 'Thuận Trung' }), order('c3', { createdAt: '2026-11-01T01:00:00.000Z' }), order('c4', { createdAt: '2026-10-01T01:00:00.000Z' })]
+    await open()
+    const box = within(await screen.findByRole('region', { name: 'Đơn cùng số điện thoại' }))
+    expect(calls.some((url) => url.includes('q=377111111'))).toBe(true)
+    const list = box.getAllByRole('listitem').map(plain)
+    expect(list).toHaveLength(3)
+    expect(list[0]).toMatch(/KA-C2.*AURELLE, 10\/12, Thuận Trung/)
+    expect(list[1]).not.toContain('Thuận Minh')
+    expect(box.getByRole('link', { name: 'Xem cả 5 đơn' }).getAttribute('href')).toBe('/app/admin/orders?q=377111111')
+  })
+
+  it('không có đơn khác hoặc số bị che thì ẩn hẳn; lỗi thì có nút thử lại', async () => {
+    rows = [order('a')]
+    samePhone = [rows[0]]
+    await open()
+    expect(screen.queryByText('Đơn cùng số điện thoại')).toBeNull()
+    cleanup()
+    calls = []
+    rows = [order('a', { platform: 'lazada', recipientPhone: '84******16' })]
+    await open()
+    expect(calls.some((url) => /orders\?.*q=/.test(url))).toBe(false)
+    cleanup()
+    rows = [order('a')]
+    failing = (url) => /orders\?.*q=/.test(url)
+    await open()
+    expect(await screen.findByText('Không tải được đơn cùng số điện thoại')).toBeTruthy()
   })
 })

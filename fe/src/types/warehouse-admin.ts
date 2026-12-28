@@ -136,6 +136,9 @@ export type OrderAllocation = {
 
 export type WarehousePickingListItem = {
   sku: string
+  /** AOFP-848 — tên và phân loại hàng lấy từ đơn; BE cũ không trả. */
+  name?: string | null
+  variation?: string | null
   quantity: number
   /** AOFP-327 — số đã quét trong lượt lấy hiện tại (server); null = BE cũ chưa trả. */
   picked_quantity?: number | null

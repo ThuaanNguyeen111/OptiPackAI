@@ -322,6 +322,56 @@ export function trendOf(days: readonly string[], packed: readonly { at: Date; co
   return rows.map(({ date, orders, parcels, units }, i) => ({ date, costVnd: costs[i] ?? 0, orders, parcels, units }));
 }
 
+// ------------------------------------------------------------ đơn đang nằm ở khâu nào
+
+/** Các mốc giờ của một đơn chưa hủy. `closedAt`: giao xong, về lại kho hoặc xác nhận mất. */
+export interface OrderStay { receivedAt: Date; packedAt: Date | null; shippedAt: Date | null; closedAt: Date | null }
+
+/** Số đơn còn nằm ở từng khâu lúc hết ngày; ngày cuối tính tới `until`. */
+export interface BacklogDay {
+  date: string;
+  /** Đã nhận, chưa đóng xong (gồm cả đang lấy hàng, đang đóng). */
+  toPack: number;
+  /** Đã đóng xong, chưa có vận đơn. */
+  toShip: number;
+  /** Đã có vận đơn, chưa kết thúc. */
+  delivering: number;
+}
+
+export function backlogOf(days: readonly string[], until: Date, stays: readonly OrderStay[]): BacklogDay[] {
+  const order = new Map(days.map((date, i) => [date, i]));
+  const first = days[0] ?? '';
+  /** Ngày đầu tiên mà lúc hết ngày việc này đã xảy ra; `days.length` = chưa xảy ra trong khoảng. */
+  const dayOf = (at: Date | null): number => {
+    if (!at || at >= until) return days.length;
+    const key = vnDayKey(at);
+    return key < first ? 0 : (order.get(key) ?? days.length);
+  };
+  const change = days.map(() => ({ toPack: 0, toShip: 0, delivering: 0 }));
+  const stay = (stage: 'toPack' | 'toShip' | 'delivering', from: number, to: number): void => {
+    if (from >= to) return;
+    const [enter, leave] = [change[from], change[to]];
+    if (enter) enter[stage] += 1;
+    if (leave) leave[stage] -= 1;
+  };
+  for (const s of stays) {
+    const received = dayOf(s.receivedAt);
+    const closed = Math.max(received, dayOf(s.closedAt));
+    const shipped = Math.min(closed, Math.max(received, dayOf(s.shippedAt)));
+    const packed = Math.min(shipped, Math.max(received, dayOf(s.packedAt)));
+    stay('toPack', received, packed);
+    stay('toShip', packed, shipped);
+    stay('delivering', shipped, closed);
+  }
+  const now = { toPack: 0, toShip: 0, delivering: 0 };
+  return days.map((date, i) => {
+    now.toPack += change[i]?.toPack ?? 0;
+    now.toShip += change[i]?.toShip ?? 0;
+    now.delivering += change[i]?.delivering ?? 0;
+    return { date, ...now };
+  });
+}
+
 // ------------------------------------------------------------ vận chuyển
 
 /** Vận đơn tạo trong khoảng (không gồm vận đơn đã hủy ở hãng). */

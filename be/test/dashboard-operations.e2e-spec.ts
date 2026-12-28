@@ -215,6 +215,39 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
       }
     });
 
+    it('đơn đang nằm ở khâu nào: đi qua từng khâu đúng ngày, ngày cuối khớp chỗ hiện tại của đơn, cả khi lọc sàn', async () => {
+      const groupIds: Types.ObjectId[] = [];
+      const add = async (number: string, x: { order?: string; group: string; created: Date; shipment?: Record<string, unknown>; demo?: boolean }): Promise<void> => {
+        const groupId = new Types.ObjectId();
+        groupIds.push(groupId);
+        await conn.collection('order_groups').insertOne({ _id: groupId, platform: 'lazada', fulfillment_status: x.group, group_code: `NG-${number}`, recipient_key: number, created_at: x.created });
+        await conn.collection('orders').insertOne({ platform: 'lazada', shop_id: 's', platform_order_id: number, status: x.order ?? 'pending', origin: 'marketplace', consolidated_group_id: groupId, items: [], created_at: x.created });
+        if (x.shipment) await conn.collection('shipments').insertOne({ shipment_code: `GH-${number}`, order_group_id: groupId, direction: 'forward', attempt_count: 1, carrier_parcels: [], ...x.shipment });
+      };
+      await add('T-CU', { group: 'pending', created: at(10, '09:00') }); // nhận trước khoảng đang xem, tới giờ chưa đóng
+      await add('T-HUY', { order: 'canceled', group: 'canceled', created: at(21, '09:00') });
+      await add('T-VE', { group: 'returned', created: at(20, '09:00'), shipment: { status: 'returned_to_warehouse', created_at: at(21, '09:00'), returned_at: at(24, '09:00') } });
+      await add('T-SAN', { order: 'delivered', group: 'delivered', created: at(20, '09:00') }); // sàn báo đã giao, không có vận đơn
+      try {
+        const r = await ops.report(FROM, TO, undefined, NOW);
+        expect(r.backlog.ordersWithoutTime).toBe(1);
+        expect(r.backlog.days.map((d) => [d.date.slice(8), d.toPack, d.toShip, d.delivering])).toEqual([
+          ['20', 2, 0, 0], ['21', 2, 0, 2], ['22', 1, 0, 2], ['23', 1, 1, 1], ['24', 1, 1, 0], ['25', 1, 1, 0], ['26', 1, 1, 0],
+        ]);
+        const { total } = await money.ordersByDay('2026-12-01T00:00:00.000Z', TO, undefined, NOW);
+        const last = r.backlog.days[6];
+        expect([(last?.toPack ?? 0) + (last?.toShip ?? 0), last?.delivering]).toEqual([total.whereNow.preparing, total.whereNow.inTransit]);
+        const parts = await Promise.all(['aurelle', 'lazada', 'tiki'].map((p) => ops.report(FROM, TO, p, NOW)));
+        for (const [i, day] of r.backlog.days.entries()) {
+          for (const key of ['toPack', 'toShip', 'delivering'] as const) expect(parts.reduce((sum, p) => sum + (p.backlog.days[i]?.[key] ?? 0), 0)).toBe(day[key]);
+        }
+      } finally {
+        await conn.collection('order_groups').deleteMany({ _id: { $in: groupIds } });
+        await conn.collection('orders').deleteMany({ consolidated_group_id: { $in: groupIds } });
+        await conn.collection('shipments').deleteMany({ order_group_id: { $in: groupIds } });
+      }
+    });
+
     it('món và kiện theo ngày cộng lại bằng số của nhân viên và kết quả đóng gói', async () => {
       const r = await ops.report(FROM, TO, undefined, NOW);
       expect(r.trend.reduce((sum, d) => sum + d.units, 0)).toBe(r.staff.reduce((sum, p) => sum + p.units, 0));
@@ -272,7 +305,7 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
         const old = await files.export({ from: FROM, to: TO, platform: 'lazada', sections: 'packaging', format: 'xlsx' }, NOW);
         expect((await sheetCells(old.body, 'Chi phí bao bì')).find((x) => x[0] === 'ZIP-S')?.[6]).toBe('Chưa tính');
         const people = await sheetCells(file.body, 'Hiệu quả kho');
-        expect(people.find((x) => x[0] === 'Tất cả nhân viên')?.[4]).toBe(r.packing.parcels);
+        expect(people.find((x) => x[0] === 'Tất cả nhân viên')?.[3]).toBe(r.packing.parcels);
       });
 
       it('CSV: một bảng ra một file có BOM, nhiều bảng ra zip; tên file có sàn khi lọc', async () => {

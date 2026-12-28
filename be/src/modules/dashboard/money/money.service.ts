@@ -147,6 +147,9 @@ export interface LossEntryView extends Pick<MoneyEntryView, 'date' | 'reason' | 
 
 export type OrderPlace = 'delivered' | 'inTransit' | 'preparing' | 'returned' | 'incident' | 'canceled' | 'unpaid';
 
+/** Phần của đơn đủ để biết đơn đang ở đâu. */
+type OrderSpot = Pick<OrderLean, '_id' | 'status' | 'consolidated_group_id'>;
+
 type OrderStates = Map<string, { place: OrderPlace; steps: number }>;
 
 /** Đơn đặt trong khoảng đang xem, cho ô dự kiến. */
@@ -739,6 +742,19 @@ export class MoneyService {
     return { received, states: await this.statesOf(received) };
   }
 
+  /** 28/12/2026 — mọi đơn đã nhận tới `to` và chỗ hiện tại của đơn, cùng tập đơn và cùng luật với `whereNow` của `ordersByDay`. */
+  async receivedUntil(to: Date, platform: MarketplacePlatform | null): Promise<{ groupId: string | null; receivedAt: Date; place: OrderPlace; steps: number }[]> {
+    const orders = await this.orderModel
+      .find({ created_at: { $lt: to }, origin: { $ne: 'replacement' }, ...NOT_DEMO, ...(platform ? { platform } : {}) })
+      .select('status consolidated_group_id created_at')
+      .lean<(OrderSpot & { created_at?: Date })[]>();
+    const states = await this.statesOf(orders);
+    return orders.flatMap((o) => {
+      const state = states.get(String(o._id));
+      return o.created_at && state ? [{ groupId: o.consolidated_group_id ? String(o.consolidated_group_id) : null, receivedAt: o.created_at, ...state }] : [];
+    });
+  }
+
   /**
    * 26/12/2026 — các đơn giao xong trong khoảng, đúng tập đơn đã giao của `ordersByDay` (đơn gốc và đơn gửi lại là
    * 1 đơn). Dùng để tính thời gian hoàn thành đơn.
@@ -809,7 +825,7 @@ export class MoneyService {
   }
 
   /** Mỗi đơn nhận trong kỳ hiện đang ở đâu và đã qua mấy bước. */
-  private async statesOf(orders: readonly OrderLean[]): Promise<OrderStates> {
+  private async statesOf(orders: readonly OrderSpot[]): Promise<OrderStates> {
     const groupIds = orders.flatMap((o) => (o.consolidated_group_id ? [o.consolidated_group_id] : []));
     const [groups, shipments] = await Promise.all([
       this.groupModel.find({ _id: { $in: groupIds } }).select('fulfillment_status').lean<{ _id: Types.ObjectId; fulfillment_status: GroupFulfillmentStatus }[]>(),
@@ -1009,7 +1025,7 @@ function deliveredAtOf(s: ShipmentLean): Date | null {
   return latest > 0 ? new Date(latest) : null;
 }
 
-function placeOf(o: OrderLean, group: GroupFulfillmentStatus | undefined, shipment: ShipmentLean | undefined): OrderPlace {
+function placeOf(o: Pick<OrderLean, 'status'>, group: GroupFulfillmentStatus | undefined, shipment: ShipmentLean | undefined): OrderPlace {
   if (o.status === OrderStatus.UNPAID) return 'unpaid';
   const status = shipment?.status;
   if (status === ShipmentStatus.LOST || status === ShipmentStatus.DELIVERY_FAILED || (shipment?.carrier_incident && status !== ShipmentStatus.DELIVERED && status !== ShipmentStatus.CANCELLED && status !== ShipmentStatus.RETURNED_TO_WAREHOUSE)) {

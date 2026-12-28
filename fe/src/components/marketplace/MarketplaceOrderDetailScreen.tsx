@@ -16,7 +16,8 @@ import { displayRef } from '../../utils/displayRef'
 import { formatCurrency, formatDateTime } from '../../utils/format'
 import { OrderDelivery } from '../orders/detail/OrderDelivery'
 import { OrderPeople } from '../orders/detail/OrderPeople'
-import { OrderSheet } from '../orders/detail/OrderSheet'
+import { OrderSamePhone } from '../orders/detail/OrderSamePhone'
+import { OrderSheet, SingleOrderSheet } from '../orders/detail/OrderSheet'
 import { sayIn } from '../orders/detail/order-text'
 import { CopyButton, CopyIcon, DeliveryBadge } from '../orders/detail/parts'
 import { useOrderBundle, type OrderBundle } from '../orders/detail/use-order-bundle'
@@ -83,7 +84,7 @@ export function MarketplaceOrderDetailScreen({ listPath, detailPath, groupFilter
         <div className="od">
           <Link to={listPath} className="od-back"><ArrowLeft aria-hidden />{t('Đơn hàng', 'Orders')}</Link>
           {bundle && order ? (
-            <OrderView {...{ bundle, order, vi, detailPath, groupFilterPath, reload }} />
+            <OrderView {...{ bundle, order, vi, listPath, detailPath, groupFilterPath, reload }} />
           ) : !id || error ? (
             <Alert
               tone="danger"
@@ -141,10 +142,11 @@ function useCancelNotice(order: OrderDetail): AppNotification | null {
   return !flagged && found?.id === order.id ? found.notice : null
 }
 
-function OrderView({ bundle, order, vi, detailPath, groupFilterPath, reload }: {
+function OrderView({ bundle, order, vi, listPath, detailPath, groupFilterPath, reload }: {
   bundle: OrderBundle
   order: OrderDetail
   vi: boolean
+  listPath: string
   detailPath: (orderId: string) => string
   groupFilterPath: (groupId: string) => string
   reload: () => void
@@ -197,6 +199,7 @@ function OrderView({ bundle, order, vi, detailPath, groupFilterPath, reload }: {
     else setParams({}, { replace: true })
   }
 
+  const delivery = (inside: boolean) => <OrderDelivery {...{ order, timeline, shipment, groupPath, returnsPath, inside, vi }} orders={viewed} returns={viewedReturns} />
   const number = displayOrderNumber(order)
   const copyText = viewedDetails.map((row) => shippingText(row, vi)).join('\n\n')
   return (
@@ -267,16 +270,22 @@ function OrderView({ bundle, order, vi, detailPath, groupFilterPath, reload }: {
 
       <div className="od-grid">
         <div className="od-col">
-          <div className="od-area-sheet">
-            <OrderSheet key={whole ? 'group' : order.id} {...{ orders, details, vi }} selectedId={whole ? null : order.id} onRetry={reload} />
-          </div>
-          <div className="od-area-delivery">
-            <OrderDelivery {...{ order, timeline, shipment, groupPath, returnsPath, vi }} orders={viewed} returns={viewedReturns} />
-          </div>
+          {grouped ? (
+            <>
+              <div className="od-area-sheet">
+                <OrderSheet key={whole ? 'group' : order.id} {...{ orders, details, vi }} selectedId={whole ? null : order.id} onRetry={reload} />
+              </div>
+              <div className="od-area-delivery">{delivery(false)}</div>
+            </>
+          ) : (
+            <SingleOrderSheet key={order.id} order={order} delivery={delivery} vi={vi} />
+          )}
         </div>
         <div className="od-col">
           <div className="od-area-people">
-            <OrderPeople {...{ orders, details, order, sharedParcel, groupError, vi }} selectedId={whole ? null : order.id} onSelect={select} onRetry={reload} />
+            <OrderPeople {...{ orders, details, order, sharedParcel, groupError, vi }} selectedId={whole ? null : order.id} onSelect={select} onRetry={reload}>
+              {grouped ? null : <OrderSamePhone {...{ order, listPath, detailPath, vi }} />}
+            </OrderPeople>
           </div>
           <div className="od-area-profit">
             <GroupMoneyCard groupId={groupId} orderCount={orders.length} vi={vi} />

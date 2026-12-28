@@ -1,12 +1,13 @@
 import { StatusBadge } from '../components/ui/StatusBadge'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   Check,
   CheckCircle2,
   ChevronDown,
-  MapPin,
+  Clock,
+  Keyboard,
   PackageX,
   Minus,
   PackageOpen,
@@ -14,10 +15,11 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  ScanLine,
   Search,
   UserCheck,
-  Users,
   Warehouse,
+  XCircle,
   Zap,
 } from 'lucide-react'
 import { PortalTopBar } from '../components/portal/PortalTopBar'
@@ -32,23 +34,37 @@ import {
   PICKED_HOLD_MS,
   applyServerBins,
   applyServerPicked,
-  pickListRowClass,
-  pickProgressLabel,
   type ServerBinKeys,
 } from '../lib/pick-list-display'
+import {
+  isWrongScan,
+  pickLineName,
+  trayCountKey,
+  trayStillNeeds,
+  type PickLine,
+  type PickTray,
+} from '../lib/pick-line'
+import { binDisplayCode } from '../lib/bin-occupancy'
+import { nextPlace, parseBinPlace } from '../lib/shelf-map'
+import { useWarehouseBins } from '../hooks/useWarehouseBins'
+import { BinBarcode } from '../components/warehouse/pick/BinBarcode'
+import { PickList, type PickListRow } from '../components/warehouse/pick/PickList'
+import { PickPlace, type PlaceStep } from '../components/warehouse/pick/PickPlace'
+import { PickTrays, type TrayRow } from '../components/warehouse/pick/PickTrays'
 import { ReportDamagedDialog, type DamagedCandidate, type DamagedSubmit } from '../components/warehouse/ReportDamagedDialog'
 import { listReturns } from '../api/returns.api'
 import { listShipments } from '../api/shipments.api'
 import { getOrderGroupTimeline } from '../api/history.api'
 import { Alert } from '../components/ui/Alert'
+import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Radio } from '../components/ui/Choice'
 import { ConfirmDialog } from '../components/ui/ConfirmDialog'
+import { HelpLabel } from '../components/ui/HelpTip'
 import { CountInput, Input } from '../components/ui/Input'
 import { Modal } from '../components/ui/Modal'
 import { Select } from '../components/ui/Select'
 import { LoadingSkeleton } from '../components/ui/Spinner'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
 import { useToast } from '../components/ui/toast-context'
 import { usePortal } from '../context/use-portal'
@@ -84,7 +100,7 @@ import {
   DropdownMenuTrigger,
 } from '../components/ui/DropdownMenu'
 import { cn } from '../lib/cn'
-import { recipientBorderClass, recipientChipClass } from '../lib/recipient-color'
+import { recipientChipClass } from '../lib/recipient-color'
 import {
   GROUP_FULFILLMENT_STATUS_LABELS,
   hasPackableOrders,
@@ -102,12 +118,11 @@ import { placedOnTray, unplacedOnTrays } from './warehouse-tray-count'
 import { displayRef } from '../utils/displayRef'
 import { formatDimsCm, formatKg } from '../utils/units'
 import { newClientEventId } from '../utils/client-event-id'
-import { createPickEventIds, matchPickScan, pickScanLabel } from '../utils/pick-scan'
+import { createPickEventIds, matchPickScan } from '../utils/pick-scan'
 import { applyPickToLine, binStockChanges, extraStockWhenShort, formatPickPlan, partialPickMessage, type MovedToBin, type PickPlanLine } from '../utils/pick-plan'
 import { setVisibleInterval } from '../utils/visible-interval'
 import { listenGroupEvents } from '../lib/group-events'
 import { platformName } from '../lib/platforms'
-import { code39Bars } from '../lib/code39'
 import type { HandoffBoard } from '../api/photo-handoff.api'
 import {
   formatExpressWaitRemaining,
@@ -124,35 +139,6 @@ type QueueTab =
   | 'shipped'
   | 'returns'
   | 'canceled'
-
-type PickLine = {
-  /** `${group_id}|${sku}` — duy nhất cả khi lấy chung nhiều nhóm. */
-  key: string
-  group_id: string
-  sku: string
-  quantity: number
-  length_cm: number
-  width_cm: number
-  height_cm: number
-  weight_kg: number
-  is_fragile: boolean
-  zone_code: string
-  bin_code: string
-  bin_location_id: string | null
-  master_sku: string | null
-  other_bins: WarehousePickingListItem['other_bins']
-  oldest_lot: WarehousePickingListItem['oldest_lot']
-  order_allocations: WarehousePickingListItem['order_allocations']
-  /** 21/12/2026 — số còn phải lấy chia theo ô (khu lấy hàng trước, rồi dự trữ). */
-  pick_plan: WarehousePickingListItem['pick_plan']
-  pick_plan_shortfall: number
-  /** 23/12/2026 — ô đã lấy: tồn trước / sau. */
-  picked_bins: WarehousePickingListItem['picked_bins']
-  qtyPicked: number
-  remainingStock: number | null
-  /** AOFP-563 — khách đã đồng ý thiếu; Hoàn tất được khi qtyPicked >= quantity − số này. */
-  short_allowed_quantity: number
-}
 
 type PickProgress = Record<
   string,
@@ -171,21 +157,15 @@ function isBinAssigned(binCode: string): boolean {
   return true
 }
 
-function formatLocationLabel(binCode: string, zoneCode: string): string {
-  const bin = isBinAssigned(binCode) ? binCode.trim() : UNASSIGNED_BIN
-  if (zoneCode.trim()) return `${bin} · ${zoneCode.trim()}`
-  return bin
-}
-
 /** 23/12/2026 — tồn ô trước / sau khi lấy; ô không đủ cho đơn mới hiện thêm số còn trong Khu lưu trữ. */
 function BinStockLines({ line, vi, className }: { line: PickPlanLine; vi: boolean; className?: string }) {
   const changes = binStockChanges(line)
   const extra = extraStockWhenShort(line)
   if (changes.length === 0 && !extra) return null
   return (
-    <div className={cn('space-y-0.5 text-xs text-ink', className)}>
+    <div className={className}>
       {changes.map((row) => (
-        <p key={row.key} className="tabular-nums">
+        <p key={row.key}>
           {changes.length > 1 ? <span className="text-ink-muted">{row.binCode} · </span> : null}
           {vi ? 'Tồn ô trước khi lấy: ' : 'Bin stock before: '}
           <span className="font-semibold">{row.before}</span>
@@ -194,7 +174,7 @@ function BinStockLines({ line, vi, className }: { line: PickPlanLine; vi: boolea
         </p>
       ))}
       {extra ? (
-        <p className="font-medium text-warning tabular-nums">
+        <p className="font-medium text-warning">
           {[
             vi ? 'Ô không đủ' : 'Not enough in this bin',
             extra.storage === null ? '' : vi ? `Khu lưu trữ còn ${String(extra.storage)}` : `Storage has ${String(extra.storage)}`,
@@ -208,35 +188,10 @@ function BinStockLines({ line, vi, className }: { line: PickPlanLine; vi: boolea
   )
 }
 
-function LocationBadge({
-  binCode,
-  zoneCode,
-}: {
-  binCode: string
-  zoneCode: string
-}) {
-  const assigned = isBinAssigned(binCode)
-  const label = formatLocationLabel(binCode, zoneCode)
-  if (assigned) {
-  return (
-      <span className="inline-flex items-center gap-1.5 rounded-md border border-success/40 bg-success-soft px-3 py-1 text-sm font-semibold text-success">
-        <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        {label}
-        </span>
-    )
-  }
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-md border border-warning/40 bg-warning-soft px-2.5 py-1 text-xs font-medium text-warning">
-      <MapPin className="h-3 w-3 shrink-0" aria-hidden />
-      {label}
-    </span>
-  )
-}
-
 const QUEUE_TABS: Array<{ id: QueueTab; labelVi: string; labelEn: string }> = [
   { id: 'to_pick', labelVi: 'Cần lấy', labelEn: 'To pick' },
   { id: 'review', labelVi: 'Thiếu hàng', labelEn: 'Missing' },
-  { id: 'picked', labelVi: 'Đã lấy — giao gói', labelEn: 'Picked — to pack' },
+  { id: 'picked', labelVi: 'Đã lấy', labelEn: 'Picked' },
   { id: 'packed', labelVi: 'Đã đóng', labelEn: 'Packed' },
   { id: 'shipped', labelVi: 'Đã giao vận', labelEn: 'Shipped' },
   { id: 'returns', labelVi: 'Hoàn hàng', labelEn: 'Returns' },
@@ -301,18 +256,12 @@ function packDeadlineClock(
   const amount = formatRemain(Math.abs(remainMs), vi)
   const label = late
     ? vi
-      ? `Quá hạn đóng ${amount}`
-      : `${amount} past pack deadline`
+      ? `quá ${amount}`
+      : `${amount} late`
     : vi
-      ? `Còn ${amount} để đóng`
-      : `${amount} left to pack`
+      ? `còn ${amount}`
+      : `${amount} left`
   return { label, tone: late ? 'late' : soon ? 'soon' : 'ok' }
-}
-
-function expressClockClass(tone: ExpressClock['tone']): string {
-  if (tone === 'late') return 'border-danger/40 bg-danger-soft text-danger'
-  if (tone === 'soon') return 'border-warning/40 bg-warning-soft text-warning'
-  return 'border-warning/40 bg-warning-soft text-warning'
 }
 
 function readProgress(groupId: string): PickProgress {
@@ -402,6 +351,8 @@ function mergeLines(
       key: `${groupId}|${item.sku}`,
       group_id: groupId,
       sku: item.sku,
+      name: typeof enriched.name === 'string' && enriched.name.trim() ? enriched.name.trim() : null,
+      variation: typeof enriched.variation === 'string' && enriched.variation.trim() ? enriched.variation.trim() : null,
       quantity: item.quantity,
       length_cm: item.length_cm,
       width_cm: item.width_cm,
@@ -447,46 +398,32 @@ const INACTIVE_ORDER_STATUSES = new Set([
   'package_scrapped',
 ])
 
-type PickTray = {
-  /** `${groupId}|${orderId}` */
-  key: string
-  groupId: string
-  groupCode: string | null
-  orderId: string
-  label: string
-  recipientName: string
-}
-
 /** Khay theo đơn: A, B, C… — mỗi đơn còn hiệu lực một khay. */
 function buildTrays(groups: OrderGroup[], lines: PickLine[]): PickTray[] {
   const trays: PickTray[] = []
   const seen = new Set<string>()
   const groupCodes = new Map(groups.map((group) => [group.id, group.groupCode ?? null]))
-  const push = (groupId: string, orderId: string, name: string) => {
+  const push = (groupId: string, orderId: string, name: string, platform: string) => {
     const key = `${groupId}|${orderId}`
     if (seen.has(key)) return
     seen.add(key)
-    trays.push({ key, groupId, groupCode: groupCodes.get(groupId) ?? null, orderId, label: '', recipientName: name })
+    trays.push({ key, groupId, groupCode: groupCodes.get(groupId) ?? null, orderId, label: '', recipientName: name, platform })
   }
   for (const group of groups) {
     for (const order of group.orders ?? []) {
       if (INACTIVE_ORDER_STATUSES.has(order.status)) continue
-      push(group.id, order.id, order.recipientName ?? '')
+      push(group.id, order.id, order.recipientName ?? '', order.platform ? platformName(order.platform) : '')
     }
   }
   for (const line of lines) {
     for (const row of line.order_allocations ?? []) {
-      push(line.group_id, row.order_id, row.recipient_name)
+      push(line.group_id, row.order_id, row.recipient_name, '')
     }
   }
   return trays.map((tray, index) => ({
     ...tray,
     label: index < 26 ? String.fromCharCode(65 + index) : `K${index + 1}`,
   }))
-}
-
-function trayCountKey(line: PickLine, orderId: string): string {
-  return `${line.group_id}|${line.sku}|${orderId}`
 }
 
 /** Khay thiếu nhiều nhất (tham lam) để điền sẵn khi một SKU chia nhiều đơn. */
@@ -591,74 +528,6 @@ function trayPlaced(
   return total
 }
 
-function AllocationChips({
-  line,
-  trays,
-  counts,
-  onOpen,
-}: {
-  line: PickLine
-  trays: PickTray[]
-  counts: Record<string, number>
-  /** Bấm chip để chuyển số giữa các khay (chỉ sửa bộ đếm trên máy). */
-  onOpen?: () => void
-}) {
-  const rows = line.order_allocations ?? []
-  if (rows.length === 0) return null
-  const unplaced = unplacedOnTrays(
-    rows,
-    line.qtyPicked,
-    Object.fromEntries(rows.map((row) => [row.order_id, counts[trayCountKey(line, row.order_id)] ?? 0])),
-  )
-  return (
-    <div className="mt-1 flex flex-wrap items-center gap-1">
-      {rows.map((row) => {
-        const tray = trays.find(
-          (item) => item.groupId === line.group_id && item.orderId === row.order_id,
-        )
-        const placed = placedOnTray(
-          rows,
-          row.order_id,
-          line.qtyPicked,
-          counts[trayCountKey(line, row.order_id)] ?? 0,
-        )
-        const done = placed >= row.quantity
-        const chipClass = cn(
-          'inline-flex items-center rounded border px-1.5 py-0.5 text-xs font-semibold',
-          recipientChipClass(row.recipient_name),
-        )
-        const content = (
-          <>
-            {done ? '✓ ' : ''}
-            {tray?.label ?? '?'} ×{row.quantity}
-          </>
-        )
-        return onOpen ? (
-          // eslint-disable-next-line no-restricted-syntax -- chip khay là nhãn nhỏ nhuộm màu người nhận, Button chung (cao 36px) làm vỡ hàng chip
-          <button
-            key={row.order_id}
-            type="button"
-            title={`${row.recipient_name || '—'} — bấm để xếp / chuyển số giữa các khay`}
-            onClick={onOpen}
-            className={cn(chipClass, 'cursor-pointer hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus')}
-          >
-            {content}
-          </button>
-        ) : (
-          <span key={row.order_id} title={row.recipient_name || '—'} className={chipClass}>
-            {content}
-          </span>
-        )
-      })}
-      {unplaced > 0 && onOpen ? (
-        <Button variant="secondary" size="sm" className="ml-1 h-6 px-2 text-xs text-warning" onClick={onOpen}>
-          Chưa xếp khay: {unplaced} cái · Xếp
-        </Button>
-      ) : null}
-    </div>
-  )
-}
-
 /** AOFP-538 — mã nút «Hoàn tất lấy hàng» trên điện thoại (không phải mã hàng/kệ nào). */
 const PHONE_COMPLETE_CODE = 'OPTIPACK:HOAN-TAT-LAY'
 
@@ -710,49 +579,6 @@ type PickOutcome =
 
 function lineMatchesScan(line: PickLine, scanned: string): boolean {
   return matchPickScan(line, scanned) !== null
-}
-
-/** AOFP-538 — 3 px mỗi vạch hẹp cho camera điện thoại đọc từ màn hình không cần phóng to; mã dài thì 2 px để vừa khung. */
-function moduleOf(units: number): number {
-  return units * 3 <= 720 ? 3 : 2
-}
-
-/** AOFP-534 — Code39 thật: súng quét / camera điện thoại đọc được ngay trên màn hình. */
-function BarcodeGraphic({ code }: { code: string }) {
-  const encoded = code39Bars(code)
-  const quiet = 10
-  return (
-    <div className="flex flex-col items-center justify-center rounded-md border border-line bg-white px-4 py-3">
-      {encoded ? (
-        <svg
-          // Số px nguyên mỗi vạch, không kéo giãn: tỉ lệ rộng/hẹp giữ đúng thì súng quét và camera mới đọc được.
-          className="h-24 max-w-full"
-          style={{ width: (encoded.width + quiet * 2) * moduleOf(encoded.width + quiet * 2) }}
-          viewBox={`0 0 ${String(encoded.width + quiet * 2)} 40`}
-          preserveAspectRatio="none"
-          shapeRendering="crispEdges"
-          role="img"
-          aria-label={`Code39 ${code}`}
-        >
-          {encoded.bars.map((bar) => (
-            <rect key={bar.x} x={bar.x + quiet} y={0} width={bar.w} height={40} className="fill-ink" />
-          ))}
-        </svg>
-      ) : null}
-      <p className="mt-1 font-mono text-sm font-semibold tracking-[0.18em] text-ink">
-        {code.length > 0 ? code : '—'}
-      </p>
-    </div>
-  )
-}
-
-function SkuThumb({ sku }: { sku: string }) {
-  const letters = sku.slice(0, 2).toUpperCase() || '?'
-  return (
-    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-md border border-line bg-surface-alt font-mono text-sm font-bold text-ink-muted">
-      {letters}
-    </div>
-  )
 }
 
 /** Nhóm chờ bắt đầu: hỏi lại chừng này một lần, phòng khi mất luồng tin đẩy. */
@@ -879,6 +705,10 @@ export function WarehousePage() {
   const trayLoadedFor = useRef('')
   /** Món vừa lấy: hiện dấu tích trên thẻ món một lúc rồi mới sang món kế. */
   const [justPicked, setJustPicked] = useState<{ key: string; sku: string; count: number; bin: string; then: string } | null>(null)
+  /** Câu "Đã lấy…, tiếp theo…" ở dòng trạng thái, giữ tới lần quét kế. */
+  const [lastPicked, setLastPicked] = useState<string | null>(null)
+  /** Bấm Enter khi mã chưa đủ hoặc không khớp: báo sai ngay. */
+  const [scanRejected, setScanRejected] = useState(false)
   const holdTimer = useRef<number | null>(null)
   /** Tăng mỗi lần ghi / tải lại: kết quả hỏi ngầm bắt đầu trước đó là cũ, bỏ. */
   const liveGen = useRef(0)
@@ -1066,28 +896,8 @@ export function WarehousePage() {
     navigate(`/app/warehouse?groupId=${row.id}`)
   }
 
-  const selectedGroupLabel = useMemo(() => {
-    const row = tabGroups.find((g) => g.id === selectedId)
-    if (!row) {
-      return vi ? 'Chọn nhóm đơn…' : 'Select order group…'
-    }
-    const cancelHint = isPartiallyCanceledGroup(row)
-      ? vi
-        ? ' · một phần hủy'
-        : ' · partial cancel'
-      : isFullyInactiveGroup(row)
-        ? vi
-          ? ' · đã hủy'
-          : ' · canceled'
-        : ''
-    return `${row.stockShortage ? '⚠ ' : ''}${row.orderPriority === 'express' ? '⚡ ' : ''}${
-      meId && row.assignedStaffId === meId ? '● ' : ''
-    }${displayRef(row.groupCode)} · ${platformName(row.platform)}${
-      row.activeOrderCount !== row.orderCount
-        ? ` · ${row.activeOrderCount}/${row.orderCount} ${vi ? 'đơn còn' : 'active'}`
-        : ''
-    }${cancelHint}`
-  }, [tabGroups, selectedId, meId, vi])
+  const selectedRow = tabGroups.find((g) => g.id === selectedId)
+  const selectedGroupLabel = selectedRow ? displayRef(selectedRow.groupCode ?? selectedRow.id) : vi ? 'Chọn nhóm đơn…' : 'Select order group…'
 
   useEffect(() => {
     if (!groupPickerOpen) return
@@ -1135,6 +945,7 @@ export function WarehousePage() {
       if (holdTimer.current !== null) window.clearTimeout(holdTimer.current)
       holdTimer.current = null
       setJustPicked(null)
+      setLastPicked(null)
       setDetailLoading(true)
       setDetailError(null)
       setActionError(null)
@@ -1449,8 +1260,6 @@ export function WarehousePage() {
 
   // AOFP-563 — dòng đủ khi đã lấy >= đặt − phần khách hỏa tốc đã đồng ý thiếu.
   const pickedCount = lines.filter((line) => lineCompleteEnough(line)).length
-  const totalUnits = lines.reduce((sum, line) => sum + line.quantity, 0)
-  const pickedUnits = lines.reduce((sum, line) => sum + line.qtyPicked, 0)
   const allScanned = lines.length > 0 && pickedCount === lines.length
   // AOFP-538 — lấy đủ (hoặc đủ theo short_allowed): thẻ «Hoàn tất lấy hàng»; điện thoại có nút hoàn tất.
   const pickDone = allScanned && completeTargets.length > 0 && !waitingExpress
@@ -1477,6 +1286,12 @@ export function WarehousePage() {
   // Gõ tay, súng quét hay điện thoại (AOFP-526) đều đi qua đây: mã khớp dòng khác thì nhảy sang dòng đó.
   function applyScan(value: string) {
     setScanInput(value)
+    setScanRejected(false)
+    if (value.trim()) {
+      setLastPicked(null)
+      setActionError(null)
+      setPickNotice(null)
+    }
     const match = lines.find((line) => lineMatchesScan(line, value))
     if (match && match.sku !== activeSku) {
       selectLine(match)
@@ -1616,12 +1431,13 @@ export function WarehousePage() {
     const nextPending = nextLines.find((row) => row.key !== line.key && row.qtyPicked < row.quantity)
     const full = line.qtyPicked >= line.quantity
     const then = !full
-      ? vi ? `Còn ${String(line.quantity - line.qtyPicked)} món ${line.sku}` : `${String(line.quantity - line.qtyPicked)} more of ${line.sku}`
+      ? vi ? `Còn ${String(line.quantity - line.qtyPicked)} cái` : `${String(line.quantity - line.qtyPicked)} more`
       : nextPending
-        ? `${vi ? 'Tiếp theo' : 'Next'}: ${nextPending.bin_code ? `${vi ? 'ô' : 'bin'} ${nextPending.bin_code} · ` : ''}${nextPending.sku}`
+        ? `${vi ? 'Tiếp theo' : 'Next'}: ${pickLineName(nextPending)}${nextPending.bin_code ? `, ${vi ? 'ô' : 'bin'} ${nextPending.bin_code}` : ''}`
         : vi ? 'Đã lấy đủ cả nhóm' : 'Whole group picked'
     if (holdTimer.current !== null) window.clearTimeout(holdTimer.current)
     setJustPicked({ key: line.key, sku: line.sku, count, bin, then })
+    setLastPicked(`${vi ? 'Đã lấy' : 'Picked'} ${String(count)} ${pickLineName(line)}. ${then}`)
     holdTimer.current = window.setTimeout(() => {
       holdTimer.current = null
       setJustPicked(null)
@@ -1633,6 +1449,7 @@ export function WarehousePage() {
     setActiveSku(line.sku)
     setActiveKey(line.key)
     setScanInput('')
+    setScanRejected(false)
     setScanMethod('barcode')
     setCurrentQty(Math.max(1, line.quantity - line.qtyPicked))
     setActionError(null)
@@ -2155,6 +1972,168 @@ export function WarehousePage() {
   const status = group?.fulfillmentStatus ?? ''
   const handoff = isHandoffStatus(status)
 
+  const canScan = canPickItems(status)
+  const binUnassigned = !activeLine?.bin_location_id || !isBinAssigned(activeLine.bin_code)
+  const waitingToStart = Boolean(group && status === 'awaiting_packaging' && hasPackableOrders(group))
+  const shelfBins = useWarehouseBins(tab === 'returns' ? '' : warehouseId)
+
+  // Con trỏ luôn sẵn trong ô quét để bắn súng liền tay: khi mở nhóm, sau khi ghi, đổi món, đóng hộp thoại.
+  // Máy cảm ứng thì không, để bàn phím ảo khỏi bật lên che màn.
+  const dialogOpen = completeOpen || returnOpen || assignOpen || trayPickOpen || damagedKey !== null || groupPickerOpen
+  const scanReady = canScan && !binUnassigned && !dialogOpen && !busy && !detailLoading && tab !== 'returns'
+  const focusKey = `${selectedId}|${activeLine?.key ?? ''}|${justPicked ? 'hold' : ''}`
+  useEffect(() => {
+    if (!scanReady || window.matchMedia('(pointer: coarse)').matches) return
+    const timer = window.setTimeout(() => {
+      const at = document.activeElement
+      const typing = at instanceof HTMLElement && at.id !== 'barcode-input' && at.matches('input, textarea, select, [contenteditable]')
+      if (!typing) document.getElementById('barcode-input')?.focus({ preventScroll: true })
+    }, 40)
+    return () => window.clearTimeout(timer)
+  }, [scanReady, focusKey])
+  /** Bấm nút trong khu làm việc bằng chuột không lấy mất con trỏ của ô quét. */
+  function keepScanFocus(event: ReactMouseEvent<HTMLElement>): void {
+    if (document.activeElement?.id === 'barcode-input' && (event.target as HTMLElement).closest('button')) event.preventDefault()
+  }
+
+  const platformsText = (() => {
+    const codes = group?.consolidation?.platforms.length ? group.consolidation.platforms : group ? [group.platform] : []
+    return codes.map((code) => platformName(code)).join(vi ? ' và ' : ' and ')
+  })()
+  const deadline = (() => {
+    if (!group) return null
+    const clock = packDeadlineClock(group, nowMs, vi)
+    if (!group.packagingDeadline) return group.isOverdue ? { late: true, soon: false, text: vi ? 'Quá hạn' : 'Overdue' } : null
+    const at = new Date(group.packagingDeadline)
+    const sameDay = at.toDateString() === new Date(nowMs).toDateString()
+    const when = sameDay
+      ? new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit' }).format(at)
+      : formatDateTime(group.packagingDeadline)
+    const rest = clock ? `, ${clock.label}` : group.isOverdue ? (vi ? ', quá hạn' : ', overdue') : ''
+    return { late: clock?.tone === 'late' || (!clock && group.isOverdue), soon: clock?.tone === 'soon', text: `${vi ? 'Hạn đóng' : 'Pack by'} ${when}${rest}` }
+  })()
+
+  const startButton = (size: 'md' | 'lg') => (
+    <Button size={size} icon={<Play />} className={size === 'lg' ? 'pk-confirm' : undefined} onClick={() => group && void handleStartPicking(group)} disabled={busy}>
+      {vi ? 'Bắt đầu lấy hàng' : 'Start picking'}
+    </Button>
+  )
+
+  // Lấy lần này không quá số còn trong ô đang tới; phần dư máy chủ chỉ sang ô kế.
+  const stepHere = activeLine?.pick_plan.find((step) => step.bin_location_id === activeLine.bin_location_id)
+  const picksText = (count: number): string => (vi ? `Lấy ${String(count)}` : `Pick ${String(count)}`)
+  const activeHeld = justPicked !== null && justPicked.key === activeLine?.key
+  const placeSteps: PlaceStep[] = !activeLine
+    ? []
+    : activeHeld || remainingForActive <= 0
+      ? [{ binCode: activeHeld ? justPicked.bin || activeLine.bin_code : activeLine.bin_code, text: vi ? 'Đã lấy' : 'Picked', state: 'done' }]
+      : [
+          { binCode: activeLine.bin_code, text: picksText(Math.min(currentQty, stepHere?.quantity ?? currentQty)), state: 'now' },
+          ...activeLine.pick_plan
+            .filter((step) => step.bin_location_id !== activeLine.bin_location_id)
+            .map((step): PlaceStep => ({ binCode: step.bin_code, text: picksText(step.quantity), state: 'later' })),
+        ]
+  const nextHint = (() => {
+    if (!activeLine || handoff) return null
+    const from = parseBinPlace(activeLine.bin_code)
+    const where = (code: string): string => (parseBinPlace(code) ? nextPlace(from, code, vi) : `${vi ? 'ô' : 'bin'} ${binDisplayCode(code)}`)
+    const head = vi ? 'Tiếp theo: ' : 'Next: '
+    const later = activeLine.pick_plan.find((step) => step.bin_location_id !== activeLine.bin_location_id)
+    if (later && remainingForActive > 0) {
+      return vi
+        ? `${head}${where(later.bin_code)}${later.zone_type === 'reserve' ? ' (dự trữ)' : ''}, lấy thêm ${String(later.quantity)} cái món này`
+        : `${head}${where(later.bin_code)}${later.zone_type === 'reserve' ? ' (reserve)' : ''}, ${String(later.quantity)} more of this item`
+    }
+    const next = lines.find((line) => line.key !== activeLine.key && line.qtyPicked < line.quantity)
+    if (!next) return remainingForActive > 0 ? (vi ? 'Đây là món cuối của nhóm' : 'This is the last item') : null
+    return `${head}${isBinAssigned(next.bin_code) ? `${where(next.bin_code)}, ` : ''}${pickLineName(next)}`
+  })()
+
+  /** Câu ngắn nằm gọn ở dòng trạng thái trên ô quét; câu dài hoặc không có ô quét thì lên đầu trang. */
+  const messageInline = (text: string): boolean => Boolean(activeLine) && !detailLoading && !handoff && !pickDone && text.length <= 125
+  const scanStatus: { tone: 'idle' | 'success' | 'danger' | 'warning'; text: string } = (() => {
+    if (actionError && messageInline(actionError)) return { tone: 'danger', text: actionError }
+    if (binUnassigned) {
+      return { tone: 'warning', text: vi ? 'SKU chưa được gán ô, liên hệ Admin. Ô quét đang khóa.' : 'This SKU has no bin. Scanning is locked until an admin assigns one.' }
+    }
+    if (scanMatch?.kind === 'other_bin') {
+      return {
+        tone: 'warning',
+        text: vi
+          ? `Lấy từ ô ${scanMatch.code} (còn ${String(scanMatch.quantityOnHand)}) thay ô chính ${activeLine?.bin_code || '—'}`
+          : `Picking from bin ${scanMatch.code} (${String(scanMatch.quantityOnHand)} left) instead of main bin ${activeLine?.bin_code || '—'}`,
+      }
+    }
+    if (scanMatch) return { tone: 'success', text: scanMatch.kind === 'sku' ? (vi ? `Đúng mã hàng ${scanMatch.code}` : `Matched SKU ${scanMatch.code}`) : vi ? `Đúng ô ${scanMatch.code}` : `Matched bin ${scanMatch.code}` }
+    if (scanInput.trim() && (scanRejected || isWrongScan(lines, scanInput))) {
+      return { tone: 'danger', text: vi ? `Sai mã ${scanInput.trim()}. Cần ô ${activeLine?.bin_code ?? ''}` : `Wrong code ${scanInput.trim()}. Need bin ${activeLine?.bin_code ?? ''}` }
+    }
+    if (pickNotice && messageInline(pickNotice)) return { tone: 'warning', text: pickNotice }
+    if (lastPicked) return { tone: 'success', text: lastPicked }
+    if (waitingToStart) return { tone: 'idle', text: vi ? 'Bấm Bắt đầu lấy hàng để mở ô quét' : 'Press Start picking to unlock scanning' }
+    return { tone: 'idle', text: canScan ? (vi ? 'Quét mã vạch của ô hoặc SKU' : 'Scan the bin barcode or the SKU') : '' }
+  })()
+  const confirmLabel = busy
+    ? vi ? 'Đang ghi…' : 'Saving…'
+    : !canScan
+      ? vi ? 'Chưa quét được ở bước này' : 'Scanning is off in this step'
+      : !warehouseId
+        ? vi ? 'Chọn kho để xác nhận' : 'Choose a warehouse first'
+        : remainingForActive <= 0
+          ? vi ? 'Món này đã lấy đủ' : 'This item is fully picked'
+          : binUnassigned
+            ? vi ? 'Chưa gán ô' : 'No bin assigned'
+            : isVerified
+              ? vi ? `Xác nhận lấy ${String(currentQty)} cái` : `Confirm ${String(currentQty)}`
+              : vi ? 'Quét đúng ô để xác nhận' : 'Scan the bin to confirm'
+
+  const trayRows: TrayRow[] = trays.map((tray) => ({
+    tray,
+    placed: trayPlaced(tray, trayCounts, lines),
+    needed: trayNeeded(tray, lines),
+    put: activeLine && activeLine.group_id === tray.groupId && !handoff && remainingForActive > 0 ? trayStillNeeds(activeLine, tray.orderId, trayCounts) : 0,
+  }))
+  const activeUnplaced = activeLine
+    ? unplacedOnTrays(
+        activeLine.order_allocations,
+        activeLine.qtyPicked,
+        Object.fromEntries(activeLine.order_allocations.map((row) => [row.order_id, trayCounts[trayCountKey(activeLine, row.order_id)] ?? 0])),
+      )
+    : 0
+  const listRows: PickListRow[] = lines.map((line) => {
+    const done = line.qtyPicked >= line.quantity
+    const lineDamages = (damageEvents[line.group_id] ?? []).filter((event) => event.sku === line.sku)
+    const damagedTotal = lineDamages.reduce((sum, event) => sum + event.quantity, 0)
+    const firstDamageAt = lineDamages.length > 0 ? Math.min(...lineDamages.map((event) => event.at)) : 0
+    const replaced = pickEvents
+      .filter(
+        (event) =>
+          event.groupId === line.group_id &&
+          event.at > firstDamageAt &&
+          (event.sku === line.sku || event.sku === line.master_sku),
+      )
+      .reduce((sum, event) => sum + event.quantity, 0)
+    const damagedQty = done || firstDamageAt === 0 ? 0 : Math.max(0, damagedTotal - replaced)
+    const lineGroup = pickGroups.find((row) => row.id === line.group_id)
+    const missing =
+      lineGroup?.fulfillmentStatus === 'partial_needs_review' && lineGroup.missingReport?.sku === line.sku ? lineGroup.missingReport : null
+    if (damagedQty <= 0 && !missing) return { line, issue: null }
+    const waitingCustomer = isWaitingExpressCustomer(lineGroup?.customerConfirmation) || Boolean(missing && lineGroup?.customerConfirmation)
+    return {
+      line,
+      issue: {
+        kind: missing ? 'missing' : 'damaged',
+        quantity: missing ? missing.quantity : damagedQty,
+        disabled: busy || waitingCustomer,
+        ...(waitingCustomer ? { title: vi ? 'Đang chờ khách xác nhận giao thiếu' : 'Waiting for the customer' } : {}),
+        onHandle: () => {
+          if (missing && lineGroup) void handleResumeMissing(lineGroup, line)
+          else prepareReplacement(line, damagedQty)
+        },
+      },
+    }
+  })
+
   // Tab chính luôn hiện (kể cả «Hoàn hàng» khi chưa có việc, để kho biết chỗ nhận hàng hoàn); tab đang chọn cũng hiện, còn lại vào «Xem thêm».
   const PRIMARY_TAB_IDS: QueueTab[] = ['to_pick', 'review', 'picked', 'returns']
   const visibleTabs = QUEUE_TABS.filter((item) => PRIMARY_TAB_IDS.includes(item.id) || item.id === tab)
@@ -2209,89 +2188,59 @@ export function WarehousePage() {
         }
       />
 
-      <div className="flex-1 overflow-auto bg-transparent portal-gutter py-6">
-        <div className="mx-auto max-w-7xl space-y-4">
-          <div className="rounded-lg border border-line bg-surface p-3 shadow-xs sm:px-4 sm:py-3">
-            <div className="flex flex-col gap-3 text-xs">
-              <div className="-mx-1 flex min-w-0 items-center gap-1 px-1">
-                <Tabs value={tab} onValueChange={(next) => selectQueueTab(next as QueueTab)} className="min-w-0 flex-1">
-                  <TabsList className="border-b-0">
-                    {visibleTabs.map((item) => (
-                      <TabsTrigger
-                        key={item.id}
-                        value={item.id}
-                        // Bấm lại tab đang chọn: mở lại nhóm đầu của tab (Radix không báo onValueChange).
-                        onMouseDown={() => {
-                          if (tab === item.id) selectQueueTab(item.id)
-                        }}
-                      >
-                        {vi ? item.labelVi : item.labelEn}
-                        <span
-                          className={cn(
-                            'min-w-5 rounded-full px-1.5 text-center text-xs tabular-nums',
-                            item.id === 'review' && counts[item.id] > 0
-                              ? 'bg-warning-soft text-warning'
-                              : 'bg-surface-3 text-ink-muted',
-                          )}
-                        >
-                          {counts[item.id]}
-                        </span>
-                      </TabsTrigger>
-                    ))}
-                  </TabsList>
-                </Tabs>
-                {moreTabs.length > 0 ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="sm" className="shrink-0">
-                        {vi ? 'Xem thêm' : 'More'}
-                        <ChevronDown aria-hidden />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className="min-w-[11rem]">
-                      {moreTabs.map((item) => (
-                        <DropdownMenuItem
-                          key={item.id}
-                          onSelect={() => selectQueueTab(item.id)}
-                          className="flex cursor-pointer items-center justify-between gap-3 text-sm"
-                        >
-                          {vi ? item.labelVi : item.labelEn}
-                          <span className="rounded-full bg-surface-3 px-1.5 text-xs text-ink-muted tabular-nums">
-                            {counts[item.id]}
-                          </span>
-                        </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                ) : null}
-                <Button
-                  variant="secondary"
-                  iconOnly
-                  className="ml-auto shrink-0"
-                  onClick={() => {
-                    if (tab === 'returns') setReturnsRefresh((n) => n + 1)
-                    else void loadGroups()
+      <div className="pk">
+        <div className="pk-top">
+          <Tabs value={tab} onValueChange={(next) => selectQueueTab(next as QueueTab)} className="pk-tabs">
+            <TabsList>
+              {visibleTabs.map((item) => (
+                <TabsTrigger
+                  key={item.id}
+                  value={item.id}
+                  count={counts[item.id]}
+                  countTone={item.id === 'review' && counts[item.id] > 0 ? 'warning' : 'default'}
+                  // Bấm lại tab đang chọn: mở lại nhóm đầu của tab (Radix không báo onValueChange).
+                  onMouseDown={() => {
+                    if (tab === item.id) selectQueueTab(item.id)
                   }}
-                  title={vi ? 'Tải lại hàng đợi' : 'Reload queue'}
-                  aria-label={vi ? 'Tải lại' : 'Reload'}
                 >
-                  <RefreshCw />
+                  {vi ? item.labelVi : item.labelEn}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          {moreTabs.length > 0 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="pk-more">
+                  {vi ? 'Xem thêm' : 'More'}
+                  <ChevronDown aria-hidden />
                 </Button>
-              </div>
-
-              {tab === 'returns' ? null : (
-              <div className="flex flex-wrap items-center gap-2">
-              <Tabs value={activeQueueFilter} onValueChange={(next) => setQueueFilter(next as typeof queueFilter)}>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="min-w-[11rem]">
+                {moreTabs.map((item) => (
+                  <DropdownMenuItem
+                    key={item.id}
+                    onSelect={() => selectQueueTab(item.id)}
+                    className="flex cursor-pointer items-center justify-between gap-3 text-sm"
+                  >
+                    {vi ? item.labelVi : item.labelEn}
+                    <span className="rounded-full bg-surface-3 px-1.5 text-xs text-ink-muted tabular-nums">{counts[item.id]}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          <span className="pk-top-gap" />
+          {tab === 'returns' ? null : (
+            <>
+              <Tabs value={activeQueueFilter} onValueChange={(next) => setQueueFilter(next as typeof queueFilter)} className="pk-filter">
                 <TabsList variant="segmented">
                   <TabsTrigger value="all">{vi ? 'Tất cả' : 'All'}</TabsTrigger>
-                  {showMineFilter ? (
-                    <TabsTrigger value="mine">{vi ? 'Của tôi' : 'Mine'}</TabsTrigger>
-                  ) : null}
+                  {showMineFilter ? <TabsTrigger value="mine">{vi ? 'Của tôi' : 'Mine'}</TabsTrigger> : null}
                   <TabsTrigger value="express">{vi ? 'Hỏa tốc' : 'Express'}</TabsTrigger>
                 </TabsList>
               </Tabs>
-
-              <div className="relative min-w-[14rem] max-w-[28rem] flex-1" ref={groupPickerRef}>
+              <div className="pk-picker" ref={groupPickerRef}>
                 <Button
                   variant="secondary"
                   disabled={groups.length === 0}
@@ -2300,15 +2249,12 @@ export function WarehousePage() {
                   className="w-full justify-start px-2.5 text-left"
                 >
                   <Search className="text-ink-subtle" />
-                  <span className="min-w-0 flex-1 truncate font-mono text-sm font-semibold">
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold">
                     {tabGroups.length === 0
                       ? vi
                         ? 'Không có nhóm trong tab này'
                         : 'No groups in this tab'
                       : selectedGroupLabel}
-                  </span>
-                  <span className="shrink-0 rounded-md bg-surface-3 px-1.5 text-xs text-ink-muted tabular-nums">
-                    {tabGroups.length}
                   </span>
                   <ChevronDown
                     className={cn('text-ink-subtle transition-transform', groupPickerOpen && 'rotate-180')}
@@ -2316,7 +2262,7 @@ export function WarehousePage() {
                 </Button>
 
                 {groupPickerOpen && groups.length > 0 ? (
-                  <div className="absolute top-[calc(100%+6px)] left-0 z-40 w-[min(100vw-2rem,22rem)] overflow-hidden rounded-md border border-line bg-surface shadow-lg">
+                  <div className="pk-picker-panel absolute top-[calc(100%+6px)] z-40 overflow-hidden rounded-md border border-line bg-surface shadow-lg">
                     <div className="border-b border-line p-2">
                       <Input
                         autoFocus
@@ -2421,13 +2367,135 @@ export function WarehousePage() {
       </div>
         ) : null}
       </div>
-              </div>
-              )}
+            </>
+          )}
+          <Button
+            variant="secondary"
+            iconOnly
+            className="pk-reload"
+            onClick={() => {
+              if (tab === 'returns') setReturnsRefresh((n) => n + 1)
+              else void loadGroups()
+            }}
+            title={vi ? 'Tải lại hàng đợi' : 'Reload queue'}
+            aria-label={vi ? 'Tải lại' : 'Reload'}
+          >
+            <RefreshCw />
+          </Button>
         </div>
-          </div>
 
+        {tab !== 'returns' && selectedId && !listLoading && group ? (
+          <div className="pk-group">
+            {group.orderPriority === 'express' ? (
+              <Badge tone="warning">
+                <Zap aria-hidden className="mr-1 size-3" />
+                {vi ? 'Hỏa tốc' : 'Express'}
+              </Badge>
+            ) : null}
+            {deadline ? (
+              <b data-late={deadline.late || undefined} data-soon={deadline.soon || undefined}>
+                <Clock aria-hidden />
+                {deadline.text}
+              </b>
+            ) : null}
+            {canPickItems(status) ? null : (
+              <StatusBadge domain="group" status={status} locale={vi ? 'vi' : 'en'} />
+            )}
+            {isFullyInactiveGroup(group) ? <Badge tone="danger">{vi ? 'Không còn đơn để lấy' : 'No packable orders left'}</Badge> : null}
+            {isPartiallyCanceledGroup(group) ? (
+              <Badge tone="warning">
+                {vi ? `Đã hủy ${group.canceledOrderCount}/${group.orderCount} đơn` : `${group.canceledOrderCount}/${group.orderCount} canceled`}
+              </Badge>
+            ) : null}
+            {group.stockShortage ? (
+              <span
+                title={group.stockShortageItems
+                  .map((item) => `${item.sku}: thiếu ${item.shortage} (cần ${item.needed}, giữ ${item.reserved})`)
+                  .join('\n')}
+              >
+                <Badge tone="danger">{vi ? 'Thiếu hàng' : 'Short stock'}</Badge>
+              </span>
+            ) : null}
+            <span>
+              {platformsText}, {group.orderCount} {vi ? 'đơn' : group.orderCount === 1 ? 'order' : 'orders'}
+            </span>
+            <span title={assignedName}>
+              {!group.assignedStaffId
+                ? assignedName
+                : canPickItems(status)
+                  ? vi ? `${assignedName} đang lấy` : `${assignedName} picking`
+                  : vi ? `Người lấy: ${assignedName}` : `Picker: ${assignedName}`}
+            </span>
+            {group.assignedStaffId && mayReassignPicker ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<UserCheck />}
+                className="pk-reassign"
+                onClick={() => {
+                  setAssignMode('manual')
+                  setAssignOpen(true)
+                }}
+              >
+                {vi ? 'Đổi người' : 'Reassign'}
+              </Button>
+            ) : null}
+            {!group.assignedStaffId && (mayReassignPicker || mayClaimPick) ? (
+              <Button
+                size="sm"
+                icon={<UserCheck />}
+                disabled={busy || (mayClaimPick && !mayReassignPicker && !meId)}
+                onClick={() => {
+                  if (mayReassignPicker) {
+                    setAssignMode('auto')
+                    setAssignOpen(true)
+                    return
+                  }
+                  void handleClaimSelf()
+                }}
+              >
+                {vi ? 'Nhận việc' : 'Claim'}
+              </Button>
+            ) : null}
+            <div className="pk-group-actions">
+              {waitingToStart && !activeLine && !detailLoading ? startButton('md') : null}
+              {isWarehousePickableStatus(status) || status === 'picked' ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={<PackageX className="text-danger" />}
+                  disabled={!warehouseId || busy || damagedCandidates.length === 0}
+                  onClick={() => openDamaged(activeLine?.key)}
+                >
+                  {vi ? 'Báo hàng hỏng' : 'Report damaged'}
+                </Button>
+              ) : null}
+              {canReturn(status) ? (
+                <Button variant="ghost" size="sm" onClick={() => setReturnOpen(true)} disabled={busy}>
+                  {vi ? 'Ghi nhận hoàn hàng' : 'Record return'}
+                </Button>
+              ) : null}
+              {warehouseId && lines.length > 0 ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={<Printer />}
+                  onClick={() => {
+                    void openWarehouseDocument(pickingListDocumentPath(warehouseId, group.id)).catch((err: unknown) =>
+                      setActionError(formatApiError(err)),
+                    )
+                  }}
+                >
+                  {vi ? 'In danh sách' : 'Print list'}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="pk-alerts">
           {warehouseListBlocked || !warehouseId ? (
-            <p className="text-xs text-ink-muted">
+            <p>
               {warehouseListBlocked
                 ? vi
                   ? 'Không tải được danh sách kho. Nhờ Admin kiểm tra quyền của tài khoản này.'
@@ -2437,20 +2505,44 @@ export function WarehousePage() {
                   : 'Choose a warehouse to scan items or report missing stock.'}
             </p>
           ) : null}
-
           {tab !== 'returns' &&
           group?.warehouseId &&
           warehouses.length > 0 &&
           !usableWarehouseId(group.warehouseId, warehouses) &&
           canPickItems(group.fulfillmentStatus) ? (
-            <div className="rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning">
+            <Alert tone="warning">
               {vi
                 ? 'Kho gắn với nhóm đơn này đã tắt. Đang dùng kho bạn chọn; nhóm chuyển sang kho đó khi quét món đầu tiên. Nếu đã quét dở ở kho cũ, nhờ Admin bật lại kho cũ.'
                 : 'The warehouse linked to this group is inactive. Your selected warehouse is used; the group moves to it on the first scan. If scanning already started there, ask an Admin to reactivate it.'}
-            </div>
+            </Alert>
           ) : null}
+          {tab !== 'returns' && listError ? <Alert tone="danger">{listError}</Alert> : null}
+          {tab !== 'returns' && detailError ? <Alert tone="danger">{detailError}</Alert> : null}
+          {tab !== 'returns' && actionError && !messageInline(actionError) ? <Alert tone="danger">{actionError}</Alert> : null}
+          {tab !== 'returns' && pickNotice && !messageInline(pickNotice) ? <Alert tone="warning">{pickNotice}</Alert> : null}
+          {tab !== 'returns' && waitingExpress && group?.customerConfirmation ? (
+            <Alert
+              tone="warning"
+              title={
+                vi
+                  ? `Đang chờ khách — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, true, waitTick)}`
+                  : `Waiting for customer — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, false, waitTick)}`
+              }
+            >
+              {vi
+                ? 'Hỏa tốc thiếu hàng: chưa hoàn tất lấy / báo thiếu thêm trong lúc chờ. Quá hạn hệ thống tự hủy đơn thiếu.'
+                : 'Express short pick: complete / report-missing stay off while waiting. Past the deadline, short orders cancel.'}
+            </Alert>
+          ) : null}
+          {tab !== 'returns' && status === 'partial_needs_review' ? (
+            <Alert tone="warning">
+              {vi ? 'Đang chờ duyệt phần thiếu — kho không tiếp tục được.' : 'Waiting on shortage review — warehouse cannot continue.'}
+            </Alert>
+          ) : null}
+        </div>
 
-          {tab === 'returns' ? (
+        {tab === 'returns' ? (
+          <div className="pk-plain">
             <WarehouseReturnsPanel
               vi={vi}
               warehouses={warehouses}
@@ -2458,783 +2550,291 @@ export function WarehousePage() {
               refreshToken={returnsRefresh}
               onCounts={setReturnQueueCount}
             />
-          ) : null}
-
-          {tab !== 'returns' && listError ? <Alert tone="danger">{listError}</Alert> : null}
-
-          {tab === 'returns' ? null : listLoading ? (
-            <LoadingSkeleton label={vi ? 'Đang tải hàng đợi lấy hàng…' : 'Loading pick queue…'} rows={4} className="rounded-lg border border-line bg-surface p-6" />
-          ) : !selectedId ? (
-            <div className="rounded-lg border border-dashed border-line bg-surface p-8 text-center">
-              <p className="font-semibold text-ink">
-                {vi ? 'Chưa có nhóm đơn' : 'No groups in this step'}
-              </p>
-              <p className="mt-1 text-sm text-ink-muted">
-                {vi
-                  ? 'Admin có thể bấm Đồng bộ đơn ở trang Đồng bộ sàn. Nhóm đơn mới sẽ hiện sau vài phút.'
-                  : 'An admin can sync orders on the Order sync page. New groups will appear in a few minutes.'}
-              </p>
-            </div>
-          ) : (
-            <>
-              <div className="rounded-lg border border-line bg-surface p-4 shadow-xs sm:p-5">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                  <div className="min-w-0 space-y-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded border border-line bg-surface-3 px-2 py-0.5 font-mono text-xs font-semibold text-ink">
-                        {displayRef(group?.groupCode)}
-        </span>
-                      <span className="rounded-md bg-surface-3 px-2.5 py-0.5 text-xs font-bold text-ink">
-                        {platformName(group?.platform ?? '')}
-        </span>
-                      <StatusBadge domain="group" status={status} locale={vi ? 'vi' : 'en'} className="font-semibold" />
-                      {group && isPartiallyCanceledGroup(group) ? (
-                        <span className="rounded-md bg-warning-soft px-2.5 py-0.5 text-xs font-bold text-warning">
-                          {vi
-                            ? `Một phần đã hủy (${group.canceledOrderCount}/${group.orderCount})`
-                            : `Partially canceled (${group.canceledOrderCount}/${group.orderCount})`}
-                        </span>
-                      ) : null}
-                      {group && isFullyInactiveGroup(group) ? (
-                        <span className="rounded-md bg-danger-soft px-2.5 py-0.5 text-xs font-bold text-danger">
-                          {vi
-                            ? 'Không còn đơn để lấy'
-                            : 'No packable orders left'}
-                        </span>
-                      ) : null}
-                      {group?.orderPriority === 'express' ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-warning-soft px-2 py-0.5 text-xs font-bold text-warning">
-                          <Zap className="h-3 w-3" />
-                          {vi ? 'Hỏa tốc' : 'Express'}
-                        </span>
-                      ) : null}
-                      {(() => {
-                        const clock = packDeadlineClock(group, nowMs, vi)
-                        return clock ? (
-                          <span
-                            className={cn(
-                              'inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold tabular-nums',
-                              expressClockClass(clock.tone),
-                            )}
-                          >
-                            {clock.label}
-                          </span>
-                        ) : null
-                      })()}
-                      {group?.isOverdue ? (
-                        <span className="rounded-md bg-danger-soft px-2 py-0.5 text-xs font-bold text-danger">
-                          {vi ? 'Quá hạn' : 'Overdue'}
-                        </span>
-                      ) : null}
-                      {group?.stockShortage ? (
-                        <span
-                          className="rounded-md bg-danger-soft px-2 py-0.5 text-xs font-bold text-danger"
-                          title={group.stockShortageItems
-                            .map(
-                              (item) =>
-                                `${item.sku}: thiếu ${item.shortage} (cần ${item.needed}, giữ ${item.reserved})`,
-                            )
-                            .join('\n')}
-                        >
-                          {vi ? 'Thiếu hàng' : 'Short stock'}
-          </span>
-                      ) : null}
-                    </div>
-                    <p className="text-xs text-ink-muted">
-                      {group?.orderCount ?? 0} {vi ? 'đơn trong nhóm' : 'orders in group'}
-                      {group?.packagingDeadline
-                        ? ` · ${vi ? 'Hạn đóng' : 'Deadline'} ${formatDateTime(group.packagingDeadline)}`
-                        : ''}
-                    </p>
-                    {!hasBinRoute ? (
-                      <p className="text-xs text-warning">
-                        {vi ? 'Chưa gán kệ' : 'No bin assigned'}
-                      </p>
-                    ) : null}
-                    {handoff ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="flex items-start gap-1.5 text-sm text-success">
-                          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                          {vi
-                            ? 'Đã lấy xong. Đưa khay sang bàn đóng gói.'
-                            : 'Picking done. Hand the tote to packing.'}
-                        </p>
-                        {canOpenPacking ? (
-                          <Button
-                            size="sm"
-                            onClick={() =>
-                              navigate(
-                                group?.groupCode
-                                  ? `/app/packing?group=${encodeURIComponent(group.groupCode)}`
-                                  : '/app/packing',
-                              )
-                            }
-                          >
-                            {vi ? 'Mở bàn đóng gói' : 'Open packing'}
-                          </Button>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {namesDiffer ? (
-                      <p className="flex items-start gap-1.5 text-xs text-warning">
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        {vi
-                          ? 'Nhóm có nhiều người nhận khác tên — chia hàng vào đúng khay A/B/C, không trộn khay.'
-                          : 'This group has different recipient names — put items in the matching A/B/C tray.'}
-                      </p>
-                    ) : null}
-                    {status === 'partial_needs_review' ? (
-                      <p className="flex items-start gap-1.5 text-xs text-warning">
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        {vi
-                          ? 'Đang chờ duyệt phần thiếu — kho không tiếp tục được.'
-                          : 'Waiting on shortage review — warehouse cannot continue.'}
-                      </p>
-        ) : null}
-      </div>
-
-                  <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-                    <div className="flex min-w-[12rem] flex-1 items-center gap-2.5 rounded-md bg-surface-alt px-3 py-2 sm:flex-none">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary-soft text-primary">
-                        <Users className="h-4 w-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <p
-                          className="truncate text-sm font-bold text-ink"
-                          title={assignedName}
-                        >
-                          {assignedName}
-                        </p>
-                        <p className="text-xs text-ink-muted">
-                          {vi ? 'Nhân viên lấy hàng' : 'Assigned picker'}
-                        </p>
-                      </div>
-                    </div>
-                    {group?.assignedStaffId && mayReassignPicker ? (
-                      <Button
-                        variant="secondary"
-                        icon={<UserCheck />}
-                        onClick={() => {
-                          setAssignMode('manual')
-                          setAssignOpen(true)
-                        }}
-                      >
-                        {vi ? 'Đổi người' : 'Reassign'}
-                      </Button>
-                    ) : null}
-                    {!group?.assignedStaffId && (mayReassignPicker || mayClaimPick) ? (
-                      <Button
-                        variant="primary"
-                        icon={<UserCheck />}
-                        disabled={busy || (mayClaimPick && !mayReassignPicker && !meId)}
-                        onClick={() => {
-                          if (mayReassignPicker) {
-                            setAssignMode('auto')
-                            setAssignOpen(true)
-                            return
-                          }
-                          void handleClaimSelf()
-                        }}
-                      >
-                        {vi ? 'Nhận việc' : 'Claim'}
-                      </Button>
-                    ) : null}
-                    {group && status === 'awaiting_packaging' && hasPackableOrders(group) ? (
-                      <Button
-                        icon={<Play />}
-                        onClick={() => void handleStartPicking(group)}
-                        disabled={busy}
-                      >
-                        {vi ? 'Bắt đầu lấy hàng' : 'Start picking'}
-                      </Button>
-                    ) : null}
-                    {isWarehousePickableStatus(status) || status === 'picked' ? (
-                      <Button
-                        variant="secondary"
-                        icon={<PackageX className="text-danger" />}
-                        disabled={!warehouseId || busy || damagedCandidates.length === 0}
-                        onClick={() => openDamaged(activeLine?.key)}
-                      >
-                        {vi ? 'Báo hàng hỏng' : 'Report damaged'}
-                      </Button>
-                    ) : null}
-                    {group && canReturn(status) ? (
-                      <Button variant="secondary" onClick={() => setReturnOpen(true)} disabled={busy}>
-                        {vi ? 'Ghi nhận hoàn hàng' : 'Record return'}
-                      </Button>
-                    ) : null}
-        </div>
-                </div>
           </div>
-
-              {trays.length >= 2 ? (
-                <div className="rounded-lg border border-line bg-surface p-4 shadow-xs">
-                  <h3 className="text-sm font-bold text-ink">
-                    {vi ? 'Khay của nhóm' : 'Group trays'}
-                  </h3>
-                  <p className="mt-0.5 text-xs text-ink-muted">
-                    {vi
-                      ? 'Mỗi đơn còn hiệu lực một khay. Số đã xếp là đếm tay trên phiên này, không lưu lên máy chủ.'
-                      : 'One tray per active order. Counts stay on this session only.'}
-                  </p>
-                  <div className="mt-3">
-                    <Table dense className="[&_td]:px-3 [&_th]:px-3">
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>{vi ? 'Khay' : 'Tray'}</TableHead>
-                          <TableHead>{vi ? 'Người nhận' : 'Recipient'}</TableHead>
-                          <TableHead numeric>{vi ? 'Đã xếp / cần' : 'Placed / need'}</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {trays.map((tray) => {
-                          const needed = trayNeeded(tray, lines)
-                          const placed = trayPlaced(tray, trayCounts, lines)
-                          return (
-                            <TableRow
-                              key={tray.key}
-                              className={cn('border-l-4', recipientBorderClass(tray.recipientName))}
-                            >
-                              <TableCell>
-                                <span
-                                  className={cn(
-                                    'inline-flex min-w-6 justify-center rounded border px-1.5 py-0.5 font-bold',
-                                    recipientChipClass(tray.recipientName),
-                                  )}
-                                >
-                                  {tray.label}
-                                </span>
-                              </TableCell>
-                              <TableCell className="font-medium">{tray.recipientName || '—'}</TableCell>
-                              <TableCell
-                                numeric
-                                className={cn(
-                                  'font-mono font-semibold',
-                                  placed < needed ? 'text-warning' : 'text-success',
-                                )}
-                              >
-                                {placed}/{needed}
-                              </TableCell>
-                            </TableRow>
-                          )
-                        })}
-                      </TableBody>
-                    </Table>
-                  </div>
+        ) : listLoading || (selectedId && detailLoading) ? (
+          <div className="pk-plain">
+            <LoadingSkeleton
+              label={
+                listLoading
+                  ? vi ? 'Đang tải hàng đợi lấy hàng…' : 'Loading pick queue…'
+                  : vi ? 'Đang tải danh sách lấy hàng…' : 'Loading picking list…'
+              }
+              rows={6}
+            />
+          </div>
+        ) : !selectedId ? (
+          <div className="pk-empty">
+            <PackageOpen aria-hidden />
+            <p>{vi ? 'Chưa có nhóm đơn' : 'No groups in this step'}</p>
+            <span>
+              {vi
+                ? 'Admin có thể bấm Đồng bộ đơn ở trang Đồng bộ sàn. Nhóm đơn mới sẽ hiện sau vài phút.'
+                : 'An admin can sync orders on the Order sync page. New groups will appear in a few minutes.'}
+            </span>
+          </div>
+        ) : !activeLine ? (
+          detailError ? null : (
+            <div className="pk-empty">
+              <PackageOpen aria-hidden />
+              <p>{vi ? 'Nhóm đơn này không còn SKU cần lấy' : 'No SKUs left to pick in this group'}</p>
+              <span>
+                {vi
+                  ? 'Đơn có thể đã hủy / sự cố logistics, hoặc đã lấy xong. Chuyển sang nhóm tiếp theo trong hàng đợi.'
+                  : 'Orders may be canceled / logistics-blocked, or already picked. Move to the next group in the queue.'}
+              </span>
+              <Button size="lg" onClick={goToNextGroup}>
+                {vi ? 'Chuyển đơn tiếp theo' : 'Next order'}
+              </Button>
+            </div>
+          )
+        ) : (
+          <div className="pk-bench" data-trays={trays.length > 0 || undefined} onMouseDown={keepScanFocus}>
+            {pickDone || handoff ? null : (
+              <PickPlace
+                vi={vi}
+                binCode={binUnassigned ? UNASSIGNED_BIN : binDisplayCode(activeLine.bin_code)}
+                title={binUnassigned ? (vi ? 'Liên hệ Admin để gán ô cho mã này' : 'Ask an admin to assign a bin') : activeLine.zone_code ? `${vi ? 'Khu' : 'Zone'} ${activeLine.zone_code}` : ''}
+                unassigned={binUnassigned}
+                steps={placeSteps}
+                bins={shelfBins}
+                quiet={isVerified}
+                next={nextHint}
+              />
+            )}
+            <div className="pk-work">
+              <div className="pk-item">
+                <h2>
+                  <span data-code={activeLine.name ? undefined : ''}>{pickLineName(activeLine)}</span>
+                  {activeLine.variation ? <small>{activeLine.variation}</small> : null}
+                  {activeLine.is_fragile ? <Badge tone="danger">{vi ? 'Dễ vỡ' : 'Fragile'}</Badge> : null}
+                </h2>
+                <p>
+                  {activeLine.name ? <span className="font-mono">{activeLine.sku}</span> : null}
+                  {activeLine.master_sku && activeLine.master_sku !== activeLine.sku ? (
+                    <span>
+                      {vi ? 'Tồn chung' : 'Pooled'} <span className="font-mono">{activeLine.master_sku}</span>
+                    </span>
+                  ) : null}
+                  <span>
+                    {formatDimsCm(activeLine.length_cm, activeLine.width_cm, activeLine.height_cm)}, {formatKg(activeLine.weight_kg)}
+                  </span>
+                  {activeLine.remainingStock != null && binStockChanges(activeLine).length === 0 ? (
+                    <span>
+                      {vi ? 'Tồn kệ còn' : 'Bin left'} {activeLine.remainingStock}
+                    </span>
+                  ) : null}
+                </p>
+                <div className="pk-item-stock">
+                  <BinStockLines line={activeLine} vi={vi} />
+                  {activeLine.oldest_lot ? (
+                    <p>
+                      <HelpLabel
+                        help={{
+                          title: vi ? 'Lô' : 'Lot',
+                          text: vi ? 'Lô nhập kho sớm nhất còn hàng trong ô, lấy lô này trước.' : 'The oldest lot still in this bin. Pick it first.',
+                        }}
+                      >
+                        {formatLotReceived(activeLine.oldest_lot.lot_code, activeLine.oldest_lot.received_at, vi)}
+                      </HelpLabel>
+                    </p>
+                  ) : null}
                 </div>
-              ) : null}
-
-              {actionError ? <Alert tone="danger">{actionError}</Alert> : null}
-              {pickNotice ? <Alert tone="warning">{pickNotice}</Alert> : null}
-              {detailError ? <Alert tone="danger">{detailError}</Alert> : null}
-
-              {detailLoading ? (
-                <LoadingSkeleton label={vi ? 'Đang tải danh sách lấy hàng…' : 'Loading picking list…'} rows={5} className="rounded-lg border border-line bg-surface p-6" />
-              ) : lines.length === 0 && detailError ? null : lines.length === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-line bg-surface px-6 py-14 text-center">
-                  <div className="mb-4 grid h-14 w-14 place-items-center rounded-lg bg-surface-3 text-ink-muted">
-                    <PackageOpen className="h-7 w-7" strokeWidth={1.75} />
-                  </div>
-                  <p className="text-base font-semibold text-ink">
-                    {vi
-                      ? 'Nhóm đơn này không còn SKU cần lấy'
-                      : 'No SKUs left to pick in this group'}
+                {activeLine.pick_plan.length > 1 || activeLine.pick_plan_shortfall > 0 ? (
+                  <p className="pk-item-plan">
+                    <span>
+                      {vi ? 'Lấy lần lượt: ' : 'Pick in order: '}
+                      <b>{formatPickPlan(activeLine.pick_plan, vi)}</b>
+                      {activeLine.pick_plan_shortfall > 0 ? (
+                        <em>
+                          {vi
+                            ? ` · kho còn thiếu ${String(activeLine.pick_plan_shortfall)}`
+                            : ` · ${String(activeLine.pick_plan_shortfall)} short in stock`}
+                        </em>
+                      ) : null}
+                    </span>
                   </p>
-                  <p className="mt-1.5 max-w-md text-sm text-ink-muted">
+                ) : null}
+                {activeLine.short_allowed_quantity > 0 ? (
+                  <p>
                     {vi
-                      ? 'Đơn có thể đã hủy / sự cố logistics, hoặc đã lấy xong. Chuyển sang nhóm tiếp theo trong hàng đợi.'
-                      : 'Orders may be canceled / logistics-blocked, or already picked. Move to the next group in the queue.'}
+                      ? `Đã lấy ${activeLine.qtyPicked}/${activeLine.quantity}, khách đồng ý thiếu ${activeLine.short_allowed_quantity}`
+                      : `Picked ${activeLine.qtyPicked}/${activeLine.quantity}, customer accepted ${activeLine.short_allowed_quantity} short`}
                   </p>
-                  <Button size="lg" className="mt-6" onClick={goToNextGroup}>
-                    {vi ? 'Chuyển đơn tiếp theo' : 'Next order'}
-                  </Button>
+                ) : null}
+              </div>
+
+              {handoff ? (
+                <div className="pk-finish">
+                  <p>
+                    <CheckCircle2 aria-hidden />
+                    {vi ? 'Đã lấy xong. Đưa khay sang bàn đóng gói.' : 'Picking done. Hand the tote to packing.'}
+                  </p>
+                  <span>
+                    {vi
+                      ? `Món này đã lấy ${activeLine.qtyPicked}/${activeLine.quantity} trên phiếu. Không quét thêm ở kho.`
+                      : `Picked ${activeLine.qtyPicked}/${activeLine.quantity} on this slip. Scanning is off.`}
+                  </span>
+                  {canOpenPacking ? (
+                    <Button
+                      size="lg"
+                      className="pk-confirm"
+                      onClick={() =>
+                        navigate(group?.groupCode ? `/app/packing?group=${encodeURIComponent(group.groupCode)}` : '/app/packing')
+                      }
+                    >
+                      {vi ? 'Mở bàn đóng gói' : 'Open packing'}
+                    </Button>
+                  ) : null}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                  <div className="space-y-3 lg:col-span-7">
-                    {activeLine ? (
-                      <div className="relative rounded-lg border-2 border-primary bg-surface p-5 shadow-sm sm:p-6">
-                        {justPicked?.key === activeLine.key ? (
-                          <div
-                            role="status"
-                            className="pick-done absolute -inset-0.5 z-10 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-success bg-success-soft px-4 text-center"
-                          >
-                            <span className="pick-done-check flex size-16 items-center justify-center rounded-full bg-success text-surface">
-                              <Check className="size-9" strokeWidth={3} aria-hidden />
-                            </span>
-                            <p className="text-lg font-bold text-success">
-                              {vi ? 'Đã lấy' : 'Picked'} {justPicked.count} × <span className="font-mono">{justPicked.sku}</span>
-                            </p>
-                            {justPicked.bin ? (
-                              <p className="font-mono text-sm text-ink-muted">{vi ? 'ô' : 'bin'} {justPicked.bin}</p>
-                            ) : null}
-                            <p className="text-base text-ink">{justPicked.then}</p>
-                          </div>
-                        ) : null}
-                        <div className="flex items-start gap-3">
-                          <SkuThumb sku={activeLine.sku} />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <h2 className="font-mono text-lg font-bold text-ink">
-                                {activeLine.sku}
-                              </h2>
-                              {activeLine.is_fragile ? (
-                                <span className="rounded-md bg-danger-soft px-2 py-0.5 text-xs font-bold text-danger">
-                                  Fragile
-                                </span>
-                              ) : null}
-                            </div>
-                            <div className="mt-2">
-                              <LocationBadge
-                                binCode={activeLine.bin_code}
-                                zoneCode={activeLine.zone_code}
-                              />
-                              <BinStockLines line={activeLine} vi={vi} className="mt-1.5 text-sm" />
-                              {activeLine.pick_plan.length > 1 || activeLine.pick_plan_shortfall > 0 ? (
-                                <p className="mt-1 text-xs text-ink">
-                                  <span className="font-medium">{vi ? 'Lấy lần lượt: ' : 'Pick in order: '}</span>
-                                  <span className="font-mono">{formatPickPlan(activeLine.pick_plan, vi)}</span>
-                                  {activeLine.pick_plan_shortfall > 0 ? (
-                                    <span className="text-warning">
-                                      {vi
-                                        ? ` · kho còn thiếu ${String(activeLine.pick_plan_shortfall)}`
-                                        : ` · ${String(activeLine.pick_plan_shortfall)} short in stock`}
-                                    </span>
-                                  ) : null}
-                                </p>
-                              ) : null}
-                              {activeLine.oldest_lot ? (
-                                <p className="mt-1 text-xs text-ink-muted">
-                                  {formatLotReceived(
-                                    activeLine.oldest_lot.lot_code,
-                                    activeLine.oldest_lot.received_at,
-                                    vi,
-                                  )}
-                                </p>
-                              ) : null}
-                              <AllocationChips
-                                line={activeLine}
-                                trays={trays}
-                                counts={trayCounts}
-                                onOpen={() => openTrayEditor(activeLine)}
-                              />
-                            </div>
-                            <p className="mt-1.5 text-xs text-ink-muted">
-                              {formatDimsCm(activeLine.length_cm, activeLine.width_cm, activeLine.height_cm)}
-                {' · '}
-                              {formatKg(activeLine.weight_kg)}
-                              {activeLine.remainingStock != null && binStockChanges(activeLine).length === 0
-                                ? ` · ${vi ? 'Tồn kệ còn' : 'Bin left'} ${activeLine.remainingStock}`
-                                : ''}
-                              {activeLine.short_allowed_quantity > 0
-                                ? vi
-                                  ? ` · Đã lấy ${activeLine.qtyPicked}/${activeLine.quantity} (khách đồng ý thiếu ${activeLine.short_allowed_quantity})`
-                                  : ` · Picked ${activeLine.qtyPicked}/${activeLine.quantity} (allowed short ${activeLine.short_allowed_quantity})`
-                                : ''}
-              </p>
-            </div>
-          </div>
-
-                        {waitingExpress && group?.customerConfirmation ? (
-                          <Alert
-                            tone="warning"
-                            className="mt-4"
-                            title={
-                              vi
-                                ? `Đang chờ khách — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, true, waitTick)}`
-                                : `Waiting for customer — ${formatExpressWaitRemaining(group.customerConfirmation.deadlineAt, false, waitTick)}`
-                            }
-                          >
-                            {vi
-                              ? 'Hỏa tốc thiếu hàng: chưa hoàn tất lấy / báo thiếu thêm trong lúc chờ. Quá hạn hệ thống tự hủy đơn thiếu.'
-                              : 'Express short pick: complete / report-missing stay off while waiting. Past the deadline, short orders cancel.'}
-                          </Alert>
-                        ) : null}
-
-                        {handoff ? (
-                          <p className="mt-5 rounded-md bg-surface-alt px-3 py-2.5 text-sm text-ink">
-                            {vi
-                              ? `Đã lấy ${activeLine.qtyPicked}/${activeLine.quantity} trên phiếu này. Không quét thêm ở kho.`
-                              : `Picked ${activeLine.qtyPicked}/${activeLine.quantity} on this slip. Scanning is off.`}
-                          </p>
-                        ) : (
-                        <>
-                        {pickDone ? (
-                          <div className="mt-4 rounded-lg border-2 border-success bg-success-soft p-4">
-                            <p className="flex items-center gap-2 text-base font-semibold text-success">
-                              <CheckCircle2 className="size-5 shrink-0" aria-hidden />
-                              {vi
-                                ? lines.some((line) => line.short_allowed_quantity > 0)
-                                  ? `Đủ để hoàn tất ${String(pickedCount)}/${String(lines.length)} món (có món khách đồng ý thiếu)`
-                                  : `Đã lấy đủ ${String(lines.length)}/${String(lines.length)} món`
-                                : lines.some((line) => line.short_allowed_quantity > 0)
-                                  ? `${String(pickedCount)}/${String(lines.length)} SKUs ready (customer accepted shortages)`
-                                  : `All ${String(lines.length)} SKUs picked`}
-                            </p>
-                            <p className="mt-1 text-sm text-ink">
-                              {vi
-                                ? unclaimedTarget
-                                  ? 'Nhận việc trước, rồi bấm «Hoàn tất lấy hàng» để chuyển nhóm cho nhân viên đóng gói.'
-                                  : `${doneHint} Nhóm chuyển sang hàng chờ của nhân viên đóng gói.`
-                                : 'Bring the trays to the packing desk, then complete picking to hand the group to packing.'}
-                            </p>
-                            <Button
-                              size="lg"
-                              icon={<CheckCircle2 />}
-                              className="mt-3 h-12 w-full text-base"
-                              disabled={completeBlocked}
-                              onClick={() => setCompleteOpen(true)}
-                            >
-                              {vi ? 'Hoàn tất lấy hàng' : 'Complete picking'}
-                            </Button>
-                          </div>
-                        ) : activeLine.bin_location_id && isBinAssigned(activeLine.bin_code) ? (
-                          <div className="mt-4">
-                            <p className="mb-1.5 text-xs font-medium text-ink-muted">
-                              {vi ? 'Mã kệ để đối chiếu khi quét' : 'Bin code to match when scanning'}
-                            </p>
-                            <BarcodeGraphic code={activeLine.bin_code} />
-                          </div>
-                        ) : (
-                          <div className="mt-5 rounded-md border border-dashed border-warning/40 bg-warning-soft px-3 py-2.5 text-center text-xs font-medium text-warning">
-                            {vi
-                              ? 'SKU chưa được gán ô — liên hệ Admin. Nút quét đang khóa.'
-                              : 'This SKU has no bin. Scanning is locked until an admin assigns one.'}
-                          </div>
-                        )}
-                        <div className="mt-5 space-y-3 rounded-md border border-line bg-surface-alt p-3.5 sm:p-4">
-                          {/* Ẩn chứ không gỡ khi lấy đủ: giữ nguyên nối điện thoại bên dưới để điện thoại bấm Hoàn tất. */}
-                          <div className={pickDone ? 'hidden' : undefined}>
-                            <label
-                              htmlFor="barcode-input"
-                              className="block text-xs font-medium text-ink"
-                            >
-                              {vi
-                                ? 'Quét mã kệ/SKU'
-                                : 'Scan bin code or SKU (type if the label is unreadable)'}
-                            </label>
-                            <div className="mt-1.5 flex items-center gap-2">
-                              <Input
-                                id="barcode-input"
-                                value={scanInput}
-                                onChange={(e) => applyScan(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault()
-                                    if (canConfirmItem) void handlePickItem()
-                                  }
-                                }}
-                                placeholder={
-                                  activeLine.bin_location_id
-                                    ? `${vi ? 'Quét hoặc nhập' : 'Scan or type'} ${activeLine.bin_code || activeLine.sku}`
-                                    : ''
-                                }
-                                disabled={!canPickItems(status) || !activeLine.bin_location_id}
-                                // Chữ gợi ý nhỏ, nhạt, không đậm để không bị tưởng là mã đã quét.
-                                className="h-12 min-w-0 flex-1 font-mono text-base font-semibold placeholder:font-sans placeholder:text-sm placeholder:font-normal"
-                              />
-                              {isVerified ? (
-                                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-success-soft px-2 py-1 text-xs font-semibold text-success">
-                                  <Check className="h-3 w-3 stroke-[3]" />
-                                  {scanMatch ? pickScanLabel(scanMatch, vi) : vi ? 'Đã khớp' : 'Matched'}
-                                </span>
-                              ) : (
-                                <Button
-                                  variant="secondary"
-                                  size="lg"
-                                  className="h-12 shrink-0"
-                                  onClick={() => {
-                                    setScanInput(activeLine.sku)
-                                    setScanMethod('manual')
-                                  }}
-                                  disabled={!canPickItems(status) || !activeLine.bin_location_id}
-                                >
-                                  {vi ? 'Nhập SKU' : 'Type SKU'}
-                                </Button>
-                              )}
-                            </div>
-          </div>
-                          {canPickItems(status) ? (
-                            <PhoneScanLink
-                              vi={vi}
-                              label={group?.groupCode ? `Lấy hàng ${displayRef(group.groupCode)}` : 'Lấy hàng'}
-                              onCodes={pickFromPhone}
-                              board={phoneBoard}
-                            />
-                          ) : null}
-                          {scanMatch?.kind === 'other_bin' ? (
-                            <p className="text-xs font-medium text-warning">
-                              {vi
-                                ? `Lấy từ ô ${scanMatch.code} (còn ${String(scanMatch.quantityOnHand)}) thay ô chính ${activeLine.bin_code || '—'}.`
-                                : `Picking from bin ${scanMatch.code} (${String(scanMatch.quantityOnHand)} left) instead of main bin ${activeLine.bin_code || '—'}.`}
-                            </p>
-                          ) : null}
-
-                          <div className={cn('grid grid-cols-1 gap-2.5 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end', pickDone && 'hidden')}>
-                            <div className="flex flex-col items-center gap-1 sm:items-start">
-                              <span className="text-xs font-medium text-ink-muted">
-                                {vi ? 'Lấy lần này / còn cần' : 'This pick / still needed'}
-                              </span>
-                              <div className="flex items-center justify-center gap-1 sm:justify-start">
-                              <Button
-                                variant="secondary"
-                                iconOnly
-                                aria-label={vi ? 'Giảm số lượng' : 'Decrease'}
-                                onClick={() => setCurrentQty((prev) => Math.max(1, prev - 1))}
-                                disabled={currentQty <= 1 || !canPickItems(status)}
-                                className="size-12"
-                              >
-                                <Minus />
-                              </Button>
-                              <div className="flex h-12 min-w-[96px] items-baseline justify-center gap-1 rounded-lg border border-line bg-surface px-3 pt-2.5 font-mono">
-                                <span className="text-lg font-bold leading-none">{currentQty}</span>
-                                <span className="text-sm text-ink-subtle">/ {remainingForActive}</span>
-            </div>
-                              <Button
-                                variant="secondary"
-                                iconOnly
-                                aria-label={vi ? 'Tăng số lượng' : 'Increase'}
-                                onClick={() => setCurrentQty((prev) => Math.min(remainingForActive, prev + 1))}
-                                disabled={currentQty >= remainingForActive || !canPickItems(status)}
-                                className="size-12"
-                              >
-                                <Plus />
-                              </Button>
-                              </div>
-                            </div>
-                            <Button
-                              disabled={!canConfirmItem}
-                              loading={busy}
-                              icon={<CheckCircle2 />}
-                              onClick={() => void handlePickItem()}
-                              className="h-12 w-full text-base"
-                            >
-                              {busy ? (vi ? 'Đang ghi…' : 'Saving…') : vi ? 'Xác nhận lấy' : 'Confirm SKU pick'}
-                            </Button>
-                          </div>
-                        </div>
-
-                        {!canConfirmItem && canPickItems(status) && !pickDone ? (
-                          <p className="mt-2 text-xs text-ink-subtle">
-                            {!warehouseId
-                              ? vi
-                                ? 'Cần mã kho trước khi trừ tồn.'
-                                : 'A warehouse id is required before decrementing stock.'
-                              : !isVerified
-                                ? vi
-                                  ? 'Quét đúng mã kệ hoặc SKU.'
-                                  : 'Scan the bin code or seller SKU.'
-                                : remainingForActive <= 0
-                                  ? vi
-                                    ? 'SKU này đã lấy đủ số lượng trên phiên hiện tại.'
-                                    : 'This SKU is already fully picked in this session.'
-                                  : null}
-                          </p>
-          ) : null}
-                        </>
-                        )}
-
-                      </div>
-                    ) : (
-                      <div className="rounded-lg border border-dashed border-line bg-surface p-8 text-center text-sm text-ink-muted">
+                <>
+                  {pickDone ? (
+                    <div className="pk-finish">
+                      <p>
+                        <CheckCircle2 aria-hidden />
+                        {lines.some((line) => line.short_allowed_quantity > 0)
+                          ? vi
+                            ? `Đủ để hoàn tất ${String(pickedCount)}/${String(lines.length)} món (có món khách đồng ý thiếu)`
+                            : `${String(pickedCount)}/${String(lines.length)} items ready (customer accepted shortages)`
+                          : vi
+                            ? `Đã lấy đủ ${String(lines.length)}/${String(lines.length)} món`
+                            : `All ${String(lines.length)} items picked`}
+                      </p>
+                      <span>
                         {vi
-                          ? handoff
-                            ? 'Chọn một SKU bên phải để xem đã lấy bao nhiêu.'
-                            : 'Chọn một SKU trong danh sách bên phải để bắt đầu quét.'
-                          : handoff
-                            ? 'Select a SKU on the right to see how many were picked.'
-                            : 'Select a SKU from the list to start scanning.'}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="lg:col-span-5">
-                    <div className="rounded-lg border border-line bg-surface p-5 shadow-sm sm:p-6 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
-                      <div className="border-b border-line pb-3">
-                        <h3 className="font-bold text-ink">
-                          {vi ? 'Danh sách lấy hàng' : 'Picking list'}
-                        </h3>
-                        <p className="mt-0.5 text-xs text-ink-muted">
-                          {pickProgressLabel({
-                            vi,
-                            pickedCount,
-                            lineCount: lines.length,
-                            pickedUnits,
-                            totalUnits,
-                          })}
-                        </p>
-                        <div
-                          className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-3"
-                          role="progressbar"
-                          aria-valuemin={0}
-                          aria-valuemax={totalUnits}
-                          aria-valuenow={pickedUnits}
-                        >
-                          <div
-                            className="h-full rounded-full bg-success transition-[width]"
-                            style={{
-                              width: `${totalUnits > 0 ? Math.min(100, Math.round((pickedUnits / totalUnits) * 100)) : 0}%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-                      <div className="mt-3 space-y-2">
-                        {lines.map((line) => {
-                          const done = line.qtyPicked >= line.quantity
-                          const selected = line.key === activeLine?.key
-                          const lineDamages = (damageEvents[line.group_id] ?? []).filter((event) => event.sku === line.sku)
-                          const damagedTotal = lineDamages.reduce((sum, event) => sum + event.quantity, 0)
-                          const firstDamageAt = lineDamages.length > 0 ? Math.min(...lineDamages.map((event) => event.at)) : 0
-                          const replaced = pickEvents
-                            .filter(
-                              (event) =>
-                                event.groupId === line.group_id &&
-                                event.at > firstDamageAt &&
-                                (event.sku === line.sku || event.sku === line.master_sku),
-                            )
-                            .reduce((sum, event) => sum + event.quantity, 0)
-                          const damagedQty = done || firstDamageAt === 0 ? 0 : Math.max(0, damagedTotal - replaced)
-                          const lineGroup = pickGroups.find((row) => row.id === line.group_id)
-                          const missing =
-                            lineGroup?.fulfillmentStatus === 'partial_needs_review' && lineGroup.missingReport?.sku === line.sku
-                              ? lineGroup.missingReport
-                              : null
-                          return (
-                            <div
-                              key={line.key}
-                              className={pickListRowClass({
-                                done,
-                                selected,
-                                damaged: damagedQty > 0,
-                                missing: Boolean(missing),
-                              })}
-                            >
-                            <Button
-                              variant="ghost"
-                              onClick={() => selectLine(line)}
-                              aria-pressed={selected}
-                              className="h-auto w-full justify-start gap-3 rounded-none border-0 bg-transparent px-3 py-2.5 text-left font-normal text-ink hover:bg-transparent [&_svg]:size-3.5"
-                            >
-                              {done ? (
-                                <div className="flex h-6 w-6 items-center justify-center rounded-full bg-success text-white">
-                                  <Check className="h-3.5 w-3.5 stroke-[3]" />
-                                </div>
-                              ) : (
-                                <div className="h-6 w-6 rounded-full border-2 border-line-strong" />
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate font-mono text-xs font-bold text-ink">
-                                  {line.sku}
-                                </p>
-                                {line.master_sku ? (
-                                  <p className="truncate text-xs font-medium text-primary">
-                                    {vi ? 'Tồn chung' : 'Pooled'} {line.master_sku}
-                                  </p>
-                                ) : null}
-                                <div className="mt-1 truncate">
-                                  <LocationBadge
-                                    binCode={line.bin_code}
-                                    zoneCode={line.zone_code}
-                                  />
-                                </div>
-                                <BinStockLines line={line} vi={vi} className="mt-1" />
-                                {line.oldest_lot ? (
-                                  <p className="mt-0.5 truncate text-xs text-ink-muted">
-                                    {formatLotReceived(
-                                      line.oldest_lot.lot_code,
-                                      line.oldest_lot.received_at,
-                                      vi,
-                                    )}
-                                  </p>
-                                ) : null}
-                                <AllocationChips
-                                  line={line}
-                                  trays={trays}
-                                  counts={trayCounts}
-                                  onOpen={() => openTrayEditor(line)}
-                                />
-              </div>
-                              <span className="shrink-0 font-mono text-xs font-bold text-ink">
-                                {line.qtyPicked}/{line.quantity}
-                              </span>
-                            </Button>
-                            {damagedQty > 0 || missing ? (
-                              <div
-                                className={cn(
-                                  'flex items-center gap-2 border-t px-3 py-2 text-xs',
-                                  damagedQty > 0 ? 'border-danger/30' : 'border-warning/40',
-                                )}
-                              >
-                                <AlertTriangle
-                                  aria-hidden
-                                  className={cn('size-3.5 shrink-0', damagedQty > 0 ? 'text-danger' : 'text-warning')}
-                                />
-                                <span className="min-w-0 flex-1 font-medium text-ink">
-                                  {missing
-                                    ? vi ? `Thiếu hàng ×${String(missing.quantity)} — chờ lấy bổ sung` : `Missing ×${String(missing.quantity)} — waiting for stock`
-                                    : vi ? `Hàng hỏng ×${String(damagedQty)} — chờ lấy món thay` : `Damaged ×${String(damagedQty)} — pick a replacement`}
-                                </span>
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  disabled={
-                                    busy ||
-                                    Boolean(missing && lineGroup?.customerConfirmation) ||
-                                    isWaitingExpressCustomer(lineGroup?.customerConfirmation)
-                                  }
-                                  title={
-                                    isWaitingExpressCustomer(lineGroup?.customerConfirmation) ||
-                                    (missing && lineGroup?.customerConfirmation)
-                                      ? vi
-                                        ? 'Đang chờ khách xác nhận giao thiếu'
-                                        : 'Waiting for the customer'
-                                      : undefined
-                                  }
-                                  onClick={() => {
-                                    if (missing && lineGroup) void handleResumeMissing(lineGroup, line)
-                                    else prepareReplacement(line, damagedQty)
-                                  }}
-                                >
-                                  {vi ? 'Xử lý' : 'Handle'}
-                                </Button>
-                              </div>
-                            ) : null}
-                            </div>
-                          )
-                        })}
-                      </div>
-                      {group && warehouseId ? (
-                        <div className="mt-4 border-t border-line pt-4">
-                          <Button
-                            variant="secondary"
-                            icon={<Printer />}
-                            className="w-full"
-                            onClick={() => {
-                              void (async () => {
-                                try {
-                                  await openWarehouseDocument(
-                                    pickingListDocumentPath(warehouseId, group.id),
-                                  )
-                                } catch (err: unknown) {
-                                  setActionError(formatApiError(err))
-                                }
-                              })()
-                            }}
-                          >
-                            {vi ? 'In danh sách lấy hàng' : 'Print picking list'}
-                          </Button>
-                        </div>
+                          ? unclaimedTarget
+                            ? 'Nhận việc trước, rồi bấm «Hoàn tất lấy hàng» để chuyển nhóm cho nhân viên đóng gói.'
+                            : `${doneHint} Nhóm chuyển sang hàng chờ của nhân viên đóng gói.`
+                          : 'Bring the trays to the packing desk, then complete picking to hand the group to packing.'}
+                      </span>
+                      <Button size="lg" icon={<CheckCircle2 />} className="pk-confirm" disabled={completeBlocked} onClick={() => setCompleteOpen(true)}>
+                        {vi ? 'Hoàn tất lấy hàng' : 'Complete picking'}
+                      </Button>
+                    </div>
+                  ) : null}
+                  {/* Ẩn chứ không gỡ khi lấy đủ: giữ nguyên nối điện thoại bên dưới để điện thoại bấm Hoàn tất. */}
+                  <div className="pk-scan" hidden={pickDone}>
+                    {binUnassigned ? null : <BinBarcode code={activeLine.bin_code} matched={isVerified} />}
+                    <p className="pk-scan-status" data-tone={scanStatus.tone} role={scanStatus.tone === 'danger' ? 'alert' : 'status'} title={scanStatus.text}>
+                      {scanStatus.tone === 'success' ? <CheckCircle2 aria-hidden /> : scanStatus.tone === 'danger' ? <XCircle aria-hidden /> : scanStatus.tone === 'warning' ? <AlertTriangle aria-hidden /> : null}
+                      <span>{scanStatus.text}</span>
+                    </p>
+                    <div className="pk-scan-row" data-tone={scanStatus.tone}>
+                      <Input
+                        id="barcode-input"
+                        aria-label={vi ? 'Quét mã kệ/SKU' : 'Scan bin code or SKU (type if the label is unreadable)'}
+                        autoComplete="off"
+                        enterKeyHint="done"
+                        prefix={<ScanLine />}
+                        value={scanInput}
+                        onChange={(e) => applyScan(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter') return
+                          e.preventDefault()
+                          if (canConfirmItem) void handlePickItem()
+                          else if (scanInput.trim() && !isVerified) {
+                            // Bôi đen mã sai để lần quét kế ghi đè, không nối vào sau.
+                            setScanRejected(true)
+                            e.currentTarget.select()
+                          }
+                        }}
+                        placeholder={canScan && !binUnassigned ? (vi ? 'Đang chờ quét' : 'Waiting for scan') : ''}
+                        disabled={!canScan || binUnassigned}
+                        className="pk-scan-input"
+                      />
+                      <Button
+                        variant="secondary"
+                        size="lg"
+                        icon={<Keyboard />}
+                        onClick={() => {
+                          applyScan(activeLine.sku)
+                          setScanMethod('manual')
+                        }}
+                        disabled={!canScan || binUnassigned || isVerified}
+                      >
+                        {vi ? 'Nhập SKU' : 'Type SKU'}
+                      </Button>
+                      {canScan ? (
+                        <PhoneScanLink
+                          vi={vi}
+                          label={group?.groupCode ? `Lấy hàng ${displayRef(group.groupCode)}` : 'Lấy hàng'}
+                          onCodes={pickFromPhone}
+                          board={phoneBoard}
+                        />
                       ) : null}
                     </div>
                   </div>
-                </div>
+                  {pickDone ? null : (
+                    <div className="pk-action">
+                      {waitingToStart ? (
+                        startButton('lg')
+                      ) : (
+                        <>
+                          <div className="pk-qty">
+                            <Button
+                              variant="ghost"
+                              iconOnly
+                              aria-label={vi ? 'Giảm số lượng' : 'Decrease'}
+                              onClick={() => setCurrentQty((prev) => Math.max(1, prev - 1))}
+                              disabled={currentQty <= 1 || !canScan}
+                            >
+                              <Minus />
+                            </Button>
+                            <output aria-label={vi ? 'Lấy lần này / còn cần' : 'This pick / still needed'}>
+                              {remainingForActive > 0 ? currentQty : 0}
+                              <small>/{remainingForActive}</small>
+                            </output>
+                            <Button
+                              variant="ghost"
+                              iconOnly
+                              aria-label={vi ? 'Tăng số lượng' : 'Increase'}
+                              onClick={() => setCurrentQty((prev) => Math.min(remainingForActive, prev + 1))}
+                              disabled={currentQty >= remainingForActive || !canScan}
+                            >
+                              <Plus />
+                            </Button>
+                          </div>
+                          <Button
+                            size="lg"
+                            className="pk-confirm"
+                            disabled={!canConfirmItem}
+                            loading={busy}
+                            icon={canConfirmItem ? <CheckCircle2 /> : <ScanLine />}
+                            onClick={() => void handlePickItem()}
+                          >
+                            {confirmLabel}
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
-            </>
-          )}
-        </div>
+            </div>
+            {trays.length > 0 ? (
+              <PickTrays
+                vi={vi}
+                rows={trayRows}
+                verified={isVerified}
+                namesDiffer={namesDiffer}
+                unplaced={activeUnplaced}
+                {...(activeLine.order_allocations.length > 1 ? { onEdit: () => openTrayEditor(activeLine) } : {})}
+              />
+            ) : null}
+            <PickList
+              vi={vi}
+              rows={listRows}
+              activeKey={activeLine.key}
+              trays={trays}
+              onSelect={(line) => {
+                setLastPicked(null)
+                selectLine(line)
+              }}
+              {...(canScan && !pickDone ? { complete: { disabled: completeBlocked, onClick: () => setCompleteOpen(true) } } : {})}
+            />
           </div>
-
-
+        )}
+      </div>
 
       {damagedKey ? (
         <ReportDamagedDialog

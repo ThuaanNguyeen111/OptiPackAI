@@ -1299,6 +1299,8 @@ function mapPickingListItem(raw: unknown): WarehousePickingListItem | null {
   if (!row || !sku) return null
   return {
     sku,
+    name: pickString(row.name) || null,
+    variation: pickString(row.variation) || null,
     quantity: pickNumber(row.quantity),
     picked_quantity: typeof row.picked_quantity === 'number' ? row.picked_quantity : null,
     short_allowed_quantity:
