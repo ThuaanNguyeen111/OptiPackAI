@@ -57,3 +57,21 @@ it('sửa đơn giá thùng', async () => {
   await waitFor(() => expect(patches).toHaveLength(2))
   expect(patches[1]?.price_vnd).toBeNull()
 })
+
+it('AOFP-847 — bảng hiện đơn giá cho Admin và dẫn sang trang Chi phí bao bì; mục chưa có giá ghi rõ; nhân viên kho không thấy giá', async () => {
+  const page = (
+    <ThemeProvider><MemoryRouter><AuthProvider><PortalProvider><ToastProvider><PackagingMaterialsPage /></ToastProvider></PortalProvider></AuthProvider></MemoryRouter></ThemeProvider>
+  )
+  render(page)
+  await screen.findAllByText('CTN-001')
+  expect(screen.getByRole('columnheader', { name: 'Đơn giá' })).toBeTruthy()
+  expect(screen.getByText('5.000 đ')).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Chi phí bao bì theo sản phẩm' }).getAttribute('href')).toBe('/app/packaging-costs')
+
+  cleanup()
+  writeSession({ accessToken: 'test', refreshToken: 'test', role: UserRole.WAREHOUSE_STAFF, mustChangePassword: false })
+  render(page)
+  await screen.findAllByText('CTN-001')
+  expect(screen.queryByRole('columnheader', { name: 'Đơn giá' })).toBeNull()
+  expect(screen.queryByText('5.000 đ')).toBeNull()
+})

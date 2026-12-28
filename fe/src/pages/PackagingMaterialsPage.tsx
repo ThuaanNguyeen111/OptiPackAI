@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   Box,
@@ -413,6 +413,8 @@ function useMaterialAccess(role: number | undefined) {
   const owner = role === UserRole.STORE_OWNER
   return {
     canSeeSavings: admin || owner,
+    // AOFP-847 — đơn giá là đầu vào của Chi phí bao bì: Admin và Chủ shop thấy ngay trong bảng, nhân viên kho thì không.
+    canSeePrice: admin || owner,
     canManage: admin,
     canStock: admin || warehouse,
     canSeeEngineLedger: admin || warehouse || packaging,
@@ -553,7 +555,20 @@ export function PackagingMaterialsPage() {
       />
       <div className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-4">
-          <PageHeader title={tx(vi, 'Vật liệu đóng gói', 'Packaging materials')} />
+          <PageHeader
+            title={tx(vi, 'Vật liệu đóng gói', 'Packaging materials')}
+            description={
+              access.canSeePrice ? (
+                <>
+                  {tx(vi, 'Danh mục, tồn kho và đơn giá của thùng, túi và vật liệu chống sốc. Đơn giá ở đây là số dùng để tính ', 'Catalog, stock and unit prices of boxes, bags and cushioning. These prices feed ')}
+                  <Link to="/app/packaging-costs" className="font-medium text-primary underline underline-offset-2">
+                    {tx(vi, 'Chi phí bao bì theo sản phẩm', 'Packaging cost by product')}
+                  </Link>
+                  .
+                </>
+              ) : undefined
+            }
+          />
 
 
           <WarehouseScope.Provider value={{ warehouseId, warehouses }}>
@@ -1076,6 +1091,7 @@ function MailersPanel({
           tx(vi, 'Mã / tên', 'Code / name'),
           tx(vi, 'Khổ trải (cm)', 'Flat size (cm)'),
           tx(vi, 'Tồn', 'On hand'),
+          ...(access.canSeePrice ? [tx(vi, 'Đơn giá', 'Unit price')] : []),
           tx(vi, 'Ngưỡng', 'Reorder'),
           tx(vi, 'Trạng thái', 'Status'),
           '',
@@ -1105,6 +1121,7 @@ function MailersPanel({
                   : '—'}
               </TableCell>
               <TableCell className="px-3 py-2">{item.qtyNew + item.qtyReused}</TableCell>
+              {access.canSeePrice ? <PriceCell vi={vi} value={item.unitCostVnd} /> : null}
               <TableCell className="px-3 py-2">{item.reorderLevel ?? '—'}</TableCell>
               <TableCell className="px-3 py-2">
                 <Badge tone={stockTone(status)}>{stockLabel(status, vi)}</Badge>
@@ -1666,6 +1683,7 @@ function BoxesPanel({
           tx(vi, 'Tồn', 'On hand'),
           tx(vi, 'Đang giữ cho đơn', 'Reserved'),
           tx(vi, 'Còn dùng được', 'Available'),
+          ...(access.canSeePrice ? [tx(vi, 'Đơn giá', 'Unit price')] : []),
           tx(vi, 'Ngưỡng', 'Reorder'),
           tx(vi, 'Trạng thái', 'Status'),
           '',
@@ -1690,6 +1708,7 @@ function BoxesPanel({
             <TableCell className="px-3 py-2">{item.quantityOnHand}</TableCell>
             <TableCell className="px-3 py-2">{item.reserved}</TableCell>
             <TableCell className="px-3 py-2">{item.available}</TableCell>
+            {access.canSeePrice ? <PriceCell vi={vi} value={item.priceVnd} /> : null}
             <TableCell className="px-3 py-2">{item.reorderLevel}</TableCell>
             <TableCell className="px-3 py-2">
               <Badge tone={stockTone(item.stockStatus)}>{stockLabel(item.stockStatus, vi)}</Badge>
@@ -1866,6 +1885,7 @@ function BagsPanel({
           tx(vi, 'Mã / tên', 'Code / name'),
           tx(vi, 'Khổ trải (cm)', 'Flat size (cm)'),
           tx(vi, 'Tồn', 'On hand'),
+          ...(access.canSeePrice ? [tx(vi, 'Đơn giá', 'Unit price')] : []),
           tx(vi, 'Ngưỡng', 'Reorder'),
           tx(vi, 'Trạng thái', 'Status'),
           '',
@@ -1891,6 +1911,7 @@ function BagsPanel({
             </TableCell>
             <TableCell className="px-3 py-2">{formatFlatMmAsCm(item.widthMm, item.lengthMm)}</TableCell>
             <TableCell className="px-3 py-2">{item.quantityOnHand}</TableCell>
+            {access.canSeePrice ? <PriceCell vi={vi} value={item.priceVnd} /> : null}
             <TableCell className="px-3 py-2">{item.reorderLevel}</TableCell>
             <TableCell className="px-3 py-2">
               <Badge tone={stockTone(status)}>{stockLabel(status, vi)}</Badge>
@@ -2067,6 +2088,7 @@ function CushionsPanel({
           tx(vi, 'Mã / tên', 'Code / name'),
           tx(vi, 'Loại', 'Type'),
           tx(vi, 'Tồn', 'On hand'),
+          ...(access.canSeePrice ? [tx(vi, 'Đơn giá', 'Unit price')] : []),
           tx(vi, 'Ngưỡng', 'Reorder'),
           tx(vi, 'Trạng thái', 'Status'),
           '',
@@ -2087,6 +2109,7 @@ function CushionsPanel({
             </TableCell>
             <TableCell className="px-3 py-2">{cushionTypeLabel(item.type, vi)}</TableCell>
             <TableCell className="px-3 py-2">{item.quantityOnHand}</TableCell>
+            {access.canSeePrice ? <PriceCell vi={vi} value={item.priceVndPerUnit} unit={item.unit} /> : null}
             <TableCell className="px-3 py-2">{item.reorderLevel}</TableCell>
             <TableCell className="px-3 py-2">
               <Badge tone={stockTone(item.stockStatus)}>{stockLabel(item.stockStatus, vi)}</Badge>
@@ -3165,7 +3188,25 @@ function CartonSpecFields({ vi, fefco, ply }: { vi: boolean; fefco: string; ply:
 const PACKAGE_MAX_PRICE_VND = 1_000_000
 const CUSHION_MAX_PRICE_VND = 100_000
 
-/** Ô đơn giá trong form đọc bằng `FormData`; bảng danh sách không hiện giá. */
+/**
+ * AOFP-847 — đơn giá ngay trong bảng: đây là số trang Chi phí bao bì đem ra cộng. Chưa có giá thì khoản đó đang được
+ * tính 0 đ, nên ghi rõ thay vì để trống.
+ */
+function PriceCell({ vi, value, unit }: { vi: boolean; value: number | null | undefined; unit?: string }) {
+  return (
+    <TableCell className="px-3 py-2">
+      {value ? (
+        <>
+          {value.toLocaleString(vi ? 'vi-VN' : 'en-US')} đ{unit ? <span className="text-ink-muted"> / {unit}</span> : null}
+        </>
+      ) : (
+        <Badge tone="warning">{tx(vi, 'Chưa có giá', 'No price')}</Badge>
+      )}
+    </TableCell>
+  )
+}
+
+/** Ô đơn giá trong form đọc bằng `FormData`. */
 function PriceField({ vi, value, perUnit = false }: { vi: boolean; value?: number | null; perUnit?: boolean }) {
   const [price, setPrice] = useState<number | undefined>(value ?? undefined)
   return (
