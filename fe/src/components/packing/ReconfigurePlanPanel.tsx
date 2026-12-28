@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, CircleAlert, CircleCheck, GripVertical, Plus, RefreshCw } from 'lucide-react'
+import { ArrowDown, ArrowUp, CircleAlert, GripVertical, Mail, Package, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import {
   backToPicking,
   getReconfigureOptions,
@@ -11,8 +11,10 @@ import {
   type ReconfigureProposal,
 } from '../../api/packing-plan.api'
 import { formatApiError } from '../../lib/api'
+import { categoryColor, categoryLabel } from './product-models'
 import { cn } from '../../lib/cn'
 import { vnd } from '../../lib/packing-estimate-view'
+import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
 import { Checkbox } from '../ui/Choice'
 import { Input } from '../ui/Input'
@@ -223,181 +225,226 @@ export function ReconfigureForm({
   const total = current?.data ?? null
   const delta = total?.packagingCostVnd != null ? total.packagingCostVnd - total.currentPackagingCostVnd : null
 
+  const categoryOf = new Map((plan.itemProfiles ?? []).map((profile) => [profile.sku, profile.productCategory]))
+  const kindOf = (code: string | null | undefined): 'box' | 'mailer' | null => options.boxes.find((b) => b.code === code)?.kind ?? null
+  const failing = total ? total.parcels.filter((x) => !x.ok).length : 0
+
   return (
-    <div className="min-w-0 space-y-4 text-sm">
-      <p className="text-xs text-ink-muted">
-        {t(
-          'Kéo món sang kiện khác, hoặc thả vào ô "Thêm kiện". Thùng có thể để hệ thống tự chọn. Mỗi lần đổi, hệ thống xếp thử ngay và báo trên từng kiện; chưa bấm Lưu thì kế hoạch chưa đổi.',
-          'Drag items to another parcel, or drop them on "Add a parcel". The system can pick the box. Every change is trial-packed at once and reported on each parcel; nothing changes until you save.',
-        )}
-      </p>
-      {scopes.map((scope, scopeIndex) => {
-        const mine = parcels.filter((p) => p.scope === scope)
-        const items = units.filter((u) => scopeOf(u) === scope)
-        const orderCodes = [...new Set(items.map((u) => u.platformOrderId).filter((c): c is string => c !== null))]
-        const shared = new Set(items.map((u) => u.orderId)).size > 1
-        const droppable = canDrop(scope)
-        return (
-          <fieldset key={scope} className="min-w-0 space-y-3">
-            <legend className="text-xs font-semibold text-ink">
-              {shared ? t(`Đóng chung ${String(orderCodes.length)} đơn`, `${String(orderCodes.length)} orders packed together`) : `${t('Đơn', 'Order')} ${String(scopeIndex + 1)}`}
-              {orderCodes.length > 0 ? ` · ${orderCodes.join(', ')}` : ''}
-            </legend>
-            {/* Cột tự chia theo bề rộng: 1 kiện thì thẻ rộng nửa hộp, nhiều kiện thì xếp 2–3 cột. */}
-            <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,21rem),1fr))]">
-              {mine.map((p) => {
-                const mineItems = itemsOfParcel(p, units, assign)
-                const result = resultOf(p.id)
-                const custom = p.order !== null
-                // Một danh sách duy nhất: tự chọn thì theo thứ tự người đóng; không thì theo thứ tự hệ thống vừa xếp thử.
-                const system = custom ? null : systemOrder(p.id, mineItems)
-                const shown = system ? [...mineItems].sort((a, b) => system.indexOf(unitId(a)) - system.indexOf(unitId(b))) : mineItems
-                const numbered = custom || system !== null
-                const number = numberOf(p.id)
-                return (
-                  <section
-                    key={p.id}
-                    aria-label={t(`Kiện ${String(number)}`, `Parcel ${String(number)}`)}
-                    onDragOver={(event) => {
-                      if (!droppable) return
-                      event.preventDefault()
-                      setOver(p.id)
-                    }}
-                    onDragLeave={() => setOver((value) => (value === p.id ? null : value))}
-                    onDrop={(event) => {
-                      event.preventDefault()
-                      if (droppable && dragging) moveTo(dragging, p.id)
-                      setOver(null)
-                      setDragging(null)
-                    }}
-                    className={cn(
-                      'flex min-w-0 flex-col gap-2 rounded-lg border bg-surface p-3',
-                      over === p.id ? 'border-primary ring-2 ring-primary/30' : result && !result.ok ? 'border-danger' : 'border-line',
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-ink">
-                        {t('Kiện', 'Parcel')} {number}
-                        <span className="ml-1.5 font-normal text-ink-muted">· {t(`${String(mineItems.length)} món`, `${String(mineItems.length)} item(s)`)}</span>
-                      </span>
-                      {mine.length > 1 ? (
-                        <Button
-                          variant="link"
-                          size="sm"
-                          className="text-xs text-danger"
-                          disabled={busy}
-                          title={t('Món của kiện này dồn sang kiện bên cạnh', 'Its items move to the neighbouring parcel')}
-                          onClick={() => removeParcel(p)}
-                        >
-                          {t('Bỏ kiện', 'Remove')}
-                        </Button>
-                      ) : null}
-                    </div>
-                    <Select
-                      searchable
-                      aria-label={t(`Thùng của kiện ${String(number)}`, `Box of parcel ${String(number)}`)}
-                      controlSize="sm"
-                      wrapperClassName="w-full min-w-0"
-                      placeholder={t('Chọn thùng hoặc túi', 'Pick a box or mailer')}
-                      value={p.boxCode}
-                      onChange={(next) => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: next } : x)))}
-                      options={boxOptions(p.boxCode)}
-                    />
-                    <ParcelCheck result={result} checking={checking && mineItems.length > 0} empty={mineItems.length === 0} vi={vi} />
-                    {result && !result.ok && result.code === ORDER_INVALID && custom ? (
-                      // Sai thứ tự đặt thì lối ra là trả việc sắp thứ tự cho hệ thống, không phải đổi thùng.
-                      <Button variant="link" size="sm" className="self-start text-xs" disabled={busy} onClick={() => setOrder(p.id, null)}>
-                        {t('Để hệ thống tính lại thứ tự đặt', 'Let the system work out the placing order')}
-                      </Button>
-                    ) : result && !result.ok && p.boxCode !== AUTO_BOX ? (
-                      // Thùng đã chọn không vừa hoặc hết: giao lại việc chọn thùng cho hệ thống.
-                      <Button
-                        variant="link"
-                        size="sm"
-                        className="self-start text-xs"
-                        disabled={busy}
-                        onClick={() => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: AUTO_BOX } : x)))}
-                      >
-                        {t('Để hệ thống tự chọn thùng cho kiện này', 'Let the system pick the box for this parcel')}
-                      </Button>
-                    ) : null}
-                    {mineItems.length > 1 ? (
-                      <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
-                        <span className="text-ink-muted">
-                          {custom
-                            ? t('Thứ tự đặt món: bạn tự chọn', 'Placing order: yours')
-                            : numbered
-                              ? t('Thứ tự đặt món: hệ thống tính', 'Placing order: computed')
-                              : t('Các món của kiện', 'Items of this parcel')}
+    <div className="grid min-w-0 gap-5 text-sm lg:grid-cols-[minmax(0,1fr)_19rem]">
+      <div className="min-w-0 space-y-5">
+        <p className="text-sm text-ink-muted">
+          {t(
+            'Kéo món sang kiện khác hoặc thả vào "Thêm kiện". Thùng có thể để hệ thống tự chọn. Mỗi lần đổi, hệ thống xếp thử ngay; chưa bấm Lưu thì kế hoạch chưa đổi.',
+            'Drag items to another parcel or onto "Add a parcel". The system can pick the box. Every change is trial-packed at once; nothing changes until you save.',
+          )}
+        </p>
+        {scopes.map((scope, scopeIndex) => {
+          const mine = parcels.filter((p) => p.scope === scope)
+          const items = units.filter((u) => scopeOf(u) === scope)
+          const orderCodes = [...new Set(items.map((u) => u.platformOrderId).filter((c): c is string => c !== null))]
+          const shared = new Set(items.map((u) => u.orderId)).size > 1
+          const droppable = canDrop(scope)
+          return (
+            <fieldset key={scope} className="min-w-0 space-y-3">
+              <legend className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-ink">
+                {shared ? t(`Đóng chung ${String(orderCodes.length)} đơn`, `${String(orderCodes.length)} orders packed together`) : `${t('Đơn', 'Order')} ${String(scopeIndex + 1)}`}
+                {orderCodes.map((code) => (
+                  <span key={code} className="rounded-full bg-surface-alt px-2 py-0.5 font-mono text-xs font-normal text-ink-muted ring-1 ring-line">
+                    {code}
+                  </span>
+                ))}
+              </legend>
+              {/* Cột tự chia theo bề rộng: 1 kiện thì thẻ trải hết cột trái, nhiều kiện thì xếp 2 cột. */}
+              <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))]">
+                {mine.map((p) => {
+                  const mineItems = itemsOfParcel(p, units, assign)
+                  const result = resultOf(p.id)
+                  const number = numberOf(p.id)
+                  const custom = p.order !== null
+                  // Một danh sách duy nhất: tự chọn thì theo thứ tự người đóng; không thì theo thứ tự hệ thống vừa xếp thử.
+                  const system = custom ? null : systemOrder(p.id, mineItems)
+                  const shown = system ? [...mineItems].sort((a, b) => system.indexOf(unitId(a)) - system.indexOf(unitId(b))) : mineItems
+                  const numbered = custom || system !== null
+                  const pending = checking && mineItems.length > 0
+                  const Icon = kindOf(result?.boxCode ?? p.boxCode) === 'mailer' ? Mail : Package
+                  return (
+                    <section
+                      key={p.id}
+                      aria-label={t(`Kiện ${String(number)}`, `Parcel ${String(number)}`)}
+                      onDragOver={(event) => {
+                        if (!droppable) return
+                        event.preventDefault()
+                        setOver(p.id)
+                      }}
+                      onDragLeave={() => setOver((value) => (value === p.id ? null : value))}
+                      onDrop={(event) => {
+                        event.preventDefault()
+                        if (droppable && dragging) moveTo(dragging, p.id)
+                        setOver(null)
+                        setDragging(null)
+                      }}
+                      className={cn(
+                        'flex min-w-0 flex-col overflow-hidden rounded-lg border bg-surface transition-shadow',
+                        over === p.id ? 'border-primary ring-2 ring-primary/30' : result && !result.ok ? 'border-danger' : 'border-line',
+                      )}
+                    >
+                      <header className="flex items-center gap-3 border-b border-line bg-surface-alt px-3.5 py-2.5">
+                        <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-primary" aria-hidden>
+                          <Icon className="size-4.5" />
                         </span>
-                        {custom ? (
-                          <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => setOrder(p.id, null)}>
-                            {t('Để hệ thống tính', 'Let the system decide')}
-                          </Button>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-base leading-snug font-semibold text-ink">
+                            {t('Kiện', 'Parcel')} {number}
+                          </p>
+                          <p className="text-xs text-ink-muted">{t(`${String(mineItems.length)} món`, `${String(mineItems.length)} item(s)`)}</p>
+                        </div>
+                        {mineItems.length === 0 ? null : pending || !result ? (
+                          <Badge>{t('Đang xếp thử…', 'Trial-packing…')}</Badge>
+                        ) : result.ok ? (
+                          <Badge tone="success">{t('Vừa', 'Fits')}</Badge>
                         ) : (
-                          // Bắt đầu từ đúng thứ tự hệ thống đã tính (hợp lệ sẵn), người đóng chỉ đổi chỗ món cần đổi.
-                          <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => setOrder(p.id, startOrder(p.id, mineItems, shown))}>
-                            {t('Tự chọn thứ tự đặt món', 'Choose the placing order')}
-                          </Button>
+                          <Badge tone="danger">{t('Chưa xếp được', 'Does not fit')}</Badge>
                         )}
-                      </div>
-                    ) : null}
-                    <ol className="divide-y divide-line rounded-md border border-line">
-                      {shown.length === 0 ? (
-                        <li className="px-2 py-3 text-center text-xs text-ink-muted">{t('Kéo món vào đây', 'Drag items here')}</li>
-                      ) : null}
-                      {shown.map((u, index) => {
-                        const id = unitId(u)
-                        const label = labelOf(u.itemKey)
-                        return (
-                          <li
-                            key={id}
-                            draggable={!busy}
-                            onDragStart={(event) => {
-                              event.dataTransfer.effectAllowed = 'move'
-                              setDragging(id)
-                            }}
-                            onDragEnd={() => {
-                              setDragging(null)
-                              setOver(null)
-                            }}
-                            className={cn('flex min-w-0 cursor-grab items-center gap-1.5 px-1.5 py-1', dragging === id && 'opacity-50')}
+                        {mine.length > 1 ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            className="text-ink-muted hover:text-danger"
+                            disabled={busy}
+                            aria-label={t('Bỏ kiện', 'Remove')}
+                            title={t('Bỏ kiện: món của kiện này dồn sang kiện bên cạnh', 'Remove: its items move to the neighbouring parcel')}
+                            onClick={() => removeParcel(p)}
                           >
-                            <GripVertical aria-hidden className="size-4 shrink-0 text-ink-subtle" />
-                            {numbered ? <span className="w-5 shrink-0 text-right text-xs tabular-nums text-ink-muted">{index + 1}</span> : null}
-                            <span className="min-w-0 flex-1 text-xs text-ink" title={u.itemKey}>
-                              {label}
-                            </span>
-                            {custom ? (
-                              <>
-                                <Button variant="ghost" size="sm" iconOnly className="size-7" aria-label={t(`Đưa ${label} lên`, `Move ${label} up`)} disabled={busy || index === 0} onClick={() => swap(p.id, shown, index, -1)}>
-                                  <ArrowUp aria-hidden />
-                                </Button>
-                                <Button variant="ghost" size="sm" iconOnly className="size-7" aria-label={t(`Đưa ${label} xuống`, `Move ${label} down`)} disabled={busy || index === shown.length - 1} onClick={() => swap(p.id, shown, index, 1)}>
-                                  <ArrowDown aria-hidden />
-                                </Button>
-                              </>
-                            ) : null}
-                            {mine.length > 1 ? (
-                              <Select
-                                aria-label={t(`Kiện của ${label}`, `Parcel of ${label}`)}
-                                controlSize="sm"
-                                className="w-24 shrink-0"
-                                value={String(p.id)}
-                                onChange={(next) => moveTo(id, Number(next))}
-                                options={mine.map((x) => ({ value: String(x.id), label: `${t('Kiện', 'Parcel')} ${String(numberOf(x.id))}` }))}
-                              />
-                            ) : null}
-                          </li>
-                        )
-                      })}
-                    </ol>
-                    {custom ? (
-                      <p className="text-xs text-ink-muted">{t('Món đỡ bên dưới phải đặt trước món nằm trên nó; sai thì hệ thống báo ngay ở kiện này.', 'An item under another must be placed first; a wrong order is reported on this parcel at once.')}</p>
-                    ) : null}
-                  </section>
-                )
-              })}
+                            <Trash2 aria-hidden />
+                          </Button>
+                        ) : null}
+                      </header>
+
+                      <div className="space-y-2.5 px-3.5 py-3">
+                        <Select
+                          searchable
+                          aria-label={t(`Thùng của kiện ${String(number)}`, `Box of parcel ${String(number)}`)}
+                          controlSize="sm"
+                          wrapperClassName="w-full min-w-0"
+                          placeholder={t('Chọn thùng hoặc túi', 'Pick a box or mailer')}
+                          value={p.boxCode}
+                          onChange={(next) => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: next } : x)))}
+                          options={boxOptions(p.boxCode)}
+                        />
+                        <ParcelCheck result={pending ? null : result} empty={mineItems.length === 0} vi={vi} />
+                        {result && !result.ok && result.code === ORDER_INVALID && custom ? (
+                          // Sai thứ tự đặt thì lối ra là trả việc sắp thứ tự cho hệ thống, không phải đổi thùng.
+                          <Button variant="secondary" size="sm" disabled={busy} onClick={() => setOrder(p.id, null)}>
+                            {t('Để hệ thống tính lại thứ tự đặt', 'Let the system work out the placing order')}
+                          </Button>
+                        ) : result && !result.ok && p.boxCode !== AUTO_BOX ? (
+                          // Thùng đã chọn không vừa hoặc hết: giao lại việc chọn thùng cho hệ thống.
+                          <Button variant="secondary" size="sm" disabled={busy} onClick={() => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: AUTO_BOX } : x)))}>
+                            {t('Để hệ thống tự chọn thùng cho kiện này', 'Let the system pick the box for this parcel')}
+                          </Button>
+                        ) : null}
+                      </div>
+
+                      {mineItems.length > 1 ? (
+                        <div className="flex flex-wrap items-center justify-between gap-x-2 border-t border-line px-3.5 py-2 text-xs">
+                          <span className="font-medium text-ink">
+                            {custom
+                              ? t('Thứ tự đặt: bạn chọn', 'Placing order: yours')
+                              : numbered
+                                ? t('Thứ tự đặt: hệ thống tính', 'Placing order: computed')
+                                : t('Các món của kiện', 'Items of this parcel')}
+                          </span>
+                          {custom ? (
+                            <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => setOrder(p.id, null)}>
+                              {t('Để hệ thống tính', 'Let the system decide')}
+                            </Button>
+                          ) : (
+                            // Bắt đầu từ đúng thứ tự hệ thống đã tính (hợp lệ sẵn), người đóng chỉ đổi chỗ món cần đổi.
+                            <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => setOrder(p.id, startOrder(p.id, mineItems, shown))}>
+                              {t('Tự chọn thứ tự đặt món', 'Choose the placing order')}
+                            </Button>
+                          )}
+                        </div>
+                      ) : null}
+                      <ol className="divide-y divide-line border-t border-line">
+                        {shown.length === 0 ? (
+                          <li className="px-3.5 py-5 text-center text-sm text-ink-muted">{t('Kéo món vào đây', 'Drag items here')}</li>
+                        ) : null}
+                        {shown.map((u, index) => {
+                          const id = unitId(u)
+                          const label = labelOf(u.itemKey)
+                          const category = categoryOf.get(u.sku)
+                          return (
+                            <li
+                              key={id}
+                              draggable={!busy}
+                              onDragStart={(event) => {
+                                event.dataTransfer.effectAllowed = 'move'
+                                setDragging(id)
+                              }}
+                              onDragEnd={() => {
+                                setDragging(null)
+                                setOver(null)
+                              }}
+                              className={cn('group/item flex min-w-0 cursor-grab items-center gap-2.5 px-3 py-1.5 hover:bg-surface-alt', dragging === id && 'opacity-50')}
+                            >
+                              <GripVertical aria-hidden className="size-4 shrink-0 text-ink-subtle opacity-50 group-hover/item:opacity-100" />
+                              {numbered ? (
+                                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-sunken text-xs font-semibold tabular-nums text-ink-muted">{index + 1}</span>
+                              ) : null}
+                              <span className="min-w-0 flex-1" title={u.itemKey}>
+                                {category ? (
+                                  <>
+                                    {/* Chấm màu trùng màu món đó trong hình 3D của kiện. */}
+                                    <span className="flex items-center gap-1.5 text-sm leading-snug font-medium text-ink">
+                                      <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: categoryColor(category) }} />
+                                      <span className="truncate">{categoryLabel(category, vi)}</span>
+                                    </span>
+                                    {/* Mã SKU chữ đều (là mã), phần "món n" chữ thường. */}
+                                    <span className="block text-xs leading-tight break-words text-ink-subtle">
+                                      <span className="font-mono">{u.sku}</span>
+                                      {label.startsWith(u.sku) ? label.slice(u.sku.length) : ` · ${label}`}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className="block truncate text-sm text-ink">{label}</span>
+                                )}
+                              </span>
+                              {custom ? (
+                                <>
+                                  <Button variant="ghost" size="sm" iconOnly className="size-7" aria-label={t(`Đưa ${label} lên`, `Move ${label} up`)} disabled={busy || index === 0} onClick={() => swap(p.id, shown, index, -1)}>
+                                    <ArrowUp aria-hidden />
+                                  </Button>
+                                  <Button variant="ghost" size="sm" iconOnly className="size-7" aria-label={t(`Đưa ${label} xuống`, `Move ${label} down`)} disabled={busy || index === shown.length - 1} onClick={() => swap(p.id, shown, index, 1)}>
+                                    <ArrowDown aria-hidden />
+                                  </Button>
+                                </>
+                              ) : null}
+                              {mine.length > 1 ? (
+                                <Select
+                                  aria-label={t(`Kiện của ${label}`, `Parcel of ${label}`)}
+                                  controlSize="sm"
+                                  className="w-[5.25rem] shrink-0"
+                                  value={String(p.id)}
+                                  onChange={(next) => moveTo(id, Number(next))}
+                                  options={mine.map((x) => ({ value: String(x.id), label: `${t('Kiện', 'Parcel')} ${String(numberOf(x.id))}` }))}
+                                />
+                              ) : null}
+                            </li>
+                          )
+                        })}
+                      </ol>
+                      {custom ? (
+                        <p className="border-t border-line px-3.5 py-2 text-xs text-ink-muted">
+                          {t('Món đỡ bên dưới phải đặt trước món nằm trên nó; sai thì hệ thống báo ngay ở kiện này.', 'An item under another must be placed first; a wrong order is reported on this parcel at once.')}
+                        </p>
+                      ) : null}
+                    </section>
+                  )
+                })}
+              </div>
+              {/* Thêm kiện là một dải mảnh dưới các thẻ: bấm để thêm, hoặc thả món vào để tách ra kiện mới. */}
               <Button
                 variant="ghost"
                 disabled={busy}
@@ -415,50 +462,63 @@ export function ReconfigureForm({
                   setDragging(null)
                 }}
                 className={cn(
-                  'h-auto min-h-24 flex-col gap-1 self-start rounded-lg border border-dashed px-3 py-4 text-xs font-normal whitespace-normal text-ink-muted hover:border-primary hover:text-primary',
+                  'h-auto w-full flex-wrap justify-center gap-x-2 gap-y-0.5 rounded-lg border border-dashed px-3 text-sm font-normal whitespace-normal text-ink-muted hover:border-primary hover:text-primary',
+                  droppable ? 'py-6' : 'py-2.5',
                   over === 'new' && droppable ? 'border-primary bg-primary-soft text-primary' : 'border-line-strong',
                 )}
               >
                 <Plus aria-hidden className="size-4" />
                 <span className="font-medium">{t('Thêm kiện', 'Add a parcel')}</span>
-                <span>{t('hoặc thả món vào đây để tách ra kiện mới', 'or drop an item here to split it off')}</span>
+                <span className="text-xs">{t('hoặc thả món vào đây để tách ra kiện mới', 'or drop an item here to split it off')}</span>
               </Button>
-            </div>
-          </fieldset>
-        )
-      })}
-
-      <div className="rounded-lg border border-line bg-surface-alt px-3 py-2.5 text-sm" aria-live="polite">
-        {structure ? (
-          <p className="text-warning">{structure}</p>
-        ) : current?.error ? (
-          <p className="text-danger">{current.error}</p>
-        ) : checking || !total ? (
-          <p className="text-ink-muted">{t('Đang xếp thử…', 'Trial-packing…')}</p>
-        ) : total.ok ? (
-          <p className="text-ink">
-            {t('Xếp thử được cả ', 'All ')}
-            <span className="font-semibold">{t(`${String(total.parcels.length)} kiện`, `${String(total.parcels.length)} parcel(s) fit`)}</span>
-            {' · '}
-            {t('bao bì ', 'packaging ')}
-            <span className="font-semibold tabular-nums">{vnd(total.packagingCostVnd ?? 0, vi)}</span>
-            <span className="text-ink-muted">
-              {' '}
-              ({t('kế hoạch đang có', 'current plan')} {vnd(total.currentPackagingCostVnd, vi)}
-              {delta ? `, ${delta > 0 ? '+' : '−'}${vnd(Math.abs(delta), vi)}` : ''})
-            </span>
-          </p>
-        ) : (
-          <p className="text-danger">
-            {t(
-              `Còn ${String(total.parcels.filter((x) => !x.ok).length)} kiện chưa xếp được. Đổi thùng, để hệ thống tự chọn, hoặc chuyển bớt món sang kiện khác.`,
-              `${String(total.parcels.filter((x) => !x.ok).length)} parcel(s) do not fit yet. Change the box, let the system pick, or move items out.`,
-            )}
-          </p>
-        )}
+            </fieldset>
+          )
+        })}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      {/* Tổng kết và nút Lưu đứng yên bên phải, luôn thấy khi cuộn danh sách kiện. */}
+      <aside className="min-w-0 space-y-4 self-start rounded-lg border border-line bg-surface-alt p-4 lg:sticky lg:top-0" aria-label={t('Tổng kết và lưu', 'Summary and save')}>
+        <div aria-live="polite" className="space-y-2">
+          <h3 className="text-sm font-semibold text-ink">{t('Bản đang thử', 'This draft')}</h3>
+          {structure ? (
+            <p className="text-sm text-warning">{structure}</p>
+          ) : current?.error ? (
+            <p className="text-sm text-danger">{current.error}</p>
+          ) : checking || !total ? (
+            <p className="text-sm text-ink-muted">{t('Đang xếp thử…', 'Trial-packing…')}</p>
+          ) : (
+            <>
+              <p className={cn('text-sm', total.ok ? 'text-ink' : 'text-danger')}>
+                {total.ok
+                  ? t(`Xếp thử được cả ${String(total.parcels.length)} kiện.`, `All ${String(total.parcels.length)} parcel(s) fit.`)
+                  : t(
+                      `Còn ${String(failing)} kiện chưa xếp được. Đổi thùng, để hệ thống tự chọn, hoặc chuyển bớt món sang kiện khác.`,
+                      `${String(failing)} parcel(s) do not fit yet. Change the box, let the system pick, or move items out.`,
+                    )}
+              </p>
+              <dl className="divide-y divide-line text-sm">
+                {total.packagingCostVnd != null ? (
+                  <div className="flex items-baseline justify-between gap-3 py-1.5">
+                    <dt className="text-ink-muted">{t('Bao bì bản này', 'Packaging, this draft')}</dt>
+                    <dd className="font-semibold tabular-nums text-ink">{vnd(total.packagingCostVnd, vi)}</dd>
+                  </div>
+                ) : null}
+                <div className="flex items-baseline justify-between gap-3 py-1.5">
+                  <dt className="text-ink-muted">{t('Kế hoạch đang có', 'Current plan')}</dt>
+                  <dd className="tabular-nums text-ink">{vnd(total.currentPackagingCostVnd, vi)}</dd>
+                </div>
+                {delta != null ? (
+                  <div className="flex items-baseline justify-between gap-3 py-1.5">
+                    <dt className="text-ink-muted">{t('Chênh lệch', 'Difference')}</dt>
+                    <dd className={cn('font-semibold tabular-nums', delta > 0 ? 'text-warning' : delta < 0 ? 'text-success' : 'text-ink')}>
+                      {delta === 0 ? t('không đổi', 'none') : `${delta > 0 ? '+' : '−'}${vnd(Math.abs(delta), vi)}`}
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+            </>
+          )}
+        </div>
         <Select
           label={t('Vì sao cấu hình lại?', 'Why reconfigure?')}
           placeholder={t('Chọn lý do', 'Choose a reason')}
@@ -472,59 +532,43 @@ export function ReconfigureForm({
           value={note}
           onChange={(e) => setNote(e.target.value)}
         />
-      </div>
-      {problem ? (
-        <p role="alert" className="text-sm text-danger">
-          {problem}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+        {problem ? (
+          <p role="alert" className="text-sm text-danger">
+            {problem}
+          </p>
+        ) : null}
+        <Button className="w-full" loading={busy} disabled={total !== null && !total.ok} onClick={() => void save()}>
+          {t('Lưu cấu hình', 'Save configuration')}
+        </Button>
         <p className="text-xs text-ink-muted">
           {t('Lưu là áp ngay. Bạn chấp nhận và bắt đầu đóng được, không cần người khác duyệt.', 'Saving applies at once. You can accept and start packing; no second approver needed.')}
         </p>
-        <Button loading={busy} disabled={total !== null && !total.ok} onClick={() => void save()}>
-          {t('Lưu cấu hình', 'Save configuration')}
-        </Button>
-      </div>
+      </aside>
     </div>
   )
 }
 
-/** Kết quả xếp thử của một kiện: vừa (kèm bao bì, độ đầy, cân, tiền) hoặc câu nói rõ vì sao chưa được. */
-function ParcelCheck({
-  result,
-  checking,
-  empty,
-  vi,
-}: {
-  result: ReconfigurePreview['parcels'][number] | null
-  checking: boolean
-  empty: boolean
-  vi: boolean
-}) {
+/** Kết quả xếp thử của một kiện: độ đầy, cân, tiền bao bì (kèm thùng hệ thống chọn), hoặc câu nói rõ vì sao chưa được. */
+function ParcelCheck({ result, empty, vi }: { result: ReconfigurePreview['parcels'][number] | null; empty: boolean; vi: boolean }) {
   const t = (a: string, b: string): string => (vi ? a : b)
   if (empty) return <p className="text-xs text-ink-muted">{t('Kiện chưa có món sẽ không được lưu.', 'An empty parcel is not saved.')}</p>
-  if (checking || !result) return <p className="text-xs text-ink-muted">{checking ? t('Đang xếp thử…', 'Trial-packing…') : ''}</p>
+  if (!result) return null
   if (!result.ok) {
     return (
-      <p className="flex items-start gap-1.5 text-xs text-danger">
-        <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <p className="flex items-start gap-1.5 text-sm text-danger">
+        <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
         <span>{result.message ?? t('Chưa xếp được kiện này.', 'This parcel does not fit yet.')}</span>
       </p>
     )
   }
   const parts = [
-    result.auto ? t(`Hệ thống chọn ${result.boxCode ?? ''}`, `System picked ${result.boxCode ?? ''}`) : t('Vừa', 'Fits'),
+    result.auto ? t(`Hệ thống chọn ${result.boxCode ?? ''}`, `System picked ${result.boxCode ?? ''}`) : '',
     result.fillRatio != null ? t(`đầy ${String(Math.round(result.fillRatio * 100))}%`, `${String(Math.round(result.fillRatio * 100))}% full`) : '',
     result.estimatedWeightG != null ? `${(result.estimatedWeightG / 1000).toLocaleString(vi ? 'vi-VN' : 'en-US', { maximumFractionDigits: 2 })} kg` : '',
-    result.packagingCostVnd != null ? vnd(result.packagingCostVnd, vi) : '',
+    result.packagingCostVnd != null ? t(`bao bì ${vnd(result.packagingCostVnd, vi)}`, `packaging ${vnd(result.packagingCostVnd, vi)}`) : '',
   ].filter(Boolean)
-  return (
-    <p className="flex items-start gap-1.5 text-xs text-success">
-      <CircleCheck aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-      <span className="text-ink">{parts.join(' · ')}</span>
-    </p>
-  )
+  const line = parts.join(' · ')
+  return <p className="text-sm text-ink">{line.charAt(0).toUpperCase() + line.slice(1)}</p>
 }
 
 /** Trả nhóm về bước lấy hàng: khai món phải lấy lại (hỏng thì loại bỏ, lấy nhầm thì nhập lại kệ). */

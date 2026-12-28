@@ -165,7 +165,9 @@ describe('ReconfigureForm', () => {
       ],
     })
     render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
-    expect(await screen.findByText('Vừa · đầy 72% · 0,45 kg · 3.300 đ')).toBeTruthy()
+    expect(await screen.findByText('Đầy 72% · 0,45 kg · bao bì 3.300 đ')).toBeTruthy()
+    expect(screen.getByText('Vừa')).toBeTruthy()
+    expect(screen.getByText('Chưa xếp được')).toBeTruthy()
     expect(screen.getByText(/Kiện 2 \(CTN-001\): không xếp vừa CAP/)).toBeTruthy()
     expect(screen.getByText(/Còn 1 kiện chưa xếp được/)).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Lưu cấu hình' }) as HTMLButtonElement).disabled).toBe(true)
@@ -185,9 +187,11 @@ describe('ReconfigureForm', () => {
       ],
     })
     render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
-    expect(await screen.findByText('Hệ thống chọn CTN-001 · đầy 50% · 0,12 kg · 2.600 đ')).toBeTruthy()
+    expect(await screen.findByText('Hệ thống chọn CTN-001 · đầy 50% · 0,12 kg · bao bì 2.600 đ')).toBeTruthy()
+    // Cột tổng kết: tiền bao bì của bản đang thử, của kế hoạch đang có, và chênh lệch.
     expect(screen.getByText('5.900 đ')).toBeTruthy()
-    expect(screen.getByText(/kế hoạch đang có 5\.200 đ, \+700 đ/)).toBeTruthy()
+    expect(screen.getByText('5.200 đ')).toBeTruthy()
+    expect(screen.getByText('+700 đ')).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Lưu cấu hình' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
@@ -222,11 +226,11 @@ describe('ReconfigureForm', () => {
     })
     reconfigure.mockResolvedValue({ plan: { ...plan, version: 1 }, learned: [] })
     render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
-    expect(await screen.findByText('Thứ tự đặt món: hệ thống tính')).toBeTruthy()
+    expect(await screen.findByText('Thứ tự đặt: hệ thống tính')).toBeTruthy()
     const first = within(screen.getByRole('region', { name: 'Kiện 1' })).getAllByRole('listitem')
     expect(first.map((li) => li.textContent)).toEqual(['1TEE · món 2', '2TEE · món 1'])
     fireEvent.click(screen.getByRole('button', { name: 'Tự chọn thứ tự đặt món' }))
-    expect(screen.getByText('Thứ tự đặt món: bạn tự chọn')).toBeTruthy()
+    expect(screen.getByText('Thứ tự đặt: bạn chọn')).toBeTruthy()
     await pickReason()
     fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
     await waitFor(() => expect(reconfigure).toHaveBeenCalled())
@@ -250,7 +254,7 @@ describe('ReconfigureForm', () => {
     expect(await screen.findByRole('button', { name: 'Để hệ thống tính lại thứ tự đặt' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Để hệ thống tự chọn thùng cho kiện này' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Để hệ thống tính lại thứ tự đặt' }))
-    expect(screen.queryByText('Thứ tự đặt món: bạn tự chọn')).toBeNull()
+    expect(screen.queryByText('Thứ tự đặt: bạn chọn')).toBeNull()
     preview.mockImplementation(() => new Promise(() => {}))
   })
 
