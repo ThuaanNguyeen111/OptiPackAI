@@ -393,6 +393,29 @@ describe('itemLabels — tên dễ đọc của món (AOFP-848)', () => {
   })
 })
 
+describe('AOFP-848 — xếp thử lại không xoá trắng kết quả cũ', () => {
+  it('đổi thứ tự xong, trong lúc chờ lượt xếp thử mới: thẻ kiện và cột tổng kết vẫn hiện số của lượt trước (mờ), không hiện "Đang xếp thử…"', async () => {
+    options.mockResolvedValue(loaded)
+    const result = (parcelNo: number, boxCode: string, keys: string[], orderId: string) => ({
+      parcelNo, boxCode, auto: false, ok: true, message: null, code: null, warning: null, fillRatio: 0.7, estimatedWeightG: 400, packagingCostVnd: 3_000,
+      placing: keys.map((itemKey) => ({ orderId, itemKey })),
+    })
+    preview.mockResolvedValueOnce({ ok: true, packagingCostVnd: 6_000, currentPackagingCostVnd: 5_200, parcels: [result(1, 'CTN-005', ['TEE#1', 'TEE#2'], 'o1'), result(2, 'CTN-001', ['CAP#1'], 'o2')] })
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
+    expect(await screen.findByText('Xếp thử được cả 2 kiện.')).toBeTruthy()
+    // Đổi thứ tự đặt → bản nháp khác → lượt xếp thử mới chưa về (mock mặc định không trả).
+    fireEvent.click(screen.getAllByRole('button', { name: 'Tự chọn thứ tự đặt món' })[0] as HTMLElement)
+    fireEvent.click(screen.getByRole('button', { name: 'Đưa TEE · món 2 lên' }))
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('Xếp thử được cả 2 kiện.')).toBeTruthy()
+    expect(screen.queryByText('Đang xếp thử…')).toBeNull()
+    expect(screen.getAllByText('Vừa')).toHaveLength(2)
+    expect(screen.getByText('Xếp thử được cả 2 kiện.').closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('true')
+    // Chưa có kết quả mới thì vẫn lưu được như trước (máy chủ kiểm lại khi lưu).
+    expect((screen.getByRole('button', { name: 'Lưu cấu hình' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+
 describe('AOFP-881 — lót đáy thùng', () => {
   it('áp chỉ dẫn vào bản nháp: mọi kiện thùng hoặc đúng kiện được nhắc; kiện túi bỏ qua; bỏ lót thì xoá', () => {
     const { parcels } = initialDraft(plan, loaded.items)

@@ -1,5 +1,5 @@
 import { PackagingStockAlertService } from '../packaging-materials/packaging-stock-alert.service';
-import type { MaterialSpec } from '../packaging/engine/types';
+import type { MaterialPlanning, MaterialSpec } from '../packaging/engine/types';
 import { PAD_LAYER_MM, PAD_MATERIAL_LABELS, lowerBox, withBottomPad, type BottomPad, type PadMaterialType } from './utils/bottom-pad.util';
 import { GroupEventsService } from '../order-groups/group-events.service';
 import type { WasteResult } from '../packaging-materials/packaging-materials.service';
@@ -165,6 +165,23 @@ const RECONFIGURABLE_STATUSES: PackingPlan['status'][] = ['ready', 'failed', 're
 export const AUTO_BOX = 'auto';
 const AUTO_BOX_TRIES = 40;
 const AUTO_BOX_TRIES_LARGE = 8;
+
+/**
+ * AOFP-848 — dữ liệu danh mục dùng chung cho MỘT lượt xếp các kiện (xem thử / lưu cấu hình): mỗi loại chỉ hỏi cơ sở dữ
+ * liệu một lần cho cả lượt thay vì vài lần cho mỗi kiện, nên xem thử trả về nhanh khi người đóng kéo thả liên tục.
+ */
+interface PackLookups {
+  materials: () => Promise<MaterialPlanning>;
+  charge: () => Promise<ChargeRule>;
+  mailers: () => Promise<MailerSpec[]>;
+  boxes: () => Promise<BoxSpec[]>;
+}
+
+/** Gọi `load` đúng một lần, các lần sau dùng lại kết quả. */
+function once<T>(load: () => Promise<T>): () => Promise<T> {
+  let pending: Promise<T> | undefined;
+  return () => (pending ??= load());
+}
 
 interface PackContainer {
   code: string;
@@ -1511,6 +1528,14 @@ export class PackingPlanService implements OnModuleInit {
     }
     const free = (code: string): number => (availability.get(code)?.available ?? 0) - (used.get(code) ?? 0);
 
+    const shared: PackLookups = {
+      materials: once(() => this.materialService.planningData()),
+      charge: once(() => this.chargeOf(plan)),
+      mailers: once(() => this.boxService.listActiveMailerSpecs()),
+      boxes: once(() => this.boxService.listActiveSpecs()),
+    };
+    // Hỏi song song ngay từ đầu; lỗi (nếu có) sẽ nổi lên ở chỗ dùng đầu tiên.
+    void Promise.allSettled([shared.materials(), shared.mailers(), shared.boxes()]);
     let candidates: PackContainer[] | null = null;
     const results: PackedDraft[] = [];
     for (const d of drafts) {
@@ -1524,19 +1549,19 @@ export class PackingPlanService implements OnModuleInit {
       try {
         let solved: SolvedParcel;
         // AOFP-881 — có lót đáy thì xếp trong lòng thùng đã hạ đi độ dày lớp lót; chỉ thùng carton lót được.
-        const pad = d.pad ? await this.bottomPadOf(d.parcelNo, d.pad) : null;
+        const pad = d.pad ? await this.bottomPadOf(d.parcelNo, d.pad, shared) : null;
         const padMm = pad?.pad.thickness_mm ?? 0;
         let usable: PackContainer[] = [];
         if (auto) {
           candidates ??= await this.autoContainers();
           usable = pad ? candidates.flatMap((c) => (c.box ? [{ ...c, box: lowerBox(c.box, padMm) }] : [])) : candidates;
-          const picked = await this.packIntoSmallest(d, plan, usable, free);
+          const picked = await this.packIntoSmallest(d, plan, usable, free, shared);
           solved = picked.solved;
           boxCode = picked.code;
           used.set(boxCode, (used.get(boxCode) ?? 0) + 1);
         } else {
           try {
-            const container = await this.containerOf(d.boxCode);
+            const container = await this.containerOf(d.boxCode, shared);
             if (pad && !container.box) {
               throw new AppException(
                 PACKING_ERROR_CODES.PAD_UNAVAILABLE,
@@ -1545,7 +1570,7 @@ export class PackingPlanService implements OnModuleInit {
                 { parcelNo: d.parcelNo },
               );
             }
-            solved = await this.packSingle(d.units, pad && container.box ? { ...container, box: lowerBox(container.box, padMm) } : container, plan, d.parcelNo);
+            solved = await this.packSingle(d.units, pad && container.box ? { ...container, box: lowerBox(container.box, padMm) } : container, plan, d.parcelNo, shared);
           } catch (error: unknown) {
             if (!(error instanceof AppException) || error.errorCode !== PACKING_ERROR_CODES.BOX_DOES_NOT_FIT) throw error;
             const skus = [...new Set(d.units.map((u) => u.sku))];
@@ -1562,7 +1587,7 @@ export class PackingPlanService implements OnModuleInit {
           // Thứ tự đặt là quyền của người đóng (quyết định 28/12/2026): xếp lại VỊ TRÍ theo đúng thứ tự họ chọn — món
           // đặt trước nằm dưới — nên hình 3D từng bước khớp tuyệt đối, không món nào lơ lửng. Túi niêm phong là một
           // chồng theo đúng thứ tự gửi lên nên không cần xếp lại.
-          const inOrder = await this.packOrdered(d, plan, auto ? usable : null, solved.box, free);
+          const inOrder = await this.packOrdered(d, auto ? usable : null, solved.box, free, shared);
           if (inOrder.code !== boxCode) {
             used.set(boxCode, (used.get(boxCode) ?? 0) - 1);
             boxCode = inOrder.code;
@@ -1575,7 +1600,7 @@ export class PackingPlanService implements OnModuleInit {
           }
         }
         // Trả kiện về thùng thật và cộng vật tư lót (trừ tồn, tính tiền như mọi vật tư).
-        if (pad) solved = withBottomPad(solved, lowerBox(solved.box, -padMm), pad.spec, pad.pad.layers, await this.chargeOf(plan));
+        if (pad) solved = withBottomPad(solved, lowerBox(solved.box, -padMm), pad.spec, pad.pad.layers, await shared.charge());
         const parcel = rebuildParcel(solved, d.parcelNo, fragileKeysOf(d.units), {
           owners: d.owners,
           planOrders: plan.orders,
@@ -1607,8 +1632,8 @@ export class PackingPlanService implements OnModuleInit {
   }
 
   /** AOFP-881 — vật tư + độ dày của lớp lót đáy người đóng yêu cầu; kho chưa có vật tư loại đó thì báo rõ. */
-  private async bottomPadOf(parcelNo: number, input: { material_type: PadMaterialType; layers: number }): Promise<{ pad: BottomPad; spec: MaterialSpec }> {
-    const spec = (await this.materialService.planningData()).catalog.find((m) => m.type === input.material_type);
+  private async bottomPadOf(parcelNo: number, input: { material_type: PadMaterialType; layers: number }, shared: PackLookups): Promise<{ pad: BottomPad; spec: MaterialSpec }> {
+    const spec = (await shared.materials()).catalog.find((m) => m.type === input.material_type);
     if (!spec) {
       throw new AppException(
         PACKING_ERROR_CODES.PAD_UNAVAILABLE,
@@ -1628,12 +1653,12 @@ export class PackingPlanService implements OnModuleInit {
    */
   private async packOrdered(
     d: ReconfigureDraft,
-    plan: PackingPlanDocument,
     candidates: PackContainer[] | null,
     picked: BoxSpec,
     free: (code: string) => number,
+    shared: PackLookups,
   ): Promise<{ code: string; solved: SolvedParcel }> {
-    const options = { materials: await this.materialService.planningData(), charge: await this.chargeOf(plan) };
+    const options = { materials: await shared.materials(), charge: await shared.charge() };
     const volumeOf = (b: BoxSpec): number => b.inner.length_mm * b.inner.width_mm * b.inner.height_mm;
     const larger = (candidates ?? [])
       .flatMap((c) => (c.box && c.box.code !== picked.code && volumeOf(c.box) >= volumeOf(picked) && free(c.code) > 0 ? [c.box] : []))
@@ -1660,6 +1685,7 @@ export class PackingPlanService implements OnModuleInit {
     plan: PackingPlanDocument,
     candidates: PackContainer[],
     free: (code: string) => number,
+    shared: PackLookups,
   ): Promise<{ code: string; solved: SolvedParcel }> {
     const volume = d.units.reduce((sum, u) => sum + u.length_mm * u.width_mm * u.height_mm, 0);
     const weight = d.units.reduce((sum, u) => sum + u.weight_g, 0);
@@ -1672,7 +1698,7 @@ export class PackingPlanService implements OnModuleInit {
     // shortcut: chỉ thử một số bao bì nhỏ nhất (kiện nhiều món thử ít hơn vì mỗi lần xếp tốn lâu); cần chắc hơn thì chạy trong worker như lúc tính kế hoạch.
     for (const c of possible.slice(0, d.units.length > 20 ? AUTO_BOX_TRIES_LARGE : AUTO_BOX_TRIES)) {
       try {
-        return { code: c.code, solved: await this.packSingle(d.units, c, plan, d.parcelNo) };
+        return { code: c.code, solved: await this.packSingle(d.units, c, plan, d.parcelNo, shared) };
       } catch (error: unknown) {
         if (!(error instanceof AppException) || error.errorCode !== PACKING_ERROR_CODES.BOX_DOES_NOT_FIT) throw error;
       }
@@ -2933,10 +2959,12 @@ export class PackingPlanService implements OnModuleInit {
   }
 
   /** 12/12/2026 — mã đổi sang có thể là túi niêm phong (kiện túi đổi túi khác) hoặc thùng. */
-  private async containerOf(code: string): Promise<{ code: string; mailer: MailerSpec | null; box: BoxSpec | null }> {
-    const mailer = (await this.boxService.listActiveMailerSpecs()).find((m) => m.code === code) ?? null;
+  private async containerOf(code: string, shared?: PackLookups): Promise<{ code: string; mailer: MailerSpec | null; box: BoxSpec | null }> {
+    const mailer = (await (shared ? shared.mailers() : this.boxService.listActiveMailerSpecs())).find((m) => m.code === code) ?? null;
     if (mailer) return { code, mailer, box: null };
-    return { code, mailer: null, box: await this.boxService.findActiveSpecByCode(code) };
+    const known = shared ? (await shared.boxes()).find((b) => b.code === code) : undefined;
+    // Không thấy trong danh mục đã nạp thì để boxService báo lỗi "không có thùng" như cũ.
+    return { code, mailer: null, box: known ?? (await this.boxService.findActiveSpecByCode(code)) };
   }
 
   /** Xếp mọi món của kiện vào đúng 1 túi / 1 thùng; không vừa → BOX_DOES_NOT_FIT. */
@@ -2945,9 +2973,10 @@ export class PackingPlanService implements OnModuleInit {
     container: { code: string; mailer: MailerSpec | null; box: BoxSpec | null },
     plan: PackingPlanDocument,
     parcelNo: number,
+    shared?: PackLookups,
   ): Promise<SolvedParcel> {
-    const materials = await this.materialService.planningData();
-    const charge = await this.chargeOf(plan);
+    const materials = await (shared ? shared.materials() : this.materialService.planningData());
+    const charge = await (shared ? shared.charge() : this.chargeOf(plan));
     const notFit = (message: string): AppException =>
       new AppException(PACKING_ERROR_CODES.BOX_DOES_NOT_FIT, message, HttpStatus.UNPROCESSABLE_ENTITY, { boxCode: container.code, parcelNo });
     if (container.mailer) {

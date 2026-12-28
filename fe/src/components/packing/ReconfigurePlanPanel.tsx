@@ -150,6 +150,12 @@ export function ReconfigureForm({
     const at = sent.findIndex((p) => p.id === id)
     return at >= 0 ? (current?.data?.parcels[at] ?? null) : null
   }
+  // Đang xếp thử lại thì vẫn hiện kết quả của lượt gần nhất (theo mã kiện) thay vì xoá trắng: mỗi lần kéo thả màn
+  // hình không nhấp nháy, chỉ mờ đi cho tới khi có kết quả mới. Quyết định (lưu, gợi ý lối ra) vẫn theo kết quả mới.
+  const lastOf = (id: number): ReconfigurePreview['parcels'][number] | null => {
+    const at = preview?.ids.indexOf(id) ?? -1
+    return at >= 0 ? (preview?.data?.parcels[at] ?? null) : null
+  }
 
   const boxOptions = (selected: string) => [
     { value: AUTO_BOX, label: t('Hệ thống tự chọn (nhỏ nhất chứa vừa)', 'Let the system pick (smallest that fits)') },
@@ -284,7 +290,9 @@ export function ReconfigureForm({
     }
   }
 
-  const total = current?.data ?? null
+  // Số liệu mới nhất của đúng bản đang xem; đang thử lại thì hiện tạm số của lượt trước (mờ) để cột tổng kết không trống.
+  const fresh = current?.data ?? null
+  const total = fresh ?? preview?.data ?? null
   const delta = total?.packagingCostVnd != null ? total.packagingCostVnd - total.currentPackagingCostVnd : null
 
   const categoryOf = new Map((plan.itemProfiles ?? []).map((profile) => [profile.sku, profile.productCategory]))
@@ -369,6 +377,7 @@ export function ReconfigureForm({
                   const shown = system ? [...mineItems].sort((a, b) => system.indexOf(unitId(a)) - system.indexOf(unitId(b))) : mineItems
                   const numbered = custom || system !== null
                   const pending = checking && mineItems.length > 0
+                  const seen = result ?? lastOf(p.id)
                   const Icon = kindOf(result?.boxCode ?? p.boxCode) === 'mailer' ? Mail : Package
                   return (
                     <section
@@ -401,12 +410,12 @@ export function ReconfigureForm({
                           </p>
                           <p className="text-xs text-ink-muted">{t(`${String(mineItems.length)} món`, `${String(mineItems.length)} item(s)`)}</p>
                         </div>
-                        {mineItems.length === 0 ? null : pending || !result ? (
+                        {mineItems.length === 0 ? null : !seen ? (
                           <Badge>{t('Đang xếp thử…', 'Trial-packing…')}</Badge>
-                        ) : result.ok ? (
-                          <Badge tone="success">{t('Vừa', 'Fits')}</Badge>
                         ) : (
-                          <Badge tone="danger">{t('Chưa xếp được', 'Does not fit')}</Badge>
+                          <span className={cn('transition-opacity', pending && 'opacity-50')} title={pending ? t('Đang xếp thử lại…', 'Trial-packing again…') : undefined}>
+                            {seen.ok ? <Badge tone="success">{t('Vừa', 'Fits')}</Badge> : <Badge tone="danger">{t('Chưa xếp được', 'Does not fit')}</Badge>}
+                          </span>
                         )}
                         {mine.length > 1 ? (
                           <Button
@@ -459,7 +468,9 @@ export function ReconfigureForm({
                             ) : null}
                           </div>
                         )}
-                        <ParcelCheck result={pending ? null : result} empty={mineItems.length === 0} vi={vi} />
+                        <div className={cn('transition-opacity', pending && 'opacity-50')}>
+                          <ParcelCheck result={seen} empty={mineItems.length === 0} vi={vi} />
+                        </div>
                         {!pending && result?.ok && result.warning ? (
                           // Thứ tự đặt là quyền của người đóng: chỉ nhắc, vẫn lưu được. Muốn bỏ lời nhắc thì trả thứ tự cho hệ thống.
                           <div className="space-y-1.5 rounded-md border border-warning/40 bg-warning-soft px-2.5 py-2">
@@ -651,10 +662,10 @@ export function ReconfigureForm({
             <p className="text-sm text-warning">{structure}</p>
           ) : current?.error ? (
             <p className="text-sm text-danger">{current.error}</p>
-          ) : checking || !total ? (
+          ) : !total ? (
             <p className="text-sm text-ink-muted">{t('Đang xếp thử…', 'Trial-packing…')}</p>
           ) : (
-            <>
+            <div className={cn('space-y-4 transition-opacity', checking && 'opacity-50')} aria-busy={checking}>
               <p className={cn('text-sm', total.ok ? 'text-ink' : 'text-danger')}>
                 {total.ok
                   ? t(`Xếp thử được cả ${String(total.parcels.length)} kiện.`, `All ${String(total.parcels.length)} parcel(s) fit.`)
@@ -688,7 +699,7 @@ export function ReconfigureForm({
                   </div>
                 ) : null}
               </dl>
-            </>
+            </div>
           )}
         </div>
         <Select
@@ -709,7 +720,7 @@ export function ReconfigureForm({
             {problem}
           </p>
         ) : null}
-        <Button className="w-full" loading={busy} disabled={total !== null && !total.ok} onClick={() => void save()}>
+        <Button className="w-full" loading={busy} disabled={fresh !== null && !fresh.ok} onClick={() => void save()}>
           {t('Lưu cấu hình', 'Save configuration')}
         </Button>
         <p className="text-xs text-ink-muted">
