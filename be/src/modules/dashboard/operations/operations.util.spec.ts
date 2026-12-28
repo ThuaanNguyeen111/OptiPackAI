@@ -1,5 +1,5 @@
 import {
-  completionOf, livePicks, materialsOf, pickMinutesOf, planOutcomes, roundKeepingTotal, shippingOf, staffOf, trendOf,
+  backlogOf, completionOf, livePicks, materialsOf, pickMinutesOf, planOutcomes, roundKeepingTotal, shippingOf, staffOf, trendOf,
   type MaterialMovement, type PackedParcel, type PickMovement, type PickStart,
 } from './operations.util';
 
@@ -137,5 +137,28 @@ describe('kế hoạch, tiền theo ngày, làm tròn', () => {
   it('làm tròn giữ tổng', () => {
     expect(roundKeepingTotal([1.4, 1.4, 1.4])).toEqual([2, 1, 1]);
     expect(roundKeepingTotal([])).toEqual([]);
+  });
+});
+
+describe('đơn đang nằm ở khâu nào', () => {
+  const at = (day: number, time: string): Date => new Date(`2026-12-${String(day)}T${time}:00+07:00`);
+  const DAYS = ['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23'];
+  const rows = (stays: Parameters<typeof backlogOf>[2], until = at(24, '00:00')) => backlogOf(DAYS, until, stays).map((d) => [d.toPack, d.toShip, d.delivering]);
+
+  it('đứng ở khâu nào lúc hết ngày thì đếm ở khâu đó, tính theo giờ Việt Nam', () => {
+    expect(rows([{ receivedAt: at(20, '23:30'), packedAt: at(21, '00:10'), shippedAt: at(22, '09:00'), closedAt: at(23, '10:00') }])).toEqual([[1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]]);
+  });
+  it('nhận và giao xong trong một ngày thì không nằm lại ở khâu nào', () => {
+    expect(rows([{ receivedAt: at(21, '08:00'), packedAt: at(21, '09:00'), shippedAt: at(21, '10:00'), closedAt: at(21, '18:00') }]).flat()).toEqual(Array(12).fill(0));
+  });
+  it('đơn nhận từ trước vẫn đếm từ ngày đầu; đơn đóng xong trước khoảng chỉ còn chờ gửi', () => {
+    expect(rows([
+      { receivedAt: at(10, '08:00'), packedAt: null, shippedAt: null, closedAt: null },
+      { receivedAt: at(10, '08:00'), packedAt: at(12, '08:00'), shippedAt: at(21, '08:00'), closedAt: null },
+      { receivedAt: at(10, '08:00'), packedAt: at(11, '08:00'), shippedAt: at(12, '08:00'), closedAt: at(13, '08:00') },
+    ])).toEqual([[1, 1, 0], [1, 0, 1], [1, 0, 1], [1, 0, 1]]);
+  });
+  it('gửi đi mà không có giờ đóng thì qua thẳng đang giao; việc sau lúc xem chưa tính', () => {
+    expect(rows([{ receivedAt: at(20, '08:00'), packedAt: null, shippedAt: at(21, '08:00'), closedAt: at(23, '15:00') }], at(23, '12:00'))).toEqual([[1, 0, 0], [0, 0, 1], [0, 0, 1], [0, 0, 1]]);
   });
 });

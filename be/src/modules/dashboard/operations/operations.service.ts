@@ -23,8 +23,8 @@ import { MoneyService } from '../money/money.service';
 import { shippingCostOf, vnDayKey, vnDaysBetween } from '../utils/dashboard-metrics.util';
 import { ResultCache } from '../utils/result-cache.util';
 import {
-  completionOf, materialsOf, planOutcomes, shippingOf, staffOf, trendOf,
-  type Completion, type MaterialKind, type MaterialUsage, type PackedDay, type ShippingReport, type StaffRow,
+  backlogOf, completionOf, materialsOf, planOutcomes, shippingOf, staffOf, trendOf,
+  type BacklogDay, type Completion, type MaterialKind, type MaterialUsage, type OrderStay, type PackedDay, type ShippingReport, type StaffRow,
 } from './operations.util';
 
 export interface OperationsReport {
@@ -46,6 +46,11 @@ export interface OperationsReport {
   /** Theo ngày đóng xong. */
   trend: PackedDay[];
   shipping: ShippingReport;
+  /**
+   * 28/12/2026 — đơn đang nằm ở từng khâu lúc hết mỗi ngày, không tính đơn đã hủy (chưa lưu giờ hủy).
+   * `ordersWithoutTime`: đơn đã qua một khâu mà hệ thống không có giờ của khâu đó, nên không xếp được vào ngày nào.
+   */
+  backlog: { days: BacklogDay[]; ordersWithoutTime: number };
 }
 
 type PlanLean = Pick<PackingPlan, 'order_group_id' | 'packing_started_at' | 'packed_by' | 'orders'> & { _id: Types.ObjectId; packed_at: Date; parcels: PlanParcel[] };
@@ -61,6 +66,15 @@ const SUGGESTION_LIMIT = 5;
 /** `.lean()` không điền giá trị mặc định: kế hoạch cũ thiếu mảng. */
 const arr = <T>(rows: T[] | null | undefined): T[] => rows ?? [];
 const HOUR_MS = 60 * 60_000;
+
+/** Lúc vận đơn thôi "đang giao": giao xong, kho nhận lại kiện, hoặc xác nhận mất kiện cuối cùng. */
+function closedAtOf(s: Pick<Shipment, 'status' | 'delivered_at' | 'returned_at' | 'carrier_parcels'>): Date | null {
+  if (s.status === ShipmentStatus.DELIVERED) return s.delivered_at ?? null;
+  if (s.status === ShipmentStatus.RETURNED_TO_WAREHOUSE) return s.returned_at ?? null;
+  if (s.status !== ShipmentStatus.LOST) return null;
+  const times = arr(s.carrier_parcels).flatMap((p) => (p.lost_confirmed_at ? [p.lost_confirmed_at.getTime()] : []));
+  return times.length > 0 ? new Date(Math.max(...times)) : null;
+}
 
 /**
  * 26/12/2026 — Số vận hành cho Tổng quan và trang Báo cáo: thời gian hoàn thành đơn, vật liệu, năng suất kho,
@@ -114,7 +128,7 @@ export class OperationsService {
     const to = range.to.toISOString();
 
     const days = vnDaysBetween(range.from, range.to);
-    const [plans, packing, created, feedback, shipping, completion] = await Promise.all([
+    const [plans, packing, created, feedback, shipping, completion, backlog] = await Promise.all([
       this.planModel
         .find({ status: 'packed', packed_at: { $gte: range.from, $lt: range.to }, order_group_id: scope })
         .select(PLAN_FIELDS)
@@ -127,6 +141,7 @@ export class OperationsService {
       this.packingFeedback.report(from, to, undefined, scope),
       this.shipping(range, scope, days),
       finished,
+      this.backlog(range, platform, days),
     ]);
     const [materials, { unitsByGroup, ...people }] = await Promise.all([this.materials(plans), this.staff(plans)]);
 
@@ -163,7 +178,38 @@ export class OperationsService {
         };
       })),
       shipping,
+      backlog,
     };
+  }
+
+  // ------------------------------------------------------------ đơn đang nằm ở khâu nào
+
+  private async backlog(range: { to: Date }, platform: MarketplacePlatform | null, days: readonly string[]): Promise<OperationsReport['backlog']> {
+    const orders = (await this.money.receivedUntil(range.to, platform)).filter((o) => o.place !== 'canceled' && o.place !== 'unpaid');
+    const groupIds = [...new Set(orders.flatMap((o) => (o.groupId ? [o.groupId] : [])))].map((id) => new Types.ObjectId(id));
+    const [plans, shipments] = await Promise.all([
+      this.planModel
+        .find({ order_group_id: { $in: groupIds }, is_active: true, status: 'packed' })
+        .select('order_group_id packed_at')
+        .lean<{ order_group_id: Types.ObjectId; packed_at: Date | null }[]>(),
+      this.shipmentModel
+        .find({ order_group_id: { $in: groupIds }, direction: 'forward', status: { $ne: ShipmentStatus.CANCELLED } })
+        .select('order_group_id status created_at delivered_at returned_at carrier_parcels.lost_confirmed_at')
+        .lean<(Pick<Shipment, 'order_group_id' | 'status' | 'delivered_at' | 'returned_at' | 'carrier_parcels'> & { created_at?: Date })[]>(),
+    ]);
+    const packedAt = new Map(plans.map((p) => [String(p.order_group_id), p.packed_at]));
+    const shipmentOf = new Map(shipments.map((s) => [String(s.order_group_id), s]));
+    const stays: OrderStay[] = [];
+    for (const o of orders) {
+      const packed = packedAt.get(o.groupId ?? '') ?? null;
+      const shipment = shipmentOf.get(o.groupId ?? '');
+      const shipped = shipment?.created_at ?? null;
+      const closed = shipment ? closedAtOf(shipment) : null;
+      const over = o.place === 'delivered' || (o.place === 'returned' && shipment?.status !== ShipmentStatus.RETURNING_TO_WAREHOUSE);
+      if ((over && !closed) || (o.steps >= 2 && !shipped) || (o.steps === 1 && !packed)) continue;
+      stays.push({ receivedAt: o.receivedAt, packedAt: packed, shippedAt: shipped, closedAt: closed });
+    }
+    return { days: backlogOf(days, range.to, stays), ordersWithoutTime: orders.length - stays.length };
   }
 
   // ------------------------------------------------------------ vận chuyển
