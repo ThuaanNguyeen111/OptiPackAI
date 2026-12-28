@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { sendToApp } from '../lib/embed-session'
 import { logout as logoutApi } from '../api/auth.api'
 import { fetchMyFeatures } from '../api/role-permissions.api'
+import { clearDashboardCache } from '../lib/dashboard-cache'
 import type { Feature } from '../lib/rbac'
 import {
   clearSession,
@@ -74,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
     clearSession()
+    clearDashboardCache()
     setSession(null)
   }, [])
 

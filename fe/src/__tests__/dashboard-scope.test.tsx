@@ -11,6 +11,7 @@ import { groupDays, plotStep } from '../lib/dashboard-group'
 import { resolveDateRange, vnToday } from '../lib/dashboard-range'
 import { materialTotals, perWorkDay, staffName, timeStages } from '../lib/operations'
 import { writeSession } from '../lib/auth-storage'
+import { clearDashboardCache } from '../lib/dashboard-cache'
 import { DashboardPage } from '../pages/DashboardPage'
 import { UserRole } from '../types/auth'
 
@@ -86,6 +87,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  clearDashboardCache()
   vi.unstubAllGlobals()
   localStorage.clear()
 })

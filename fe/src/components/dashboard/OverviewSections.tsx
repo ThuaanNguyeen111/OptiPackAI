@@ -9,6 +9,7 @@ import { platformName } from '../../lib/platforms'
 import type { Loaded } from '../../hooks/useLoad'
 import { Button } from '../ui/Button'
 import { HelpLabel, HelpTip } from '../ui/HelpTip'
+import { LoadingSkeleton } from '../ui/Spinner'
 import { CompletionTime, OrderJourney, type Help } from './OperationBlocks'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/Table'
 import { LoadBlock } from './LoadBlock'
@@ -37,7 +38,7 @@ export function GoodsSection({
   /** null khi đang tải hoặc chưa có đơn giao xong. */
   completion: Operations['completion'] | undefined
   vi: boolean
-  summary: DashboardSummary
+  summary: Loaded<DashboardSummary>
   orders: Loaded<OrdersByDay>
   chart: Loaded<OrdersByDay>
   packing: PackingState
@@ -50,14 +51,15 @@ export function GoodsSection({
   const [hovered, setHovered] = useState<number | null>(null)
   const [unit, setUnit] = useState<PlotUnit>('orders')
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
-  const { sales, costs, delivery } = summary
+  const facts = summary.data
+  const compareRange = orders.data?.range ?? facts?.range
   // Ưu tiên cùng nguồn với biểu đồ bên cạnh để hai chỗ luôn khớp.
-  const received = orders.data?.total.ordersReceived ?? sales.current.ordersReceived
-  const delivered = orders.data?.total.ordersDelivered ?? sales.current.ordersDelivered
-  const before = orders.data?.previous ?? sales.previous
-  const canceled = orders.data?.total.whereNow.canceled ?? sales.current.ordersCanceled
-  const compared = comparedDays(orders.data?.range ?? summary.range, vi)
-  const hasBefore = Boolean((orders.data?.range ?? summary.range).previousFrom)
+  const received = orders.data?.total.ordersReceived ?? facts?.sales.current.ordersReceived ?? 0
+  const delivered = orders.data?.total.ordersDelivered ?? facts?.sales.current.ordersDelivered ?? 0
+  const before = orders.data?.previous ?? facts?.sales.previous ?? { ordersReceived: 0, ordersDelivered: 0 }
+  const canceled = orders.data?.total.whereNow.canceled ?? facts?.sales.current.ordersCanceled ?? 0
+  const compared = comparedDays(compareRange, vi)
+  const hasBefore = Boolean(compareRange?.previousFrom)
   // Kèm dấu phẩy để ghép với phần sau; xem "Tất cả" thì không có khoảng nào để so.
   const versus = (now: number, then: number): string => (hasBefore ? `${comparisonText(compare(now, then, num(then), compared, vi))}, ` : '')
   const viewed = fullRange(range.firstDay, range.lastDay, vi)
@@ -72,11 +74,11 @@ export function GoodsSection({
     : packing.reason === 'error'
         ? t('Chưa tải được số kiện', 'Could not load the parcel count')
         : t('Đang tải số kiện', 'Loading the parcel count')
-  const work: [string, number, string][] = [
+  const work: [string, number, string][] = !facts ? [] : [
     [t('Đơn tiếp nhận', 'Orders received'), received, `${versus(received, before.ordersReceived)}${t('hủy', 'canceled')}\u00a0${canceled}\u00a0(${percent(canceled, received)})`],
-    [t('Đơn đã đóng gói', 'Orders packed'), costs.ordersPacked, parcels],
-    [t('Đơn đã gửi đi', 'Orders shipped'), costs.ordersShipped, `${num(delivery.shipmentsCreated)} ${t('vận đơn', 'shipments')}`],
-    [t('Đơn giao xong', 'Orders delivered'), delivered, `${versus(delivered, before.ordersDelivered)}${num(delivery.shipmentsDelivered)} ${t('vận đơn giao xong', 'shipments delivered')}`],
+    [t('Đơn đã đóng gói', 'Orders packed'), facts.costs.ordersPacked, parcels],
+    [t('Đơn đã gửi đi', 'Orders shipped'), facts.costs.ordersShipped, `${num(facts.delivery.shipmentsCreated)} ${t('vận đơn', 'shipments')}`],
+    [t('Đơn giao xong', 'Orders delivered'), delivered, `${versus(delivered, before.ordersDelivered)}${num(facts.delivery.shipmentsDelivered)} ${t('vận đơn giao xong', 'shipments delivered')}`],
   ]
 
   const journeyTitle = (
@@ -169,11 +171,16 @@ export function GoodsSection({
           </div>
           <p className="ov-note">{t('Gồm cả đơn nhận từ trước, nên khác số ở trên', 'Includes orders received earlier, so it differs from above')}</p>
         </div>
-        <dl>
-          {work.map(([name, value, note]) => (
-            <div key={name}><dt>{name}</dt><dd>{num(value)}</dd><dd>{note}</dd></div>
-          ))}
-        </dl>
+        {facts ? (
+          <dl>
+            {work.map(([name, value, note]) => (
+              <div key={name}><dt>{name}</dt><dd>{num(value)}</dd><dd>{note}</dd></div>
+            ))}
+          </dl>
+        ) : (
+          <LoadBlock vi={vi} loading={summary.loading} retry={summary.retry} rows={2} detail={summary.error}
+            title={t('Chưa tải được việc đã làm', 'Could not load the work done')} />
+        )}
       </div>
     </section>
   )
@@ -182,7 +189,7 @@ export function GoodsSection({
 /** Trái: tổng tiền gửi và đóng gói, mọi sàn đang xem. Phải: chi phí mỗi đơn đã giao, cùng phạm vi với khung tiền. */
 export function CostsSection({ vi, summary, money: loaded, platform, help }: {
   vi: boolean
-  summary: DashboardSummary
+  summary: Loaded<DashboardSummary>
   money: Loaded<DashboardMoneyReport>
   platform: DashboardPlatform | ''
   help: Help
@@ -190,7 +197,8 @@ export function CostsSection({ vi, summary, money: loaded, platform, help }: {
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
   const about = t('Giải thích', 'About')
   const missing = t('Chưa có', 'None yet')
-  const { shippingCostVnd: shipping, packagingCostVnd: packaging, ordersShipped, ordersPacked } = summary.costs
+  const costs = summary.data?.costs
+  const { shippingCostVnd: shipping = 0, packagingCostVnd: packaging = 0, ordersShipped = 0, ordersPacked = 0 } = costs ?? {}
   const total = shipping + packaging
   const data = loaded.data
   const hasBefore = Boolean(data?.range.previousFrom)
@@ -210,7 +218,10 @@ export function CostsSection({ vi, summary, money: loaded, platform, help }: {
           {platform ? t(`Đơn ${platformName(platform)}`, `${platformName(platform)} orders`) : t('Cả 4 sàn', 'All 4 platforms')}
           {t(', theo ngày gửi và ngày đóng xong', ', by shipping date and packing date')}
         </p>
-        <strong className="ov-figure">{total ? vnd(total) : missing}</strong>
+        {costs ? <strong className="ov-figure">{total ? vnd(total) : missing}</strong> : (
+          <LoadBlock vi={vi} loading={summary.loading} retry={summary.retry} rows={5} detail={summary.error}
+            title={t('Chưa tải được chi phí', 'Could not load the costs')} />
+        )}
         {total ? (
           <>
             <div className="ov-stack ov-stack-tall" aria-hidden>
@@ -387,12 +398,12 @@ export function ReturnsSection({
         <h2>{t('Trả hàng', 'Returns')}</h2>
         <Link to="/app/returns" className="ov-link">{t('Mở phiếu', 'Open slips')}</Link>
       </div>
-      <div className="ov-returns-grid" data-single={!loss || undefined}>
-        <div>
+      <div className="ov-returns-grid" data-single={(!loss && !loadedMoney.loading) || undefined}>
+        {closed ? <div>
           <p className="ov-strong"><HelpLabel help={help.closedReturns} label={t('Giải thích', 'About')}>{t('Phiếu khách trả đã đóng', 'Closed customer returns')}</HelpLabel></p>
-          <p className="ov-figure">{closed ? num(closed.closed) : t('Chưa có', 'None yet')}</p>
+          <p className="ov-figure">{num(closed.closed)}</p>
           <p className="ov-muted">
-            {closed?.rate === null || closed === null
+            {closed.rate === null
               ? t(`Chưa có đơn giao ${viewed}`, `No orders delivered ${viewed}`)
               : `${num(closed.rate * 100, 1)}% ${t(`số đơn đã giao ${viewed}`, `of orders delivered ${viewed}`)}`}
           </p>
@@ -400,11 +411,16 @@ export function ReturnsSection({
             {Object.entries(RETURN_TYPES).map(([type, name]) => (
               <div key={type}>
                 <dt>{vi ? name.vi : name.en}</dt>
-                <dd>{num(closed?.byType.find((row) => row.type === type)?.count ?? 0)}</dd>
+                <dd>{num(closed.byType.find((row) => row.type === type)?.count ?? 0)}</dd>
               </div>
             ))}
           </dl>
-        </div>
+        </div> : (
+          <div>
+            <LoadBlock vi={vi} loading={orders.loading} retry={orders.retry} rows={6} detail={orders.error}
+              title={t('Chưa tải được số phiếu trả', 'Could not load the returns')} />
+          </div>
+        )}
         {loss ? (
           <div className="ov-loss">
             <p className="ov-strong"><HelpLabel help={help.returnLoss} label={t('Giải thích', 'About')}>{t('Lỗ do trả hàng', 'Loss from returns')}</HelpLabel></p>
@@ -439,15 +455,26 @@ export function ReturnsSection({
               )}
             </p>
           </div>
+        ) : loadedMoney.loading ? (
+          <div className="ov-loss"><LoadingSkeleton label={t('Đang tải lỗ do trả hàng', 'Loading the loss from returns')} rows={6} /></div>
         ) : null}
       </div>
     </section>
   )
 }
 
-export function StockSection({ vi, warehouse }: { vi: boolean; warehouse: DashboardSummary['warehouse'] }) {
+export function StockSection({ vi, summary }: { vi: boolean; summary: Loaded<DashboardSummary> }) {
   const t = (viText: string, enText: string): string => (vi ? viText : enText)
-  const { shortageSkus, shortageSkuCount, outOfStockSkuCount, materialsBelowReorder } = warehouse
+  if (!summary.data) {
+    return (
+      <section className="ov-card ov-stock">
+        <h2>{t('Kho và vật tư', 'Stock and materials')}</h2>
+        <LoadBlock vi={vi} loading={summary.loading} retry={summary.retry} rows={6} detail={summary.error}
+          title={t('Chưa tải được tình trạng kho', 'Could not load the stock status')} />
+      </section>
+    )
+  }
+  const { shortageSkus, shortageSkuCount, outOfStockSkuCount, materialsBelowReorder } = summary.data.warehouse
   return (
     <section className="ov-card ov-stock">
       <div className="ov-head">

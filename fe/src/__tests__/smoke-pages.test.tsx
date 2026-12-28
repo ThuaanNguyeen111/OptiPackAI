@@ -7,6 +7,7 @@ import { AuthProvider } from '../context/auth-provider'
 import { PortalProvider } from '../context/portal-provider'
 import { ThemeProvider } from '../hooks/theme-provider'
 import { writeSession } from '../lib/auth-storage'
+import { clearDashboardCache } from '../lib/dashboard-cache'
 import { DashboardPage } from '../pages/DashboardPage'
 import { OrderGroupsPage } from '../pages/OrderGroupsPage'
 import { PackingPage } from '../pages/PackingPage'
@@ -40,6 +41,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  clearDashboardCache()
   vi.unstubAllGlobals()
   localStorage.clear()
 })

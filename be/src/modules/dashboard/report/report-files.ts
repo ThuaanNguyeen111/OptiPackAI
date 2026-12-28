@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import PDFDocument from 'pdfkit';
+import { addXlsxCharts, chartData, niceMax, XLSX_CHART, type ChartData, type PlacedChart, type SheetCharts } from './report-charts';
 import { cellText, type Cell, type CellKind, type ReportSection, type ReportTable } from './report-tables';
 
 /** 26/12/2026 — Ba cách ghi cùng một nội dung (`report-tables.ts`) ra file. Hàm thuần, không đụng DB. */
@@ -23,11 +24,17 @@ const FACE = { name: 'Calibri', family: 2, size: 11 } as const;
 export async function toXlsx(sections: readonly ReportSection[], heading: ReportHeading): Promise<Buffer> {
   const book = new ExcelJS.Workbook();
   book.creator = 'OptiPack AI';
+  const placed: SheetCharts[] = [];
   for (const section of sections) {
     const sheet = book.addWorksheet(section.title, { pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
     sheet.addRow([`${TITLE}: ${section.title}`]).font = { ...FACE, bold: true, size: 14 };
     sheet.addRow([heading.scope]);
     sheet.addRow([`Tạo lúc ${heading.createdAt}`]);
+    // Biểu đồ đứng trước bảng: chừa sẵn chỗ, đặt vào sau khi biết dòng và độ rộng cột.
+    const charts = section.charts.map((c) => chartData(c, section.tables)).filter((c) => c !== null);
+    const chartRow = sheet.rowCount + 1;
+    if (charts.length > 0) for (let i = 0; i < XLSX_CHART.rows + 1; i += 1) sheet.addRow([]);
+    const firstRow = new Map<string, number>();
     const widths: number[] = [];
     const notes: { row: ExcelJS.Row; length: number }[] = [];
     for (const table of section.tables) {
@@ -53,6 +60,7 @@ export async function toXlsx(sections: readonly ReportSection[], heading: Report
         });
         if (bold) row.eachCell((cell) => { cell.border = { top: { style: 'thin' } }; });
       };
+      firstRow.set(table.slug, sheet.rowCount + 1);
       table.rows.forEach((row) => { write(row, false); });
       if (table.total) write(table.total, true);
       if (table.note) notes.push({ row: sheet.addRow([table.note]), length: table.note.length });
@@ -66,8 +74,24 @@ export async function toXlsx(sections: readonly ReportSection[], heading: Report
       row.getCell(1).alignment = { wrapText: true, vertical: 'top' };
       row.height = 15 * Math.ceil((length * 1.1) / across);
     }
+    placed.push({
+      sheetName: section.title,
+      charts: charts.map((data, i): PlacedChart => ({ data, firstRow: firstRow.get(data.chart.table) ?? 1, at: { ...columnAt(widths, i * (XLSX_CHART.width + XLSX_CHART.gap)), row: chartRow } })),
+    });
   }
-  return Buffer.from(await book.xlsx.writeBuffer());
+  return addXlsxCharts(Buffer.from(await book.xlsx.writeBuffer()), placed);
+}
+
+/** Vị trí ngang (điểm ảnh) rơi vào cột nào. Độ rộng Excel n ký tự = 7n + 5 điểm ảnh; cột ngoài bảng rộng mặc định 64. */
+function columnAt(widths: readonly number[], x: number): { column: number; offset: number } {
+  let column = 0;
+  let left = x;
+  for (;;) {
+    const width = widths[column] === undefined ? 64 : Math.floor((widths[column] ?? 0) * 7 + 5);
+    if (left < width) return { column, offset: left };
+    left -= width;
+    column += 1;
+  }
 }
 
 function isNumeric(table: ReportTable, column: number): boolean {
@@ -200,6 +224,71 @@ export async function toPdf(sections: readonly ReportSection[], heading: ReportH
   const roomFor = (table: ReportTable, w: number): number =>
     52 + Math.min(12, table.rows.length + (table.total ? 1 : 0)) * 19 + (table.note && table.rows.length <= 12 ? heightOf(table.note, w, false, 7) : 0);
 
+  const number = (value: number): string => value.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+  const PLOT = 104;
+  const barThick = (data: ChartData): number => (data.series.length > 1 ? 7 : 9);
+  const barRow = (data: ChartData): number => data.series.length * (barThick(data) + 1) + 7;
+  const chartHeight = (data: ChartData): number =>
+    16 + (data.series.length > 1 ? 13 : 0) + (data.chart.kind === 'bar' ? data.labels.length * barRow(data) : PLOT + 24);
+
+  /** Hình vẽ bằng nét, phóng to không vỡ. Thanh và cột luôn bắt đầu từ 0. */
+  const drawChart = (data: ChartData, x: number, top: number, w: number): void => {
+    const { chart, series, labels } = data;
+    const max = Math.max(...series.flatMap((s) => s.values));
+    const scale = chart.kind === 'bar' || !data.money ? null : max >= 1e6 ? { by: 1e6, name: 'triệu ₫' } : max >= 1e3 ? { by: 1e3, name: 'nghìn ₫' } : null;
+    const unit = scale?.name ?? (data.money ? '₫' : '');
+    write(chart.title, x, top, w - 50, { bold: true, size: 9 });
+    write(unit, x + w - 50, top + 1, 50, { size: 7, color: MUTED, align: 'right' });
+    let y = top + 16;
+    if (series.length > 1) {
+      let left = x;
+      for (const s of series) {
+        doc.rect(left, y + 1, 7, 7).fill(s.color);
+        write(s.name, left + 11, y, 140, { size: 7 });
+        left += doc.widthOfString(s.name) + 26;
+      }
+      y += 13;
+    }
+    if (chart.kind === 'bar') {
+      const name = Math.min(w * 0.4, Math.max(...labels.map((l) => doc.font('vn').fontSize(7.5).widthOfString(l))) + 8);
+      const value = Math.max(...series.flatMap((s) => s.values).map((v) => doc.font('vn-bold').fontSize(7.5).widthOfString(number(v)))) + 6;
+      const room = w - name - value;
+      const [thick, tall] = [barThick(data), barRow(data)];
+      labels.forEach((label, i) => {
+        const at = y + i * tall;
+        doc.font('vn').fontSize(7.5).fillColor(INK).text(label, x, at + (series.length * (thick + 1) - 9) / 2, { width: name - 6, height: 9, ellipsis: true, lineBreak: false });
+        series.forEach((s, k) => {
+          const length = ((s.values[i] ?? 0) / max) * room;
+          const barTop = at + k * (thick + 1);
+          if (length > 0) doc.rect(x + name, barTop, Math.max(length, 0.75), thick).fill(s.color);
+          write(number(s.values[i] ?? 0), x + name + length + 4, barTop + (thick - 8) / 2, value, { size: 7.5, bold: true });
+        });
+      });
+      return;
+    }
+    const by = scale?.by ?? 1;
+    const limit = niceMax(max / by);
+    const axis = 26;
+    const plot = w - axis;
+    y += 8;
+    for (let i = 0; i <= 4; i += 1) {
+      const at = y + PLOT - (PLOT * i) / 4;
+      line(x + axis, at, plot, i === 0 ? INK : RULE);
+      write(number((limit * i) / 4), x, at - 4.5, axis - 5, { size: 6.5, color: MUTED, align: 'right' });
+    }
+    const slot = plot / labels.length;
+    const group = Math.min(slot * 0.72, 26);
+    const each = Math.ceil(labels.length / Math.max(1, Math.floor(plot / 32)));
+    labels.forEach((label, i) => {
+      const middle = x + axis + slot * (i + 0.5);
+      series.forEach((s, k) => {
+        const tall = ((s.values[i] ?? 0) / by / limit) * PLOT;
+        if (tall > 0) doc.rect(middle - group / 2 + (k * group) / series.length, y + PLOT - tall, group / series.length, tall).fill(s.color);
+      });
+      if (i % each === 0) doc.font('vn').fontSize(6.5).fillColor(MUTED).text(label, middle - 20, y + PLOT + 4, { width: 40, align: 'center', lineBreak: false });
+    });
+  };
+
   write(TITLE, MARGIN, MARGIN, width * 0.62, { bold: true, size: 16 });
   const underTitle = write(heading.scope, MARGIN, doc.y + 2, width * 0.62, { size: 9.5 });
   write(`Tạo lúc ${heading.createdAt}\nĐơn vị tiền: ₫`, MARGIN + width * 0.62, MARGIN + 4, width * 0.38, { color: MUTED, align: 'right' });
@@ -208,11 +297,19 @@ export async function toPdf(sections: readonly ReportSection[], heading: ReportH
 
   for (const section of sections) {
     const first = section.tables[0];
-    if (first && y + 24 + roomFor(first, first.narrow ? (width - GAP) / 2 : width) > bottom) {
+    const charts = section.charts.map((c) => chartData(c, section.tables)).filter((c) => c !== null);
+    const chartRoom = charts.length > 0 ? Math.max(...charts.map(chartHeight)) + 16 : 0;
+    // Có biểu đồ thì tên mục đi cùng biểu đồ, bảng được sang trang; không có thì đi cùng bảng đầu.
+    if (first && y + 24 + (chartRoom || roomFor(first, first.narrow ? (width - GAP) / 2 : width)) > bottom) {
       doc.addPage();
       y = MARGIN;
     }
     y = write(section.title, MARGIN, y, width, { bold: true, size: 12.5 }) + 8;
+    if (charts.length > 0) {
+      const w = charts.length > 1 ? (width - GAP) / 2 : width;
+      charts.forEach((c, i) => { drawChart(c, MARGIN + i * (w + GAP), y, w); });
+      y += chartRoom;
+    }
     for (let i = 0; i < section.tables.length; i += 1) {
       const table = section.tables[i];
       if (!table) continue;

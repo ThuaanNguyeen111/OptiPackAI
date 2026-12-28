@@ -168,7 +168,6 @@
 .ov-stock .ov-facts dt { min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
 
 /* ——— Báo cáo đóng gói ——— */
-.ov-packing { display: grid; grid-template-columns: 270px minmax(0, 1fr); align-items: center; gap: 32px; margin-top: 12px; }
 .ov-stack-legend { display: flex; flex-wrap: wrap; gap: 2px 20px; font-size: 13px; }
 .ov-stack-legend li { display: flex; align-items: center; gap: 7px; }
 .ov-stack-legend i { width: 11px; height: 11px; border-radius: 2px; }
@@ -225,7 +224,7 @@
   .ov-key small span { display: none; }
   .ov-detail-nav { width: 100%; margin-left: 0; }
   .ov-detail-nav button { flex: 1; height: 40px; }
-  .ov-columns, .ov-returns-grid, .ov-packing { grid-template-columns: minmax(0, 1fr); }
+  .ov-columns, .ov-returns-grid { grid-template-columns: minmax(0, 1fr); }
   .ov-loss { border-top: 1px solid var(--ui-line); border-left: 0; padding: 14px 0 0; }
 }
 @container (max-width: 340px) {
