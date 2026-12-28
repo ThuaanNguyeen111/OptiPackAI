@@ -712,6 +712,8 @@ export function WarehousePage() {
   const holdTimer = useRef<number | null>(null)
   /** Tăng mỗi lần ghi / tải lại: kết quả hỏi ngầm bắt đầu trước đó là cũ, bỏ. */
   const liveGen = useRef(0)
+  /** Lần tải chi tiết mới nhất: đổi nhóm nhanh thì kết quả của nhóm trước về muộn phải bỏ, không đè lên nhóm đang mở. */
+  const detailRun = useRef(0)
   useEffect(() => () => {
     if (holdTimer.current !== null) window.clearTimeout(holdTimer.current)
   }, [])
@@ -949,8 +951,13 @@ export function WarehousePage() {
       setDetailLoading(true)
       setDetailError(null)
       setActionError(null)
+      const run = ++detailRun.current
+      // Hỏi danh sách lấy hàng cùng lúc với chi tiết nhóm; nhóm thuộc kho khác thì mới phải hỏi lại.
+      const early = currentWarehouseId ? getWarehousePickingList(currentWarehouseId, id) : null
+      early?.catch(() => undefined)
       try {
         const latest = await getOrderGroupById(id)
+        if (run !== detailRun.current) return
         setGroup(latest)
         setGroups((prev) =>
           prev.map((row) => (row.id === latest.id ? latest : row)),
@@ -968,11 +975,13 @@ export function WarehousePage() {
         }
         if (pickWarehouseId) {
           try {
-            const enriched = await getWarehousePickingList(pickWarehouseId, id)
+            const enriched = await (early && pickWarehouseId === currentWarehouseId ? early : getWarehousePickingList(pickWarehouseId, id))
+            if (run !== detailRun.current) return
             setLines(mergeLines(enriched, progressFor, latest.id))
             setHasBinRoute(true)
             return
           } catch (err: unknown) {
+            if (run !== detailRun.current) return
             // Không lùi về danh sách không có vị trí: mọi dòng sẽ hiện
             // "CHƯA GÁN VỊ TRÍ" và che mất lỗi thật (kho đã tắt, không có quyền...).
             setLines([])
@@ -982,15 +991,17 @@ export function WarehousePage() {
           }
         }
         const packable = await getOrderGroupPickingList(id)
+        if (run !== detailRun.current) return
         setLines(mergeLines(packable, progressFor, id))
         setHasBinRoute(false)
       } catch (err: unknown) {
+        if (run !== detailRun.current) return
         setGroup(null)
         setLines([])
         setHasBinRoute(false)
         setDetailError(formatApiError(err))
       } finally {
-        setDetailLoading(false)
+        if (run === detailRun.current) setDetailLoading(false)
       }
     },
     [warehouses],

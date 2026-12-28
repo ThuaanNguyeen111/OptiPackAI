@@ -1087,14 +1087,18 @@ export class WarehouseService {
     warehouseId: string,
     groupId: string,
   ): Promise<PickingListItem[]> {
+    // Các lượt đọc không phụ thuộc nhau thì chạy cùng lúc: đổi nhóm ở trang Lấy hàng phải chờ hết các lượt nối đuôi.
+    const reading = Promise.all([
+      this.orderGroupsService.getPickableItemsForGroup(groupId),
+      this.orderGroupsService.findOrderGroupById(groupId),
+    ]);
+    reading.catch(() => undefined); // lỗi vẫn ném ra ở `await reading`; kho đã tắt thì báo lỗi kho trước
     await this.assertWarehouseActive(warehouseId); // K1 — kho đã tắt thì không lấy hàng
-    const { items } =
-      await this.orderGroupsService.getPickableItemsForGroup(groupId);
+    const [{ items }, group] = await reading;
     const skus = items.map((i) => i.sku);
 
     // 1 query $in duy nhất — Rule #16, tránh N+1.
     // Lọc đúng sàn/shop của nhóm đơn (không chỉ kho + seller_sku).
-    const group = await this.orderGroupsService.findOrderGroupById(groupId);
     // SKU đã nối lấy tồn theo SKU nội bộ (chung mọi sàn); chưa nối lấy theo SKU sàn.
     // Nhánh unpooled cho SKU đã nối + khớp seller_sku không phân biệt hoa/thường
     // (Admin nhập tồn trước sync-stock → trước đây Picking List hiện «CHƯA GÁN VỊ TRÍ»).
@@ -1122,7 +1126,10 @@ export class WarehouseService {
     const bins = await this.binModel.find({ _id: { $in: binIds } }).lean();
     const binMap = new Map(bins.map((b) => [b._id.toString(), b]));
     const zoneIds = bins.map((b) => b.zone_id);
-    const zones = await this.zoneModel.find({ _id: { $in: zoneIds } }).lean();
+    const [zones, oldest] = await Promise.all([
+      this.zoneModel.find({ _id: { $in: zoneIds } }).lean(),
+      this.lots.oldestLots(assignments.map((a) => a._id)),
+    ]);
     const zoneMap = new Map(zones.map((z) => [z._id.toString(), z]));
     // 1 SKU có thể nằm nhiều ô: gom theo SKU, ô CHÍNH = ô còn hàng
     // đứng trước theo lộ trình; các ô còn hàng khác trả kèm để nhân viên biết.
@@ -1146,7 +1153,6 @@ export class WarehouseService {
       }
     }
     // FIFO theo ngày nhập: ô CHÍNH = ô còn hàng có lô cũ nhất; hoà thì theo lộ trình.
-    const oldest = await this.lots.oldestLots(assignments.map((a) => a._id));
     const fifoOf = (a: (typeof assignments)[number]): number => (this.lots.enabled ? fifoDateOf(a, oldest) : 0);
     // Ô ở KHU LẤY HÀNG trước ô khu dự trữ (khu dự trữ dùng để bổ sung, chỉ lấy thẳng khi khu lấy hàng hết).
     const inReserve = (a: (typeof assignments)[number]): number => {
