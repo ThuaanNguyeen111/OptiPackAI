@@ -18,6 +18,7 @@ import { Pagination } from '../ui/Pagination'
 import { EmptyState } from '../ui/EmptyState'
 import { LoadingSkeleton } from '../ui/Spinner'
 import { SettingsCard } from './settings-ui'
+import { itemLabels } from '../../utils/item-label'
 
 function formatTime(iso: string | null): string {
   if (!iso) return ''
@@ -290,7 +291,7 @@ export function GuideFeedbackCard({ vi, canDecide = false }: { vi: boolean; canD
                           />
                           <span className="min-w-0">
                             <span className="font-medium text-ink">{vi ? 'Thứ tự đặt mới' : 'New placing order'}</span>
-                            <span className="block break-all text-ink">{(item.orderItemKeys ?? []).join(' → ')}</span>
+                            <span className="block text-ink">{[...itemLabels(item.orderItemKeys ?? [], vi).values()].join(' → ')}</span>
                             <span className="block text-ink-muted">
                               {(item.orderTypes ?? []).length > 0
                                 ? vi

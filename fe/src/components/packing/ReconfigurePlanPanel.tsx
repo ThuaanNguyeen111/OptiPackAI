@@ -34,6 +34,7 @@ import {
   type ReconfigureUnit,
 } from './reconfigure-draft'
 import { formatDateTime } from '../../utils/format'
+import { itemLabels } from '../../utils/item-label'
 
 /** Chờ một nhịp sau thao tác cuối rồi mới xếp thử, để kéo liền vài món chỉ tốn một lượt. */
 const PREVIEW_DELAY_MS = 400
@@ -138,6 +139,8 @@ export function ReconfigureForm({
     })),
   ]
   const numberOf = (id: number): number => parcels.findIndex((p) => p.id === id) + 1
+  const labels = itemLabels(units.map((u) => u.itemKey), vi)
+  const labelOf = (itemKey: string): string => labels.get(itemKey) ?? itemKey
   const unitOf = (id: string): ReconfigureUnit | undefined => units.find((u) => unitId(u) === id)
   const nextId = (all: ParcelDraft[]): number => Math.max(0, ...all.map((x) => x.id)) + 1
 
@@ -301,7 +304,7 @@ export function ReconfigureForm({
                             </span>
                             {mine.length > 1 ? (
                               <Select
-                                aria-label={t(`Kiện của món ${u.itemKey}`, `Parcel of ${u.itemKey}`)}
+                                aria-label={t(`Kiện của ${labelOf(u.itemKey)}`, `Parcel of ${labelOf(u.itemKey)}`)}
                                 controlSize="sm"
                                 className="w-24 shrink-0"
                                 value={String(p.id)}
@@ -473,6 +476,7 @@ function PlacingOrder({
   onChange: (order: string[] | null) => void
 }) {
   const t = (a: string, b: string): string => (vi ? a : b)
+  const labels = itemLabels(items.map((u) => u.itemKey), vi)
   if (items.length < 2) return null
   if (parcel.order === null) {
     return (
@@ -501,11 +505,11 @@ function PlacingOrder({
         {items.map((u, index) => (
           <li key={unitId(u)} className="flex items-center gap-2 text-xs text-ink">
             <span className="w-5 shrink-0 text-right tabular-nums text-ink-muted">{index + 1}</span>
-            <span className="min-w-0 flex-1 break-all">{u.itemKey}</span>
-            <Button variant="ghost" size="sm" iconOnly aria-label={t(`Đưa ${u.itemKey} lên`, `Move ${u.itemKey} up`)} disabled={busy || index === 0} onClick={() => move(index, -1)}>
+            <span className="min-w-0 flex-1 break-all">{labels.get(u.itemKey) ?? u.itemKey}</span>
+            <Button variant="ghost" size="sm" iconOnly aria-label={t(`Đưa ${labels.get(u.itemKey) ?? u.itemKey} lên`, `Move ${labels.get(u.itemKey) ?? u.itemKey} up`)} disabled={busy || index === 0} onClick={() => move(index, -1)}>
               <ArrowUp aria-hidden />
             </Button>
-            <Button variant="ghost" size="sm" iconOnly aria-label={t(`Đưa ${u.itemKey} xuống`, `Move ${u.itemKey} down`)} disabled={busy || index === items.length - 1} onClick={() => move(index, 1)}>
+            <Button variant="ghost" size="sm" iconOnly aria-label={t(`Đưa ${labels.get(u.itemKey) ?? u.itemKey} xuống`, `Move ${labels.get(u.itemKey) ?? u.itemKey} down`)} disabled={busy || index === items.length - 1} onClick={() => move(index, 1)}>
               <ArrowDown aria-hidden />
             </Button>
           </li>

@@ -9,6 +9,7 @@ import { Button } from '../ui/Button'
 import { Input, Textarea } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { useToast } from '../ui/toast-context'
+import { itemLabels } from '../../utils/item-label'
 
 const REASONS: { value: ProposalReason; vi: string; en: string }[] = [
   { value: 'faster', vi: 'Nhanh hơn', en: 'Faster' },
@@ -44,6 +45,9 @@ export function StepProposalButton({ groupId, parcel, vi }: { groupId: string; p
   if (!guide || placements.length === 0) return null
 
   const skuOf = (itemKey: string): string => placements.find((p) => p.itemKey === itemKey)?.sku ?? itemKey
+  // Người đóng đọc "SKU · món 2", không đọc mã món của máy.
+  const labels = itemLabels(placements.map((p) => p.itemKey), vi)
+  const labelOf = (itemKey: string): string => labels.get(itemKey) ?? itemKey
   const stepText = (step: number): Draft => {
     const found = guide.steps.find((s) => s.step === step)
     return { instruction: found?.instruction ?? '', tip: found?.tip ?? '' }
@@ -227,11 +231,11 @@ export function StepProposalButton({ groupId, parcel, vi }: { groupId: string; p
                       className="text-xs"
                       disabled={busy || order === null}
                       aria-pressed={order !== null && position > 0}
-                      aria-label={position > 0 ? t(`${p.itemKey}, đặt thứ ${String(position)}`, `${p.itemKey}, placed ${String(position)}`) : t(`Chọn ${p.itemKey}`, `Pick ${p.itemKey}`)}
+                      aria-label={position > 0 ? t(`${labelOf(p.itemKey)}, đặt thứ ${String(position)}`, `${labelOf(p.itemKey)}, placed ${String(position)}`) : t(`Chọn ${labelOf(p.itemKey)}`, `Pick ${labelOf(p.itemKey)}`)}
                       onClick={() => pick(p.itemKey)}
                     >
                       {position > 0 ? <span className="tabular-nums font-semibold">{position}</span> : null}
-                      <span className="font-mono">{p.itemKey}</span>
+                      <span>{labelOf(p.itemKey)}</span>
                     </Button>
                   )
                 })}

@@ -4,6 +4,7 @@ import type { ReconfigureOptions, ReconfigureProposal } from '../api/packing-pla
 import { PlanRedoPanel, ReconfigureForm } from '../components/packing/ReconfigurePlanPanel'
 import { draftProblem, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
 import { ApiError } from '../lib/api'
+import { itemLabels } from '../utils/item-label'
 import type { PackingPlan } from '../types/packing-plan'
 
 const recompute = vi.fn()
@@ -132,7 +133,7 @@ describe('ReconfigureForm', () => {
     await screen.findByRole('button', { name: 'Lưu cấu hình' })
     expect(screen.getAllByRole('button', { name: 'Tự chọn thứ tự đặt món' })).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Tự chọn thứ tự đặt món' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Đưa TEE#2 lên' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Đưa TEE · món 2 lên' }))
     await pickReason()
     fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
     await waitFor(() => expect(reconfigure).toHaveBeenCalled())
@@ -197,7 +198,7 @@ describe('ReconfigureForm', () => {
     await screen.findByRole('button', { name: 'Lưu cấu hình' })
     fireEvent.click(screen.getAllByRole('button', { name: /Thêm kiện/ })[0] as HTMLElement)
     expect(screen.getByText('Kiện chưa có món sẽ không được lưu.')).toBeTruthy()
-    fireEvent.keyDown(screen.getByLabelText('Kiện của món TEE#2'), { key: 'Enter' })
+    fireEvent.keyDown(screen.getByLabelText('Kiện của TEE · món 2'), { key: 'Enter' })
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Kiện 3' }))
     await pickReason()
     fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
@@ -292,5 +293,13 @@ describe('PlanRedoPanel — kế hoạch tính lỗi hoặc bị từ chối t�
     fireEvent.click(screen.getByRole('button', { name: 'Tính lại kế hoạch' }))
     expect(await screen.findByText(/Không tính được: SKU-X chưa đo/)).toBeTruthy()
     expect(onDone).not.toHaveBeenCalled()
+  })
+})
+
+describe('itemLabels — tên dễ đọc của món (AOFP-848)', () => {
+  it('bỏ mã đơn đứng trước và đổi #n thành "món n"; chỉ ghi mã đơn khi hai đơn trùng SKU và số thứ tự', () => {
+    expect([...itemLabels(['820000043/SHORT-007-DEN-L#2', '720000096/MATKINH-010#1', 'TEE#1'], true).values()]).toEqual(['SHORT-007-DEN-L · món 2', 'MATKINH-010 · món 1', 'TEE · món 1'])
+    expect([...itemLabels(['A1/TEE#1', 'B2/TEE#1', 'A1/CAP#1'], true).values()]).toEqual(['TEE · món 1 · đơn A1', 'TEE · món 1 · đơn B2', 'CAP · món 1'])
+    expect(itemLabels(['GIFT'], false).get('GIFT')).toBe('GIFT')
   })
 })
