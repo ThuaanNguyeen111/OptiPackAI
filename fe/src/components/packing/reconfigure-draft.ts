@@ -110,6 +110,25 @@ export function boxFill(box: ReconfigureOptions['boxes'][number], items: Reconfi
   return { ratio, fits: ratio <= 1 && everyItemGoesIn }
 }
 
+/**
+ * Thể tích hàng từ mức này trở lên của lòng thùng thì danh sách thùng ghi "không vừa" (quyết định của user 29/12/2026:
+ * coi 89%–100% là quá khít). Đây chỉ là nhãn gợi ý: chọn thùng đó thì hệ thống vẫn xếp thử, và thùng nào lượt xếp thử
+ * đã chứng minh xếp được thì không mang nhãn này. Dữ liệu thật (154 kiện thùng từ 2 món): khoảng 7% xếp được trên 90%.
+ */
+export const TIGHT_FILL = 0.89
+
+/**
+ * Phần đuôi ghi sau mỗi thùng trong danh sách chọn thùng: "· đầy ~62%", kèm "· không vừa" khi chắc chắn không vừa hoặc
+ * quá khít. `proven` = lượt xếp thử vừa xếp được kiện vào đúng thùng này, nên không gắn "không vừa" dù thể tích rất khít.
+ */
+export function boxFillLabel(fill: { ratio: number; fits: boolean } | null, proven: boolean, vi: boolean): string {
+  if (!fill) return ''
+  const percent = Number.isFinite(fill.ratio) ? String(Math.round(fill.ratio * 100)) : null
+  const full = percent === null ? '' : vi ? ` · đầy ~${percent}%` : ` · ~${percent}% full`
+  if (proven) return full
+  return !fill.fits || fill.ratio >= TIGHT_FILL ? `${full}${vi ? ' · không vừa' : ' · does not fit'}` : full
+}
+
 /** Lỗi của riêng cách chia kiện (chưa xét lý do): món chưa vào kiện nào, kiện có món mà chưa chọn thùng. */
 export function structureProblem(units: ReconfigureUnit[], parcels: ParcelDraft[], assign: Record<string, number>, vi: boolean): string | null {
   if (units.length === 0) return vi ? 'Nhóm không có món nào để đóng.' : 'No items to pack.'

@@ -36,6 +36,7 @@ import {
   AUTO_BOX,
   applyInstruction,
   boxFill,
+  boxFillLabel,
   draftProblem,
   initialDraft,
   itemsOfParcel,
@@ -52,11 +53,6 @@ import { itemLabels } from '../../utils/item-label'
 
 /** Chờ một nhịp sau thao tác cuối rồi mới xếp thử, để kéo liền vài món chỉ tốn một lượt. */
 const PREVIEW_DELAY_MS = 400
-/**
- * Thể tích hàng vượt mức này của lòng thùng thì danh sách thùng ghi chú "khít". Mốc 85% lấy từ kế hoạch thật
- * (28/12/2026, 154 kiện thùng từ 2 món): trung vị đầy 80%, chỉ khoảng 1/5 số kiện xếp được trên 85%.
- */
-const TIGHT_FILL = 0.85
 /** Mã lỗi BE khi thùng không chứa vừa theo đúng thứ tự đặt người đóng tự chọn. */
 const ORDER_DOES_NOT_FIT = 'PACKING_ORDER_INVALID'
 
@@ -163,25 +159,17 @@ export function ReconfigureForm({
     return at >= 0 ? (preview?.data?.parcels[at] ?? null) : null
   }
 
-  const fillHint = (box: ReconfigureOptions['boxes'][number], mine: ReconfigureUnit[], pad: ParcelDraft['pad']): string => {
-    const fill = boxFill(box, mine, pad)
-    if (!fill) return ''
-    if (!fill.fits) return t(' · không vừa', ' · too small')
-    const percent = String(Math.round(fill.ratio * 100))
-    // Thể tích dưới 100% chưa chắc xếp vừa: thùng khít thì báo trước để người đóng không tưởng là chắc vừa.
-    return fill.ratio > TIGHT_FILL ? t(` · đầy ~${percent}%, khít, có thể không vừa`, ` · ~${percent}% full, tight, may not fit`) : t(` · đầy ~${percent}%`, ` · ~${percent}% full`)
-  }
   /**
    * Danh sách thùng của một kiện, mỗi thùng kèm tỉ lệ lấp đầy ước tính với đúng các món của kiện đó (đã trừ lớp lót
    * đáy). Tính tại chỗ từ số đo đã tải sẵn nên mở danh sách không tốn lượt gọi máy chủ nào.
    */
-  const boxOptions = (selected: string, mine: ReconfigureUnit[], pad: ParcelDraft['pad']) => [
+  const boxOptions = (selected: string, mine: ReconfigureUnit[], pad: ParcelDraft['pad'], provenCode: string | null) => [
     { value: AUTO_BOX, label: t('Hệ thống tự chọn (nhỏ nhất chứa vừa)', 'Let the system pick (smallest that fits)') },
     // Giữ mã đang chọn dù thùng đó đã tắt khỏi danh mục.
     ...(selected && selected !== AUTO_BOX && !options.boxes.some((b) => b.code === selected) ? [{ value: selected, label: selected }] : []),
     ...options.boxes.map((b) => ({
       value: b.code,
-      label: `${b.code} · ${b.sizeCm.join('×')} cm · ${b.kind === 'mailer' ? t('túi', 'mailer') : t('thùng', 'box')} (${t('còn', 'left')} ${String(b.available)})${fillHint(b, mine, pad)}`,
+      label: `${b.code} · ${b.sizeCm.join('×')} cm · ${b.kind === 'mailer' ? t('túi', 'mailer') : t('thùng', 'box')} (${t('còn', 'left')} ${String(b.available)})${boxFillLabel(boxFill(b, mine, pad), b.code === provenCode, vi)}`,
     })),
   ]
   const numberOf = (id: number): number => parcels.findIndex((p) => p.id === id) + 1
@@ -460,7 +448,7 @@ export function ReconfigureForm({
                           placeholder={t('Chọn thùng hoặc túi', 'Pick a box or mailer')}
                           value={p.boxCode}
                           onChange={(next) => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: next } : x)))}
-                          options={boxOptions(p.boxCode, mineItems, p.pad)}
+                          options={boxOptions(p.boxCode, mineItems, p.pad, result?.ok ? result.boxCode : null)}
                         />
                         {kindOf(p.boxCode) === 'mailer' ? null : (
                           // AOFP-881 — lớp lót chiếm chiều cao lòng thùng: hệ thống xếp lại ở phần còn lại, hình 3D vẽ tấm lót ở bước đầu.

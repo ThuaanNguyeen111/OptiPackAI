@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReconfigureOptions, ReconfigureProposal } from '../api/packing-plan.api'
 import { PlanRedoPanel, ReconfigureForm } from '../components/packing/ReconfigurePlanPanel'
-import { applyInstruction, boxFill, draftProblem, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
+import { applyInstruction, boxFill, boxFillLabel, draftProblem, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
 import { ApiError } from '../lib/api'
 import { itemLabels } from '../utils/item-label'
 import type { PackingPlan } from '../types/packing-plan'
@@ -437,6 +437,19 @@ describe('AOFP-881 — lót đáy thùng', () => {
     expect(boxFill({ ...box, kind: 'mailer', sizeCm: [30, 20] }, items, null)).toBeNull()
     expect(boxFill(box, [item('o1', 'AO#1', 1)], null)).toBeNull()
     expect(boxFill(box, [], null)).toBeNull()
+  })
+
+  it('nhãn tỉ lệ lấp đầy trong danh sách thùng: dưới 89% chỉ ghi số; từ 89% hoặc món không lọt thì ghi thêm "không vừa"; thùng vừa xếp thử được thì không', () => {
+    expect(boxFillLabel({ ratio: 0.62, fits: true }, false, true)).toBe(' · đầy ~62%')
+    expect(boxFillLabel({ ratio: 0.884, fits: true }, false, true)).toBe(' · đầy ~88%')
+    expect(boxFillLabel({ ratio: 0.89, fits: true }, false, true)).toBe(' · đầy ~89% · không vừa')
+    expect(boxFillLabel({ ratio: 0.97, fits: true }, false, true)).toBe(' · đầy ~97% · không vừa')
+    // Thể tích rộng nhưng có món không lọt (VD kính cao hơn lòng thùng sau khi lót).
+    expect(boxFillLabel({ ratio: 0.6, fits: false }, false, true)).toBe(' · đầy ~60% · không vừa')
+    expect(boxFillLabel({ ratio: Number.POSITIVE_INFINITY, fits: false }, false, true)).toBe(' · không vừa')
+    // Thùng mà lượt xếp thử vừa xếp được thì giữ số, bỏ nhãn (không mâu thuẫn với dòng "Vừa" trên thẻ kiện).
+    expect(boxFillLabel({ ratio: 0.97, fits: true }, true, true)).toBe(' · đầy ~97%')
+    expect(boxFillLabel(null, false, true)).toBe('')
   })
 
   it('áp chỉ dẫn vào bản nháp: mọi kiện thùng hoặc đúng kiện được nhắc; kiện túi bỏ qua; bỏ lót thì xoá', () => {
