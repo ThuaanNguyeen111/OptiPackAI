@@ -52,8 +52,11 @@ import { itemLabels } from '../../utils/item-label'
 
 /** Chờ một nhịp sau thao tác cuối rồi mới xếp thử, để kéo liền vài món chỉ tốn một lượt. */
 const PREVIEW_DELAY_MS = 400
-/** Thể tích hàng vượt mức này của lòng thùng thì danh sách thùng ghi chú "rất khít". */
-const TIGHT_FILL = 0.9
+/**
+ * Thể tích hàng vượt mức này của lòng thùng thì danh sách thùng ghi chú "khít". Mốc 85% lấy từ kế hoạch thật
+ * (28/12/2026, 154 kiện thùng từ 2 món): trung vị đầy 80%, chỉ khoảng 1/5 số kiện xếp được trên 85%.
+ */
+const TIGHT_FILL = 0.85
 /** Mã lỗi BE khi thùng không chứa vừa theo đúng thứ tự đặt người đóng tự chọn. */
 const ORDER_DOES_NOT_FIT = 'PACKING_ORDER_INVALID'
 
@@ -165,8 +168,8 @@ export function ReconfigureForm({
     if (!fill) return ''
     if (!fill.fits) return t(' · không vừa', ' · too small')
     const percent = String(Math.round(fill.ratio * 100))
-    // Trên 90% thể tích thì gần như không còn khe để xếp các khối cứng: báo trước để người đóng không tưởng là chắc vừa.
-    return fill.ratio > TIGHT_FILL ? t(` · đầy ~${percent}%, rất khít, dễ không vừa`, ` · ~${percent}% full, very tight`) : t(` · đầy ~${percent}%`, ` · ~${percent}% full`)
+    // Thể tích dưới 100% chưa chắc xếp vừa: thùng khít thì báo trước để người đóng không tưởng là chắc vừa.
+    return fill.ratio > TIGHT_FILL ? t(` · đầy ~${percent}%, khít, có thể không vừa`, ` · ~${percent}% full, tight, may not fit`) : t(` · đầy ~${percent}%`, ` · ~${percent}% full`)
   }
   /**
    * Danh sách thùng của một kiện, mỗi thùng kèm tỉ lệ lấp đầy ước tính với đúng các món của kiện đó (đã trừ lớp lót
