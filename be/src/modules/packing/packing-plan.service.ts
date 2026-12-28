@@ -185,6 +185,8 @@ interface PackedDraft {
   auto: boolean;
   parcel: PlanParcel | null;
   error: AppException | null;
+  /** Lời nhắc không chặn lưu (thứ tự đặt người đóng chọn có món đặt trước món đỡ nó). */
+  warning: string | null;
 }
 
 /** AOFP-848 — kết quả xem thử một bản cấu hình lại (không ghi gì). */
@@ -196,8 +198,10 @@ export interface ReconfigurePreview {
     auto: boolean;
     ok: boolean;
     message: string | null;
-    /** Mã lỗi khi `ok` là false (không vừa, hết thùng, sai thứ tự đặt): nơi hiển thị dựa vào đây để gợi ý đúng lối ra. */
+    /** Mã lỗi khi `ok` là false (không vừa, hết thùng): nơi hiển thị dựa vào đây để gợi ý đúng lối ra. */
     code: string | null;
+    /** Lời nhắc không chặn lưu: thứ tự đặt người đóng chọn có món đặt trước món đỡ nó. */
+    warning: string | null;
     fillRatio: number | null;
     estimatedWeightG: number | null;
     packagingCostVnd: number | null;
@@ -1322,7 +1326,7 @@ export class PackingPlanService implements OnModuleInit {
     const drafts = await this.reconfigureDrafts(groupId, plan, dto.parcels);
 
     const packed = await this.packDrafts(plan, drafts);
-    // Lưu thì mọi kiện phải xếp được: báo thiếu tồn thùng trước (như trước đây), rồi tới kiện đầu tiên không vừa / sai thứ tự.
+    // Lưu thì mọi kiện phải xếp được: báo thiếu tồn thùng trước (như trước đây), rồi tới kiện đầu tiên không vừa.
     const failed = packed.find((r) => r.error?.errorCode === 'PKG_BOX_OUT_OF_STOCK') ?? packed.find((r) => r.error !== null);
     if (failed?.error) throw failed.error;
     const parcels = packed.map((r) => r.parcel).filter((x): x is PlanParcel => x !== null);
@@ -1339,7 +1343,8 @@ export class PackingPlanService implements OnModuleInit {
     const boxCodes = [...new Set([...plan.parcels.map((p) => p.box.code), ...used.keys()])];
     const adjustment: PackingPlan['adjustments'][number] = {
       kind: 'reconfigure',
-      detail: changes.length > 0 ? changes.map((c) => c.detail).join('; ') : `Cấu hình lại ${String(parcels.length)} kiện`,
+      // Lời nhắc về thứ tự đặt (người đóng vẫn giữ thứ tự của mình) được ghi lại để Admin xem.
+      detail: [changes.length > 0 ? changes.map((c) => c.detail).join('; ') : `Cấu hình lại ${String(parcels.length)} kiện`, ...packed.flatMap((r) => (r.warning ? [`Lưu ý: ${r.warning}`] : []))].join('; '),
       reason: dto.reason,
       note,
       by: new Types.ObjectId(userId),
@@ -1497,7 +1502,7 @@ export class PackingPlanService implements OnModuleInit {
       const auto = d.boxCode === AUTO_BOX;
       const short = auto ? undefined : shortage.get(d.boxCode);
       if (short) {
-        results.push({ parcelNo: d.parcelNo, boxCode: d.boxCode, auto, parcel: null, error: short });
+        results.push({ parcelNo: d.parcelNo, boxCode: d.boxCode, auto, parcel: null, error: short, warning: null });
         continue;
       }
       let boxCode = d.boxCode;
@@ -1523,18 +1528,13 @@ export class PackingPlanService implements OnModuleInit {
             );
           }
         }
+        let warning: string | null = null;
         if (d.ordered) {
-          // Người đóng tự chọn thứ tự đặt: vị trí vẫn của bộ giải, chỉ đánh lại bước — phải đúng luật món đỡ đặt trước.
+          // Người đóng tự chọn thứ tự đặt: vị trí vẫn của bộ giải, chỉ đánh lại bước. Thứ tự là quyền của người đóng
+          // (quyết định 28/12/2026): đặt món nằm trên trước món đỡ nó thì CHỈ NHẮC, vẫn theo đúng thứ tự họ chọn.
           const order = d.units.map((u) => u.item_key);
           const violation = firstOrderViolation(solved.placements, order);
-          if (violation) {
-            throw new AppException(
-              PACKING_ERROR_CODES.ORDER_INVALID,
-              `Kiện ${String(d.parcelNo)} — ${describeOrderViolation(violation, unitNamer(d.units))}`,
-              HttpStatus.UNPROCESSABLE_ENTITY,
-              { parcelNo: d.parcelNo, ...violation },
-            );
-          }
+          if (violation) warning = `Kiện ${String(d.parcelNo)} — ${describeOrderViolation(violation, unitNamer(d.units), true)}`;
           solved = { ...solved, placements: reorderSteps(solved.placements, order) };
         }
         const parcel = rebuildParcel(solved, d.parcelNo, fragileKeysOf(d.units), {
@@ -1543,10 +1543,10 @@ export class PackingPlanService implements OnModuleInit {
           shareGroup: d.shareGroup,
           fallbackOrderId: d.firstOrderId,
         });
-        results.push({ parcelNo: d.parcelNo, boxCode, auto, parcel, error: null });
+        results.push({ parcelNo: d.parcelNo, boxCode, auto, parcel, error: null, warning });
       } catch (error: unknown) {
         if (!(error instanceof AppException)) throw error;
-        results.push({ parcelNo: d.parcelNo, boxCode, auto, parcel: null, error });
+        results.push({ parcelNo: d.parcelNo, boxCode, auto, parcel: null, error, warning: null });
       }
     }
     return results;
@@ -1614,6 +1614,7 @@ export class PackingPlanService implements OnModuleInit {
       ok: r.parcel !== null,
       message: r.error?.message ?? null,
       code: r.error?.errorCode ?? null,
+      warning: r.warning,
       fillRatio: r.parcel?.fill_ratio ?? null,
       estimatedWeightG: r.parcel?.estimated_weight_g ?? null,
       packagingCostVnd: r.parcel ? costOf(r.parcel) : null,

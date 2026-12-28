@@ -2366,21 +2366,23 @@ describe('PackingPlanService', () => {
         expect(await run([at('KINH#1', 1, 0, 0), at('AO#1', 2, 100, 0)])).toBeNull();
       });
 
-      it('cấu hình lại kèm thứ tự đặt tự chọn: hợp lệ thì các bước theo đúng thứ tự gửi lên; sai thì báo kiện và bước', async () => {
+      it('cấu hình lại kèm thứ tự đặt tự chọn: các bước theo đúng thứ tự gửi lên; đặt món nằm trên trước món đỡ chỉ bị nhắc, vẫn lưu (AOFP-848)', async () => {
         const plan = await computed();
         const drafts = plan.parcels.map((p) => ({
           box_code: p.box.code,
           ordered: true,
           items: [...p.placements].sort((a, b) => b.step - a.step).map((q) => ({ order_id: (q.order_id ?? p.order_id).toString(), item_key: q.item_key })),
         }));
-        const attempt = service.reconfigure(groupId, { expected_version: plan.version, parcels: drafts, reason: 'OTHER', note: 'Đặt theo thói quen của kho' }, userId);
-        const created = await attempt.catch((error: unknown) => error as { errorCode?: string; message?: string });
-        if ('errorCode' in created) {
-          expect(created.errorCode).toBe(PACKING_ERROR_CODES.ORDER_INVALID);
-          expect(created.message).toMatch(/^Kiện \d+ — Bước \d+: /);
-          return;
+        // Xem thử: thứ tự ngược vẫn "xếp được"; kiện nào có món đặt trước món đỡ nó thì kèm lời nhắc, không phải lỗi.
+        const preview = await service.reconfigurePreview(groupId, { parcels: drafts });
+        expect(preview.ok).toBe(true);
+        for (const x of preview.parcels) {
+          expect(x.code).toBeNull();
+          if (x.warning !== null) expect(x.warning).toMatch(/^Kiện \d+ — Bước \d+: .* nên đặt .* trước\.$/);
         }
-        const next = created as PackingPlanDocument;
+        const next = await service.reconfigure(groupId, { expected_version: plan.version, parcels: drafts, reason: 'OTHER', note: 'Đặt theo thói quen của kho' }, userId);
+        const warned = preview.parcels.filter((x) => x.warning !== null).length;
+        expect((next.adjustments[0]?.detail.match(/Lưu ý: Kiện/g) ?? []).length).toBe(warned);
         for (const [index, p] of next.parcels.entries()) {
           expect([...p.placements].sort((a, b) => a.step - b.step).map((q) => q.item_key)).toEqual(drafts[index]?.items.map((i) => i.item_key));
         }

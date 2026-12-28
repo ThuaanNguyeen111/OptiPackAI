@@ -181,7 +181,7 @@ export class ReconfigureParcelDto {
 
   @ApiPropertyOptional({
     description:
-      'true = `items` là THỨ TỰ ĐẶT người đóng tự chọn (vị trí vẫn do bộ giải tính). Phải đúng luật món đỡ đặt trước, sai → 422 PACKING_ORDER_INVALID. Bỏ trống = giữ thứ tự bộ giải.',
+      'true = `items` là THỨ TỰ ĐẶT người đóng tự chọn (vị trí vẫn do bộ giải tính). AOFP-848 — đặt món nằm trên trước món đỡ nó thì chỉ nhắc (`warning` ở bản xem thử, ghi vào lịch sử khi lưu), không chặn.',
   })
   @IsOptional()
   @IsBoolean({ message: 'ordered phải là true/false' })

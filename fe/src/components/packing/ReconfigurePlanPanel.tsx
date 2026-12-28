@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, CircleAlert, GripVertical, Mail, Package, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, CircleAlert, GripVertical, Mail, Package, Plus, RefreshCw, Trash2, TriangleAlert } from 'lucide-react'
 import {
   backToPicking,
   getReconfigureOptions,
@@ -39,8 +39,6 @@ import { itemLabels } from '../../utils/item-label'
 
 /** Chờ một nhịp sau thao tác cuối rồi mới xếp thử, để kéo liền vài món chỉ tốn một lượt. */
 const PREVIEW_DELAY_MS = 400
-/** Mã lỗi BE khi thứ tự đặt người đóng tự chọn sai luật món đỡ đặt trước. */
-const ORDER_INVALID = 'PACKING_ORDER_INVALID'
 
 /**
  * AOFP-772 — không đồng ý kế hoạch thì CẤU HÌNH LẠI ngay trên kế hoạch đó (thay Từ chối + Đóng thủ công).
@@ -242,6 +240,7 @@ export function ReconfigureForm({
   const categoryOf = new Map((plan.itemProfiles ?? []).map((profile) => [profile.sku, profile.productCategory]))
   const kindOf = (code: string | null | undefined): 'box' | 'mailer' | null => options.boxes.find((b) => b.code === code)?.kind ?? null
   const failing = total ? total.parcels.filter((x) => !x.ok).length : 0
+  const reminded = total ? total.parcels.filter((x) => x.ok && x.warning).length : 0
 
   return (
     <div className="grid min-w-0 gap-5 text-sm lg:grid-cols-[minmax(0,1fr)_19rem]">
@@ -347,12 +346,21 @@ export function ReconfigureForm({
                           options={boxOptions(p.boxCode)}
                         />
                         <ParcelCheck result={pending ? null : result} empty={mineItems.length === 0} vi={vi} />
-                        {result && !result.ok && result.code === ORDER_INVALID && custom ? (
-                          // Sai thứ tự đặt thì lối ra là trả việc sắp thứ tự cho hệ thống, không phải đổi thùng.
-                          <Button variant="secondary" size="sm" disabled={busy} onClick={() => setOrder(p.id, null)}>
-                            {t('Để hệ thống tính lại thứ tự đặt', 'Let the system work out the placing order')}
-                          </Button>
-                        ) : result && !result.ok && p.boxCode !== AUTO_BOX ? (
+                        {!pending && result?.ok && result.warning ? (
+                          // Thứ tự đặt là quyền của người đóng: chỉ nhắc, vẫn lưu được. Muốn bỏ lời nhắc thì trả thứ tự cho hệ thống.
+                          <div className="space-y-1.5 rounded-md border border-warning/40 bg-warning-soft px-2.5 py-2">
+                            <p className="flex items-start gap-1.5 text-sm text-warning">
+                              <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+                              <span>
+                                {result.warning} {t('Bạn vẫn lưu được theo thứ tự này.', 'You can still save this order.')}
+                              </span>
+                            </p>
+                            <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => setOrder(p.id, null)}>
+                              {t('Để hệ thống tính lại thứ tự đặt', 'Let the system work out the placing order')}
+                            </Button>
+                          </div>
+                        ) : null}
+                        {result && !result.ok && p.boxCode !== AUTO_BOX ? (
                           // Thùng đã chọn không vừa hoặc hết: giao lại việc chọn thùng cho hệ thống.
                           <Button variant="secondary" size="sm" disabled={busy} onClick={() => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: AUTO_BOX } : x)))}>
                             {t('Để hệ thống tự chọn thùng cho kiện này', 'Let the system pick the box for this parcel')}
@@ -477,7 +485,7 @@ export function ReconfigureForm({
                       </ol>
                       {custom ? (
                         <p className="border-t border-line px-3.5 py-2 text-xs text-ink-muted">
-                          {t('Món đỡ bên dưới phải đặt trước món nằm trên nó; sai thì hệ thống báo ngay ở kiện này.', 'An item under another must be placed first; a wrong order is reported on this parcel at once.')}
+                          {t('Kéo hoặc dùng ↑↓ để đặt theo ý bạn. Món đặt trước món đỡ nó thì hệ thống chỉ nhắc, không chặn lưu.', 'Drag or use ↑↓ to order as you wish. Placing an item before the one under it only gets a reminder; saving is not blocked.')}
                         </p>
                       ) : null}
                     </section>
@@ -536,6 +544,11 @@ export function ReconfigureForm({
                       `${String(failing)} parcel(s) do not fit yet. Change the box, let the system pick, or move items out.`,
                     )}
               </p>
+              {reminded > 0 ? (
+                <p className="text-sm text-warning">
+                  {t(`${String(reminded)} kiện có lời nhắc về thứ tự đặt. Vẫn lưu được.`, `${String(reminded)} parcel(s) have a placing-order reminder. Saving is still allowed.`)}
+                </p>
+              ) : null}
               <dl className="divide-y divide-line text-sm">
                 {total.packagingCostVnd != null ? (
                   <div className="flex items-baseline justify-between gap-3 py-1.5">
