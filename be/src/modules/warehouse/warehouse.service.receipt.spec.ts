@@ -35,7 +35,8 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
   let assignmentModel: { aggregate: jest.Mock; findOne: jest.Mock; findOneAndUpdate: jest.Mock; find: jest.Mock };
   let movementModel: { create: jest.Mock; countDocuments: jest.Mock };
   let lotModel: { create: jest.Mock; aggregate: jest.Mock; findOne: jest.Mock };
-  let receiptModel: { create: jest.Mock; findOne: jest.Mock };
+  let receiptModel: { create: jest.Mock; findOne: jest.Mock; find: jest.Mock };
+  let lastCosts: { sku: string; vnd: number }[]; // giá lần nhập trước của từng mã
   let binModel: { find: jest.Mock };
   let service: WarehouseService;
   let notify: jest.Mock;
@@ -89,10 +90,13 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       }),
     };
     movementModel = { create: jest.fn().mockResolvedValue([{}]), countDocuments: jest.fn().mockResolvedValue(0) };
+    lastCosts = [];
     const aggregateResult = Object.assign(Promise.resolve([{ total: 4 }]), { session: () => Promise.resolve([{ total: 4 }]) });
+    // Hai truy vấn gộp: tìm giá lần trước (có $sort) và cộng số còn trong lô.
+    const lastCostRows = (): unknown => Promise.resolve(lastCosts.map((c) => ({ _id: { master_sku: null, platform: 'lazada', shop_id: 'shop-1', seller_sku: c.sku }, vnd: c.vnd })));
     lotModel = {
       create: jest.fn((docs: Record<string, unknown>[]) => Promise.resolve(docs.map((d) => ({ _id: new Types.ObjectId(), ...d })))),
-      aggregate: jest.fn().mockReturnValue(aggregateResult),
+      aggregate: jest.fn((pipeline: object[]) => (pipeline.some((s) => '$sort' in s) ? lastCostRows() : aggregateResult)),
       // giá lô mới nhất cùng mã, cho lô tồn đầu kỳ (mặc định chưa có lô nào có giá)
       findOne: jest.fn(() => ({ sort: () => ({ session: () => ({ lean: () => Promise.resolve(null) }) }) })),
     };
@@ -100,6 +104,7 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       create: jest.fn((docs: Record<string, unknown>[]) => Promise.resolve(docs)),
       // 11/12/2026 — tìm phiếu "Từ chối nhận" cùng mã lô (mặc định không có).
       findOne: jest.fn(() => ({ sort: () => ({ select: () => ({ lean: () => Promise.resolve(null) }) }) })),
+      find: jest.fn(() => ({ distinct: () => Promise.resolve([]) })), // phiếu đã hủy
     };
     binModel = {
       find: jest.fn().mockReturnValue({
@@ -199,6 +204,76 @@ describe('WarehouseService — phiếu nhập theo lô', () => {
       ),
     ).rejects.toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.RECEIPT_PRICE_CONFLICT });
     expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  describe('giá khác lần nhập trước', () => {
+    const save = (costs: [number, number], extra: { confirm_cost_change?: boolean; client_event_id?: string } = {}, showCost = false): Promise<unknown> =>
+      service.createReceipt(
+        warehouseId.toString(),
+        { document_photo_urls, ...extra, lines: rows.map((r, i) => ({ assignment_id: String(r._id), quantity: 10, unit_cost_vnd: costs[i] })) },
+        actor,
+        { showCost },
+      );
+    const savedLines = (): unknown[] => ((receiptModel.create.mock.calls[0] as { lines: { previous_unit_cost_vnd: number | null }[] }[][])[0]?.[0]?.lines ?? []).map((l) => l.previous_unit_cost_vnd);
+
+    beforeEach(() => {
+      lastCosts = [{ sku: 'AO-1', vnd: 40_000 }, { sku: 'QUAN-2', vnd: 200_000 }];
+    });
+
+    it('giống lần trước, hoặc mã chưa có giá để so → lưu thẳng, không ghi giá trước', async () => {
+      await save([40_000, 200_000]);
+      expect(savedLines()).toEqual([null, null]);
+      lastCosts = [];
+      await save([99_000, 1_000]);
+      expect(receiptModel.create).toHaveBeenCalledTimes(2);
+    });
+
+    it('2 mã đổi giá → hỏi một lần đủ 2 mã, chưa cộng tồn; người không được xem tiền chỉ nhận mã và vị trí dòng', async () => {
+      const error = await save([45_000, 190_000]).catch((e: unknown) => e as { errorCode: string; details: unknown; message: string });
+      expect(error).toMatchObject({ errorCode: WAREHOUSE_ERROR_CODES.UNIT_COST_CHANGED });
+      expect((error as { details: unknown }).details).toEqual({ changes: [{ sku: 'AO-1', lineIndexes: [0] }, { sku: 'QUAN-2', lineIndexes: [1] }] });
+      expect((error as { message: string }).message).not.toMatch(/40[.,]?000|200[.,]?000|tăng|giảm/);
+      expect(assignmentModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(receiptModel.create).not.toHaveBeenCalled();
+    });
+
+    it('Admin, Chủ cửa hàng nhận thêm giá cũ và giá vừa gõ', async () => {
+      await expect(save([45_000, 200_000], {}, true)).rejects.toMatchObject({
+        details: { changes: [{ sku: 'AO-1', lineIndexes: [0], previousUnitCostVnd: 40_000, unitCostVnd: 45_000 }] },
+      });
+    });
+
+    it('đã xác nhận → lưu một lần, chỉ dòng đổi giá ghi giá trước', async () => {
+      await save([45_000, 200_000], { confirm_cost_change: true });
+      expect(rows.map((r) => r.quantity_on_hand)).toEqual([10, 14]);
+      expect(savedLines()).toEqual([40_000, null]);
+    });
+
+    it('lưu xong mới báo, mỗi phiếu một thông báo gộp đủ mã, chỉ gửi Admin và Chủ cửa hàng; gửi lỗi không làm hỏng phiếu', async () => {
+      const send = jest.fn().mockRejectedValue(new Error('mất mạng'));
+      (service as unknown as { notificationsService: unknown }).notificationsService = { notify: send };
+      await save([45_000, 190_000]).catch(() => undefined);
+      expect(send).not.toHaveBeenCalled();
+      await save([45_000, 190_000], { confirm_cost_change: true });
+      const costNotices = () => (send.mock.calls as [{ recipientRole: UserRole; type: string; title: string; message: string; relatedEntityType: string }][]).map(([n]) => n).filter((n) => n.type === (NotificationType.UNIT_COST_CHANGED as string));
+      const sent = costNotices();
+      expect(sent.map((n) => n.recipientRole)).toEqual([UserRole.ADMIN, UserRole.STORE_OWNER]);
+      expect(sent[0]).toMatchObject({
+        relatedEntityType: 'stock_receipt',
+        message: 'AO-1: 40.000 → 45.000 đ (tăng 12,5%). QUAN-2: 200.000 → 190.000 đ (giảm 5%).',
+      });
+      expect(sent[0]?.title).toMatch(/^Phiếu PN-.*: 2 mã đổi giá nhập$/);
+      send.mockClear();
+      await save([40_000, 200_000], { confirm_cost_change: true });
+      expect(costNotices()).toEqual([]);
+    });
+
+    it('phiếu đã lưu được gửi lại cùng mã → trả phiếu cũ, không hỏi giá', async () => {
+      const saved = { _id: new Types.ObjectId() };
+      receiptModel.findOne.mockResolvedValue(saved);
+      expect(await save([45_000, 200_000], { client_event_id: 'evt-1' })).toBe(saved);
+      expect(receiptModel.create).not.toHaveBeenCalled();
+    });
   });
 
   it('ngày nhập ở tương lai → WH_RECEIPT_DATE_IN_FUTURE, không ghi gì', async () => {

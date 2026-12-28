@@ -21,6 +21,7 @@ import type {
   LotCostChange,
   StockLotRecord,
   PutawaySuggestion,
+  BinCostRecord,
   StockReceiptRecord,
   ReceiptActions,
   ReplenishmentReason,
@@ -625,6 +626,17 @@ export async function listSkuBinAssignments(
     .filter((row): row is SkuBinAssignmentRecord => row !== null)
 }
 
+export type RestockExtra = {
+  received_at?: string
+  lot_code?: string
+  /** Gửi lại cùng một lần nhập (sau khi hỏi xác nhận) thì giữ nguyên mã này. */
+  client_event_id?: string
+  no_photo_reason_code?: string
+  no_photo_reason_note?: string
+  /** Giá đúng dù khác lần nhập trước (sau lỗi 409 WH_UNIT_COST_CHANGED). */
+  confirm_cost_change?: boolean
+}
+
 export async function restockSkuAssignment(
   warehouseId: string,
   assignmentId: string,
@@ -633,7 +645,7 @@ export async function restockSkuAssignment(
   unitCostVnd: number,
   force = false,
   // AOFP-328 — BE bắt ảnh phiếu; chỉ ADMIN nhập không ảnh và phải gửi no_photo_reason_code.
-  extra?: { received_at?: string; lot_code?: string; client_event_id?: string; no_photo_reason_code?: string; no_photo_reason_note?: string },
+  extra?: RestockExtra,
 ): Promise<SkuBinAssignmentRecord> {
   const updated = mapAssignment(
     await apiRequest<unknown>(
@@ -648,6 +660,7 @@ export async function restockSkuAssignment(
           ...(extra?.lot_code ? { lot_code: extra.lot_code } : {}),
           ...(extra?.no_photo_reason_code ? { no_photo_reason_code: extra.no_photo_reason_code } : {}),
           ...(extra?.no_photo_reason_note ? { no_photo_reason_note: extra.no_photo_reason_note } : {}),
+          ...(extra?.confirm_cost_change ? { confirm_cost_change: true } : {}),
           client_event_id: extra?.client_event_id ?? newClientEventId('restock'),
         },
         auth: true,
@@ -848,6 +861,39 @@ export async function listStockLots(
   return res.map(mapStockLot).filter((row): row is StockLotRecord => row !== null)
 }
 
+/** Giá nhập gộp theo ô cho cả kho trong một lần gọi. Chỉ Admin và Chủ cửa hàng gọi được. */
+export async function listBinCosts(warehouseId: string): Promise<BinCostRecord[]> {
+  const res = await apiRequest<unknown>(`/warehouse/warehouses/${warehouseId}/bin-costs`, { auth: true })
+  if (!Array.isArray(res)) return []
+  return res.flatMap((item) => {
+    const row = asRecord(item)
+    if (!row) return []
+    return [
+      {
+        assignmentId: pickString(row.assignmentId),
+        binLocationId: pickString(row.binLocationId),
+        lotCount: pickNumber(row.lotCount),
+        totalValueVnd: pickNumber(row.totalValueVnd),
+        missingCostQuantity: pickNumber(row.missingCostQuantity),
+        levels: (Array.isArray(row.levels) ? row.levels : []).flatMap((entry) => {
+          const level = asRecord(entry)
+          if (!level) return []
+          return [
+            {
+              unitCostVnd: typeof level.unitCostVnd === 'number' ? level.unitCostVnd : null,
+              quantity: pickNumber(level.quantity),
+              lotCount: pickNumber(level.lotCount),
+              receivedFrom: pickString(level.receivedFrom),
+              estimated: level.estimated === true,
+              shipsNext: level.shipsNext === true,
+            },
+          ]
+        }),
+      },
+    ]
+  })
+}
+
 function mapStockReceipt(raw: unknown): StockReceiptRecord | null {
   const row = asRecord(raw)
   if (!row) return null
@@ -879,6 +925,7 @@ function mapStockReceipt(raw: unknown): StockReceiptRecord | null {
           masterSku: pickString(line.masterSku, line.master_sku) || null,
           quantity: pickNumber(line.quantity),
           ...mapUnitCost(line),
+          ...(typeof line.previousUnitCostVnd === 'number' ? { previousUnitCostVnd: line.previousUnitCostVnd } : {}),
         },
       ]
     }),
@@ -912,7 +959,7 @@ function mapStockReceipt(raw: unknown): StockReceiptRecord | null {
     aiUnverified: row.aiUnverified === true,
     documentNoMismatchReason: pickString(row.documentNoMismatchReason) || null,
     reviewedAt: pickString(row.reviewedAt) || null,
-    status: row.status === 'cancelled' ? 'cancelled' : 'active',
+    status: row.status === 'cancelled' || row.status === 'rejected' ? row.status : 'active',
     cancelledAt: pickString(row.cancelledAt) || null,
     cancelReason: pickString(row.cancelReason) || null,
     retakeRequestedAt: pickString(row.retakeRequestedAt) || null,
@@ -1252,6 +1299,8 @@ function mapPickingListItem(raw: unknown): WarehousePickingListItem | null {
   if (!row || !sku) return null
   return {
     sku,
+    name: pickString(row.name) || null,
+    variation: pickString(row.variation) || null,
     quantity: pickNumber(row.quantity),
     picked_quantity: typeof row.picked_quantity === 'number' ? row.picked_quantity : null,
     short_allowed_quantity:

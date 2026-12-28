@@ -202,6 +202,49 @@ function PersonColumn({ person, details, vi, help, onRetry }: { person: Person; 
   )
 }
 
+/** Các đơn từ số loại này trở lên thì sản phẩm chia hai cột, tiền lên cạnh khung Giao hàng. */
+const MANY_ITEMS = 5
+
+/** Đơn lẻ: sản phẩm bên trái, tiền cộng dọc bên phải như một cột của trang đơn gộp. */
+export function SingleOrderSheet({ order, delivery, vi }: { order: OrderDetail; /** Khung Giao hàng, đặt vào đây khi đơn nhiều loại hàng. */ delivery: (inside: boolean) => ReactNode; vi: boolean }) {
+  const t = sayIn(vi)
+  const money = orderMoney(order)
+  const units = unitCount(order, order)
+  const kinds = order.items.length
+  const many = kinds >= MANY_ITEMS
+  const items = (
+    <div className="od-single-items">
+      <h2>{t('Sản phẩm', 'Items')}{kinds > 1 ? t(`, ${kinds} loại`, `, ${kinds} kinds`) : ''}</h2>
+      <Items order={order} vi={vi} />
+    </div>
+  )
+  return (
+    <>
+      <section className="od-card od-single od-swap" data-many={many || undefined} aria-label={t('Sản phẩm và tiền', 'Items and amounts')}>
+        {many ? delivery(true) : items}
+        <div className="od-bill" data-canceled={isCanceled(order) || undefined}>
+          <h2>{t('Thanh toán', 'Payment')}</h2>
+          <dl>
+            {termsOf(money, vi).map((term) => (
+              <div key={term.key}>
+                <dt><TermLabel term={term} vi={vi} help />{term.key === 'goods' ? t(`, ${units} món`, `, ${units} items`) : ''}</dt>
+                <dd>{term.sign === '−' ? '−' : ''}{amount(term.value, order.currency)}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="od-bill-due">
+            <span>{money.payment === 'cod' ? <HelpLabel help={orderHelp(vi).due} label={t('Giải thích', 'About')}>{t('Khách phải trả', 'Customer pays')}</HelpLabel> : t('Khách phải trả', 'Customer pays')}</span>
+            <strong>{amount(money.due, order.currency)}</strong>
+          </p>
+          <p className="od-bill-how">{payState([order], money, vi)}<span>{payText(money, vi)}</span></p>
+        </div>
+        {many ? items : null}
+      </section>
+      {many ? null : delivery(false)}
+    </>
+  )
+}
+
 export function OrderSheet({ orders, details, selectedId, vi, onRetry }: SheetProps) {
   const t = sayIn(vi)
   const selected = selectedId ? orders.find((order) => order.id === selectedId) : undefined

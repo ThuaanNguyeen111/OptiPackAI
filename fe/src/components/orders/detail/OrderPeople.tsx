@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { ChevronRight, MapPin, Phone } from 'lucide-react'
 import { cn } from '../../../lib/cn'
 import { addressOf, deliveryState, orderMoney, peopleOf, unitCount } from '../../../lib/order-view'
@@ -31,7 +32,7 @@ function Contact({ order, vi }: { order: OrderDetail; vi: boolean }) {
 }
 
 /** Người nhận và cây đơn trong nhóm: một địa chỉ, mỗi nhánh một đơn. */
-export function OrderPeople({ orders, details, order, selectedId, sharedParcel, groupError, vi, onSelect, onRetry }: {
+export function OrderPeople({ orders, details, order, selectedId, sharedParcel, groupError, vi, onSelect, onRetry, children }: {
   orders: MarketplaceOrderListItem[]
   details: OrderDetails
   /** Đơn đang mở, dùng số điện thoại và địa chỉ của đơn này. */
@@ -44,6 +45,8 @@ export function OrderPeople({ orders, details, order, selectedId, sharedParcel, 
   /** null: xem cả nhóm. */
   onSelect: (orderId: string | null) => void
   onRetry: () => void
+  /** Phần thêm dưới người nhận của đơn lẻ. */
+  children?: ReactNode
 }) {
   const t = sayIn(vi)
   const grouped = orders.length > 1
@@ -59,8 +62,15 @@ export function OrderPeople({ orders, details, order, selectedId, sharedParcel, 
   if (!grouped) {
     return (
       <section className="od-card od-customer">
-        <div className="od-customer-head"><h2>{order.recipientName || t('Không có tên người nhận', 'No recipient name')}</h2></div>
+        <div className="od-recipient">
+          <PersonMark name={order.recipientName} large />
+          <div className="min-w-0">
+            <h2>{order.recipientName || t('Không có tên người nhận', 'No recipient name')}</h2>
+            <p>{t('Người nhận', 'Recipient')}</p>
+          </div>
+        </div>
         <Contact order={order} vi={vi} />
+        {children}
         {failed}
       </section>
     )

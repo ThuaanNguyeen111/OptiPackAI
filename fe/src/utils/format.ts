@@ -19,6 +19,14 @@ export function formatDate(iso: string) {
   }).format(new Date(iso))
 }
 
+/** "02/10"; khác năm nay thì kèm năm. */
+export function formatShortDate(iso: string) {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  const dayMonth = [date.getDate(), date.getMonth() + 1].map((n) => String(n).padStart(2, '0')).join('/')
+  return date.getFullYear() === new Date().getFullYear() ? dayMonth : `${dayMonth}/${date.getFullYear()}`
+}
+
 export function formatDateTime(iso: string) {
   return new Intl.DateTimeFormat('vi-VN', {
     day: '2-digit',

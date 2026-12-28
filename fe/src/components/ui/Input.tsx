@@ -2,9 +2,12 @@ import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '../../lib/cn'
 import { controlClass, controlHeights, type ControlSize } from './control-styles'
 import { Field, type FieldControlProps } from './Field'
+import type { HelpContent } from './HelpTip'
 
 type FieldProps = {
   label?: ReactNode
+  /** Dấu "?" cạnh nhãn. */
+  help?: HelpContent
   hint?: ReactNode
   error?: ReactNode
   /** Lớp cho khung ngoài (nhãn + ô). `className` áp vào chính ô nhập. */
@@ -25,6 +28,7 @@ export function Input({
   type = 'text',
   controlSize = 'md',
   label,
+  help,
   hint,
   error,
   prefix,
@@ -74,7 +78,7 @@ export function Input({
     return render({})
   }
   return (
-    <Field label={label} hint={hint} error={error} required={required} id={id} className={wrapperClassName}>
+    <Field label={label} help={help} hint={hint} error={error} required={required} id={id} className={wrapperClassName}>
       {render}
     </Field>
   )
@@ -147,6 +151,7 @@ export function MoneyInput({
 export function Textarea({
   className,
   label,
+  help,
   hint,
   error,
   wrapperClassName,
@@ -167,7 +172,7 @@ export function Textarea({
   )
   if (!label && !hint && !error) return render({})
   return (
-    <Field label={label} hint={hint} error={error} required={required} id={id} className={wrapperClassName}>
+    <Field label={label} help={help} hint={hint} error={error} required={required} id={id} className={wrapperClassName}>
       {render}
     </Field>
   )

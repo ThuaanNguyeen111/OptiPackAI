@@ -9,7 +9,8 @@ import {
 } from '../../api/warehouse.api'
 import { hardCategoryCodes, skuIsHardCategory } from '../../lib/bin-capacity'
 import { formatApiError, getApiErrorCode, getApiErrorDetailString } from '../../lib/api'
-import { MAX_UNIT_COST_VND, formatVnd } from '../../lib/unit-cost'
+import { cn } from '../../lib/cn'
+import { MAX_UNIT_COST_VND, formatVnd, isValidUnitCost } from '../../lib/unit-cost'
 import { binDisplayCode } from '../../lib/bin-occupancy'
 import { describeBinPlacementBlock, overCapacityQuestion } from '../../lib/bin-placement'
 import {
@@ -35,9 +36,12 @@ import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { ReasonField } from '../ui/ReasonField'
 import { Select } from '../ui/Select'
 import { useConfirm } from '../ui/use-confirm'
+import { HelpLabel, HelpTip } from '../ui/HelpTip'
 import { ReceiptEvidencePanel } from './ReceiptEvidencePanel'
 import { clearDraft, useDraft } from '../../lib/draft-store'
 import { EMPTY_RECEIPT_EVIDENCE, type ReceiptEvidenceState } from './receipt-evidence'
+import { costChangesOf, useCostChange } from './use-cost-change'
+import { warehouseHelp } from './warehouse-help'
 import {
   BACKDATE_LIMIT_DAYS,
   MAX_LINES,
@@ -89,6 +93,11 @@ export type ReceiptStockRow = {
   quantityOnHand: number
   capacity: number | null
 }
+
+/** Khung rộng: hàng tiêu đề và mọi dòng dùng chung lưới này nên cột luôn thẳng. */
+const LINE_GRID = '@3xl:grid-cols-[minmax(0,1fr)_7.5rem_5.5rem_8.5rem_7rem_2rem] @3xl:gap-3'
+/** Khung rộng đã có tên cột: nhãn ở từng ô chỉ còn cho trình đọc màn hình, dấu "?" chuyển lên tên cột. */
+const COLUMN_FIELD = '@3xl:[&>label]:sr-only @3xl:[&>div:first-child:has(label)]:sr-only @3xl:[&>div:first-child:has(label)_.help-tip]:hidden'
 
 const RECEIPT_PAGE_SIZES = [5, 10, 20]
 
@@ -221,10 +230,14 @@ export function NewReceiptForm({
   const [error, setError] = useState<string | null>(null)
   /** Mã bị BE báo có 2 giá trên cùng phiếu. */
   const [conflictSku, setConflictSku] = useState<string | null>(null)
+  /** Dòng có giá khác lần nhập trước mà người nhập chọn sửa lại. */
+  const [costChanged, setCostChanged] = useState<{ draftId: string; keys: string[] } | null>(null)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const [queueHint, setQueueHint] = useState<string | null>(null)
   const [hardCategories, setHardCategories] = useState<Set<string>>(() => new Set())
   const { confirm, confirmDialog } = useConfirm()
+  const { askCostChange, costChangeDialog } = useCostChange(vi)
+  const help = warehouseHelp(vi)
   const t = (a: string, b: string) => (vi ? a : b)
 
   const dirty = session.drafts.some((d) => d.evidence.photoUrls.length > 0 || d.lines.some((line) => line.quantity > 0))
@@ -296,6 +309,8 @@ export function NewReceiptForm({
     [openSlips, liveLines],
   )
   const workPaging = usePagedTable(workItems, 5)
+  // Nhãn giống nhau ở mọi dòng: chỉ dòng hàng đầu của trang có dấu "?".
+  const firstLineKey = workPaging.pagedItems.find((item) => item.kind === 'stock')?.key
   const slipPrice = (line: ReceiptLine) => evidence.scan?.lines.find((slip) => slip.index === line.slipIndex)?.unitPriceVnd
   const manyDocuments = extraDocumentCount(evidence.scan?.documentNo ?? header.documentNo) > 1
   function draftFromEvidence(next: ReceiptEvidenceState, keepLines: ReceiptLine[] = []): ReceiptDraft {
@@ -570,6 +585,23 @@ export function NewReceiptForm({
         })
         return ok ? submit({ ...input, force: true }) : null
       }
+      const changes = costChangesOf(err)
+      if (changes && !input.confirm_cost_change) {
+        // `lines[]` đã gửi giữ nguyên thứ tự các dòng hàng trên form.
+        const stockLines = workItems.filter((item) => item.kind === 'stock')
+        const keys = changes.flatMap((change) => change.lineIndexes.flatMap((i) => stockLines[i]?.key ?? []))
+        // Mở sẵn trang có dòng đầu tiên để ô giá của dòng đó nhận được con trỏ.
+        const at = workItems.findIndex((item) => item.key === keys[0])
+        if (at >= 0) workPaging.setPage(Math.floor(at / workPaging.pageSize) + 1)
+        const ok = await askCostChange({
+          changes: changes.map((change) => ({ ...change, typedUnitCostVnd: input.lines[change.lineIndexes[0] ?? -1]?.unit_cost_vnd })),
+          confirmLabel: t('Giá đúng, lưu phiếu', 'Price is right, save'),
+          priceFieldId: `cost-${keys[0] ?? ''}`,
+        })
+        if (ok) return submit({ ...input, confirm_cost_change: true })
+        setCostChanged({ draftId: session.activeId, keys })
+        return null
+      }
       throw err
     }
   }
@@ -632,6 +664,7 @@ export function NewReceiptForm({
     setBusy(true)
     setError(null)
     setConflictSku(null)
+    setCostChanged(null)
     try {
       const receipt = await submit(
         buildReceiptInput(
@@ -811,6 +844,7 @@ export function NewReceiptForm({
             <div className="space-y-3 border-t border-line p-3">
           <Input
             label={t('Ngày nhập', 'Received at')}
+            help={help.receivedAt}
             hint={t('Để trống là lúc lưu.', 'Blank = now.')}
             type="datetime-local"
             min={isAdmin ? undefined : earliestLocal()}
@@ -828,6 +862,7 @@ export function NewReceiptForm({
           ) : null}
           <Input
             label={t('Mã lô', 'Lot code')}
+            help={help.lotCode}
             hint={t('Để trống để hệ thống tự đặt.', 'Blank = automatic.')}
             maxLength={40}
             placeholder={t('VD: LO-2026-12-A', 'e.g. LO-2026-12-A')}
@@ -862,25 +897,43 @@ export function NewReceiptForm({
             ) : null}
           </div>
 
+          {/* Khung hẹp có dòng rồi thì mỗi ô tự mang nhãn, không cần hàng tiêu đề. */}
+          <div
+            className={cn(
+              'border-b border-line bg-surface-alt px-3 py-2 text-xs font-semibold text-ink @3xl:grid @3xl:items-center',
+              LINE_GRID,
+              workItems.length > 0 ? 'hidden' : 'flex flex-wrap gap-x-4 gap-y-1',
+            )}
+          >
+            <span>{t('Mã hàng', 'Item')}</span>
+            <span><HelpLabel help={help.binFill}>{t('Ô', 'Bin')}</HelpLabel></span>
+            <span className="@3xl:text-right"><HelpLabel help={help.counted}>{t('Số đếm', 'Counted')}</HelpLabel></span>
+            <span className="@3xl:text-right"><HelpLabel help={help.unitCost}>{t('Giá nhập 1 cái', 'Unit cost')}</HelpLabel></span>
+            <span className="@3xl:text-right">{t('Thành tiền', 'Amount')}</span>
+          </div>
+
           {workItems.length === 0 ? (
-            <p className="flex items-center justify-center gap-2 px-3 py-10 text-sm text-ink-muted">
-              <Plus className="size-4" aria-hidden />
-              {t('Chụp phiếu để điền hàng.', 'Photograph the slip to fill lines.')}
-            </p>
+            <div className="space-y-1 px-3 py-10 text-center text-sm text-ink-muted">
+              <p className="flex items-center justify-center gap-2">
+                <Plus className="size-4" aria-hidden />
+                {t('Chụp phiếu để điền hàng.', 'Photograph the slip to fill lines.')}
+              </p>
+              <p>{t('AI đọc được đơn giá thì điền sẵn, sửa lại được.', 'If AI can read the unit price it is filled in, and you can edit it.')}</p>
+            </div>
           ) : (
             <ul className="divide-y divide-line">
               {workPaging.pagedItems.map((item) => {
                 if (item.kind === 'open-slip') {
                   const slip = item.slip
                   return (
-                    <li key={item.key} className="flex items-baseline justify-between gap-3 px-3 py-2">
-                      <p className="min-w-0 truncate text-sm text-ink">
+                    <li key={item.key} className={cn('grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 px-3 py-2', LINE_GRID)}>
+                      <p className="min-w-0 truncate text-sm text-ink @3xl:col-span-2">
                         <span className="font-medium">{slip.code || slip.text}</span>
                         {slip.code && slip.text && slip.text !== slip.code ? (
                           <span className="text-ink-muted">{` · ${slip.text}`}</span>
                         ) : null}
                       </p>
-                      <p className="shrink-0 text-sm tabular-nums text-ink-muted">{t(`${slip.quantity} cái`, `${slip.quantity}`)}</p>
+                      <p className="text-right text-sm tabular-nums text-ink-muted">{t(`${slip.quantity} cái`, `${slip.quantity}`)}</p>
                     </li>
                   )
                 }
@@ -895,25 +948,33 @@ export function NewReceiptForm({
                 const hard = lineIsHard(line)
                 const overflowNote = pickOverflowNote({ ...line, hard }, vi)
                 const fill = projectBinFill({ ...line, hard })
+                const first = line.key === firstLineKey
+                const costDiffers = costChanged?.draftId === session.activeId && costChanged.keys.includes(line.key)
                 return (
                   <li key={line.key} className="space-y-2 px-3 py-2.5">
-                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 @2xl:grid-cols-[minmax(0,1fr)_6.5rem_9.5rem_auto]">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-ink">{displaySku(line)}</p>
-                        <p className="text-xs text-ink-muted">
-                          <span className="font-mono">{binDisplayCode(line.binCode)}</span>
-                          {fill && line.quantity > 0
-                            ? ` · ${line.onHand} → ${fill.inBin}/${line.capacity}`
-                            : ` · ${line.onHand}/${line.capacity ?? '—'}`}
-                          {line.inReserve ? ` · ${t('khu lưu trữ', 'reserve')}` : ''}
-                          {slipLabel ? ` · ${slipLabel.text}` : ''}
+                    <div className={cn('grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2', LINE_GRID)}>
+                      <div className="min-w-0 @3xl:contents">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold break-words text-ink">{displaySku(line)}</p>
+                          {slipLabel ? <p className="text-xs break-words text-ink-muted">{slipLabel.text}</p> : null}
+                        </div>
+                        <p className="min-w-0 text-xs text-ink-muted">
+                          <span className="font-mono break-words @3xl:block">{binDisplayCode(line.binCode)}</span>
+                          <span className="@3xl:hidden"> · </span>
+                          <span className="whitespace-nowrap tabular-nums">
+                            {fill && line.quantity > 0
+                              ? `${line.onHand} → ${fill.inBin}/${line.capacity}`
+                              : `${line.onHand}/${line.capacity ?? '—'}`}
+                            {first ? <span className="@3xl:hidden"><HelpTip help={help.binFill} /></span> : null}
+                          </span>
+                          {line.inReserve ? <span className="@3xl:block"><span className="@3xl:hidden"> · </span>{t('khu lưu trữ', 'reserve')}</span> : null}
                         </p>
                       </div>
                       <Button
                         variant="ghost"
                         size="sm"
                         iconOnly
-                        className="@2xl:order-last"
+                        className="@3xl:order-last"
                         aria-label={t(`Bỏ dòng ${displaySku(line)} ở ${line.binCode}`, `Remove ${displaySku(line)}`)}
                         onClick={() =>
                           setLines((prev) => autoLinkSlip(prev.filter((l) => l.key !== line.key), evidence.scan, lineSku(line)))
@@ -921,9 +982,11 @@ export function NewReceiptForm({
                       >
                         <Trash2 />
                       </Button>
-                      <div className="col-span-2 grid grid-cols-2 items-start gap-2 @2xl:contents">
+                      <div className="col-span-2 grid grid-cols-2 items-start gap-2 @3xl:contents">
                       <CountInput
+                        wrapperClassName={COLUMN_FIELD}
                         label={t('Số đếm', 'Counted')}
+                        help={first ? help.counted : undefined}
                         hint={line.suggested ? t(`Gợi ý: ${line.suggested}`, `Suggested: ${line.suggested}`) : undefined}
                         value={line.quantity || ''}
                         min={1}
@@ -935,7 +998,10 @@ export function NewReceiptForm({
                         }
                       />
                       <MoneyInput
+                        id={`cost-${line.key}`}
+                        wrapperClassName={COLUMN_FIELD}
                         label={t('Giá nhập 1 cái', 'Unit cost')}
+                        help={first ? help.unitCost : undefined}
                         placeholder={t('VD: 90.000', 'e.g. 90.000')}
                         hint={slipPrice(line) ? t(`Phiếu ghi: ${formatVnd(slipPrice(line) ?? 0)}`, `On the slip: ${formatVnd(slipPrice(line) ?? 0)}`) : undefined}
                         value={line.unitCost}
@@ -946,18 +1012,26 @@ export function NewReceiptForm({
                               ? t(`Tối đa ${formatVnd(MAX_UNIT_COST_VND)}`, `Max ${formatVnd(MAX_UNIT_COST_VND)}`)
                               : conflictSku !== null && lineCodes(line).includes(conflictSku)
                                 ? t('Mã này đang có 2 giá trên phiếu', 'This SKU has 2 prices')
-                                : undefined
+                                : costDiffers
+                                  ? t('Khác lần nhập trước', 'Differs from last time')
+                                  : undefined
                         }
                         onValueChange={(unitCost) => {
                           setConflictSku(null)
+                          setCostChanged(null)
                           setLines((prev) => withUnitCost(prev, lineSku(line), unitCost))
                         }}
                       />
+                      <p className="col-span-2 flex items-baseline justify-between gap-3 text-sm text-ink @3xl:col-span-1 @3xl:block @3xl:text-right">
+                        <span className="font-medium @3xl:sr-only">{t('Thành tiền', 'Amount')} </span>
+                        <LineAmount quantity={line.quantity} unitCost={line.unitCost} />
+                      </p>
                       </div>
                     </div>
                     {line.slipIndex === null && evidence.scan ? (
                       <Select
                         label={t('Dòng trên phiếu', 'Slip line')}
+                        help={help.slipLine}
                         value=""
                         onChange={(next) => patchLine(line.key, { slipIndex: next === '' ? null : Number(next) })}
                         options={[
@@ -994,14 +1068,19 @@ export function NewReceiptForm({
                       </p>
                     ) : null}
                     {line.capacity !== null && !line.inReserve && !hard && line.onHand + line.quantity > line.capacity ? (
-                      <Checkbox
-                        checked={line.keepExtra === true}
-                        onChange={(e) => patchLine(line.key, { keepExtra: e.target.checked })}
-                        label={t(
-                          'Giữ phần dư trong ô (tối đa sức chứa +30%, hàng mềm)',
-                          'Keep the extra in the bin (up to capacity +30%, soft goods)',
-                        )}
-                      />
+                      <div className="flex items-center">
+                        <Checkbox
+                          checked={line.keepExtra === true}
+                          onChange={(e) => patchLine(line.key, { keepExtra: e.target.checked })}
+                          label={t(
+                            'Giữ phần dư trong ô (tối đa sức chứa +30%, hàng mềm)',
+                            'Keep the extra in the bin (up to capacity +30%, soft goods)',
+                          )}
+                        />
+                        <span className="shrink-0">
+                          <HelpTip help={help.keepExtra} />
+                        </span>
+                      </div>
                     ) : null}
                   </li>
                 )
@@ -1067,12 +1146,23 @@ export function NewReceiptForm({
             {error ? <Alert tone="danger">{error}</Alert> : null}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-ink">
-                  {openSlips.length > 0 && lines.length === 0
-                    ? t('Chưa lưu được', 'Cannot save yet')
-                    : total > 0
-                      ? `${lines.length} ${t('dòng', 'lines')} · ${total} ${t('cái', 'items')}${totalCost > 0 ? ` · ${formatVnd(totalCost)}` : ''}`
-                      : t('Chưa đếm hàng', 'No count yet')}
+                <p className="flex flex-wrap items-baseline gap-x-5 text-sm text-ink">
+                  <span className="font-semibold">
+                    {openSlips.length > 0 && lines.length === 0
+                      ? t('Chưa lưu được', 'Cannot save yet')
+                      : total > 0
+                        ? `${lines.length} ${t('dòng', 'lines')} · ${total} ${t('cái', 'items')}`
+                        : t('Chưa đếm hàng', 'No count yet')}
+                  </span>
+                  {total > 0 && totalCost > 0 ? (
+                    <span>
+                      {t('Tổng tiền hàng', 'Total cost')}{' '}
+                      <span className="whitespace-nowrap">
+                        <strong className="font-semibold tabular-nums">{formatVnd(totalCost)}</strong>
+                        <HelpTip help={help.receiptTotal} />
+                      </span>
+                    </span>
+                  ) : null}
                 </p>
                 {header.aiMisread && countIssue.total > 0 ? (
                   <p className="text-xs font-semibold text-warning">
@@ -1128,7 +1218,21 @@ export function NewReceiptForm({
         />
       </Modal>
       {confirmDialog}
+      {costChangeDialog}
     </div>
+  )
+}
+
+/** "40 × 90.000 = 3.600.000 đ"; cột hẹp thì xuống dòng ngay sau dấu bằng. */
+function LineAmount({ quantity, unitCost }: { quantity: number; unitCost: number | undefined }) {
+  if (quantity <= 0 || !isValidUnitCost(unitCost)) return <span className="text-ink-muted">—</span>
+  return (
+    <span className="tabular-nums">
+      <span className="whitespace-nowrap text-ink-muted">
+        {quantity.toLocaleString('vi-VN')} × {unitCost.toLocaleString('vi-VN')} =
+      </span>{' '}
+      <span className="font-medium whitespace-nowrap">{formatVnd(quantity * unitCost)}</span>
+    </span>
   )
 }
 

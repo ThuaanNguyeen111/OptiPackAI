@@ -246,18 +246,18 @@ function warehouse({ operations }: ReportData): ReportTable[] {
   return [
     {
       slug: 'nhan-vien', title: 'Theo nhân viên',
-      columns: ['Nhân viên', 'Món đã lấy', 'Món mỗi ngày làm', 'Lấy trung bình (phút)', 'Kiện đã đóng', 'Nhóm đã đóng', 'Kiện mỗi ngày làm', 'Đóng trung bình (phút)'],
+      columns: ['Nhân viên', 'Món đã lấy', 'Món mỗi ngày làm', 'Kiện đã đóng', 'Nhóm đã đóng', 'Kiện mỗi ngày làm'],
       rows: staff.map((s) => [
-        text(s.name ?? 'Không rõ người'), count(s.units), each(s.units, s.pickDays), decimal(s.pickMinutes),
-        count(s.parcels), count(s.packGroups), each(s.parcels, s.packDays), decimal(s.packMinutes),
+        text(s.name ?? 'Không rõ người'), count(s.units), each(s.units, s.pickDays),
+        count(s.parcels), count(s.packGroups), each(s.parcels, s.packDays),
       ]),
       ...(staff.length > 0 ? {
         total: [
-          text('Tất cả nhân viên'), count(sum(staff, (s) => s.units)), each(sum(staff, (s) => s.units), sum(staff, (s) => s.pickDays)), decimal(operations.pickMinutes),
-          count(packing.parcels), count(packing.groups), each(packing.parcels, sum(staff, (s) => s.packDays)), decimal(operations.packMinutes),
+          text('Tất cả nhân viên'), count(sum(staff, (s) => s.units)), each(sum(staff, (s) => s.units), sum(staff, (s) => s.pickDays)),
+          count(packing.parcels), count(packing.groups), each(packing.parcels, sum(staff, (s) => s.packDays)),
         ],
       } : {}),
-      note: 'Ngày làm là ngày có lấy hoặc đóng ít nhất một lần. Thời gian lấy tính từ lúc bấm "Bắt đầu lấy hàng" tới lần quét cuối.',
+      note: 'Ngày làm là ngày có lấy hoặc đóng ít nhất một lần.',
     },
     {
       slug: 'ket-qua-dong-goi', title: 'Kết quả đóng gói', narrow: true,
@@ -323,7 +323,7 @@ function chartsOf(id: ReportSectionId, tables: readonly ReportTable[]): ReportCh
     case 'warehouse':
       return [
         { title: 'Món đã lấy của từng nhân viên', kind: 'bar', table: 'nhan-vien', label: 0, series: [{ column: 1, color: COLOR.pick }], top: 10 },
-        { title: 'Kiện đã đóng của từng nhân viên', kind: 'bar', table: 'nhan-vien', label: 0, series: [{ column: 4, color: COLOR.pack }], top: 10 },
+        { title: 'Kiện đã đóng của từng nhân viên', kind: 'bar', table: 'nhan-vien', label: 0, series: [{ column: 3, color: COLOR.pack }], top: 10 },
       ];
   }
 }

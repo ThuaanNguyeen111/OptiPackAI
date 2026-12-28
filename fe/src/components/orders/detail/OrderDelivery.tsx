@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { ArrowUpRight, RotateCw } from 'lucide-react'
 import { useDeadlineTick } from '../../../hooks/useDeadlineTick'
 import type { Loaded } from '../../../hooks/useLoad'
+import { cn } from '../../../lib/cn'
 import { groupCurrentStatusLabel } from '../../../lib/fulfillment-progress'
 import { deliveryState } from '../../../lib/order-view'
 import { platformName } from '../../../lib/platforms'
@@ -71,7 +72,7 @@ function platformStatus(orders: MarketplaceOrderListItem[], vi: boolean): string
     : orders.map((order) => `${platformName(order.platform)}: ${name(order)}`).join(', ')
 }
 
-export function OrderDelivery({ order, orders, timeline, shipment, returns, groupPath, returnsPath, vi }: {
+export function OrderDelivery({ order, orders, timeline, shipment, returns, groupPath, returnsPath, inside = false, vi }: {
   order: OrderDetail
   /** Các đơn đang xem: một đơn, hoặc cả nhóm. */
   orders: MarketplaceOrderListItem[]
@@ -81,6 +82,8 @@ export function OrderDelivery({ order, orders, timeline, shipment, returns, grou
   /** null khi không có nhóm hoặc không được mở trang đó. */
   groupPath: string | null
   returnsPath: string | null
+  /** Nằm trong khung Sản phẩm và tiền: không vẽ khung riêng. */
+  inside?: boolean
   vi: boolean
 }) {
   const t = sayIn(vi)
@@ -90,7 +93,7 @@ export function OrderDelivery({ order, orders, timeline, shipment, returns, grou
   const last = buildSteps(timeline.items, order.createdAt, vi).filter((step) => step.at !== null && step.key !== 'received').at(-1)
   const canceled = orders.every((o) => deliveryState(o) === 'canceled')
   return (
-    <section className="od-card od-delivery">
+    <section className={cn('od-delivery', !inside && 'od-card')}>
       <header>
         <h2>{t('Giao hàng', 'Delivery')}</h2>
         {groupPath ? <Link to={groupPath}>{t('Mở nhóm đơn', 'Open order group')}<ArrowUpRight aria-hidden /></Link> : null}

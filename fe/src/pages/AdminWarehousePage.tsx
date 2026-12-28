@@ -42,6 +42,11 @@ import { PortalTopBar } from '../components/portal/PortalTopBar'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { CountInput, Input, MoneyInput } from '../components/ui/Input'
+import { HelpLabel } from '../components/ui/HelpTip'
+import { costChangesOf, useCostChange } from '../components/warehouse/use-cost-change'
+import { warehouseHelp } from '../components/warehouse/warehouse-help'
+import { newClientEventId } from '../utils/client-event-id'
+import { createPickEventIds } from '../utils/pick-scan'
 import { PageHeader } from '../components/ui/PageHeader'
 import { displayRef } from '../utils/displayRef'
 import {
@@ -67,7 +72,7 @@ import { nextWarehouseCode } from '../api/warehouse.api'
 import { cn } from '../lib/cn'
 import { stockSkuLabel } from '../lib/stock-sku-label'
 import { useConfirm } from '../components/ui/use-confirm'
-import { formatApiError, getApiErrorCode, getApiErrorDetailList } from '../lib/api'
+import { formatApiError, getApiErrorCode, getApiErrorDetailList, isUncertainWrite } from '../lib/api'
 import { MAX_UNIT_COST_VND, formatVnd, isValidUnitCost } from '../lib/unit-cost'
 import { describeBinPlacementBlock, overCapacityQuestion } from '../lib/bin-placement'
 import { OCCUPANCY_LABEL, occupancyTone, resolveBinOccupancy } from '../lib/bin-occupancy'
@@ -2912,6 +2917,8 @@ function StockTab({
   onNotice: (message: string, tone?: NoticeTone) => void
 }) {
   const { confirm, confirmDialog } = useConfirm()
+  const { askCostChange, costChangeDialog } = useCostChange(vi)
+  const help = warehouseHelp(vi)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<StockFilterId>('all')
   const [page, setPage] = useState(1)
@@ -2928,6 +2935,9 @@ function StockTab({
   const [ledgerLoadingId, setLedgerLoadingId] = useState<string | null>(null)
   const [movementsById, setMovementsById] = useState<Record<string, InventoryMovementRecord[]>>({})
   const [hardCategories, setHardCategories] = useState<Set<string>>(() => new Set())
+  const [eventIds] = useState(() => createPickEventIds(() => newClientEventId('restock')))
+  /** Dòng tồn (nhập thêm, chuyển ô) có lần bấm mất phản hồi, chưa rõ đã lưu chưa → nội dung của lần đó. */
+  const [unsureKeys] = useState(() => new Map<string, string>())
 
   useEffect(() => {
     let cancelled = false
@@ -3024,7 +3034,62 @@ function StockTab({
     if (nextAction === 'ledger') void loadLedger(assignmentId)
   }
 
-  async function submit(assignmentId: string, force = false) {
+  /** Lần bấm trước chưa rõ đã lưu chưa mà nội dung đã khác: hỏi trước khi gửi, vì đây là lệnh mới. */
+  async function okAfterUnsure(slot: string, eventKey: string, ask: { title: string; message: string; confirmLabel: string }) {
+    const unsure = unsureKeys.get(slot)
+    if (unsure === undefined || unsure === eventKey) return true
+    const ok = await confirm({ ...ask, cancelLabel: vi ? 'Để tôi xem lại' : 'Let me check' })
+    if (ok) unsureKeys.delete(slot)
+    return ok
+  }
+
+  async function moveStock(row: Api['assignments'][number], force = false) {
+    const input = { to_bin_location_id: transferBinById[row.id] ?? '', quantity: transferQtyById[row.id] ?? 1 }
+    const toBin = api.allBins.find((bin) => bin.id === input.to_bin_location_id)?.binCode ?? ''
+    // Như Nhập thêm: cùng nội dung thì cùng mã thao tác tới khi lưu xong, bấm lại không chuyển lần hai.
+    const slot = `move:${row.id}`
+    const eventKey = JSON.stringify([slot, input])
+    const go = await okAfterUnsure(slot, eventKey, {
+      title: vi ? 'Lần chuyển trước chưa rõ đã lưu chưa' : 'The previous move may already be saved',
+      message: vi
+        ? 'Mở Sổ cái của dòng này để xem trước. Nếu lần trước đã lưu, chuyển tiếp sẽ lấy thêm hàng khỏi ô này.'
+        : 'Check the ledger of this row first. If the previous move was saved, this one takes more items out of the bin.',
+      confirmLabel: vi ? 'Vẫn chuyển' : 'Move anyway',
+    })
+    if (!go) return
+    try {
+      const left = await api.transferStock(row.id, { ...input, ...(force ? { force } : {}), client_event_id: eventIds.idFor(eventKey) })
+      eventIds.done(eventKey)
+      unsureKeys.delete(slot)
+      // Ô nguồn không giảm: máy chủ nhận ra lần bấm trước đã lưu.
+      if (left !== undefined && left >= row.quantityOnHand) {
+        onNotice(vi ? `Lần chuyển ${input.quantity} cái này đã lưu trước đó, không chuyển thêm.` : `These ${input.quantity} were already moved, nothing more was moved.`, 'success')
+      } else onNotice(vi ? `Đã chuyển ${input.quantity} cái sang ô ${toBin}.` : `Moved ${input.quantity} to ${toBin}.`, 'success')
+    } catch (err: unknown) {
+      if (isUncertainWrite(err)) {
+        unsureKeys.set(slot, eventKey)
+        api.setError(
+          vi
+            ? 'Mất kết nối khi đang lưu, chưa rõ đã chuyển hay chưa. Giữ nguyên các ô rồi bấm Chuyển lần nữa, hàng sẽ không bị chuyển hai lần.'
+            : 'Connection lost while saving. Keep the form as is and press Move again, stock will not be moved twice.',
+        )
+        return
+      }
+      if (reportPlacementBlock(err, vi, api.setError)) return
+      if (force || getApiErrorCode(err) !== 'WH_BIN_OVER_CAPACITY') return
+      api.setError(null)
+      const ok = await confirm({
+        title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
+        message: `${formatApiError(err)} ${vi ? 'Vẫn chuyển?' : 'Move anyway?'}`,
+        confirmLabel: vi ? 'Vẫn chuyển' : 'Move anyway',
+        cancelLabel: vi ? 'Hủy' : 'Cancel',
+      })
+      if (ok) await moveStock(row, true)
+    }
+  }
+
+  /** `agreed`: những gì đã đồng ý ở các hộp hỏi trước. */
+  async function submit(assignmentId: string, agreed: { force?: boolean; cost?: boolean } = {}) {
     const qty = qtyById[assignmentId] ?? 1
     if (qty < 1) return
     const unitCost = unitCostById[assignmentId]
@@ -3041,15 +3106,44 @@ function StockTab({
       no_photo_reason_code: noPhotoReason.code,
       no_photo_reason_note: reasonNote(noPhotoReason),
     }
+    // Cùng nội dung thì cùng mã thao tác tới khi lưu xong: mất phản hồi rồi bấm lại, máy chủ không cộng lần hai.
+    const eventKey = JSON.stringify([assignmentId, qty, unitCost, extra])
+    const go = await okAfterUnsure(assignmentId, eventKey, {
+      title: vi ? 'Lần nhập trước chưa rõ đã lưu chưa' : 'The previous entry may already be saved',
+      message: vi
+        ? 'Mở Sổ cái của dòng này để xem trước. Nếu lần trước đã lưu, nhập tiếp sẽ cộng thêm vào tồn.'
+        : 'Check the ledger of this row first. If the previous entry was saved, this one adds on top of it.',
+      confirmLabel: vi ? 'Vẫn nhập' : 'Receive anyway',
+    })
+    if (!go) return
+    const before = api.assignments.find((row) => row.id === assignmentId)?.quantityOnHand ?? 0
     try {
-      await api.restock(assignmentId, qty, unitCost, force, extra)
+      const after = await api.restock(assignmentId, qty, unitCost, agreed.force === true, {
+        ...extra,
+        confirm_cost_change: agreed.cost,
+        client_event_id: eventIds.idFor(eventKey),
+      })
+      eventIds.done(eventKey)
+      unsureKeys.delete(assignmentId)
       // Lô sau có thể giá khác: bắt nhập lại, không dùng lại giá cũ.
       setUnitCostById((prev) => ({ ...prev, [assignmentId]: undefined }))
       setQtyById((prev) => ({ ...prev, [assignmentId]: 1 }))
-      onNotice(vi ? `Đã nhập thêm ${qty} cái.` : `Added ${qty}.`, 'success')
+      // Tồn không tăng: máy chủ nhận ra lần bấm trước đã lưu.
+      if (after !== undefined && after <= before) {
+        onNotice(vi ? `Lần nhập ${qty} cái này đã lưu trước đó, tồn không cộng thêm.` : `These ${qty} were already saved, nothing was added.`, 'success')
+      } else onNotice(vi ? `Đã nhập thêm ${qty} cái.` : `Added ${qty}.`, 'success')
     } catch (err: unknown) {
+      if (isUncertainWrite(err)) {
+        unsureKeys.set(assignmentId, eventKey)
+        api.setError(
+          vi
+            ? 'Mất kết nối khi đang lưu, chưa rõ đã nhập hay chưa. Giữ nguyên các ô rồi bấm Nhập hàng lần nữa, tồn sẽ không bị cộng hai lần.'
+            : 'Connection lost while saving. Keep the form as is and press Receive again, stock will not be added twice.',
+        )
+        return
+      }
       if (reportPlacementBlock(err, vi, api.setError)) return
-      if (!force && getApiErrorCode(err) === 'WH_BIN_OVER_CAPACITY') {
+      if (!agreed.force && getApiErrorCode(err) === 'WH_BIN_OVER_CAPACITY') {
         api.setError(null)
         const ok = await confirm({
           title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
@@ -3057,7 +3151,18 @@ function StockTab({
           confirmLabel: vi ? 'Vẫn nhập' : 'Receive anyway',
           cancelLabel: vi ? 'Hủy' : 'Cancel',
         })
-        if (ok) await submit(assignmentId, true)
+        if (ok) await submit(assignmentId, { ...agreed, force: true })
+        return
+      }
+      const changes = costChangesOf(err)
+      if (changes && !agreed.cost) {
+        api.setError(null)
+        const ok = await askCostChange({
+          changes: changes.map((change) => ({ ...change, typedUnitCostVnd: unitCost })),
+          confirmLabel: vi ? 'Giá đúng, nhập hàng' : 'Price is right, receive',
+          priceFieldId: `restock-cost-${assignmentId}`,
+        })
+        if (ok) await submit(assignmentId, { ...agreed, cost: true })
       }
     }
   }
@@ -3275,7 +3380,9 @@ function StockTab({
                                   }
                                 />
                                 <MoneyInput
+                                  id={`restock-cost-${row.id}`}
                                   label={vi ? 'Giá nhập 1 cái' : 'Unit cost'}
+                                  help={help.unitCost}
                                   placeholder={vi ? 'VD: 90.000' : 'e.g. 90.000'}
                                   value={unitCostById[row.id]}
                                   error={
@@ -3290,6 +3397,7 @@ function StockTab({
                                 <Input
                                   type="datetime-local"
                                   label={vi ? 'Ngày nhập' : 'Received at'}
+                                  help={help.receivedAt}
                                   value={receivedAtById[row.id] ?? ''}
                                   onChange={(e) =>
                                     setReceivedAtById((prev) => ({ ...prev, [row.id]: e.target.value }))
@@ -3297,6 +3405,7 @@ function StockTab({
                                 />
                                 <Input
                                   label={vi ? 'Mã lô' : 'Lot code'}
+                                  help={help.lotCode}
                                   placeholder={vi ? 'Tự đặt' : 'Auto'}
                                   maxLength={40}
                                   value={lotCodeById[row.id] ?? ''}
@@ -3317,7 +3426,7 @@ function StockTab({
                               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
                                 <div className="min-w-0 flex-1 space-y-1 text-xs tabular-nums">
                                   <p className="text-ink-muted">
-                                    {vi ? 'Tồn sau nhập' : 'After receive'}:{' '}
+                                    <HelpLabel help={help.afterReceive}>{vi ? 'Tồn sau nhập' : 'After receive'}</HelpLabel>{' '}
                                     <strong className={receiveBlocked ? 'text-danger' : fill?.check.kind === 'over_soft' ? 'text-warning' : 'text-ink'}>
                                       {row.quantityOnHand + (Number.isFinite(addQty) ? addQty : 0)}
                                       {fill?.capacity != null ? ` / ${fill.capacity}` : ''}
@@ -3382,30 +3491,7 @@ function StockTab({
                                 <Button
                                   variant="secondary"
                                   disabled={api.mutating || !transferBinById[row.id]}
-                                  onClick={() => {
-                                    const input = {
-                                      to_bin_location_id: transferBinById[row.id] ?? '',
-                                      quantity: transferQtyById[row.id] ?? 1,
-                                    }
-                                    const toBin = api.allBins.find((bin) => bin.id === input.to_bin_location_id)?.binCode ?? ''
-                                    const moved = () =>
-                                      onNotice(
-                                        vi ? `Đã chuyển ${input.quantity} cái sang ô ${toBin}.` : `Moved ${input.quantity} to ${toBin}.`,
-                                        'success',
-                                      )
-                                    void api.transferStock(row.id, input).then(moved, async (err: unknown) => {
-                                      if (reportPlacementBlock(err, vi, api.setError)) return
-                                      if (getApiErrorCode(err) !== 'WH_BIN_OVER_CAPACITY') return
-                                      api.setError(null)
-                                      const ok = await confirm({
-                                        title: vi ? 'Ô vượt sức chứa' : 'Bin over capacity',
-                                        message: `${formatApiError(err)} ${vi ? 'Vẫn chuyển?' : 'Move anyway?'}`,
-                                        confirmLabel: vi ? 'Vẫn chuyển' : 'Move anyway',
-                                        cancelLabel: vi ? 'Hủy' : 'Cancel',
-                                      })
-                                      if (ok) void api.transferStock(row.id, { ...input, force: true }).then(moved, () => undefined)
-                                    })
-                                  }}
+                                  onClick={() => void moveStock(row)}
                                 >
                                   {vi ? 'Chuyển' : 'Move'}
                                 </Button>
@@ -3562,6 +3648,7 @@ function StockTab({
       ) : null}
 
       {confirmDialog}
+      {costChangeDialog}
     </div>
   )
 }
