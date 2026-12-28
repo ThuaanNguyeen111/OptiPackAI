@@ -3078,15 +3078,18 @@ export class OrderGroupsService {
    */
   async getPickableItemsForGroup(groupId: string): Promise<OrderGroupForPicking> {
     const group = await this.loadGroupOrThrow(groupId);
-    const ordered = await this.getOrderedSkuQuantities(group);
-    const picked = await this.getPickedSkuQuantities(group);
+    // Bốn lượt đọc không phụ thuộc nhau: chạy cùng lúc cho nhanh.
+    const [ordered, picked, { allocations: allocationsBySku, labels }, pickedBins] = await Promise.all([
+      this.getOrderedSkuQuantities(group),
+      this.getPickedSkuQuantities(group),
+      this.getOrderAllocationsBySku(group),
+      this.getPickedBinStocks(group),
+    ]);
     const skus = Array.from(ordered.keys());
     const products = await this.productMasterModel
       .find({ platform: group.platform, shop_id: group.shop_id, seller_sku: { $in: skus } })
       .lean();
     const productMap = new Map(products.map((p) => [p.seller_sku, p]));
-    const { allocations: allocationsBySku, labels } = await this.getOrderAllocationsBySku(group);
-    const pickedBins = await this.getPickedBinStocks(group);
     // Phần khách hỏa tốc đã đồng ý thiếu (chỉ lượt lấy hiện tại) để web mở "Hoàn tất lấy hàng".
     const allowed = new Map<string, number>();
     if (group.short_allowance?.pick_round === group.pick_round) {

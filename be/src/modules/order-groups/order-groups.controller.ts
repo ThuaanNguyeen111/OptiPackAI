@@ -492,12 +492,13 @@ export class OrderGroupsController {
   ): Promise<OrderGroupResponse & { linkedGroupCount: number; orders: GroupOrderView[] }> {
     const group = await this.orderGroupsService.findOrderGroupById(id);
     if (query.mine === 'true') await this.assertAssignedTo(group, user);
-    const [linked, orders] = await Promise.all([
+    const [linked, orders, detail] = await Promise.all([
       this.regroupService.findLinkedGroups(id),
       this.orderGroupsService.listOrdersInGroup(id),
+      buildOrderGroupResponse(this.orderGroupsService, group),
     ]);
     return {
-      ...(await buildOrderGroupResponse(this.orderGroupsService, group)),
+      ...detail,
       linkedGroupCount: linked.length,
       orders,
     };
