@@ -239,25 +239,44 @@ describe('ReconfigureForm', () => {
     preview.mockImplementation(() => new Promise(() => {}))
   })
 
-  it('AOFP-848 — đặt món trước món đỡ nó chỉ bị nhắc: lời nhắc hiện trên kiện, vẫn lưu được, có lối trả thứ tự cho hệ thống', async () => {
+  it('AOFP-848 — thứ tự tự chọn chưa đúng luật an toàn chỉ bị nhắc: lời nhắc hiện trên kiện, vẫn lưu được, có lối trả thứ tự cho hệ thống', async () => {
     options.mockResolvedValue(loaded)
     preview.mockResolvedValue({
       ok: true, packagingCostVnd: 5_900, currentPackagingCostVnd: 5_200,
       parcels: [
-        { parcelNo: 1, boxCode: 'CTN-005', auto: false, ok: true, message: null, code: null, warning: 'Kiện 1 — Bước 1: TEE · món 2 nằm trên TEE · món 1, nên đặt TEE · món 1 trước.', fillRatio: 0.72, estimatedWeightG: 450, packagingCostVnd: 3_300, placing: [{ orderId: 'o1', itemKey: 'TEE#2' }, { orderId: 'o1', itemKey: 'TEE#1' }] },
+        { parcelNo: 1, boxCode: 'CTN-005', auto: false, ok: true, message: null, code: null, warning: 'Kiện 1 — thứ tự bạn chọn chưa đúng luật an toàn: không được đặt lên hàng dễ vỡ. Hình 3D xếp đúng theo thứ tự này.', fillRatio: 0.72, estimatedWeightG: 450, packagingCostVnd: 3_300, placing: [{ orderId: 'o1', itemKey: 'TEE#2' }, { orderId: 'o1', itemKey: 'TEE#1' }] },
         { parcelNo: 2, boxCode: 'CTN-001', auto: false, ok: true, message: null, code: null, warning: null, fillRatio: 0.5, estimatedWeightG: 120, packagingCostVnd: 2_600, placing: [{ orderId: 'o2', itemKey: 'CAP#1' }] },
       ],
     })
     render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
     await screen.findByRole('button', { name: 'Lưu cấu hình' })
     fireEvent.click(screen.getByRole('button', { name: 'Tự chọn thứ tự đặt món' }))
-    expect(await screen.findByText(/nên đặt TEE · món 1 trước\. Bạn vẫn lưu được theo thứ tự này\./)).toBeTruthy()
+    expect(await screen.findByText(/không được đặt lên hàng dễ vỡ\. Hình 3D xếp đúng theo thứ tự này\. Bạn vẫn lưu được theo thứ tự này\./)).toBeTruthy()
     expect(screen.getByText('1 kiện có lời nhắc về thứ tự đặt. Vẫn lưu được.')).toBeTruthy()
     // Lời nhắc không khoá nút Lưu và không đề nghị đổi thùng.
     expect((screen.getByRole('button', { name: 'Lưu cấu hình' }) as HTMLButtonElement).disabled).toBe(false)
     expect(screen.queryByRole('button', { name: 'Để hệ thống tự chọn thùng cho kiện này' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Để hệ thống tính lại thứ tự đặt' }))
     expect(screen.queryByText('Thứ tự đặt: bạn chọn')).toBeNull()
+    preview.mockImplementation(() => new Promise(() => {}))
+  })
+
+  it('AOFP-848 — thùng không chứa vừa theo thứ tự tự chọn: báo ở kiện, khoá Lưu, gợi ý cả tính lại thứ tự lẫn tự chọn thùng', async () => {
+    options.mockResolvedValue(loaded)
+    preview.mockResolvedValue({
+      ok: false, packagingCostVnd: 2_600, currentPackagingCostVnd: 5_200,
+      parcels: [
+        { parcelNo: 1, boxCode: 'CTN-005', auto: false, ok: false, message: 'Kiện 1 (CTN-005): thùng này không chứa vừa theo đúng thứ tự bạn chọn — chọn thùng lớn hơn, để hệ thống tự chọn thùng, hoặc đổi thứ tự đặt.', code: 'PACKING_ORDER_INVALID', warning: null, fillRatio: null, estimatedWeightG: null, packagingCostVnd: null, placing: [] },
+        { parcelNo: 2, boxCode: 'CTN-001', auto: false, ok: true, message: null, code: null, warning: null, fillRatio: 0.5, estimatedWeightG: 120, packagingCostVnd: 2_600, placing: [{ orderId: 'o2', itemKey: 'CAP#1' }] },
+      ],
+    })
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
+    await screen.findByRole('button', { name: 'Lưu cấu hình' })
+    fireEvent.click(screen.getByRole('button', { name: 'Tự chọn thứ tự đặt món' }))
+    expect(await screen.findByText(/thùng này không chứa vừa theo đúng thứ tự bạn chọn/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Để hệ thống tính lại thứ tự đặt' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Để hệ thống tự chọn thùng cho kiện này' })).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Lưu cấu hình' }) as HTMLButtonElement).disabled).toBe(true)
     preview.mockImplementation(() => new Promise(() => {}))
   })
 

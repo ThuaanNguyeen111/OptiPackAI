@@ -82,6 +82,8 @@ export class ParcelState {
     readonly box: BoxSpec,
     /** Cạnh nhỏ nhất của mọi biến thể món — EMS hẹp hơn thì vô dụng, bỏ. */
     private readonly minDim: number,
+    /** AOFP-848 — chỉ xét vật lý (trong thùng, không chồng lấn, có đỡ đáy); bỏ luật chịu đè / dễ vỡ. Dùng khi người đóng tự chọn thứ tự. */
+    private readonly physicalOnly = false,
   ) {
     this.ems = [
       {
@@ -123,6 +125,7 @@ export class ParcelState {
 
     const deltas = new Map<number, number>();
     this.collectDeltas(supporters, v.unit.weight_g, deltas);
+    if (this.physicalOnly) return { supporters, deltas };
     for (const [index, delta] of deltas) {
       const limit = this.limits[index] ?? null;
       if (limit === null) return null;

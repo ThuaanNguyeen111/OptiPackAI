@@ -39,6 +39,8 @@ import { itemLabels } from '../../utils/item-label'
 
 /** Chờ một nhịp sau thao tác cuối rồi mới xếp thử, để kéo liền vài món chỉ tốn một lượt. */
 const PREVIEW_DELAY_MS = 400
+/** Mã lỗi BE khi thùng không chứa vừa theo đúng thứ tự đặt người đóng tự chọn. */
+const ORDER_DOES_NOT_FIT = 'PACKING_ORDER_INVALID'
 
 /**
  * AOFP-772 — không đồng ý kế hoạch thì CẤU HÌNH LẠI ngay trên kế hoạch đó (thay Từ chối + Đóng thủ công).
@@ -360,6 +362,11 @@ export function ReconfigureForm({
                             </Button>
                           </div>
                         ) : null}
+                        {result && !result.ok && result.code === ORDER_DOES_NOT_FIT && custom ? (
+                          <Button variant="secondary" size="sm" disabled={busy} onClick={() => setOrder(p.id, null)}>
+                            {t('Để hệ thống tính lại thứ tự đặt', 'Let the system work out the placing order')}
+                          </Button>
+                        ) : null}
                         {result && !result.ok && p.boxCode !== AUTO_BOX ? (
                           // Thùng đã chọn không vừa hoặc hết: giao lại việc chọn thùng cho hệ thống.
                           <Button variant="secondary" size="sm" disabled={busy} onClick={() => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: AUTO_BOX } : x)))}>
@@ -485,7 +492,7 @@ export function ReconfigureForm({
                       </ol>
                       {custom ? (
                         <p className="border-t border-line px-3.5 py-2 text-xs text-ink-muted">
-                          {t('Kéo hoặc dùng ↑↓ để đặt theo ý bạn. Hệ thống xếp lại vị trí theo đúng thứ tự này, hình 3D đi theo; thùng không xếp được theo thứ tự đó thì chỉ nhắc, không chặn lưu.', 'Drag or use ↑↓ to order as you wish. The system re-arranges positions to follow this order and the 3D view follows; if the box cannot be packed that way you only get a reminder.')}
+                          {t('Kéo hoặc dùng ↑↓ để đặt theo ý bạn: món đặt trước nằm dưới, hình 3D xếp đúng theo thứ tự này. Chưa đúng luật an toàn thì hệ thống chỉ nhắc, vẫn lưu được.', 'Drag or use ↑↓ to order as you wish: earlier items go underneath and the 3D view follows this order exactly. A safety rule that is not met only gets a reminder; you can still save.')}
                         </p>
                       ) : null}
                     </section>

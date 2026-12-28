@@ -379,6 +379,12 @@ function ruleText(v: Violation, unit: PackingUnit | undefined): string {
   }
 }
 
+/** AOFP-848 — các luật an toàn mà một cách xếp đang sai (câu ngắn, không lặp); rỗng = đúng luật. */
+export function brokenRules(shaped: PackingUnit[], box: BoxSpec, placements: Placement[]): string[] {
+  const unitOf = new Map(shaped.map((u) => [u.item_key, u]));
+  return [...new Set(validateCandidate(shaped, box, placements).map((v) => ruleText(v, v.item_key ? unitOf.get(v.item_key) : undefined)))];
+}
+
 const VERDICT_RANK: Record<AlternativeVerdict, number> = { chosen: 0, better: 0, tie: 1, worse: 2, invalid: 3 };
 
 /** Cách tốt nhất trong các hướng đã thử: hợp lệ trước, rồi ít lỗi. */

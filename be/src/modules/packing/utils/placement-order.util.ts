@@ -74,10 +74,9 @@ export function unitNamer(units: readonly { item_key: string; sku: string }[]): 
 }
 
 /** VD "Bước 2: áo thun ATHUN-021 nằm trên hộp kính KINH-001, phải đặt hộp kính KINH-001 trước." */
-export function describeOrderViolation(violation: OrderViolation, nameOf: (itemKey: string) => string, advice = false): string {
+export function describeOrderViolation(violation: OrderViolation, nameOf: (itemKey: string) => string): string {
   const below = violation.missing.map(nameOf).join(', ');
-  // `advice`: câu nhắc (người đóng vẫn được giữ thứ tự của mình) thay cho câu chặn.
-  return `Bước ${String(violation.step)}: ${nameOf(violation.item_key)} nằm trên ${below}, ${advice ? 'nên' : 'phải'} đặt ${below} trước.`;
+  return `Bước ${String(violation.step)}: ${nameOf(violation.item_key)} nằm trên ${below}, phải đặt ${below} trước.`;
 }
 
 /** Đánh lại `step` theo thứ tự mới (giữ nguyên vị trí), trả mảng đã xếp theo bước. */

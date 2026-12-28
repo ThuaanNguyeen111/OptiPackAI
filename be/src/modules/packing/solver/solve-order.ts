@@ -107,34 +107,51 @@ const IN_ORDER_TRIES_LARGE = 60;
 
 /**
  * AOFP-848 — xếp các món vào ĐÚNG một thùng, THEO ĐÚNG THỨ TỰ người đóng chọn: món đặt trước nằm dưới / trong cùng,
- * mỗi món chỉ tựa lên đáy thùng hoặc các món đã đặt trước nó (cùng luật đỡ, dễ vỡ, tải như bộ giải). Nhờ vậy bước
- * đặt và vị trí khớp nhau, hình 3D từng bước không có món lơ lửng. Thử nhiều cách gập / xoay từng món (xác định theo
- * thứ tự + mã thùng, chạy lại ra cùng kết quả); không cách nào xếp hết → null, nơi gọi giữ vị trí bộ giải đã tính.
+ * mỗi món chỉ tựa lên đáy thùng hoặc các món đã đặt trước nó. Nhờ vậy bước đặt và vị trí khớp nhau, hình 3D từng bước
+ * không bao giờ có món lơ lửng. `relaxed` = chỉ xét vật lý (trong thùng, không chồng lấn, có đỡ đáy), bỏ luật chịu đè /
+ * dễ vỡ — nơi gọi báo lời nhắc. Thử nhiều mức gập + cách xoay từng món (xác định theo thứ tự + mã thùng, chạy lại ra
+ * cùng kết quả); không cách nào xếp hết → null (thùng này không chứa vừa theo thứ tự đó).
  */
 export function packInOrder(
   ordered: PackingUnit[],
   box: BoxSpec,
-  options: Pick<SolveOptions, 'materials' | 'charge' | 'fee'> = {},
+  options: Pick<SolveOptions, 'materials' | 'charge' | 'fee'> & { relaxed?: boolean } = {},
 ): SolvedParcel | null {
   const n = ordered.length;
   if (n === 0 || ordered.reduce((sum, u) => sum + u.weight_g, 0) > box.max_load_g) return null;
-  const variants = ordered.map((u) => variantsOf(u).filter((v) => fitsBox(v, box)));
-  if (variants.some((vs) => vs.length === 0)) return null;
-  const ctx: DecodeContext = {
-    units: ordered,
-    variants,
-    boxesBySizeDesc: [box],
-    boxesByCostAsc: [box],
-    parcelBetter: () => false,
-    minDim: Math.min(...variants.flat().map((v) => Math.min(v.dx, v.dy, v.dz))),
-  };
+  const all = ordered.map((u) => variantsOf(u).filter((v) => fitsBox(v, box)));
+  if (all.some((vs) => vs.length === 0)) return null;
+  const minDim = Math.min(...all.flat().map((v) => Math.min(v.dx, v.dy, v.dz)));
+  // Mức gập có thể của từng món. Mặc định bộ xếp "chỉ gập khi hết chỗ", nên món đặt đầu chiếm hết đáy thùng và món
+  // cao đặt sau không còn chỗ; vì vậy phải thử cả cách ép từng món về một mức gập nhất định.
+  const levels = all.map((vs) => [...new Set(vs.map((v) => foldCount(v.unit)))].sort((p, q) => p - q));
+  const atLevel = (i: number, level: number | null): Variant[] =>
+    level === null ? (all[i] ?? []) : (all[i] ?? []).filter((v) => foldCount(v.unit) === level);
   const order = ordered.map((_, i) => i);
   const rand = mulberry32(hashString(`${ordered.map((u) => u.item_key).join('>')}@${box.code}`));
   const tries = n > 20 ? IN_ORDER_TRIES_LARGE : IN_ORDER_TRIES;
   for (let attempt = 0; attempt < tries; attempt += 1) {
     const keys = new Float64Array(nKeys(n));
-    // Lượt đầu: biến thể đầu tiên của mọi món (cách đặt tự nhiên nhất); các lượt sau đổi ngẫu nhiên cách gập / xoay.
-    if (attempt > 0) for (let i = 0; i < n; i += 1) keys[n + i] = rand();
+    let variants = all;
+    if (attempt === 1) {
+      // Gập hết mức mọi món: chân đế nhỏ nhất, chừa đáy thùng cho món đặt sau.
+      variants = all.map((_, i) => atLevel(i, levels[i]?.at(-1) ?? null));
+    } else if (attempt > 1) {
+      variants = all.map((_, i) => {
+        const choices = [null, ...(levels[i] ?? [])];
+        return atLevel(i, choices[Math.floor(rand() * choices.length)] ?? null);
+      });
+      for (let i = 0; i < n; i += 1) keys[n + i] = rand();
+    }
+    const ctx: DecodeContext = {
+      units: ordered,
+      variants,
+      boxesBySizeDesc: [box],
+      boxesByCostAsc: [box],
+      parcelBetter: () => false,
+      minDim,
+      physicalOnly: options.relaxed === true,
+    };
     const state = packInto(box, order, keys, ctx);
     if (state) return summarizeParcel(state, options.materials, options.charge ?? DEFAULT_CHARGE_RULE, options.fee ?? DEFAULT_FEE_ESTIMATE);
   }

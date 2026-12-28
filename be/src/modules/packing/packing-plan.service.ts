@@ -101,6 +101,7 @@ import { kgToGCeil } from '../../common/utils/units';
 import { verifyParcel, type ParcelVerification } from './solver/verify-plan';
 import {
   arrangementAlternatives,
+  brokenRules,
   greedyAlternative,
   hardChecks,
   itemRules,
@@ -186,7 +187,7 @@ interface PackedDraft {
   auto: boolean;
   parcel: PlanParcel | null;
   error: AppException | null;
-  /** Lời nhắc không chặn lưu (thứ tự đặt người đóng chọn có món đặt trước món đỡ nó). */
+  /** Lời nhắc không chặn lưu (thứ tự đặt người đóng chọn chưa đúng luật an toàn). */
   warning: string | null;
 }
 
@@ -199,9 +200,9 @@ export interface ReconfigurePreview {
     auto: boolean;
     ok: boolean;
     message: string | null;
-    /** Mã lỗi khi `ok` là false (không vừa, hết thùng): nơi hiển thị dựa vào đây để gợi ý đúng lối ra. */
+    /** Mã lỗi khi `ok` là false (không vừa, hết thùng, thùng không chứa vừa theo thứ tự tự chọn): nơi hiển thị dựa vào đây để gợi ý đúng lối ra. */
     code: string | null;
-    /** Lời nhắc không chặn lưu: thứ tự đặt người đóng chọn có món đặt trước món đỡ nó. */
+    /** Lời nhắc không chặn lưu: thứ tự đặt người đóng chọn chưa đúng luật an toàn (chịu đè, dễ vỡ). */
     warning: string | null;
     fillRatio: number | null;
     estimatedWeightG: number | null;
@@ -1530,24 +1531,20 @@ export class PackingPlanService implements OnModuleInit {
           }
         }
         let warning: string | null = null;
-        if (d.ordered) {
-          // Thứ tự đặt là quyền của người đóng (quyết định 28/12/2026). Trước hết xếp lại VỊ TRÍ theo đúng thứ tự họ
-          // chọn — món đặt trước nằm dưới — để bước đặt và hình 3D khớp nhau, không món nào lơ lửng.
-          const sequenced =
-            solved.box.kind === 'mailer'
-              ? null
-              : packInOrder(d.units, solved.box, { materials: await this.materialService.planningData(), charge: await this.chargeOf(plan) });
-          if (sequenced) {
-            solved = sequenced;
-          } else {
-            // Không xếp được vị trí theo thứ tự đó trong thùng này (hoặc là túi niêm phong): giữ vị trí bộ giải, đánh lại
-            // bước theo thứ tự người đóng; có món đặt trước món đỡ nó thì CHỈ NHẮC, không chặn.
-            const order = d.units.map((u) => u.item_key);
-            const violation = firstOrderViolation(solved.placements, order);
-            if (violation) {
-              warning = `Kiện ${String(d.parcelNo)} — ${describeOrderViolation(violation, unitNamer(d.units), true)} Kiện này không xếp lại được vị trí theo đúng thứ tự bạn chọn, nên hình 3D giữ vị trí hệ thống đã tính.`;
-            }
-            solved = { ...solved, placements: reorderSteps(solved.placements, order) };
+        if (d.ordered && solved.box.kind !== 'mailer') {
+          // Thứ tự đặt là quyền của người đóng (quyết định 28/12/2026): xếp lại VỊ TRÍ theo đúng thứ tự họ chọn — món
+          // đặt trước nằm dưới — nên hình 3D từng bước khớp tuyệt đối, không món nào lơ lửng. Túi niêm phong là một
+          // chồng theo đúng thứ tự gửi lên nên không cần xếp lại.
+          const inOrder = await this.packOrdered(d, plan, auto ? (candidates ?? []) : null, solved.box, free);
+          if (inOrder.code !== boxCode) {
+            used.set(boxCode, (used.get(boxCode) ?? 0) - 1);
+            boxCode = inOrder.code;
+            used.set(boxCode, (used.get(boxCode) ?? 0) + 1);
+          }
+          solved = inOrder.solved;
+          const broken = brokenRules(solved.units, solved.box, solved.placements);
+          if (broken.length > 0) {
+            warning = `Kiện ${String(d.parcelNo)} — thứ tự bạn chọn chưa đúng luật an toàn: ${broken.join('; ')}. Hình 3D xếp đúng theo thứ tự này.`;
           }
         }
         const parcel = rebuildParcel(solved, d.parcelNo, fragileKeysOf(d.units), {
@@ -1577,6 +1574,39 @@ export class PackingPlanService implements OnModuleInit {
       ...[...mailers].sort((a, b) => a.width_mm * a.length_mm - b.width_mm * b.length_mm).map((mailer) => ({ code: mailer.code, mailer, box: null })),
       ...[...boxes].sort((a, b) => volumeOf(a) - volumeOf(b) || (a.price_vnd ?? 0) - (b.price_vnd ?? 0)).map((box) => ({ code: box.code, mailer: null, box })),
     ];
+  }
+
+  /**
+   * AOFP-848 — xếp một kiện THEO ĐÚNG thứ tự người đóng chọn. Thử đúng luật trước, không được thì chỉ xét vật lý (nơi
+   * gọi báo lời nhắc). `candidates` = danh sách bao bì khi người đóng để hệ thống chọn thùng: thùng nhỏ nhất bộ giải
+   * chọn không chứa vừa theo thứ tự đó thì lấy thùng lớn hơn kế tiếp; null = thùng do người đóng chỉ định, không đổi.
+   */
+  private async packOrdered(
+    d: ReconfigureDraft,
+    plan: PackingPlanDocument,
+    candidates: PackContainer[] | null,
+    picked: BoxSpec,
+    free: (code: string) => number,
+  ): Promise<{ code: string; solved: SolvedParcel }> {
+    const options = { materials: await this.materialService.planningData(), charge: await this.chargeOf(plan) };
+    const volumeOf = (b: BoxSpec): number => b.inner.length_mm * b.inner.width_mm * b.inner.height_mm;
+    const larger = (candidates ?? [])
+      .flatMap((c) => (c.box && c.box.code !== picked.code && volumeOf(c.box) >= volumeOf(picked) && free(c.code) > 0 ? [c.box] : []))
+      .slice(0, AUTO_BOX_TRIES);
+    for (const relaxed of [false, true]) {
+      for (const box of [picked, ...larger]) {
+        const solved = packInOrder(d.units, box, { ...options, relaxed });
+        if (solved) return { code: box.code, solved };
+      }
+    }
+    throw new AppException(
+      PACKING_ERROR_CODES.ORDER_INVALID,
+      candidates
+        ? `Kiện ${String(d.parcelNo)}: không thùng còn trống nào chứa vừa theo đúng thứ tự bạn chọn — đổi thứ tự đặt hoặc chia bớt món sang kiện khác.`
+        : `Kiện ${String(d.parcelNo)} (${picked.code}): thùng này không chứa vừa theo đúng thứ tự bạn chọn — chọn thùng lớn hơn, để hệ thống tự chọn thùng, hoặc đổi thứ tự đặt.`,
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      { parcelNo: d.parcelNo, boxCode: picked.code },
+    );
   }
 
   /** Bao bì nhỏ nhất còn trống chứa vừa các món của kiện. Bỏ qua ngay cái chắc chắn không vừa (thể tích, tải) để khỏi chạy bộ giải thừa. */

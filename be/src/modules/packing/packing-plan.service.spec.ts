@@ -2366,27 +2366,29 @@ describe('PackingPlanService', () => {
         expect(await run([at('KINH#1', 1, 0, 0), at('AO#1', 2, 100, 0)])).toBeNull();
       });
 
-      it('cấu hình lại kèm thứ tự đặt tự chọn: các bước theo đúng thứ tự gửi lên; đặt món nằm trên trước món đỡ chỉ bị nhắc, vẫn lưu (AOFP-848)', async () => {
+      it('cấu hình lại kèm thứ tự đặt tự chọn: vị trí xếp lại theo đúng thứ tự gửi lên, không món nào lơ lửng; sai luật an toàn chỉ bị nhắc (AOFP-848)', async () => {
         const plan = await computed();
         const drafts = plan.parcels.map((p) => ({
           box_code: p.box.code,
           ordered: true,
           items: [...p.placements].sort((a, b) => b.step - a.step).map((q) => ({ order_id: (q.order_id ?? p.order_id).toString(), item_key: q.item_key })),
         }));
-        // Xem thử: thứ tự ngược vẫn "xếp được"; kiện nào có món đặt trước món đỡ nó thì kèm lời nhắc, không phải lỗi.
         const preview = await service.reconfigurePreview(groupId, { parcels: drafts });
-        expect(preview.ok).toBe(true);
         for (const x of preview.parcels) {
-          expect(x.code).toBeNull();
-          if (x.warning !== null) expect(x.warning).toMatch(/^Kiện \d+ — Bước \d+: .* nên đặt .* trước\. Kiện này không xếp lại được vị trí/);
+          // Thùng không chứa vừa theo thứ tự đó là lỗi rõ ràng của kiện (không bao giờ lưu một cách xếp lơ lửng).
+          if (!x.ok) expect(x.code).toBe(PACKING_ERROR_CODES.ORDER_INVALID);
+          if (x.warning !== null) expect(x.warning).toMatch(/^Kiện \d+ — thứ tự bạn chọn chưa đúng luật an toàn: /);
         }
-        const next = await service.reconfigure(groupId, { expected_version: plan.version, parcels: drafts, reason: 'OTHER', note: 'Đặt theo thói quen của kho' }, userId);
+        const attempt = service.reconfigure(groupId, { expected_version: plan.version, parcels: drafts, reason: 'OTHER', note: 'Đặt theo thói quen của kho' }, userId);
+        if (!preview.ok) {
+          await expect(attempt).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.ORDER_INVALID });
+          return;
+        }
+        const next = await attempt;
         const warned = preview.parcels.filter((x) => x.warning !== null).length;
         expect((next.adjustments[0]?.detail.match(/Lưu ý: Kiện/g) ?? []).length).toBe(warned);
-        // Kiện không có lời nhắc là kiện hệ thống đã xếp lại VỊ TRÍ theo đúng thứ tự người đóng chọn: không món nào
-        // được đặt trước món đỡ nó, nên hình 3D từng bước không có món lơ lửng.
+        // Mọi kiện: bước nào cũng chỉ đặt lên đáy thùng hoặc món đã đặt trước đó.
         for (const [index, p] of next.parcels.entries()) {
-          if (preview.parcels[index]?.warning !== null) continue;
           expect(firstOrderViolation(p.placements, (drafts[index]?.items ?? []).map((i) => i.item_key))).toBeNull();
         }
         for (const [index, p] of next.parcels.entries()) {

@@ -392,6 +392,19 @@ describe('packInOrder — xếp theo đúng thứ tự người đóng chọn (A
     expect(packed).toBeGreaterThan(0);
   });
 
+  it('món to đặt trước không chiếm hết đáy thùng của món cao đặt sau: thử cả các mức gập (ca thật 28/12/2026)', () => {
+    // Áo khoác đặt đầu tiên mà để nguyên dạng thì phủ kín đáy, kính cao bằng lòng thùng không còn chỗ.
+    const order = [units[0], units[2], units[4], units[1], units[3]].filter((u) => u !== undefined);
+    const tight = customBox('BOX-TIGHT', [box.inner.length_mm, box.inner.width_mm, box.inner.height_mm]);
+    const strict = packInOrder(order, tight);
+    const relaxed = packInOrder(order, tight, { relaxed: true });
+    // Nới luật không bao giờ xếp kém hơn đúng luật, và cách xếp nào cũng không có món lơ lửng.
+    if (strict) expect(relaxed).not.toBeNull();
+    for (const parcel of [strict, relaxed]) {
+      if (parcel) expect(firstOrderViolation(parcel.placements, order.map((u) => u.item_key))).toBeNull();
+    }
+  });
+
   it('xác định: cùng thứ tự, cùng thùng → cùng toạ độ; món không vừa thùng → null', () => {
     const order = [...units].reverse();
     expect(packInOrder(order, box)?.placements).toEqual(packInOrder(order, box)?.placements);

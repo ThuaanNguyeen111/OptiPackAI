@@ -40,6 +40,8 @@ export interface DecodeContext {
   /** Tồn còn trống; bỏ qua = không giới hạn. */
   stock?: Map<string, number>;
   minDim: number;
+  /** Xếp chỉ theo vật lý, bỏ luật chịu đè / dễ vỡ (xem ParcelState). Chỉ `packInto` dùng. */
+  physicalOnly?: boolean;
 }
 
 export interface Decoded {
@@ -85,7 +87,7 @@ export function packInto(
   ctx: DecodeContext,
 ): ParcelState | null {
   const n = ctx.units.length;
-  const state = new ParcelState(box, ctx.minDim);
+  const state = new ParcelState(box, ctx.minDim, ctx.physicalOnly);
   for (const i of order) {
     const variants = ctx.variants[i] ?? [];
     const found = state.find(variants, keys[n + i] ?? 0);
