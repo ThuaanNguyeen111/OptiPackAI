@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReconfigureOptions, ReconfigureProposal } from '../api/packing-plan.api'
 import { PlanRedoPanel, ReconfigureForm } from '../components/packing/ReconfigurePlanPanel'
-import { applyInstruction, draftProblem, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
+import { applyInstruction, boxFill, draftProblem, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
 import { ApiError } from '../lib/api'
 import { itemLabels } from '../utils/item-label'
 import type { PackingPlan } from '../types/packing-plan'
@@ -417,6 +417,25 @@ describe('AOFP-848 — xếp thử lại không xoá trắng kết quả cũ', (
 })
 
 describe('AOFP-881 — lót đáy thùng', () => {
+  it('tỉ lệ lấp đầy ước tính của một thùng: theo thể tích, trừ lớp lót; món cao hơn lòng còn lại thì chắc chắn không vừa', () => {
+    // Kiện thật NG-261221-E96EA10576: kính cao 70 mm trong thùng lòng 300×230×70, thể tích hàng 80%.
+    const box = { code: 'CTN-127', name: 'CTN-127', kind: 'box' as const, sizeCm: [30, 23, 7], available: 9 }
+    const items = [
+      { ...item('o1', 'KINH#1', 1), volumeMm3: 952_000, minSideMm: 70 },
+      { ...item('o1', 'AO#1', 1), volumeMm3: 2_912_000, minSideMm: 5 },
+    ]
+    expect(boxFill(box, items, null)).toEqual({ ratio: 0.8, fits: true })
+    // Lót 1 lớp xốp hơi (5 mm): lòng còn cao 65 mm < kính 70 mm → không vừa dù thể tích mới ~86%.
+    const padded = boxFill(box, items, { materialType: 'bubble_wrap', layers: 1 })
+    expect(padded?.fits).toBe(false)
+    expect(Math.round((padded?.ratio ?? 0) * 100)).toBe(86)
+    // Thể tích vượt lòng thùng; túi niêm phong / thiếu số đo / kiện rỗng thì không ước.
+    expect(boxFill({ ...box, sizeCm: [20, 10, 7] }, items, null)?.fits).toBe(false)
+    expect(boxFill({ ...box, kind: 'mailer', sizeCm: [30, 20] }, items, null)).toBeNull()
+    expect(boxFill(box, [item('o1', 'AO#1', 1)], null)).toBeNull()
+    expect(boxFill(box, [], null)).toBeNull()
+  })
+
   it('áp chỉ dẫn vào bản nháp: mọi kiện thùng hoặc đúng kiện được nhắc; kiện túi bỏ qua; bỏ lót thì xoá', () => {
     const { parcels } = initialDraft(plan, loaded.items)
     const set = { action: 'set_bottom_pad' as const, parcel_no: null, material_type: 'bubble_wrap' as const, layers: 2, unsupported: [], model: 'm' }

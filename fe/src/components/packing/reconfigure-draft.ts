@@ -1,6 +1,6 @@
 /** AOFP-772 — dựng / kiểm bản nháp "Cấu hình lại kế hoạch": mỗi kiện một thùng, mỗi món đúng một kiện. */
 import type { PadInput, ReconfigureInstruction, ReconfigureOptions, ReconfigureProposal } from '../../api/packing-plan.api'
-import { PACKING_REASON_LABELS, type AdjustmentReason, type PackingPlan } from '../../types/packing-plan'
+import { PACKING_REASON_LABELS, PAD_LAYER_MM, type AdjustmentReason, type PackingPlan } from '../../types/packing-plan'
 
 export type ReconfigureUnit = ReconfigureOptions['items'][number]
 /**
@@ -90,6 +90,23 @@ export function applyInstruction(
     return { ...p, pad }
   })
   return { parcels: next, changed }
+}
+
+/**
+ * AOFP-881 — ước tỉ lệ lấp đầy của một thùng với các món của kiện, tính ngay trên màn hình (không gọi máy chủ):
+ * thể tích món / thể tích lòng thùng sau khi trừ lớp lót đáy. `fits: false` = CHẮC CHẮN không vừa (thể tích vượt, hoặc
+ * cạnh ngắn nhất của một món dài hơn cạnh ngắn nhất của lòng thùng); `fits: true` mới là "có thể vừa", còn xếp được
+ * hay không do lượt xếp thử quyết định. null = không ước được (túi niêm phong, thiếu số đo, kiện chưa có món).
+ */
+export function boxFill(box: ReconfigureOptions['boxes'][number], items: ReconfigureUnit[], pad: PadInput | null | undefined): { ratio: number; fits: boolean } | null {
+  const [l, w, h] = box.sizeCm.map((cm) => cm * 10)
+  if (box.kind !== 'box' || l === undefined || w === undefined || h === undefined || items.length === 0) return null
+  if (items.some((u) => u.volumeMm3 === undefined || u.minSideMm === undefined)) return null
+  const height = h - (pad ? PAD_LAYER_MM[pad.materialType] * pad.layers : 0)
+  if (height <= 0) return { ratio: Number.POSITIVE_INFINITY, fits: false }
+  const ratio = items.reduce((sum, u) => sum + (u.volumeMm3 ?? 0), 0) / (l * w * height)
+  const tallest = Math.max(...items.map((u) => u.minSideMm ?? 0))
+  return { ratio, fits: ratio <= 1 && tallest <= Math.min(l, w, height) }
 }
 
 /** Lỗi của riêng cách chia kiện (chưa xét lý do): món chưa vào kiện nào, kiện có món mà chưa chọn thùng. */

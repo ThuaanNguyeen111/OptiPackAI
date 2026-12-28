@@ -665,6 +665,8 @@ export interface SmallerBox {
 export const PAD_MATERIAL_TYPES = ['bubble_wrap', 'kraft_paper', 'air_pillow', 'tissue_paper'] as const
 export type PadMaterialType = (typeof PAD_MATERIAL_TYPES)[number]
 export const MAX_PAD_LAYERS = 3
+/** Độ dày mỗi lớp lót (mm) — phải khớp `PAD_LAYER_MM` ở BE (`utils/bottom-pad.util.ts`). */
+export const PAD_LAYER_MM: Record<PadMaterialType, number> = { bubble_wrap: 5, kraft_paper: 2, air_pillow: 20, tissue_paper: 1 }
 export const PAD_MATERIAL_LABELS: Record<PadMaterialType, { vi: string; en: string }> = {
   bubble_wrap: { vi: 'Xốp hơi', en: 'Bubble wrap' },
   kraft_paper: { vi: 'Giấy kraft', en: 'Kraft paper' },

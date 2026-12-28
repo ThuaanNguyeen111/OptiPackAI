@@ -35,6 +35,7 @@ import {
 import {
   AUTO_BOX,
   applyInstruction,
+  boxFill,
   draftProblem,
   initialDraft,
   itemsOfParcel,
@@ -157,13 +158,22 @@ export function ReconfigureForm({
     return at >= 0 ? (preview?.data?.parcels[at] ?? null) : null
   }
 
-  const boxOptions = (selected: string) => [
+  const fillHint = (box: ReconfigureOptions['boxes'][number], mine: ReconfigureUnit[], pad: ParcelDraft['pad']): string => {
+    const fill = boxFill(box, mine, pad)
+    if (!fill) return ''
+    return fill.fits ? t(` · đầy ~${String(Math.round(fill.ratio * 100))}%`, ` · ~${String(Math.round(fill.ratio * 100))}% full`) : t(' · không vừa', ' · too small')
+  }
+  /**
+   * Danh sách thùng của một kiện, mỗi thùng kèm tỉ lệ lấp đầy ước tính với đúng các món của kiện đó (đã trừ lớp lót
+   * đáy). Tính tại chỗ từ số đo đã tải sẵn nên mở danh sách không tốn lượt gọi máy chủ nào.
+   */
+  const boxOptions = (selected: string, mine: ReconfigureUnit[], pad: ParcelDraft['pad']) => [
     { value: AUTO_BOX, label: t('Hệ thống tự chọn (nhỏ nhất chứa vừa)', 'Let the system pick (smallest that fits)') },
     // Giữ mã đang chọn dù thùng đó đã tắt khỏi danh mục.
     ...(selected && selected !== AUTO_BOX && !options.boxes.some((b) => b.code === selected) ? [{ value: selected, label: selected }] : []),
     ...options.boxes.map((b) => ({
       value: b.code,
-      label: `${b.code} · ${b.sizeCm.join('×')} cm · ${b.kind === 'mailer' ? t('túi', 'mailer') : t('thùng', 'box')} (${t('còn', 'left')} ${String(b.available)})`,
+      label: `${b.code} · ${b.sizeCm.join('×')} cm · ${b.kind === 'mailer' ? t('túi', 'mailer') : t('thùng', 'box')} (${t('còn', 'left')} ${String(b.available)})${fillHint(b, mine, pad)}`,
     })),
   ]
   const numberOf = (id: number): number => parcels.findIndex((p) => p.id === id) + 1
@@ -442,7 +452,7 @@ export function ReconfigureForm({
                           placeholder={t('Chọn thùng hoặc túi', 'Pick a box or mailer')}
                           value={p.boxCode}
                           onChange={(next) => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: next } : x)))}
-                          options={boxOptions(p.boxCode)}
+                          options={boxOptions(p.boxCode, mineItems, p.pad)}
                         />
                         {kindOf(p.boxCode) === 'mailer' ? null : (
                           // AOFP-881 — lớp lót chiếm chiều cao lòng thùng: hệ thống xếp lại ở phần còn lại, hình 3D vẽ tấm lót ở bước đầu.

@@ -1218,6 +1218,25 @@ describe('PackingPlanService', () => {
         expect(paper.parcels[0]?.message).toContain('kho chưa có vật tư giấy kraft');
       });
 
+      it('AOFP-881 — lót dày làm thùng đang dùng không còn đủ cao: câu báo nói rõ lòng thùng còn cao bao nhiêu; danh sách món kèm thể tích + cạnh ngắn nhất', async () => {
+        const pillow = { code: 'AIR-PILLOW', name: 'Gối hơi', type: 'air_pillow' as const, unit: 'cái', weight_g_per_unit: 3, price_vnd_per_unit: 250 };
+        materialService.planningData.mockResolvedValue({ catalog: [pillow], rules: [] });
+        const plan = await computed();
+        // Giữ đúng thùng của kế hoạch (vốn vừa khít) rồi lót 3 lớp gối hơi = 60 mm.
+        const boxed = draftOf(plan).filter((_, i) => plan.parcels[i]?.box.kind === 'box');
+        const preview = await service.reconfigurePreview(groupId, { parcels: draftOf(plan).map((d, i) => (plan.parcels[i]?.box.kind === 'box' ? { ...d, bottom_pad: { material_type: 'air_pillow' as const, layers: 3 } } : d)) });
+        const failed = preview.parcels.filter((x) => !x.ok);
+        expect(boxed.length).toBeGreaterThan(0);
+        expect(failed.length).toBeGreaterThan(0);
+        for (const x of failed) {
+          expect(x.code).toBe(PACKING_ERROR_CODES.BOX_DOES_NOT_FIT);
+          expect(x.message).toMatch(/lót đáy dày 60 mm thì lòng thùng chỉ còn cao -?\d+ mm, không xếp vừa /);
+        }
+        const options = await service.reconfigureOptions(groupId);
+        expect(options.items.length).toBeGreaterThan(0);
+        expect(options.items.every((u) => u.volumeMm3 > 0 && u.minSideMm > 0)).toBe(true);
+      });
+
       it('AOFP-848 — xem thử: báo đúng kiện không vừa, các kiện khác vẫn có kết quả, và không ghi gì', async () => {
         const plan = await computed();
         const drafts = draftOf(plan);

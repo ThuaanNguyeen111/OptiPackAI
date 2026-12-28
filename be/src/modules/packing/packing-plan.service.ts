@@ -240,7 +240,11 @@ export interface ReconfigurePreview {
 
 /** AOFP-772 — dữ liệu cho màn Cấu hình lại kế hoạch. */
 export interface ReconfigureOptions {
-  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null }[];
+  /**
+   * `volumeMm3` / `minSideMm` (AOFP-881): thể tích và cạnh ngắn nhất của món đúng như bộ xếp tính (gồm đệm hàng dễ vỡ),
+   * để màn hình tự ước tỉ lệ lấp đầy của từng thùng trong danh sách mà không phải gọi máy chủ cho mỗi thùng.
+   */
+  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null; volumeMm3: number; minSideMm: number }[];
   boxes: { code: string; name: string; kind: 'box' | 'mailer'; sizeCm: number[]; available: number }[];
 }
 
@@ -1560,8 +1564,9 @@ export class PackingPlanService implements OnModuleInit {
           boxCode = picked.code;
           used.set(boxCode, (used.get(boxCode) ?? 0) + 1);
         } else {
+          let container: PackContainer | undefined;
           try {
-            const container = await this.containerOf(d.boxCode, shared);
+            container = await this.containerOf(d.boxCode, shared);
             if (pad && !container.box) {
               throw new AppException(
                 PACKING_ERROR_CODES.PAD_UNAVAILABLE,
@@ -1576,7 +1581,10 @@ export class PackingPlanService implements OnModuleInit {
             const skus = [...new Set(d.units.map((u) => u.sku))];
             throw new AppException(
               PACKING_ERROR_CODES.BOX_DOES_NOT_FIT,
-              `Kiện ${String(d.parcelNo)} (${d.boxCode}): không xếp vừa ${skus.join(', ')} — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.`,
+              pad && container?.box
+                ? // Lót đáy chiếm chiều cao thật: nói rõ lòng thùng còn cao bao nhiêu, vì thể tích còn trống vẫn có thể không lọt món cao.
+                  `Kiện ${String(d.parcelNo)} (${d.boxCode}): lót đáy dày ${String(padMm)} mm thì lòng thùng chỉ còn cao ${String(container.box.inner.height_mm - padMm)} mm, không xếp vừa ${skus.join(', ')} — giảm lớp lót, chọn thùng cao hơn hoặc để hệ thống tự chọn thùng.`
+                : `Kiện ${String(d.parcelNo)} (${d.boxCode}): không xếp vừa ${skus.join(', ')} — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.`,
               HttpStatus.UNPROCESSABLE_ENTITY,
               { parcelNo: d.parcelNo, boxCode: d.boxCode, skus },
             );
@@ -1804,6 +1812,8 @@ export class PackingPlanService implements OnModuleInit {
           sku: unit.sku,
           parcelNo: at?.parcelNo ?? null,
           shareGroup: shareOf.get(a.order_id) ?? null,
+          volumeMm3: unit.length_mm * unit.width_mm * unit.height_mm,
+          minSideMm: Math.min(unit.length_mm, unit.width_mm, unit.height_mm),
         });
       }
     }

@@ -406,7 +406,8 @@ export function backToPicking(
 
 /** AOFP-772 — món và thùng / túi cho màn Cấu hình lại kế hoạch. */
 export type ReconfigureOptions = {
-  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null }[]
+  /** `volumeMm3` / `minSideMm`: thể tích và cạnh ngắn nhất của món như bộ xếp tính, để ước tỉ lệ lấp đầy của từng thùng ngay trên màn hình. */
+  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null; volumeMm3?: number; minSideMm?: number }[]
   boxes: { code: string; name: string; kind: 'box' | 'mailer'; sizeCm: number[]; available: number }[]
 }
 
