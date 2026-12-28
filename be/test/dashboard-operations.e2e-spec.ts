@@ -174,6 +174,18 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
       ]);
     });
 
+    it('bao bì theo loại hàng lọc được theo sàn, cộng lại bằng tiền bao bì của sàn đó', async () => {
+      const of = async (platform?: string): Promise<{ total: number; parcels: number }> => {
+        const [r, s] = await Promise.all([ops.report(FROM, TO, platform, NOW), dashboard.summary(FROM, TO, platform, NOW)]);
+        const total = r.byCategory.reduce((sum, c) => sum + c.packagingCostVnd, 0);
+        expect(Math.abs(total - s.costs.packagingCostVnd)).toBeLessThanOrEqual(r.byCategory.length);
+        return { total, parcels: r.byCategory.reduce((sum, c) => sum + c.parcels, 0) };
+      };
+      const [all, ...each] = await Promise.all([of(), of('aurelle'), of('lazada'), of('tiki')]);
+      expect(each.every((x) => x.total > 0 && x.parcels === 1)).toBe(true);
+      expect(all.parcels).toBe(3);
+    });
+
     it('đơn gửi đi theo ngày: một vận đơn của nhóm gộp đếm đủ đơn, bỏ đơn hủy, cộng lại bằng Tổng quan', async () => {
       const groupId = new Types.ObjectId();
       await conn.collection('order_groups').insertOne({ _id: groupId, platform: 'aurelle', fulfillment_status: 'shipped', group_code: 'NG-GOP', recipient_key: 'GOP', created_at: at(24, '08:00') });
@@ -279,6 +291,7 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
         const pdf = await files.export({ from: FROM, to: TO, format: 'pdf' }, NOW);
         expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
         await expect(files.export({ from: FROM, to: TO, format: 'doc' }, NOW)).rejects.toMatchObject({ errorCode: 'DASH_INVALID_REPORT_OPTION' });
+        await expect(files.export({ from: FROM, to: TO, format: 'pdf', charts: 'co' }, NOW)).rejects.toMatchObject({ errorCode: 'DASH_INVALID_REPORT_OPTION', details: { field: 'charts' } });
         await expect(files.export({ from: FROM, to: TO, format: 'pdf', sections: 'channels,abc' }, NOW)).rejects.toMatchObject({ errorCode: 'DASH_INVALID_REPORT_OPTION' });
         await expect(files.export({ from: '2026-10-01T00:00:00Z', to: '2026-10-05T00:00:00Z', format: 'pdf' }, NOW)).rejects.toMatchObject({ errorCode: 'DASH_REPORT_EMPTY' });
       });

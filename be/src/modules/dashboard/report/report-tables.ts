@@ -1,3 +1,4 @@
+import { PRODUCT_CATEGORY_LABELS } from '../../../common/enums/product-category.enum';
 import type { DashboardSummary } from '../dashboard.service';
 import type { OrdersByDay } from '../money/money.service';
 import type { OperationsReport } from '../operations/operations.service';
@@ -34,7 +35,20 @@ export interface ReportTable {
   narrow?: boolean;
 }
 
-export interface ReportSection { id: ReportSectionId; slug: string; title: string; tables: ReportTable[] }
+/** Hình vẽ từ một bảng của cùng mục. `bar`: thanh ngang để so sánh; `column`: cột theo thời gian. */
+export interface ReportChart {
+  title: string;
+  kind: 'bar' | 'column';
+  /** `slug` của bảng nguồn. */
+  table: string;
+  /** Cột làm tên của từng thanh, cột. */
+  label: number;
+  series: { column: number; color: string }[];
+  /** Chỉ vẽ mấy dòng đầu. */
+  top?: number;
+}
+
+export interface ReportSection { id: ReportSectionId; slug: string; title: string; tables: ReportTable[]; charts: ReportChart[] }
 
 export interface ReportData { orders: OrdersByDay; summary: DashboardSummary; operations: OperationsReport }
 
@@ -108,8 +122,13 @@ function handling({ orders, summary, operations }: ReportData): ReportTable[] {
   ];
 }
 
-function shipping({ summary }: ReportData): ReportTable[] {
+function shipping({ summary, operations }: ReportData): ReportTable[] {
   const { delivery, costs } = summary;
+  const { byCarrier, trend } = operations.shipping;
+  const step = trendStep(trend.length);
+  const carrierLine = (name: string, c: { shipments: number; feeVnd: number; delivered: number; firstAttempts: number; avgDeliveryHours: number | null }): Cell[] => [
+    text(name), count(c.shipments), vnd(c.feeVnd), vnd(c.shipments ? c.feeVnd / c.shipments : null), count(c.delivered), share(c.firstAttempts, c.delivered), decimal(c.avgDeliveryHours),
+  ];
   return [
     {
       slug: 'van-don', title: 'Vận đơn', narrow: true,
@@ -131,6 +150,24 @@ function shipping({ summary }: ReportData): ReportTable[] {
         [text('Phí mỗi đơn (₫)'), vnd(costs.shippingCostPerOrderVnd)],
       ],
     },
+    {
+      slug: 'theo-hang', title: 'So các hãng vận chuyển',
+      columns: ['Hãng', 'Vận đơn đã gửi', 'Tổng phí (₫)', 'Phí mỗi vận đơn (₫)', 'Vận đơn đã giao', 'Giao lần đầu', 'Giờ giao trung bình'],
+      rows: byCarrier.map((c) => carrierLine(c.name ?? 'Không ghi hãng', c)),
+      ...(byCarrier.length > 1 ? {
+        total: carrierLine('Tất cả hãng', {
+          shipments: sum(byCarrier, (c) => c.shipments), feeVnd: sum(byCarrier, (c) => c.feeVnd), delivered: sum(byCarrier, (c) => c.delivered),
+          firstAttempts: sum(byCarrier, (c) => c.firstAttempts), avgDeliveryHours: delivery.avgDeliveryHours,
+        }),
+      } : {}),
+      note: 'Vận đơn đã giao gồm cả vận đơn gửi từ trước khoảng ngày này. Giờ giao tính từ lúc tạo vận đơn tới lúc giao xong.',
+    },
+    {
+      slug: `phi-theo-${step}`, title: `Phí vận chuyển theo ${STEPS[step].name} tạo vận đơn`,
+      columns: [STEPS[step].column, 'Vận đơn đã gửi', 'Phí hãng thu (₫)'],
+      rows: groupTrend(trend.map((d) => ({ date: d.date, orders: d.shipments, costVnd: d.feeVnd })), step).map((g) => [text(g.label), count(g.orders), vnd(g.costVnd)]),
+      total: [text('Tổng'), count(sum(trend, (d) => d.shipments)), vnd(sum(trend, (d) => d.feeVnd))],
+    },
   ];
 }
 
@@ -141,7 +178,7 @@ const STEPS: Record<TrendStep, { name: string; column: string }> = {
 /** Cùng mốc gộp với biểu đồ trên web: quá 60 ngày thì theo tuần, quá 26 tuần thì theo tháng. */
 const trendStep = (days: number): TrendStep => (days <= 60 ? 'ngay' : days <= 182 ? 'tuan' : 'thang');
 
-/** Tuần bắt đầu từ thứ Hai. Tuần đầu, tuần cuối chỉ ghi những ngày nằm trong khoảng. */
+/** Tuần bắt đầu từ thứ Hai. Tuần đầu, tuần cuối chỉ ghi những ngày nằm trong khoảng. Gộp tuần chỉ dùng dưới nửa năm nên không cần ghi năm. */
 export function groupTrend(trend: readonly { date: string; orders: number; costVnd: number }[], step: TrendStep): { label: string; orders: number; costVnd: number }[] {
   const groups = new Map<string, { first: string; last: string; orders: number; costVnd: number }>();
   for (const day of trend) {
@@ -153,13 +190,15 @@ export function groupTrend(trend: readonly { date: string; orders: number; costV
   }
   const slashed = (value: string): string => value.split('-').reverse().join('/');
   return [...groups].map(([key, g]) => ({
-    label: step === 'thang' ? slashed(key) : g.first === g.last ? slashed(g.first) : `${slashed(g.first)} đến ${slashed(g.last)}`, orders: g.orders, costVnd: g.costVnd,
+    label: step === 'thang' ? slashed(key) : step === 'ngay' ? slashed(g.first) : g.first === g.last ? slashed(g.first.slice(5)) : `${slashed(g.first.slice(5))} đến ${slashed(g.last.slice(5))}`, orders: g.orders, costVnd: g.costVnd,
   }));
 }
 
 function packaging({ summary, operations }: ReportData): ReportTable[] {
   const { costs } = summary;
-  const { materials, trend } = operations;
+  const { trend, byCategory } = operations;
+  // Tốn nhất đứng trước, chưa có giá đứng cuối.
+  const materials = [...operations.materials].sort((a, b) => (b.costVnd ?? -1) - (a.costVnd ?? -1));
   const step = trendStep(trend.length);
   const grouped = groupTrend(trend, step);
   return [
@@ -185,7 +224,13 @@ function packaging({ summary, operations }: ReportData): ReportTable[] {
           vnd(sum(materials, (m) => m.costVnd ?? 0)), vnd(sum(materials, (m) => m.savedVnd)),
         ],
       } : {}),
-      note: 'Túi zip chưa nằm trong tiền bao bì nên cột Thành tiền ghi "Chưa tính".',
+      ...(materials.some((m) => m.costVnd === null) ? { note: 'Túi zip ghi "Chưa tính" khi mọi kiện đều niêm phong từ trước lúc có giá túi.' } : {}),
+    },
+    {
+      slug: 'theo-loai-hang', title: 'Tiền bao bì theo loại hàng',
+      columns: ['Loại hàng', 'Số đơn', 'Số kiện', 'Tiền bao bì (₫)', 'Tiền mỗi đơn (₫)', 'Kiện đi túi niêm phong'],
+      rows: byCategory.map((c) => [text(categoryName(c.category)), count(c.orders), count(c.parcels), vnd(c.packagingCostVnd), vnd(c.avgPerOrderVnd), rate(c.mailerRate)]),
+      note: 'Kiện có nhiều loại hàng thì tiền chia theo thể tích từng món. Đơn, kiện có nhiều loại hàng được đếm ở mỗi loại nên cộng các dòng có thể lớn hơn tổng.',
     },
     {
       slug: `theo-${step}`, title: `Tiền bao bì theo ${STEPS[step].name} đóng xong`,
@@ -245,6 +290,44 @@ function warehouse({ operations }: ReportData): ReportTable[] {
   ];
 }
 
+const categoryName = (code: string): string => {
+  const name = (PRODUCT_CATEGORY_LABELS as Record<string, string | undefined>)[code] ?? 'chưa rõ loại';
+  return name.charAt(0).toUpperCase() + name.slice(1);
+};
+
+/** Cùng màu với biểu đồ trên web. */
+const COLOR = { placed: '#32665d', delivered: '#c9733f', shipping: '#2d8078', packaging: '#c49a62', pick: '#3b6ea5', pack: '#8b5c9e' } as const;
+
+/** Bảng theo thời gian đổi tên theo mốc gộp, nên tìm theo phần đầu của `slug`. */
+function chartsOf(id: ReportSectionId, tables: readonly ReportTable[]): ReportChart[] {
+  const timed = (start: string): string => tables.find((t) => Object.keys(STEPS).some((s) => t.slug === `${start}${s}`))?.slug ?? '';
+  const over = (slug: string): string => slug.endsWith('ngay') ? 'ngày' : slug.endsWith('tuan') ? 'tuần' : 'tháng';
+  switch (id) {
+    case 'channels':
+      return [{ title: 'Doanh thu từng kênh bán', kind: 'bar', table: 'ket-qua', label: 0, series: [{ column: 6, color: COLOR.placed }, { column: 7, color: COLOR.delivered }] }];
+    case 'handling':
+      return [
+        { title: 'Đơn nhận đã đi tới đâu', kind: 'bar', table: 'don-di-toi-dau', label: 0, series: [{ column: 1, color: COLOR.placed }] },
+        { title: 'Thời gian từng chặng (giờ)', kind: 'bar', table: 'thoi-gian-hoan-thanh', label: 0, series: [{ column: 1, color: COLOR.shipping }] },
+      ];
+    case 'shipping':
+      return [
+        { title: `Phí hãng thu theo ${over(timed('phi-theo-'))}`, kind: 'column', table: timed('phi-theo-'), label: 0, series: [{ column: 2, color: COLOR.shipping }] },
+        { title: 'Phí mỗi vận đơn của từng hãng', kind: 'bar', table: 'theo-hang', label: 0, series: [{ column: 3, color: COLOR.shipping }], top: 8 },
+      ];
+    case 'packaging':
+      return [
+        { title: `Tiền bao bì theo ${over(timed('theo-'))}`, kind: 'column', table: timed('theo-'), label: 0, series: [{ column: 2, color: COLOR.packaging }] },
+        { title: 'Tiền theo vật liệu, tốn nhất trước', kind: 'bar', table: 'theo-loai', label: 1, series: [{ column: 6, color: COLOR.packaging }], top: 8 },
+      ];
+    case 'warehouse':
+      return [
+        { title: 'Món đã lấy của từng nhân viên', kind: 'bar', table: 'nhan-vien', label: 0, series: [{ column: 1, color: COLOR.pick }], top: 10 },
+        { title: 'Kiện đã đóng của từng nhân viên', kind: 'bar', table: 'nhan-vien', label: 0, series: [{ column: 4, color: COLOR.pack }], top: 10 },
+      ];
+  }
+}
+
 const BUILDERS: Record<ReportSectionId, { slug: string; title: string; build: (data: ReportData) => ReportTable[] }> = {
   channels: { slug: '01-kenh-ban', title: 'Kênh bán', build: channels },
   handling: { slug: '02-xu-ly-don', title: 'Hiệu suất xử lý đơn', build: handling },
@@ -253,8 +336,11 @@ const BUILDERS: Record<ReportSectionId, { slug: string; title: string; build: (d
   warehouse: { slug: '05-hieu-qua-kho', title: 'Hiệu quả kho', build: warehouse },
 };
 
-export function reportSections(data: ReportData, ids: readonly ReportSectionId[]): ReportSection[] {
-  return REPORT_SECTIONS.filter((id) => ids.includes(id)).map((id) => ({ id, slug: BUILDERS[id].slug, title: BUILDERS[id].title, tables: BUILDERS[id].build(data) }));
+export function reportSections(data: ReportData, ids: readonly ReportSectionId[], withCharts = true): ReportSection[] {
+  return REPORT_SECTIONS.filter((id) => ids.includes(id)).map((id) => {
+    const tables = BUILDERS[id].build(data);
+    return { id, slug: BUILDERS[id].slug, title: BUILDERS[id].title, tables, charts: withCharts ? chartsOf(id, tables) : [] };
+  });
 }
 
 /** Chữ hiện trong PDF: số kiểu Việt Nam, chưa có dữ liệu ghi "Chưa có". */

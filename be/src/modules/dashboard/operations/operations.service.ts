@@ -11,7 +11,7 @@ import { PackagingBag, PackagingBagDocument } from '../../packaging/schemas/pack
 import { PackagingMaterial, PackagingMaterialDocument } from '../../packaging-materials/schemas/packaging-material.schema';
 import { PackagingMovement, PackagingMovementDocument } from '../../packaging-materials/schemas/packaging-movement.schema';
 import { PackingFeedbackService } from '../../packing/packing-feedback.service';
-import { NOT_DEMO, PackingReportService, type GroupScope, type PackingReport } from '../../packing/packing-report.service';
+import { NOT_DEMO, PackingReportService, type GroupScope, type PackingCategoryStats, type PackingReport } from '../../packing/packing-report.service';
 import { PackingPlan, PackingPlanDocument, type PlanParcel } from '../../packing/schemas/packing-plan.schema';
 import { isLiveParcel, packagingCostOf } from '../../packing/utils/parcels.util';
 import { ShipmentStatus } from '../../shipments/enums/shipment-status.enum';
@@ -41,6 +41,8 @@ export interface OperationsReport {
     suggestions: string[];
   };
   issues: PackingReport['issues'];
+  /** Tiền bao bì theo loại hàng, đã lọc theo sàn; cộng `packagingCostVnd` = `packagingCostVnd` của Tổng quan (lệch tối đa phần làm tròn). */
+  byCategory: PackingCategoryStats[];
   /** Theo ngày đóng xong. */
   trend: PackedDay[];
   shipping: ShippingReport;
@@ -149,6 +151,7 @@ export class OperationsService {
         suggestions: feedback.suggestions.slice(0, SUGGESTION_LIMIT).map((s) => s.message),
       },
       issues: packing.issues,
+      byCategory: packing.byCategory,
       trend: trendOf(days, plans.map((p) => {
         const live = p.parcels.filter(isLiveParcel);
         return {
