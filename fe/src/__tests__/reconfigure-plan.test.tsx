@@ -439,15 +439,16 @@ describe('AOFP-881 — lót đáy thùng', () => {
     expect(boxFill(box, [], null)).toBeNull()
   })
 
-  it('nhãn tỉ lệ lấp đầy trong danh sách thùng: dưới 89% chỉ ghi số; từ 89% hoặc món không lọt thì ghi thêm "không vừa"; thùng vừa xếp thử được thì không', () => {
+  it('nhãn trong danh sách thùng: mỗi thùng một ý, nói thẳng lý do (đầy / quá chật / có món không lọt / quá nhỏ)', () => {
     expect(boxFillLabel({ ratio: 0.62, fits: true }, false, true)).toBe(' · đầy ~62%')
     expect(boxFillLabel({ ratio: 0.884, fits: true }, false, true)).toBe(' · đầy ~88%')
-    expect(boxFillLabel({ ratio: 0.89, fits: true }, false, true)).toBe(' · đầy ~89% · không vừa')
-    expect(boxFillLabel({ ratio: 0.97, fits: true }, false, true)).toBe(' · đầy ~97% · không vừa')
+    expect(boxFillLabel({ ratio: 0.89, fits: true }, false, true)).toBe(' · quá chật (hàng chiếm 89%)')
+    expect(boxFillLabel({ ratio: 0.97, fits: true }, false, true)).toBe(' · quá chật (hàng chiếm 97%)')
     // Thể tích rộng nhưng có món không lọt (VD kính cao hơn lòng thùng sau khi lót).
-    expect(boxFillLabel({ ratio: 0.6, fits: false }, false, true)).toBe(' · đầy ~60% · không vừa')
-    expect(boxFillLabel({ ratio: Number.POSITIVE_INFINITY, fits: false }, false, true)).toBe(' · không vừa')
-    // Thùng mà lượt xếp thử vừa xếp được thì giữ số, bỏ nhãn (không mâu thuẫn với dòng "Vừa" trên thẻ kiện).
+    expect(boxFillLabel({ ratio: 0.6, fits: false }, false, true)).toBe(' · có món không lọt')
+    expect(boxFillLabel({ ratio: 1.4, fits: false }, false, true)).toBe(' · quá nhỏ')
+    expect(boxFillLabel({ ratio: Number.POSITIVE_INFINITY, fits: false }, false, true)).toBe(' · quá nhỏ')
+    // Thùng mà lượt xếp thử vừa xếp được thì ghi "đầy" (không mâu thuẫn với dòng "Vừa" trên thẻ kiện).
     expect(boxFillLabel({ ratio: 0.97, fits: true }, true, true)).toBe(' · đầy ~97%')
     expect(boxFillLabel(null, false, true)).toBe('')
   })

@@ -111,22 +111,28 @@ export function boxFill(box: ReconfigureOptions['boxes'][number], items: Reconfi
 }
 
 /**
- * Thể tích hàng từ mức này trở lên của lòng thùng thì danh sách thùng ghi "không vừa" (quyết định của user 29/12/2026:
+ * Thể tích hàng từ mức này trở lên của lòng thùng thì danh sách thùng ghi "quá chật" thay cho "đầy" (quyết định của user 29/12/2026:
  * coi 89%–100% là quá khít). Đây chỉ là nhãn gợi ý: chọn thùng đó thì hệ thống vẫn xếp thử, và thùng nào lượt xếp thử
  * đã chứng minh xếp được thì không mang nhãn này. Dữ liệu thật (154 kiện thùng từ 2 món): khoảng 7% xếp được trên 90%.
  */
 export const TIGHT_FILL = 0.89
 
 /**
- * Phần đuôi ghi sau mỗi thùng trong danh sách chọn thùng: "· đầy ~62%", kèm "· không vừa" khi chắc chắn không vừa hoặc
- * quá khít. `proven` = lượt xếp thử vừa xếp được kiện vào đúng thùng này, nên không gắn "không vừa" dù thể tích rất khít.
+ * Phần đuôi ghi sau mỗi thùng trong danh sách chọn thùng. Mỗi thùng chỉ một ý, nói thẳng lý do, để người đóng không
+ * phải đoán ("đầy 97%" đi cạnh "không vừa" từng gây hiểu nhầm):
+ *   · đầy ~62%                      dùng được
+ *   · quá chật (hàng chiếm 97%)     thể tích hàng từ 89% lòng thùng trở lên
+ *   · có món không lọt              thể tích còn rộng nhưng một món dài / cao hơn lòng thùng
+ *   · quá nhỏ                       thể tích hàng lớn hơn lòng thùng
+ * `proven` = lượt xếp thử vừa xếp được kiện vào đúng thùng này: ghi "đầy ~N%" dù thể tích rất khít.
  */
 export function boxFillLabel(fill: { ratio: number; fits: boolean } | null, proven: boolean, vi: boolean): string {
   if (!fill) return ''
-  const percent = Number.isFinite(fill.ratio) ? String(Math.round(fill.ratio * 100)) : null
-  const full = percent === null ? '' : vi ? ` · đầy ~${percent}%` : ` · ~${percent}% full`
-  if (proven) return full
-  return !fill.fits || fill.ratio >= TIGHT_FILL ? `${full}${vi ? ' · không vừa' : ' · does not fit'}` : full
+  const percent = String(Math.round(fill.ratio * 100))
+  if (proven || (fill.fits && fill.ratio < TIGHT_FILL)) return vi ? ` · đầy ~${percent}%` : ` · ~${percent}% full`
+  if (fill.ratio > 1) return vi ? ' · quá nhỏ' : ' · too small'
+  if (!fill.fits) return vi ? ' · có món không lọt' : ' · an item does not go in'
+  return vi ? ` · quá chật (hàng chiếm ${percent}%)` : ` · too tight (goods take ${percent}%)`
 }
 
 /** Lỗi của riêng cách chia kiện (chưa xét lý do): món chưa vào kiện nào, kiện có món mà chưa chọn thùng. */
