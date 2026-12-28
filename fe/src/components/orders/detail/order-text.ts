@@ -7,8 +7,8 @@ export const sayIn = (vi: boolean): Say => (viText, enText) => (vi ? viText : en
 
 export const amount = (value: number, currency: string): string => formatCurrency(value, currency)
 
-/** Đủ 5 chỗ có dấu "?" của trang (Thuận chốt 28/12/2026); Tiền lời nằm ở `GroupMoneyCard`. */
-export function orderHelp(vi: boolean): Record<'people' | 'shipping' | 'due' | 'platform' | 'shortage', HelpContent> {
+/** Các chỗ có dấu "?" của trang (Thuận chốt 28/12/2026); Tiền lời nằm ở `GroupMoneyCard`. */
+export function orderHelp(vi: boolean): Record<'people' | 'shipping' | 'due' | 'platform' | 'shortage' | 'samePhone', HelpContent> {
   const t = sayIn(vi)
   return {
     people: {
@@ -30,6 +30,10 @@ export function orderHelp(vi: boolean): Record<'people' | 'shipping' | 'due' | '
     shortage: {
       title: t('Trừ phần giao thiếu', 'Short shipment'),
       text: t('Tiền của món kho không đủ để giao. Khách không phải trả phần này, phí vận chuyển giữ nguyên.', 'Value of items the warehouse could not ship. The customer does not pay for them; shipping stays the same.'),
+    },
+    samePhone: {
+      title: t('Đơn cùng số điện thoại', 'Orders with the same phone'),
+      text: t('Tìm theo số điện thoại người nhận nên có thể là người khác tên. Đơn bị sàn che số điện thoại không có ở đây.', 'Matched by the recipient phone number, so the name can differ. Orders whose phone is hidden by the platform are not listed.'),
     },
   }
 }

@@ -69,8 +69,9 @@ export function MarketplaceOrdersScreen({
   const [searchTerm, setSearchTerm] = useState('')
   // 22/12/2026 — ô tìm thông minh: gửi lên BE (`q`) sau khi ngừng gõ 350 ms, tìm trong MỌI đơn: tên sàn, mã đơn,
   // mã nhóm, tên / SĐT người nhận (bỏ dấu). Trước chỉ lọc tên sàn trong ~20 đơn đã tải nên gõ "tiki" không ra.
-  const [platformQuery, setPlatformQuery] = useState('')
-  const [serverQuery, setServerQuery] = useState('')
+  // `?q=`: mở từ «Đơn cùng số điện thoại» ở trang chi tiết đơn.
+  const [platformQuery, setPlatformQuery] = useState(() => searchParams.get('q')?.trim() ?? '')
+  const [serverQuery, setServerQuery] = useState(platformQuery)
   useEffect(() => {
     const timer = window.setTimeout(() => setServerQuery(platformQuery.trim()), 350)
     return () => window.clearTimeout(timer)

@@ -53,6 +53,39 @@
 .od-pay[data-canceled] strong { font-weight: 600; }
 .od-pay[data-canceled] :is(.od-pay-text, .help-tip) { color: var(--ui-ink-subtle); }
 
+/* ——— Đơn lẻ: hai nửa như trang đơn gộp. Màu nâu chỉ ở số phải trả và vạch cộng phía trên nó. ——— */
+.od-single { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.od-single > * { min-width: 0; }
+.od-single > * + * { border-left: 1px solid var(--ui-line); }
+.od-single > div > h2 { padding: 14px 20px 10px; font-size: 16px; font-weight: 600; line-height: 22px; }
+.od-single-items > .od-items { border-top: 0; }
+.od-bill > dl { padding: 0 20px; }
+.od-bill > dl > div, .od-bill-due { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.od-bill > dl > div { padding: 3px 0; }
+.od-bill dt { color: var(--ui-ink-muted); }
+.od-bill dd { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.od-bill-due { flex-wrap: wrap; margin: 10px 20px 0; border-top: 2px solid var(--stage-return); padding-top: 8px; font-size: 15px; font-weight: 600; }
+.od-bill-due strong { margin-left: auto; font-size: 26px; font-weight: 700; letter-spacing: -0.03em; line-height: 36px; white-space: nowrap; color: var(--stage-return); }
+.od-bill-how { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin: 4px 20px 16px; font-size: 13px; color: var(--ui-ink-muted); }
+.od-bill-how > span:last-child { margin-left: auto; }
+.od-bill[data-canceled] .od-bill-due { border-top-color: var(--ui-line-strong); color: var(--ui-ink-muted); }
+.od-bill[data-canceled] .od-bill-due strong { font-weight: 600; color: inherit; }
+.od-single[data-many] > .od-delivery > dl { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.od-single[data-many] > .od-single-items { grid-column: 1 / -1; border-top: 1px solid var(--ui-line); border-left: 0; }
+
+/* ——— Đơn cùng số điện thoại ——— */
+.od-same { border-top: 1px solid var(--ui-line); padding: 12px 12px 8px; }
+.od-same > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; padding: 0 8px 4px; }
+.od-same h3 { font-size: 14px; font-weight: 600; }
+.od-same > header a { font-size: 13px; font-weight: 600; color: var(--ui-link); text-underline-offset: 4px; }
+.od-same > header a:hover { text-decoration: underline; }
+.od-same li a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 12px; border-radius: 6px; padding: 6px 8px; overflow-wrap: anywhere; }
+.od-same li a:hover { background: var(--ui-surface-alt); }
+.od-same li b { font-weight: 600; white-space: nowrap; }
+.od-same li small { font-size: 13px; color: var(--ui-ink-subtle); }
+.od-same li small:last-child { text-align: right; }
+.od-same em { font-style: normal; font-weight: 600; color: var(--ui-ink); }
+
 /* ——— Sản phẩm ——— */
 .od-items { container-type: inline-size; border-top: 1px solid var(--ui-line); }
 .od-items-head, .od-items li { display: grid; grid-template-columns: minmax(0, 1fr) 104px 72px 116px; gap: 0 20px; padding: 12px 20px; }
@@ -76,6 +109,21 @@
   .od-items .od-item-qty { grid-row: 2; grid-column: 2; font-size: 13px; color: var(--ui-ink-muted); }
   .od-items .od-item-qty b { font-size: 14px; color: var(--ui-ink); }
   .od-lab { display: inline; }
+}
+
+.od-single-items .od-items ul > li { padding: 12px 20px; }
+.od-single:not([data-many]) .od-items ul > li:first-child { padding-top: 0; }
+/* Nhiều loại hàng: mỗi loại một ô như ở cột hẹp, xếp hai cột. */
+@container (min-width: 561px) {
+  .od-single[data-many] .od-items-head { display: none; }
+  .od-single[data-many] .od-items ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .od-single[data-many] .od-items ul > li { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr auto; gap: 2px 12px; }
+  .od-single[data-many] .od-items li:nth-child(odd) { border-right: 1px solid var(--ui-line); }
+  .od-single[data-many] .od-item-total { grid-row: 1; grid-column: 2; }
+  .od-single[data-many] .od-items ul > li > .od-item-price { grid-row: 2; grid-column: 1; text-align: left; font-size: 13px; }
+  .od-single[data-many] .od-item-qty { grid-row: 2; grid-column: 2; font-size: 13px; color: var(--ui-ink-muted); }
+  .od-single[data-many] .od-item-qty b { font-size: 14px; color: var(--ui-ink); }
+  .od-single[data-many] .od-lab { display: inline; }
 }
 
 /* ——— Cả nhóm ——— */
@@ -108,6 +156,9 @@
 .od-group-total b { margin-left: 10px; font-size: 15px; font-weight: 600; white-space: nowrap; }
 
 /* ——— Người nhận và cây đơn ——— */
+.od-recipient { display: flex; align-items: center; gap: 12px; padding: 14px 20px 6px; }
+.od-recipient h2 { font-size: 16px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
+.od-recipient p { font-size: 13px; color: var(--ui-ink-subtle); }
 .od-customer-head { padding: 14px 20px 0; }
 .od-customer-head h2 { font-size: 17px; font-weight: 600; line-height: 24px; overflow-wrap: anywhere; }
 .od-customer-head p { font-size: 13px; color: var(--ui-ink-subtle); }
@@ -187,6 +238,13 @@
   .od-area-people { order: -1; }
   .od-area-profit { order: 1; }
 }
+/* Không đủ chỗ cho hai nửa: xếp dọc; nhiều loại hàng thì tiền lên trước để khỏi cuộn. */
+@media (max-width: 767px), (min-width: 1101px) and (max-width: 1279px) {
+  .od-single { grid-template-columns: minmax(0, 1fr); }
+  .od-single > * + *, .od-single[data-many] > .od-single-items { grid-column: auto; border-top: 1px solid var(--ui-line); border-left: 0; }
+  .od-single[data-many] > .od-bill { order: -1; border-top: 0; }
+  .od-single[data-many] > .od-delivery { order: 1; border-top: 1px solid var(--ui-line); }
+}
 @media (max-width: 767px) {
   .od-header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 4px 0 12px; }
   .od-header > div:first-child { padding-right: 48px; }
@@ -202,10 +260,14 @@
   .od-contact > p > span { padding-block: 10px; }
   .od-code .od-copy { margin-block: -10px; }
   .od-title-extra .od-copy { margin-block: -4px; }
-  .od-customer-head, .od-delivery > header, .od-order > header, .od-person > header, .od-group-total { padding-inline: 16px; }
+  .od-customer-head, .od-recipient, .od-single > div > h2, .od-bill > dl, .od-delivery > header, .od-order > header, .od-person > header, .od-group-total { padding-inline: 16px; }
   .od-delivery > dl { padding-inline: 16px; }
   .od-contact { padding: 4px 4px 8px 16px; }
   .od-tree { padding-left: 40px; }
+  .od-single-items .od-items ul > li { padding-inline: 16px; }
+  .od-bill-due, .od-bill-how { margin-inline: 16px; }
+  .od-same { padding-inline: 8px; }
+  .od-same li a { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .od-swap { animation: none; }
