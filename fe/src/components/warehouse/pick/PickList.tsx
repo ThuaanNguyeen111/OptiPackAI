@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Check, GlassWater, Layers2, TriangleAlert } from 'lucide-react'
 import { isLineDone, pickLineName, traySentence, type PickLine, type PickTray } from '../../../lib/pick-line'
 import { pickProgressLabel } from '../../../lib/pick-list-display'
@@ -16,6 +16,7 @@ export function PickList({
   trays,
   onSelect,
   complete,
+  footer,
 }: {
   vi: boolean
   rows: readonly PickListRow[]
@@ -24,6 +25,7 @@ export function PickList({
   onSelect: (line: PickLine) => void
   /** Nút Hoàn tất ở đầu danh sách; bỏ trống khi không ở bước lấy hàng hoặc nút lớn đang hiện. */
   complete?: { disabled: boolean; onClick: () => void }
+  footer?: ReactNode
 }) {
   const list = useRef<HTMLOListElement>(null)
   const lines = rows.map((row) => row.line)
@@ -51,7 +53,7 @@ export function PickList({
   }, [activeKey])
 
   return (
-    <section className="pk-list" aria-label={vi ? 'Danh sách lấy hàng' : 'Picking list'}>
+    <section className="pk-list" aria-label={vi ? 'Danh sách lấy hàng' : 'Picking list'} data-footer={footer ? '' : undefined}>
       <header>
         <p>
           <b>
@@ -126,6 +128,7 @@ export function PickList({
           )
         })}
       </ol>
+      {footer}
     </section>
   )
 }
