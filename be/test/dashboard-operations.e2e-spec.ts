@@ -165,12 +165,31 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
           expect(sum<{ delivered: number }>(rows, (x) => x.delivered)).toBe(s.delivery.shipmentsDelivered);
           expect(sum<{ feeVnd: number }>(rows, (x) => x.feeVnd)).toBe(s.costs.shippingCostVnd);
         }
+        expect(sum(r.shipping.trend, (x) => x.orders)).toBe(s.costs.ordersShipped);
       }
       const { shipping } = await ops.report(FROM, TO, undefined, NOW);
       expect(shipping.byCarrier).toEqual([
         { code: 'ahamove', name: 'Ahamove', shipments: 1, feeVnd: 30_000, delivered: 1, firstAttempts: 0, avgDeliveryHours: 24 },
         { code: 'ghn', name: 'GHN', shipments: 1, feeVnd: 30_000, delivered: 1, firstAttempts: 1, avgDeliveryHours: 24 },
       ]);
+    });
+
+    it('đơn gửi đi theo ngày: một vận đơn của nhóm gộp đếm đủ đơn, bỏ đơn hủy, cộng lại bằng Tổng quan', async () => {
+      const groupId = new Types.ObjectId();
+      await conn.collection('order_groups').insertOne({ _id: groupId, platform: 'aurelle', fulfillment_status: 'shipped', group_code: 'NG-GOP', recipient_key: 'GOP', created_at: at(24, '08:00') });
+      await conn.collection('orders').insertMany(['pending', 'pending', 'pending', 'canceled'].map((status, i) => ({
+        platform: 'aurelle', shop_id: 's', platform_order_id: `GOP-${String(i)}`, status, consolidated_group_id: groupId, items: [], created_at: at(24, '08:00'),
+      })));
+      await conn.collection('shipments').insertOne({ shipment_code: 'GH-GOP', order_group_id: groupId, direction: 'forward', status: 'in_transit', attempt_count: 1, carrier_code: 'ghn', carrier_name: 'GHN', estimated_cost_vnd: 20_000, carrier_parcels: [], created_at: at(24, '10:00') });
+      try {
+        const [r, s] = await Promise.all([ops.report(FROM, TO, undefined, NOW), dashboard.summary(FROM, TO, undefined, NOW)]);
+        expect(r.shipping.trend.find((d) => d.date === '2026-12-24')).toMatchObject({ shipments: 1, orders: 3 });
+        expect(r.shipping.trend.reduce((sum, d) => sum + d.orders, 0)).toBe(s.costs.ordersShipped);
+      } finally {
+        await conn.collection('order_groups').deleteOne({ _id: groupId });
+        await conn.collection('orders').deleteMany({ consolidated_group_id: groupId });
+        await conn.collection('shipments').deleteMany({ order_group_id: groupId });
+      }
     });
 
     it('bốn lệnh của Tổng quan gọi cùng lúc (đọc chung dữ liệu) ra đúng số như gọi từng lệnh', async () => {

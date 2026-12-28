@@ -5,6 +5,7 @@ import { ActivityLog, ActivityLogDocument } from '../../activity-log/schemas/act
 import type { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 import { isStorefrontPlatform } from '../../marketplace-integration/enums/platform.enum';
 import { OrderGroup, OrderGroupDocument } from '../../order-groups/schemas/order-group.schema';
+import { OrderStatus } from '../../orders/enums/order-status.enum';
 import { Order, OrderDocument } from '../../orders/schemas/order.schema';
 import { PackagingBag, PackagingBagDocument } from '../../packaging/schemas/packaging-bag.schema';
 import { PackagingMaterial, PackagingMaterialDocument } from '../../packaging-materials/schemas/packaging-material.schema';
@@ -170,23 +171,35 @@ export class OperationsService {
     const [created, delivered] = await Promise.all([
       this.shipmentModel
         .find({ order_group_id: scope, created_at: inRange, status: { $ne: ShipmentStatus.CANCELLED } })
-        .select('carrier_code carrier_name created_at estimated_cost_vnd carrier_parcels')
-        .lean<(Pick<Shipment, 'carrier_code' | 'carrier_name' | 'estimated_cost_vnd' | 'carrier_parcels'> & { created_at: Date })[]>(),
+        .select('order_group_id carrier_code carrier_name created_at estimated_cost_vnd carrier_parcels')
+        .lean<(Pick<Shipment, 'order_group_id' | 'carrier_code' | 'carrier_name' | 'estimated_cost_vnd' | 'carrier_parcels'> & { created_at: Date })[]>(),
       this.shipmentModel
         .find({ order_group_id: scope, status: ShipmentStatus.DELIVERED, delivered_at: inRange })
         .select('carrier_code carrier_name created_at delivered_at attempt_count')
         .lean<(Pick<Shipment, 'carrier_code' | 'carrier_name' | 'attempt_count'> & { created_at?: Date; delivered_at: Date })[]>(),
     ]);
+    // Mỗi nhóm chỉ có một vận đơn đi (index duy nhất), nên cộng theo vận đơn không đếm trùng đơn.
+    const orders = await this.shippedOrders(created.map((s) => s.order_group_id));
     const carrier = (s: { carrier_code: string | null; carrier_name: string | null }): { carrier: string | null; carrierName: string | null } =>
       ({ carrier: s.carrier_code, carrierName: s.carrier_name });
     return shippingOf(
       days,
-      created.map((s) => ({ ...carrier(s), at: s.created_at, feeVnd: shippingCostOf(s) })),
+      created.map((s) => ({ ...carrier(s), at: s.created_at, feeVnd: shippingCostOf(s), orders: orders.get(String(s.order_group_id)) ?? 0 })),
       delivered.map((s) => ({
         ...carrier(s), at: s.delivered_at, firstAttempt: s.attempt_count <= 1,
         hours: s.created_at ? (s.delivered_at.getTime() - s.created_at.getTime()) / HOUR_MS : null,
       })),
     );
+  }
+
+  /** Số đơn chưa hủy của từng nhóm đã gửi, cùng cách đếm với `costs.ordersShipped`. */
+  private async shippedOrders(groupIds: Types.ObjectId[]): Promise<Map<string, number>> {
+    if (groupIds.length === 0) return new Map();
+    const rows = await this.orderModel.aggregate<{ _id: Types.ObjectId; orders: number }>([
+      { $match: { consolidated_group_id: { $in: groupIds }, status: { $ne: OrderStatus.CANCELED } } },
+      { $group: { _id: '$consolidated_group_id', orders: { $sum: 1 } } },
+    ]);
+    return new Map(rows.map((r) => [String(r._id), r.orders]));
   }
 
   // ------------------------------------------------------------ thời gian hoàn thành đơn

@@ -325,7 +325,11 @@ export function trendOf(days: readonly string[], packed: readonly { at: Date; co
 // ------------------------------------------------------------ vận chuyển
 
 /** Vận đơn tạo trong khoảng (không gồm vận đơn đã hủy ở hãng). */
-export interface CreatedShipment { carrier: string | null; carrierName: string | null; at: Date; feeVnd: number }
+export interface CreatedShipment {
+  carrier: string | null; carrierName: string | null; at: Date; feeVnd: number;
+  /** Số đơn chưa hủy đi trong vận đơn này. */
+  orders: number;
+}
 /** Vận đơn giao xong trong khoảng. */
 export interface DeliveredShipment { carrier: string | null; carrierName: string | null; at: Date; firstAttempt: boolean; hours: number | null }
 
@@ -343,8 +347,11 @@ export interface CarrierRow {
 
 export interface ShippingReport {
   byCarrier: CarrierRow[];
-  /** `shipments`, `feeVnd` theo ngày tạo vận đơn; `delivered` theo ngày giao xong. */
-  trend: { date: string; shipments: number; feeVnd: number; delivered: number }[];
+  /**
+   * `shipments`, `orders`, `feeVnd` theo ngày tạo vận đơn; `delivered` (vận đơn) theo ngày giao xong.
+   * Cộng `orders` các ngày = `costs.ordersShipped` của `/dashboard/summary`.
+   */
+  trend: { date: string; shipments: number; orders: number; feeVnd: number; delivered: number }[];
 }
 
 /** Cùng tập vận đơn với `delivery`, `costs` của `/dashboard/summary`: cộng các hãng hoặc các ngày ra đúng số ở đó. */
@@ -372,6 +379,12 @@ export function shippingOf(days: readonly string[], created: readonly CreatedShi
   const dayFees = roundKeepingTotal(days.map((date) => total(createdOn.get(date) ?? [], (s) => s.feeVnd)));
   return {
     byCarrier,
-    trend: days.map((date, i) => ({ date, shipments: createdOn.get(date)?.length ?? 0, feeVnd: dayFees[i] ?? 0, delivered: deliveredOn.get(date)?.length ?? 0 })),
+    trend: days.map((date, i) => ({
+      date,
+      shipments: createdOn.get(date)?.length ?? 0,
+      orders: total(createdOn.get(date) ?? [], (s) => s.orders),
+      feeVnd: dayFees[i] ?? 0,
+      delivered: deliveredOn.get(date)?.length ?? 0,
+    })),
   };
 }

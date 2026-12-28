@@ -122,7 +122,7 @@ describe('kế hoạch, tiền theo ngày, làm tròn', () => {
     const none = { carrier: null, carrierName: null };
     const { byCarrier, trend } = shippingOf(
       ['2026-12-22', '2026-12-23'],
-      [{ ...none, at: at('08:00'), feeVnd: 10_000 }, { ...none, at: at('08:30'), feeVnd: 0 }, { ...ghn, at: at('09:00'), feeVnd: 30_000 }],
+      [{ ...none, at: at('08:00'), feeVnd: 10_000, orders: 3 }, { ...none, at: at('08:30'), feeVnd: 0, orders: 0 }, { ...ghn, at: at('09:00'), feeVnd: 30_000, orders: 1 }],
       [{ ...ghn, at: at('10:00', '2026-12-23'), firstAttempt: true, hours: 20 }, { ...ghn, at: at('11:00', '2026-12-23'), firstAttempt: false, hours: 40 }],
     );
     expect(byCarrier).toEqual([
@@ -130,8 +130,8 @@ describe('kế hoạch, tiền theo ngày, làm tròn', () => {
       { code: '', name: null, shipments: 2, feeVnd: 10_000, delivered: 0, firstAttempts: 0, avgDeliveryHours: null },
     ]);
     expect(trend).toEqual([
-      { date: '2026-12-22', shipments: 3, feeVnd: 40_000, delivered: 0 },
-      { date: '2026-12-23', shipments: 0, feeVnd: 0, delivered: 2 },
+      { date: '2026-12-22', shipments: 3, orders: 4, feeVnd: 40_000, delivered: 0 },
+      { date: '2026-12-23', shipments: 0, orders: 0, feeVnd: 0, delivered: 2 },
     ]);
   });
   it('làm tròn giữ tổng', () => {
