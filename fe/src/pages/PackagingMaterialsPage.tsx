@@ -1390,13 +1390,40 @@ function CreateMaterialDialog({
 }
 
 /** Dòng kích thước của vật liệu đệm trong bảng: "40 × 30 cm · dày 5 mm"; chưa khai thì nhắc khai. */
-function cushionSizeText(item: Pick<PackagingMaterialStock, 'lengthCm' | 'widthCm' | 'heightCm'>, vi: boolean): string {
+function cushionSizeText(item: { lengthCm: number | null; widthCm: number | null; heightCm: number | null }, vi: boolean): string {
   const num = (value: number): string => value.toLocaleString(vi ? 'vi-VN' : 'en-US', { maximumFractionDigits: 2 })
   const parts = [
     item.lengthCm != null && item.widthCm != null ? `${num(item.lengthCm)} × ${num(item.widthCm)} cm` : '',
     item.heightCm != null ? tx(vi, `dày ${num(item.heightCm * 10)} mm`, `${num(item.heightCm * 10)} mm thick`) : '',
   ].filter(Boolean)
   return parts.length > 0 ? parts.join(' · ') : tx(vi, 'Chưa khai kích thước', 'No size entered')
+}
+
+/** Ba ô Dài × Rộng × Dày của một đơn vị vật liệu đệm — hộp sửa ở tab Vật tư và ở kho chung dùng chung. */
+function CushionSizeFields({ vi, item }: { vi: boolean; item: { lengthCm: number | null; widthCm: number | null; heightCm: number | null } }) {
+  return (
+    <fieldset className="space-y-2">
+      <legend className="text-sm font-medium text-ink">{tx(vi, 'Kích thước một đơn vị (cm)', 'Size of one unit (cm)')}</legend>
+      <div className="grid grid-cols-3 gap-2">
+        <Field label={tx(vi, 'Dài', 'Length')}>
+          <Input name="length_cm" inputMode="decimal" defaultValue={item.lengthCm ?? ''} placeholder="40" />
+        </Field>
+        <Field label={tx(vi, 'Rộng', 'Width')}>
+          <Input name="width_cm" inputMode="decimal" defaultValue={item.widthCm ?? ''} placeholder="30" />
+        </Field>
+        <Field label={tx(vi, 'Dày', 'Thickness')}>
+          <Input name="height_cm" inputMode="decimal" defaultValue={item.heightCm ?? ''} placeholder="0,5" />
+        </Field>
+      </div>
+      <p className="text-xs text-ink-muted">
+        {tx(
+          vi,
+          'Độ dày là của một lớp (một tấm, một tờ, một gối). Lớp lót đáy thùng dùng số này để tính chỗ còn lại cho hàng; để trống thì hệ thống dùng độ dày mặc định theo loại.',
+          'Thickness is for one layer. The bottom layer of a box uses it to work out the room left for goods; left empty, a default per type is used.',
+        )}
+      </p>
+    </fieldset>
+  )
 }
 
 /** Đọc 3 ô kích thước của vật liệu đệm; ô trống = không gửi; số ngoài khoảng → null. */
@@ -1470,29 +1497,7 @@ function EditMaterialDialog({
           <Input name="name" defaultValue={item.name} required />
         </Field>
         <PriceField vi={vi} value={item.unitCostVnd || undefined} />
-        {item.kind === 'cushioning' ? (
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium text-ink">{tx(vi, 'Kích thước một đơn vị (cm)', 'Size of one unit (cm)')}</legend>
-            <div className="grid grid-cols-3 gap-2">
-              <Field label={tx(vi, 'Dài', 'Length')}>
-                <Input name="length_cm" inputMode="decimal" defaultValue={item.lengthCm ?? ''} placeholder="40" />
-              </Field>
-              <Field label={tx(vi, 'Rộng', 'Width')}>
-                <Input name="width_cm" inputMode="decimal" defaultValue={item.widthCm ?? ''} placeholder="30" />
-              </Field>
-              <Field label={tx(vi, 'Dày', 'Thickness')}>
-                <Input name="height_cm" inputMode="decimal" defaultValue={item.heightCm ?? ''} placeholder="0,5" />
-              </Field>
-            </div>
-            <p className="text-xs text-ink-muted">
-              {tx(
-                vi,
-                'Độ dày là của một lớp (một tấm, một tờ, một gối). Lớp lót đáy thùng dùng số này để tính chỗ còn lại cho hàng; để trống thì hệ thống dùng độ dày mặc định theo loại.',
-                'Thickness is for one layer. The bottom layer of a box uses it to work out the room left for goods; left empty, a default per type is used.',
-              )}
-            </p>
-          </fieldset>
-        ) : null}
+        {item.kind === 'cushioning' ? <CushionSizeFields vi={vi} item={item} /> : null}
         <Checkbox name="reusable" defaultChecked={item.reusable} label={tx(vi, 'Cho phép tái sử dụng', 'Reusable')} />
         <FormActions>
           <Button type="submit" disabled={busy}>
@@ -2143,6 +2148,7 @@ function CushionsPanel({
             <TableCell className="px-3 py-2">
               <div className="font-medium text-ink">{item.code}</div>
               <div className="text-xs text-ink-muted">{item.name}</div>
+              <div className="text-xs text-ink-muted">{cushionSizeText(item, vi)}</div>
             </TableCell>
             <TableCell className="px-3 py-2">{cushionTypeLabel(item.type, vi)}</TableCell>
             <TableCell className="px-3 py-2">{item.quantityOnHand}</TableCell>
@@ -3729,8 +3735,15 @@ function CushionEditForm({
       setError(priceTooHigh(vi, CUSHION_MAX_PRICE_VND))
       return
     }
+    // Kích thước một đơn vị: ô nào để trống thì giữ nguyên số đang có.
+    const size = readCushionSize(data)
+    if (size === null) {
+      setError(tx(vi, 'Kích thước chưa hợp lệ: dài, rộng từ 1 đến 500 cm; độ dày từ 0,01 đến 50 cm.', 'Invalid size: length and width 1–500 cm; thickness 0.01–50 cm.'))
+      return
+    }
     setBusy(true)
     void updateCushionMaterial(item.id, {
+      ...size,
       name: String(data.get('name') ?? ''),
       unit: String(data.get('unit') ?? ''),
       weightGPerUnit: weight,
@@ -3762,6 +3775,7 @@ function CushionEditForm({
           />
         </Field>
         <PriceField vi={vi} perUnit value={item.priceVndPerUnit || undefined} />
+        <CushionSizeFields vi={vi} item={item} />
         <Field label={tx(vi, 'Ngưỡng', 'Reorder')}>
           <Input name="reorder" defaultValue={String(item.reorderLevel)} />
         </Field>

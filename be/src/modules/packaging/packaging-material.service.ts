@@ -313,6 +313,9 @@ export class PackagingMaterialService {
           ...(dto.is_active !== undefined && { is_active: dto.is_active }),
           ...(dto.reusable !== undefined && { reusable: dto.reusable }),
           ...(dto.reorder_level !== undefined && { reorder_level: dto.reorder_level }),
+          ...(dto.length_cm !== undefined && { length_cm: dto.length_cm }),
+          ...(dto.width_cm !== undefined && { width_cm: dto.width_cm }),
+          ...(dto.height_cm !== undefined && { height_cm: dto.height_cm }),
           ...(dto.storage_location !== undefined && {
             storage_location: dto.storage_location?.trim() ? dto.storage_location.trim() : null,
           }),
