@@ -102,20 +102,27 @@ export function applyInstruction(
  * `fits: true` mới là "có thể vừa", xếp được hay không do lượt xếp thử quyết định. null = không ước được (túi niêm
  * phong, thiếu số đo, kiện chưa có món).
  */
+/**
+ * `ratio` = tỉ lệ lấp đầy để HIỂN THỊ: (hàng + lớp lót đáy) / lòng thùng thật — khớp con số máy chủ lưu cho kiện.
+ * `usable` = hàng / phần lòng còn lại sau khi lót: dùng để xét "quá chật" (chỗ còn để xếp hàng).
+ */
+export type BoxFill = { ratio: number; usable: number; fits: boolean }
+
 /** Độ dày cả lớp lót đáy của một kiện (mm): số lớp × độ dày một lớp theo danh mục; danh mục chưa có số thì mặc định theo loại. */
 export function padThicknessMm(pad: PadInput | null | undefined, layerMm: ReconfigureOptions['padLayerMm']): number {
   return pad ? (layerMm?.[pad.materialType] ?? PAD_LAYER_MM[pad.materialType]) * pad.layers : 0
 }
 
-export function boxFill(box: ReconfigureOptions['boxes'][number], items: ReconfigureUnit[], padMm: number): { ratio: number; fits: boolean } | null {
+export function boxFill(box: ReconfigureOptions['boxes'][number], items: ReconfigureUnit[], padMm: number): BoxFill | null {
   const [l, w, h] = box.sizeCm.map((cm) => cm * 10)
   if (box.kind !== 'box' || l === undefined || w === undefined || h === undefined || items.length === 0) return null
   if (items.some((u) => u.volumeMm3 === undefined || u.shapesMm === undefined)) return null
   const height = h - padMm
-  if (height <= 0) return { ratio: Number.POSITIVE_INFINITY, fits: false }
-  const ratio = items.reduce((sum, u) => sum + (u.volumeMm3 ?? 0), 0) / (l * w * height)
+  if (height <= 0) return { ratio: Number.POSITIVE_INFINITY, usable: Number.POSITIVE_INFINITY, fits: false }
+  const goods = items.reduce((sum, u) => sum + (u.volumeMm3 ?? 0), 0)
+  const usable = goods / (l * w * height)
   const everyItemGoesIn = items.every((u) => (u.shapesMm ?? []).some(([dx = 0, dy = 0, dz = 0]) => dx <= l && dy <= w && dz <= height))
-  return { ratio, fits: ratio <= 1 && everyItemGoesIn }
+  return { ratio: (goods + l * w * padMm) / (l * w * h), usable, fits: usable <= 1 && everyItemGoesIn }
 }
 
 /**
@@ -159,18 +166,18 @@ export function cartonOnlyReason(items: ReconfigureUnit[], pad: PadInput | null 
  * Phần đuôi ghi sau mỗi thùng trong danh sách chọn thùng. Mỗi thùng chỉ một ý, nói thẳng lý do, để người đóng không
  * phải đoán ("đầy 97%" đi cạnh "không vừa" từng gây hiểu nhầm):
  *   · đầy ~62%                      dùng được
- *   · quá chật (hàng chiếm 97%)     thể tích hàng từ 85% lòng thùng trở lên
+ *   · quá chật (đầy 97%)            hàng chiếm từ 85% phần lòng còn lại (sau khi trừ lớp lót) trở lên
  *   · có món không lọt              thể tích còn rộng nhưng một món dài / cao hơn lòng thùng
  *   · quá nhỏ                       thể tích hàng lớn hơn lòng thùng
  * `proven` = lượt xếp thử vừa xếp được kiện vào đúng thùng này: ghi "đầy ~N%" dù thể tích rất khít.
  */
-export function boxFillLabel(fill: { ratio: number; fits: boolean } | null, proven: boolean, vi: boolean): string {
+export function boxFillLabel(fill: BoxFill | null, proven: boolean, vi: boolean): string {
   if (!fill) return ''
   const percent = String(Math.round(fill.ratio * 100))
-  if (proven || (fill.fits && fill.ratio < TIGHT_FILL)) return vi ? ` · đầy ~${percent}%` : ` · ~${percent}% full`
-  if (fill.ratio > 1) return vi ? ' · quá nhỏ' : ' · too small'
+  if (proven || (fill.fits && fill.usable < TIGHT_FILL)) return vi ? ` · đầy ~${percent}%` : ` · ~${percent}% full`
+  if (fill.usable > 1) return vi ? ' · quá nhỏ' : ' · too small'
   if (!fill.fits) return vi ? ' · có món không lọt' : ' · an item does not go in'
-  return vi ? ` · quá chật (hàng chiếm ${percent}%)` : ` · too tight (goods take ${percent}%)`
+  return vi ? ` · quá chật (đầy ${percent}%)` : ` · too tight (${percent}% full)`
 }
 
 /** Lỗi của riêng cách chia kiện (chưa xét lý do): món chưa vào kiện nào, kiện có món mà chưa chọn thùng. */

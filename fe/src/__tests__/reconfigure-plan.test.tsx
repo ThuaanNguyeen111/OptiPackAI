@@ -423,7 +423,7 @@ describe('AOFP-881 — lót đáy thùng', () => {
     const jacket = { ...item('o1', 'AO#1', 1), volumeMm3: 2_912_000, shapesMm: [[440, 300, 22], [300, 440, 22], [220, 300, 44], [300, 220, 44], [220, 150, 88], [150, 220, 88]] }
     const box = { code: 'CTN-127', name: 'CTN-127', kind: 'box' as const, sizeCm: [30, 23, 7], available: 9 }
     const items = [glasses, jacket]
-    expect(boxFill(box, items, 0)).toEqual({ ratio: 0.8, fits: true })
+    expect(boxFill(box, items, 0)).toEqual({ ratio: 0.8, usable: 0.8, fits: true })
     // Lót 1 lớp xốp hơi (5 mm): lòng còn cao 65 mm, kính cao 70 mm không lọt ở hướng nào → không vừa dù thể tích mới ~86%.
     const bubble = { materialType: 'bubble_wrap' as const, layers: 1 }
     expect(padThicknessMm(bubble, undefined)).toBe(5)
@@ -432,7 +432,9 @@ describe('AOFP-881 — lót đáy thùng', () => {
     expect(padThicknessMm(null, { bubble_wrap: 8 })).toBe(0)
     const padded = boxFill(box, items, padThicknessMm(bubble, undefined))
     expect(padded?.fits).toBe(false)
-    expect(Math.round((padded?.ratio ?? 0) * 100)).toBe(86)
+    // Hiển thị gồm cả lớp lót: (hàng 80% của 70 mm + lót 5 mm) / 70 mm ≈ 87%; chỗ còn lại cho hàng đã đầy ~86%.
+    expect(Math.round((padded?.ratio ?? 0) * 100)).toBe(87)
+    expect(Math.round((padded?.usable ?? 0) * 100)).toBe(86)
     // Ca "đầy ~97% mà không vừa": thùng 20×20×10 đủ thể tích nhưng áo khoác gập hết mức vẫn dài 22 cm.
     const small = boxFill({ ...box, code: 'CTN-026', sizeCm: [20, 20, 10] }, items, 0)
     expect(Math.round((small?.ratio ?? 0) * 100)).toBe(97)
@@ -445,18 +447,21 @@ describe('AOFP-881 — lót đáy thùng', () => {
   })
 
   it('nhãn trong danh sách thùng: mỗi thùng một ý, nói thẳng lý do (đầy / quá chật / có món không lọt / quá nhỏ)', () => {
-    expect(boxFillLabel({ ratio: 0.62, fits: true }, false, true)).toBe(' · đầy ~62%')
-    expect(boxFillLabel({ ratio: 0.844, fits: true }, false, true)).toBe(' · đầy ~84%')
+    const fill = (ratio: number, fits = true, usable = ratio) => ({ ratio, usable, fits })
+    expect(boxFillLabel(fill(0.62), false, true)).toBe(' · đầy ~62%')
+    expect(boxFillLabel(fill(0.844), false, true)).toBe(' · đầy ~84%')
     // Ca thật CTN-027: hàng chiếm 86% mà xếp thử không vừa → mốc "quá chật" bắt đầu từ 85%.
-    expect(boxFillLabel({ ratio: 0.85, fits: true }, false, true)).toBe(' · quá chật (hàng chiếm 85%)')
-    expect(boxFillLabel({ ratio: 0.86, fits: true }, false, true)).toBe(' · quá chật (hàng chiếm 86%)')
-    expect(boxFillLabel({ ratio: 0.97, fits: true }, false, true)).toBe(' · quá chật (hàng chiếm 97%)')
+    expect(boxFillLabel(fill(0.85), false, true)).toBe(' · quá chật (đầy 85%)')
+    expect(boxFillLabel(fill(0.86), false, true)).toBe(' · quá chật (đầy 86%)')
+    expect(boxFillLabel(fill(0.97), false, true)).toBe(' · quá chật (đầy 97%)')
+    // Có lót: số hiển thị gồm lớp lót (90%), nhưng "quá chật" xét theo chỗ còn lại cho hàng (80% → chưa chật).
+    expect(boxFillLabel(fill(0.9, true, 0.8), false, true)).toBe(' · đầy ~90%')
     // Thể tích rộng nhưng có món không lọt (VD kính cao hơn lòng thùng sau khi lót).
-    expect(boxFillLabel({ ratio: 0.6, fits: false }, false, true)).toBe(' · có món không lọt')
-    expect(boxFillLabel({ ratio: 1.4, fits: false }, false, true)).toBe(' · quá nhỏ')
-    expect(boxFillLabel({ ratio: Number.POSITIVE_INFINITY, fits: false }, false, true)).toBe(' · quá nhỏ')
+    expect(boxFillLabel(fill(0.6, false), false, true)).toBe(' · có món không lọt')
+    expect(boxFillLabel(fill(1.4, false), false, true)).toBe(' · quá nhỏ')
+    expect(boxFillLabel(fill(Number.POSITIVE_INFINITY, false), false, true)).toBe(' · quá nhỏ')
     // Thùng mà lượt xếp thử vừa xếp được thì ghi "đầy" (không mâu thuẫn với dòng "Vừa" trên thẻ kiện).
-    expect(boxFillLabel({ ratio: 0.97, fits: true }, true, true)).toBe(' · đầy ~97%')
+    expect(boxFillLabel(fill(0.97), true, true)).toBe(' · đầy ~97%')
     expect(boxFillLabel(null, false, true)).toBe('')
   })
 

@@ -1203,6 +1203,10 @@ describe('PackingPlanService', () => {
           expect(parcel.box.kind).toBe('box');
           expect(parcel.bottom_pad).toMatchObject({ material_type: 'bubble_wrap', code: 'BUBBLE-WRAP', layers: 2, thickness_mm: 10 });
           for (const q of parcel.placements) expect(q.z + q.dz).toBeLessThanOrEqual(parcel.box.inner_mm.height_mm - 10);
+          // Tỉ lệ lấp đầy tính trên thùng thật và gồm cả lớp lót: (hàng + lớp lót dày 10 mm) / lòng thùng.
+          const { length_mm: l, width_mm: w, height_mm: h } = parcel.box.inner_mm;
+          const goods = parcel.placements.reduce((sum, q) => sum + q.dx * q.dy * q.dz, 0);
+          expect(parcel.fill_ratio).toBeCloseTo((goods + l * w * 10) / (l * w * h), 6);
           const line = parcel.materials.find((m) => m.code === 'BUBBLE-WRAP');
           expect(line?.quantity).toBeGreaterThanOrEqual(2);
           expect(parcel.materials_cost_vnd).toBe(parcel.materials.reduce((sum, m) => sum + m.cost_vnd, 0));

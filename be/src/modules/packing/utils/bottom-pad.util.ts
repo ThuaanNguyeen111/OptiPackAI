@@ -42,6 +42,8 @@ export function lowerBox(box: BoxSpec, mm: number): BoxSpec {
 /**
  * Kiện đã xếp trong lòng thùng hạ → trả kiện về thùng thật (`box`) và cộng vật tư lót vào danh sách vật tư, cân, tiền.
  * Vật tư lót nằm chung `materials` để niêm phong trừ tồn và tính tiền như mọi vật tư khác.
+ * Tỉ lệ lấp đầy đổi sang THÙNG THẬT và tính cả lớp lót: (thể tích hàng + thể tích lớp lót) / lòng thùng. Lớp lót là
+ * thứ chiếm chỗ thật nên được coi là phần đã đầy (quyết định của user 29/12/2026); phần trống còn lại không đổi.
  */
 export function withBottomPad(parcel: SolvedParcel, box: BoxSpec, spec: MaterialSpec, layers: number, charge: ChargeRule): SolvedParcel {
   const weight = layers * spec.weight_g_per_unit;
@@ -50,11 +52,16 @@ export function withBottomPad(parcel: SolvedParcel, box: BoxSpec, spec: Material
   const line: MaterialLine = same
     ? { ...same, quantity: same.quantity + layers, weight_g: same.weight_g + weight, cost_vnd: same.cost_vnd + cost }
     : { code: spec.code, type: spec.type, name: spec.name, unit: spec.unit, quantity: layers, weight_g: weight, cost_vnd: cost };
+  // `parcel.box` là lòng đã hạ (cao h), `box` là thùng thật (cao H): hàng chiếm fill × h, lớp lót chiếm H − h.
+  const usable = parcel.box.inner.height_mm;
+  const full = box.inner.height_mm;
+  const fill = full > 0 ? (parcel.fill_ratio * usable + (full - usable)) / full : parcel.fill_ratio;
   const packageWeight = parcel.estimated_package_weight_g + weight;
   const billable = billableWeightG(packageWeight, parcel.volumetric_weight_g, charge.billingStepG);
   return {
     ...parcel,
     box,
+    fill_ratio: fill,
     materials: same ? parcel.materials.map((m) => (m === same ? line : m)) : [...parcel.materials, line],
     materials_weight_g: parcel.materials_weight_g + weight,
     materials_cost_vnd: parcel.materials_cost_vnd + cost,
