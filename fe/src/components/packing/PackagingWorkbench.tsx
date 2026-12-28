@@ -2938,7 +2938,7 @@ export function PackagingWorkbench() {
       <Modal
         open={reconfigureOpen && plan != null && group != null}
         onClose={() => setReconfigureOpen(false)}
-        size="lg"
+        size="xl"
         dirty
         title={vi ? 'Cấu hình lại kế hoạch' : 'Reconfigure the plan'}
         description={

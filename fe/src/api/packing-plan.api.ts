@@ -451,6 +451,40 @@ export async function decideReconfigureProposal(id: string, action: 'approve' | 
   await apiRequest(`/packing/reconfigure-proposals/${id}/decision`, { method: 'POST', auth: true, body: { action } })
 }
 
+/** Một kiện của bản cấu hình gửi lên BE. `boxCode: 'auto'` = để hệ thống chọn bao bì nhỏ nhất còn trống chứa vừa (AOFP-848). */
+export type ReconfigureParcelInput = { boxCode: string; items: { orderId: string; itemKey: string }[]; ordered?: boolean }
+
+function parcelBody(p: ReconfigureParcelInput): Record<string, unknown> {
+  return {
+    box_code: p.boxCode,
+    items: p.items.map((i) => ({ order_id: i.orderId, item_key: i.itemKey })),
+    ...(p.ordered ? { ordered: true } : {}),
+  }
+}
+
+/** AOFP-848 — kết quả xem thử một bản cấu hình: từng kiện vừa hay không, đầy bao nhiêu, tốn bao nhiêu. */
+export type ReconfigurePreview = {
+  parcels: {
+    parcelNo: number
+    /** null = để hệ thống chọn mà không bao bì nào chứa vừa. */
+    boxCode: string | null
+    auto: boolean
+    ok: boolean
+    message: string | null
+    fillRatio: number | null
+    estimatedWeightG: number | null
+    packagingCostVnd: number | null
+  }[]
+  ok: boolean
+  packagingCostVnd: number | null
+  currentPackagingCostVnd: number
+}
+
+/** AOFP-848 — xếp thử một bản cấu hình, KHÔNG lưu: dùng để thử thoải mái trước khi bấm Lưu. */
+export function previewReconfigure(groupId: string, parcels: ReconfigureParcelInput[]): Promise<ReconfigurePreview> {
+  return apiRequest<ReconfigurePreview>(groupPath(groupId, '/reconfigure-preview'), { method: 'POST', auth: true, body: { parcels: parcels.map(parcelBody) } })
+}
+
 /**
  * AOFP-772 — cấu hình lại kế hoạch (thay Từ chối + Đóng thủ công): mọi món, mỗi món đúng 1 kiện, mỗi kiện một thùng / túi.
  * BE xếp lại vị trí trong đúng thùng đã chọn; lưu là áp ngay, người sửa tự chấp nhận được.
@@ -460,18 +494,14 @@ export function reconfigurePackingPlan(
   input: {
     expectedVersion: number
     /** `ordered`: `items` là thứ tự đặt người đóng tự chọn (BE kiểm luật món đỡ đặt trước). */
-    parcels: { boxCode: string; items: { orderId: string; itemKey: string }[]; ordered?: boolean }[]
+    parcels: ReconfigureParcelInput[]
     reason: AdjustmentReason
     note?: string
   },
 ): Promise<{ plan: PackingPlan; learned: ReconfigureProposal[] }> {
   return postReconfigure(groupId, {
     expected_version: input.expectedVersion,
-    parcels: input.parcels.map((p) => ({
-      box_code: p.boxCode,
-      items: p.items.map((i) => ({ order_id: i.orderId, item_key: i.itemKey })),
-      ...(p.ordered ? { ordered: true } : {}),
-    })),
+    parcels: input.parcels.map(parcelBody),
     reason: input.reason,
     ...(input.note ? { note: input.note } : {}),
   })

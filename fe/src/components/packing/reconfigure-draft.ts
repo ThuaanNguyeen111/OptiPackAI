@@ -9,11 +9,14 @@ export type ReconfigureUnit = ReconfigureOptions['items'][number]
  */
 export type ParcelDraft = { id: number; scope: string; boxCode: string; order: string[] | null }
 
+/** AOFP-848 — kiện để hệ thống tự chọn bao bì nhỏ nhất còn trống chứa vừa. */
+export const AUTO_BOX = 'auto'
+
 export const scopeOf = (u: ReconfigureUnit): string => u.shareGroup ?? u.orderId
 /** Mã món chỉ duy nhất trong 1 đơn nên khoá của món phải kèm đơn. */
 export const unitId = (u: ReconfigureUnit): string => `${u.orderId}|${u.itemKey}`
 
-/** Mặc định: giữ đúng các kiện của kế hoạch hiện tại; món chưa có kiện (kế hoạch tính lỗi) vào một kiện chờ chọn thùng. */
+/** Mặc định: giữ đúng các kiện của kế hoạch hiện tại; món chưa có kiện (kế hoạch tính lỗi) vào một kiện để hệ thống tự chọn thùng. */
 export function initialDraft(plan: PackingPlan, units: ReconfigureUnit[]): { parcels: ParcelDraft[]; assign: Record<string, number> } {
   const parcels: ParcelDraft[] = []
   const assign: Record<string, number> = {}
@@ -26,9 +29,9 @@ export function initialDraft(plan: PackingPlan, units: ReconfigureUnit[]): { par
   }
   for (const u of units) {
     if (assign[unitId(u)] !== undefined) continue
-    let target = parcels.find((p) => p.scope === scopeOf(u) && p.boxCode === '')
+    let target = parcels.find((p) => p.scope === scopeOf(u) && p.boxCode === AUTO_BOX && !units.some((x) => x.parcelNo === p.id))
     if (!target) {
-      target = { id: Math.max(0, ...parcels.map((p) => p.id)) + 1, scope: scopeOf(u), boxCode: '', order: null }
+      target = { id: Math.max(0, ...parcels.map((p) => p.id)) + 1, scope: scopeOf(u), boxCode: AUTO_BOX, order: null }
       parcels.push(target)
     }
     assign[unitId(u)] = target.id
@@ -53,7 +56,31 @@ export function unitIndexOf(itemKey: string): string | null {
   return match?.[1] ?? null
 }
 
-/** Lỗi nhập trước khi gửi (BE vẫn kiểm lại): món chưa vào kiện, kiện rỗng / chưa chọn thùng, thiếu lý do. */
+/**
+ * Các kiện sẽ gửi lên: chỉ kiện đang có món (kiện rỗng là trạng thái dở dang khi kéo thả, không phải lỗi), theo đúng
+ * thứ tự hiển thị. Dùng chung cho xem thử và lưu để hai nơi luôn thấy cùng một bản.
+ */
+export function sentParcels(parcels: ParcelDraft[], units: ReconfigureUnit[], assign: Record<string, number>): { id: number; boxCode: string; items: { orderId: string; itemKey: string }[]; ordered: boolean }[] {
+  return parcels
+    .map((p) => ({ id: p.id, boxCode: p.boxCode, items: itemsOfParcel(p, units, assign).map((u) => ({ orderId: u.orderId, itemKey: u.itemKey })), ordered: p.order !== null }))
+    .filter((p) => p.items.length > 0)
+}
+
+/** Lỗi của riêng cách chia kiện (chưa xét lý do): món chưa vào kiện nào, kiện có món mà chưa chọn thùng. */
+export function structureProblem(units: ReconfigureUnit[], parcels: ParcelDraft[], assign: Record<string, number>, vi: boolean): string | null {
+  if (units.length === 0) return vi ? 'Nhóm không có món nào để đóng.' : 'No items to pack.'
+  const missing = units.filter((u) => !parcels.some((p) => p.id === assign[unitId(u)] && p.scope === scopeOf(u)))
+  if (missing.length > 0) {
+    return vi ? `Còn ${String(missing.length)} món chưa nằm trong kiện nào.` : `${String(missing.length)} item(s) are not in any parcel.`
+  }
+  const live = parcels.filter((p) => units.some((u) => assign[unitId(u)] === p.id))
+  for (const [index, p] of live.entries()) {
+    if (!p.boxCode) return vi ? `Kiện ${String(index + 1)} chưa chọn thùng.` : `Parcel ${String(index + 1)} has no box.`
+  }
+  return null
+}
+
+/** Lỗi nhập trước khi lưu (BE vẫn kiểm lại): cách chia kiện chưa ổn, hoặc thiếu lý do. */
 export function draftProblem(
   units: ReconfigureUnit[],
   parcels: ParcelDraft[],
@@ -62,17 +89,8 @@ export function draftProblem(
   note: string,
   vi: boolean,
 ): string | null {
-  if (units.length === 0) return vi ? 'Nhóm không có món nào để đóng.' : 'No items to pack.'
-  const missing = units.filter((u) => !parcels.some((p) => p.id === assign[unitId(u)] && p.scope === scopeOf(u)))
-  if (missing.length > 0) {
-    return vi ? `Còn ${String(missing.length)} món chưa nằm trong kiện nào.` : `${String(missing.length)} item(s) are not in any parcel.`
-  }
-  for (const [index, p] of parcels.entries()) {
-    if (!units.some((u) => assign[unitId(u)] === p.id)) {
-      return vi ? `Kiện ${String(index + 1)} chưa có món nào. Xoá kiện hoặc chuyển món vào.` : `Parcel ${String(index + 1)} is empty.`
-    }
-    if (!p.boxCode) return vi ? `Kiện ${String(index + 1)} chưa chọn thùng.` : `Parcel ${String(index + 1)} has no box.`
-  }
+  const structure = structureProblem(units, parcels, assign, vi)
+  if (structure) return structure
   if (reason === '') return vi ? 'Chọn lý do cấu hình lại.' : 'Choose a reason.'
   if (reason === 'OTHER' && note.trim().length < 3) return vi ? 'Lý do "Khác" phải ghi rõ (ít nhất 3 ký tự).' : 'Describe the "Other" reason (3+ characters).'
   return null

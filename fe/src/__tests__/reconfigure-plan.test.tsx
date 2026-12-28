@@ -2,17 +2,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReconfigureOptions, ReconfigureProposal } from '../api/packing-plan.api'
 import { PlanRedoPanel, ReconfigureForm } from '../components/packing/ReconfigurePlanPanel'
-import { draftProblem, editSummary, initialDraft, learnedMessage, unitId } from '../components/packing/reconfigure-draft'
+import { draftProblem, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
 import { ApiError } from '../lib/api'
 import type { PackingPlan } from '../types/packing-plan'
 
 const recompute = vi.fn()
 const reconfigure = vi.fn()
 const options = vi.fn()
+// Mặc định bản xếp thử chưa trả về (đang thử): các test cũ không phụ thuộc kết quả xếp thử.
+const preview = vi.fn<(...args: unknown[]) => Promise<unknown>>(() => new Promise(() => {}))
 vi.mock('../api/packing-plan.api', () => ({
   recomputePackingPlan: (...args: unknown[]) => recompute(...args) as unknown,
   reconfigurePackingPlan: (...args: unknown[]) => reconfigure(...args) as unknown,
   getReconfigureOptions: (...args: unknown[]) => options(...args) as unknown,
+  previewReconfigure: (...args: unknown[]) => preview(...args) as unknown,
   backToPicking: vi.fn(),
 }))
 
@@ -73,17 +76,20 @@ describe('bản nháp cấu hình lại (AOFP-772)', () => {
     const failed = { ...plan, status: 'failed', parcels: [] } as unknown as PackingPlan
     const units = loaded.items.map((u) => ({ ...u, parcelNo: null }))
     const { parcels, assign } = initialDraft(failed, units)
-    expect(parcels).toEqual([{ id: 1, scope: 'o1', boxCode: '', order: null }, { id: 2, scope: 'o2', boxCode: '', order: null }])
-    expect(draftProblem(units, parcels, assign, 'BOX_TOO_TIGHT', '', true)).toMatch(/Kiện 1 chưa chọn thùng/)
+    // AOFP-848 — kiện chờ không còn bắt chọn thùng tay: mặc định để hệ thống tự chọn, lưu được ngay.
+    expect(parcels).toEqual([{ id: 1, scope: 'o1', boxCode: 'auto', order: null }, { id: 2, scope: 'o2', boxCode: 'auto', order: null }])
+    expect(draftProblem(units, parcels, assign, 'BOX_TOO_TIGHT', '', true)).toBeNull()
   })
 
-  it('chặn món chưa vào kiện và kiện rỗng', () => {
+  it('chặn món chưa vào kiện; kiện rỗng chỉ là trạng thái dở dang, không gửi lên', () => {
     const { parcels, assign } = initialDraft(plan, loaded.items)
     const first = loaded.items[0]
     if (!first) throw new Error('thiếu dữ liệu test')
     const orphan = { ...assign, [unitId(first)]: 99 }
     expect(draftProblem(loaded.items, parcels, orphan, 'BOX_TOO_TIGHT', '', true)).toMatch(/1 món chưa nằm trong kiện nào/)
-    expect(draftProblem(loaded.items, [...parcels, { id: 3, scope: 'o1', boxCode: 'CTN-001', order: null }], assign, 'BOX_TOO_TIGHT', '', true)).toMatch(/Kiện 3 chưa có món nào/)
+    const withEmpty = [...parcels, { id: 3, scope: 'o1', boxCode: 'CTN-001', order: null }]
+    expect(draftProblem(loaded.items, withEmpty, assign, 'BOX_TOO_TIGHT', '', true)).toBeNull()
+    expect(sentParcels(withEmpty, loaded.items, assign).map((x) => x.id)).toEqual([1, 2])
   })
 })
 
@@ -146,6 +152,79 @@ describe('ReconfigureForm', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Kiện 2 (CTN-001): không xếp vừa CAP')
     expect(onSaved).not.toHaveBeenCalled()
     expect(screen.getAllByText('Kiện 2').length).toBeGreaterThan(0)
+  })
+
+  it('AOFP-848 — mở ra là xếp thử ngay: mỗi kiện hiện kết quả; còn kiện không vừa thì chưa lưu được', async () => {
+    options.mockResolvedValue(loaded)
+    preview.mockResolvedValueOnce({
+      ok: false, packagingCostVnd: null, currentPackagingCostVnd: 5_200,
+      parcels: [
+        { parcelNo: 1, boxCode: 'CTN-005', auto: false, ok: true, message: null, fillRatio: 0.72, estimatedWeightG: 450, packagingCostVnd: 3_300 },
+        { parcelNo: 2, boxCode: 'CTN-001', auto: false, ok: false, message: 'Kiện 2 (CTN-001): không xếp vừa CAP — chọn thùng lớn hơn hoặc chuyển bớt món sang kiện khác.', fillRatio: null, estimatedWeightG: null, packagingCostVnd: null },
+      ],
+    })
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
+    expect(await screen.findByText('Vừa · đầy 72% · 0,45 kg · 3.300 đ')).toBeTruthy()
+    expect(screen.getByText(/Kiện 2 \(CTN-001\): không xếp vừa CAP/)).toBeTruthy()
+    expect(screen.getByText(/Còn 1 kiện chưa xếp được/)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Lưu cấu hình' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(preview).toHaveBeenCalledWith('g1', [
+      expect.objectContaining({ boxCode: 'CTN-005', items: [{ orderId: 'o1', itemKey: 'TEE#1' }, { orderId: 'o1', itemKey: 'TEE#2' }] }),
+      expect.objectContaining({ boxCode: 'CTN-001', items: [{ orderId: 'o2', itemKey: 'CAP#1' }] }),
+    ])
+  })
+
+  it('AOFP-848 — xếp thử được cả: báo tổng tiền bao bì so với kế hoạch đang có; kiện tự chọn ghi thùng hệ thống chọn', async () => {
+    options.mockResolvedValue(loaded)
+    preview.mockResolvedValueOnce({
+      ok: true, packagingCostVnd: 5_900, currentPackagingCostVnd: 5_200,
+      parcels: [
+        { parcelNo: 1, boxCode: 'CTN-005', auto: false, ok: true, message: null, fillRatio: 0.72, estimatedWeightG: 450, packagingCostVnd: 3_300 },
+        { parcelNo: 2, boxCode: 'CTN-001', auto: true, ok: true, message: null, fillRatio: 0.5, estimatedWeightG: 120, packagingCostVnd: 2_600 },
+      ],
+    })
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
+    expect(await screen.findByText('Hệ thống chọn CTN-001 · đầy 50% · 0,12 kg · 2.600 đ')).toBeTruthy()
+    expect(screen.getByText('5.900 đ')).toBeTruthy()
+    expect(screen.getByText(/kế hoạch đang có 5\.200 đ, \+700 đ/)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Lưu cấu hình' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('AOFP-848 — thêm kiện (mặc định để hệ thống chọn thùng), chuyển món sang, lưu: gửi kiện mới với boxCode auto', async () => {
+    options.mockResolvedValue(loaded)
+    reconfigure.mockResolvedValue({ plan: { ...plan, version: 1 }, learned: [] })
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
+    await screen.findByRole('button', { name: 'Lưu cấu hình' })
+    fireEvent.click(screen.getAllByRole('button', { name: /Thêm kiện/ })[0] as HTMLElement)
+    expect(screen.getByText('Kiện chưa có món sẽ không được lưu.')).toBeTruthy()
+    fireEvent.keyDown(screen.getByLabelText('Kiện của món TEE#2'), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Kiện 3' }))
+    await pickReason()
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
+    await waitFor(() => expect(reconfigure).toHaveBeenCalled())
+    const sent = (reconfigure.mock.calls[0] as [string, { parcels: { boxCode: string; items: { itemKey: string }[] }[] }])[1]
+    expect(sent.parcels.map((x) => [x.boxCode, x.items.map((i) => i.itemKey)])).toEqual([
+      ['CTN-005', ['TEE#1']],
+      ['CTN-001', ['CAP#1']],
+      ['auto', ['TEE#2']],
+    ])
+  })
+
+  it('AOFP-848 — bỏ một kiện thì món của nó dồn sang kiện bên cạnh, không món nào bị bỏ rơi', async () => {
+    options.mockResolvedValue({ ...loaded, items: [item('o1', 'TEE#1', 1), item('o1', 'TEE#2', 2), item('o2', 'CAP#1', 3)] })
+    const twoParcels = { ...plan, parcels: [parcel(1, 'CTN-005', [placement('TEE#1', 'TEE', 'o1')]), parcel(2, 'CTN-001', [placement('TEE#2', 'TEE', 'o1')]), parcel(3, 'CTN-001', [placement('CAP#1', 'CAP', 'o2')])] } as unknown as PackingPlan
+    reconfigure.mockResolvedValue({ plan: { ...plan, version: 1 }, learned: [] })
+    render(<ReconfigureForm groupId="g1" plan={twoParcels} vi onSaved={vi.fn()} />)
+    await screen.findByRole('button', { name: 'Lưu cấu hình' })
+    fireEvent.click(screen.getAllByRole('button', { name: 'Bỏ kiện' })[1] as HTMLElement)
+    await pickReason()
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
+    await waitFor(() => expect(reconfigure).toHaveBeenCalled())
+    const sent = (reconfigure.mock.calls[0] as [string, { parcels: { boxCode: string; items: { itemKey: string }[] }[] }])[1]
+    expect(sent.parcels.map((x) => [x.boxCode, x.items.map((i) => i.itemKey)])).toEqual([
+      ['CTN-005', ['TEE#1', 'TEE#2']],
+      ['CTN-001', ['CAP#1']],
+    ])
   })
 })
 
