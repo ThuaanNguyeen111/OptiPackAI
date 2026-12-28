@@ -9,6 +9,7 @@ import type {
   PackingGuideTrace,
   PlanVerification,
   PackingPlan,
+  PadMaterialType,
   PackingPlanSummary,
   PackingReport,
   PackingSettings,
@@ -452,13 +453,16 @@ export async function decideReconfigureProposal(id: string, action: 'approve' | 
 }
 
 /** Một kiện của bản cấu hình gửi lên BE. `boxCode: 'auto'` = để hệ thống chọn bao bì nhỏ nhất còn trống chứa vừa (AOFP-848). */
-export type ReconfigureParcelInput = { boxCode: string; items: { orderId: string; itemKey: string }[]; ordered?: boolean }
+/** AOFP-881 — lớp lót đáy người đóng yêu cầu cho một kiện. */
+export type PadInput = { materialType: PadMaterialType; layers: number }
+export type ReconfigureParcelInput = { boxCode: string; items: { orderId: string; itemKey: string }[]; ordered?: boolean; bottomPad?: PadInput | null }
 
 function parcelBody(p: ReconfigureParcelInput): Record<string, unknown> {
   return {
     box_code: p.boxCode,
     items: p.items.map((i) => ({ order_id: i.orderId, item_key: i.itemKey })),
     ...(p.ordered ? { ordered: true } : {}),
+    ...(p.bottomPad ? { bottom_pad: { material_type: p.bottomPad.materialType, layers: p.bottomPad.layers } } : {}),
   }
 }
 
@@ -487,6 +491,23 @@ export type ReconfigurePreview = {
 }
 
 /** AOFP-848 — xếp thử một bản cấu hình, KHÔNG lưu: dùng để thử thoải mái trước khi bấm Lưu. */
+/** AOFP-881 — câu người đóng nhờ bằng lời, AI đã dịch sang chỉ dẫn hệ thống áp được (hiện: lót đáy thùng). */
+export type ReconfigureInstruction = {
+  action: 'set_bottom_pad' | 'remove_bottom_pad' | 'none'
+  /** null = mọi kiện thùng carton. */
+  parcel_no: number | null
+  material_type: PadMaterialType | null
+  layers: number | null
+  /** Những ý trong câu hệ thống chưa làm được. */
+  unsupported: string[]
+  model: string
+}
+
+/** Không ghi gì: chỉ dịch câu chữ; nơi gọi áp vào bản đang sửa rồi xem thử. */
+export function translateReconfigureInstruction(groupId: string, text: string, parcelCount: number): Promise<ReconfigureInstruction> {
+  return apiRequest<ReconfigureInstruction>(groupPath(groupId, '/reconfigure-instruction'), { method: 'POST', auth: true, body: { text, parcel_count: parcelCount } })
+}
+
 export function previewReconfigure(groupId: string, parcels: ReconfigureParcelInput[]): Promise<ReconfigurePreview> {
   return apiRequest<ReconfigurePreview>(groupPath(groupId, '/reconfigure-preview'), { method: 'POST', auth: true, body: { parcels: parcels.map(parcelBody) } })
 }

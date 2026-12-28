@@ -4,7 +4,7 @@ import { cn } from '../../lib/cn'
 import { Button } from '../ui/Button'
 import type { PackingGuide, PackingItemProfile, PackingPlanParcel } from '../../types/packing-plan'
 import { packStepsForParcel, stepLabel } from '../../utils/packing-layout'
-import { generalStepNote, packOptionsFor } from '../../utils/packing-materials'
+import { generalStepNote, packOptionsFor, workMaterials } from '../../utils/packing-materials'
 
 /** Mã món trong lời hướng dẫn (vd DEMO3D-QUAN-DAI#1) — tách ra để in đậm, dễ dò khi cầm hàng. */
 const CODE = /([A-Z0-9]+(?:-[A-Z0-9]+)+(?:#\d+)?)/g
@@ -63,7 +63,7 @@ export function GuideSteps({
   /** AOFP-474 — có thì bước "Đặt phiếu đơn hàng" kèm nút in phiếu của kiện (chỉ khi kiện còn chờ niêm phong). */
   onPrintSlip?: () => void
 }): ReactNode {
-  const pack = parcel?.placements?.length ? packStepsForParcel(parcel, profiles, packOptionsFor(parcel.materials)) : null
+  const pack = parcel?.placements?.length ? packStepsForParcel(parcel, profiles, packOptionsFor(workMaterials(parcel))) : null
   const rows: Row[] = pack
     ? pack.steps.map((step, i) => {
         const placement = step.item != null ? pack.placements[step.item] : undefined

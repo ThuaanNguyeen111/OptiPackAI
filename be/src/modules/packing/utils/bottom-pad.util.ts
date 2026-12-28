@@ -1,0 +1,60 @@
+import type { BoxSpec, MaterialLine, MaterialSpec } from '../../packaging/engine/types';
+import { DEFAULT_FEE_ESTIMATE, billableWeightG, estimateFeeVnd, type ChargeRule } from '../solver/objective';
+import type { SolvedParcel } from '../solver/types';
+
+/**
+ * AOFP-881 — LỚP LÓT ĐÁY THÙNG do người đóng yêu cầu khi cấu hình lại ("lót một lớp chống sốc dưới đáy").
+ * Lớp lót chiếm chiều cao thật: kiện được xếp trong lòng thùng đã HẠ đi độ dày lớp lót, toạ độ z của món tính từ
+ * MẶT TRÊN lớp lót (z = 0 vẫn nghĩa là "tựa lên sàn", mọi luật đỡ đáy giữ nguyên); hình 3D vẽ tấm lót rồi nâng món lên.
+ */
+export const PAD_MATERIAL_TYPES = ['bubble_wrap', 'kraft_paper', 'air_pillow', 'tissue_paper'] as const;
+export type PadMaterialType = (typeof PAD_MATERIAL_TYPES)[number];
+
+// shortcut: độ dày mỗi lớp cố định theo loại vật tư, chưa đọc chiều cao khai ở danh mục; cần đúng theo từng mã thì đưa height vào MaterialSpec.
+export const PAD_LAYER_MM: Record<PadMaterialType, number> = { bubble_wrap: 5, kraft_paper: 2, air_pillow: 20, tissue_paper: 1 };
+export const MAX_PAD_LAYERS = 3;
+
+export const PAD_MATERIAL_LABELS: Record<PadMaterialType, string> = {
+  bubble_wrap: 'xốp hơi',
+  kraft_paper: 'giấy kraft',
+  air_pillow: 'gối hơi',
+  tissue_paper: 'giấy pelure',
+};
+
+export interface BottomPad {
+  material_type: PadMaterialType;
+  code: string;
+  name: string;
+  layers: number;
+  thickness_mm: number;
+}
+
+/** Lòng thùng sau khi lót `mm` (âm = trả lại chiều cao thật). */
+export function lowerBox(box: BoxSpec, mm: number): BoxSpec {
+  return { ...box, inner: { ...box.inner, height_mm: box.inner.height_mm - mm } };
+}
+
+/**
+ * Kiện đã xếp trong lòng thùng hạ → trả kiện về thùng thật (`box`) và cộng vật tư lót vào danh sách vật tư, cân, tiền.
+ * Vật tư lót nằm chung `materials` để niêm phong trừ tồn và tính tiền như mọi vật tư khác.
+ */
+export function withBottomPad(parcel: SolvedParcel, box: BoxSpec, spec: MaterialSpec, layers: number, charge: ChargeRule): SolvedParcel {
+  const weight = layers * spec.weight_g_per_unit;
+  const cost = layers * spec.price_vnd_per_unit;
+  const same = parcel.materials.find((m) => m.code === spec.code);
+  const line: MaterialLine = same
+    ? { ...same, quantity: same.quantity + layers, weight_g: same.weight_g + weight, cost_vnd: same.cost_vnd + cost }
+    : { code: spec.code, type: spec.type, name: spec.name, unit: spec.unit, quantity: layers, weight_g: weight, cost_vnd: cost };
+  const packageWeight = parcel.estimated_package_weight_g + weight;
+  const billable = billableWeightG(packageWeight, parcel.volumetric_weight_g, charge.billingStepG);
+  return {
+    ...parcel,
+    box,
+    materials: same ? parcel.materials.map((m) => (m === same ? line : m)) : [...parcel.materials, line],
+    materials_weight_g: parcel.materials_weight_g + weight,
+    materials_cost_vnd: parcel.materials_cost_vnd + cost,
+    estimated_package_weight_g: packageWeight,
+    billable_weight_g: billable,
+    estimated_fee_vnd: estimateFeeVnd(billable, charge.billingStepG, DEFAULT_FEE_ESTIMATE),
+  };
+}

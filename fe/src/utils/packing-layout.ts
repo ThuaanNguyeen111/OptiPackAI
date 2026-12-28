@@ -1,4 +1,5 @@
 import type {
+  BottomPad,
   GuideProcedureStep,
   PackingItemProfile,
   PackingMm,
@@ -115,6 +116,8 @@ export type PackStepKind =
   | 'seal'
   | 'label'
   | 'note'
+  // AOFP-881 — lót đáy thùng trước khi đặt món.
+  | 'pad'
 
 export type PackStep = {
   kind: PackStepKind
@@ -122,6 +125,8 @@ export type PackStep = {
   item: number | null
   /** AOFP-772 — bước thao tác lấy từ quy trình mẫu: câu và lưu ý đã lưu, hiện nguyên văn. */
   procedure?: GuideProcedureStep
+  /** AOFP-881 — lớp lót của bước `pad` (để câu hướng dẫn ghi đúng vật tư và số lớp). */
+  pad?: BottomPad
 }
 
 export type PackStepOptions = {
@@ -133,6 +138,8 @@ export type PackStepOptions = {
   fill?: boolean
   /** AOFP-772 — quy trình mẫu chụp trong hướng dẫn của kiện; không có thì dùng thứ tự cố định cũ. */
   procedure?: GuideProcedureStep[]
+  /** AOFP-881 — kiện có lót đáy: bước lót đứng ngay sau bước chuẩn bị, trước mọi món. */
+  pad?: BottomPad | null
 }
 
 /** Bước của quy trình mẫu có hoạt ảnh riêng trong cảnh 3D; còn lại đứng yên (`note`). */
@@ -149,6 +156,7 @@ export function buildPackSteps(
   options: PackStepOptions = {},
 ): PackStep[] {
   const steps: PackStep[] = [{ kind: 'prepare', item: null }]
+  if (options.pad && !options.mailer) steps.push({ kind: 'pad', item: null, pad: options.pad })
   const placeItems = (): void => placements.forEach((p, item) => {
     const profile = profileFor(profiles, p.sku)
     const model = resolveItemModel(profile)
@@ -217,7 +225,7 @@ export function packStepsForParcel(
 ): { placements: PackingPlacement[]; steps: PackStep[]; mailer: boolean } {
   const placements = sortedPlacements(parcel)
   const mailer = parcel.box.kind === 'mailer'
-  return { placements, steps: buildPackSteps(placements, profiles, { ...options, mailer, procedure: parcel.guide?.procedure }), mailer }
+  return { placements, steps: buildPackSteps(placements, profiles, { ...options, mailer, procedure: parcel.guide?.procedure, pad: parcel.bottomPad }), mailer }
 }
 
 /** Món ở vị trí `item` đang ở trạng thái nào khi xem bước `index`. */
@@ -243,6 +251,8 @@ export function stepLabel(kind: PackStepKind, vi: boolean, mailer = false, code?
   switch (kind) {
     case 'note':
       return noteLabel(code, vi)
+    case 'pad':
+      return vi ? 'Lót đáy thùng' : 'Line the box bottom'
     case 'prepare':
       if (mailer) return vi ? 'Chuẩn bị túi niêm phong' : 'Prepare the mailer'
       return vi ? 'Chuẩn bị thùng và vật tư' : 'Prepare box and materials'
@@ -302,6 +312,7 @@ export const STEP_SECONDS: Record<PackStepKind, number> = {
   bagIn: 3,
   seal: 2.2,
   label: 1,
+  pad: 1.6,
   // Không có hoạt ảnh: dừng đủ lâu để đọc câu.
   note: 1.5,
 }

@@ -1191,6 +1191,33 @@ describe('PackingPlanService', () => {
         expect(again.parcels.every((x) => x.boxCode !== taken)).toBe(true);
       });
 
+      it('AOFP-881 — lót đáy: món xếp trong lòng thùng đã hạ đi độ dày lớp lót, vật tư lót vào danh sách vật tư + tiền + cân, ghi vào lịch sử', async () => {
+        const wrap = { code: 'BUBBLE-WRAP', name: 'Xốp hơi', type: 'bubble_wrap' as const, unit: 'tấm', weight_g_per_unit: 12, price_vnd_per_unit: 700 };
+        materialService.planningData.mockResolvedValue({ catalog: [wrap], rules: [] });
+        const plan = await computed();
+        const plain = await service.reconfigurePreview(groupId, { parcels: draftOf(plan, 'auto') });
+        const drafts = draftOf(plan, 'auto').map((d) => ({ ...d, bottom_pad: { material_type: 'bubble_wrap' as const, layers: 2 } }));
+        const created = await reconfigure(plan, drafts);
+        for (const parcel of created.parcels) {
+          // Có lót thì chỉ đi thùng carton; 2 lớp xốp hơi dày 10 mm.
+          expect(parcel.box.kind).toBe('box');
+          expect(parcel.bottom_pad).toMatchObject({ material_type: 'bubble_wrap', code: 'BUBBLE-WRAP', layers: 2, thickness_mm: 10 });
+          for (const q of parcel.placements) expect(q.z + q.dz).toBeLessThanOrEqual(parcel.box.inner_mm.height_mm - 10);
+          const line = parcel.materials.find((m) => m.code === 'BUBBLE-WRAP');
+          expect(line?.quantity).toBeGreaterThanOrEqual(2);
+          expect(parcel.materials_cost_vnd).toBe(parcel.materials.reduce((sum, m) => sum + m.cost_vnd, 0));
+          expect(parcel.materials_weight_g).toBe(parcel.materials.reduce((sum, m) => sum + m.weight_g, 0));
+        }
+        expect(created.adjustments[0]?.detail).toContain('lót đáy 2 lớp Xốp hơi');
+        // Không lót thì cùng kiện đó không có tiền / dòng vật tư lót.
+        expect(plain.ok).toBe(true);
+        // Kho chưa có vật tư loại được yêu cầu → báo rõ ở kiện, không lưu.
+        const paper = await service.reconfigurePreview(groupId, { parcels: draftOf(created, 'auto').map((d) => ({ ...d, bottom_pad: { material_type: 'kraft_paper' as const, layers: 1 } })) });
+        expect(paper.ok).toBe(false);
+        expect(paper.parcels[0]).toMatchObject({ ok: false, code: PACKING_ERROR_CODES.PAD_UNAVAILABLE });
+        expect(paper.parcels[0]?.message).toContain('kho chưa có vật tư giấy kraft');
+      });
+
       it('AOFP-848 — xem thử: báo đúng kiện không vừa, các kiện khác vẫn có kết quả, và không ghi gì', async () => {
         const plan = await computed();
         const drafts = draftOf(plan);

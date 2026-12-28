@@ -1,4 +1,5 @@
 import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards, UseInterceptors } from '@nestjs/common';
+import { ReconfigureInstructionAiService, type ReconfigureInstruction } from './reconfigure-instruction-ai.service';
 import { NotifyGroupChangedInterceptor, SkipGroupNotify } from '../order-groups/notify-group-changed.interceptor';
 import { ChoiceExplanationService } from './choice-explanation.service';
 import { stripMoneyComparison } from './solver/choice-explanation';
@@ -65,6 +66,7 @@ import {
   SkuCostsQueryDto,
   RecomputePlanDto,
   ReconfigurePlanDto,
+  ReconfigureInstructionDto,
   ReconfigurePreviewDto,
   StepProposalDto,
   VersionedDto,
@@ -471,6 +473,8 @@ export interface PackingPlanResponse {
     manualLayout: boolean;
     /** AOFP-772 — luật thứ tự đặt món có áp cho kiện này không (null = không có luật nào khớp). */
     orderRule: { feedbackId: string; applied: boolean; reason: string | null } | null;
+    /** AOFP-881 — lớp lót đáy thùng; toạ độ z của món tính từ mặt trên lớp lót. null = không lót. */
+    bottomPad: { materialType: string; code: string; name: string; layers: number; thicknessMm: number } | null;
     itemsWeightG: number;
     estimatedWeightG: number;
     /** Cân được cho qua theo cài đặt đang dùng (g); null = không có cân ước tính. */
@@ -758,6 +762,7 @@ export function toPlanResponse(
         : null,
       manualLayout: p.manual_layout,
       orderRule: p.order_rule ? { feedbackId: p.order_rule.feedback_id.toString(), applied: p.order_rule.applied, reason: p.order_rule.reason } : null,
+      bottomPad: p.bottom_pad ? { materialType: p.bottom_pad.material_type, code: p.bottom_pad.code, name: p.bottom_pad.name, layers: p.bottom_pad.layers, thicknessMm: p.bottom_pad.thickness_mm } : null,
       itemsWeightG: p.items_weight_g,
       estimatedWeightG: p.estimated_weight_g,
       allowedWeightG: null,
@@ -983,6 +988,7 @@ export class PackingPlanController {
   constructor(
     private readonly planService: PackingPlanService,
     private readonly sessionService: PackingSessionService,
+    private readonly instructionAi: ReconfigureInstructionAiService,
     private readonly packerAssignment: PackerAssignmentService,
     private readonly settingsService: PackingSettingsService,
     private readonly choiceExplanation: ChoiceExplanationService,
@@ -1156,6 +1162,20 @@ export class PackingPlanController {
   ): Promise<{ plan: PackingPlanResponse; learned: ReconfigureProposalView[] }> {
     const { plan, learned } = await this.planService.reconfigureAndLearn(groupId, dto, user.userId);
     return { plan: await this.present(plan), learned };
+  }
+
+  @Post('reconfigure-instruction')
+  @SkipGroupNotify()
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({
+    summary: 'AOFP-881 — dịch câu nói của người đóng thành chỉ dẫn cấu hình (hiện: lót đáy thùng)',
+    description:
+      'Chỉ gửi câu chữ + số kiện cho AI; AI không thấy đơn hàng và không quyết định cách xếp. Trả `action` (`set_bottom_pad` / `remove_bottom_pad` / `none`), `parcel_no` (null = mọi kiện thùng), `material_type`, `layers`, và `unsupported` (những ý trong câu hệ thống chưa làm được). Không ghi gì: web áp vào bản đang sửa rồi gọi `reconfigure-preview`. AI lỗi / chưa cấu hình → 503 `PACKING_INSTRUCTION_AI_UNAVAILABLE`.',
+  })
+  async reconfigureInstruction(@Body() dto: ReconfigureInstructionDto): Promise<ReconfigureInstruction> {
+    return this.instructionAi.translate(dto.text, dto.parcel_count);
   }
 
   @Post('reconfigure-preview')

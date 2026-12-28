@@ -50,6 +50,8 @@ export const PACKING_ERROR_CODES = {
   RECOVER_MATERIAL_INVALID: 'PACKING_RECOVER_MATERIAL_INVALID', // thu hồi vật tư không có trong kiện / vượt số lượng
   // ---- AOFP-772 thứ tự đặt món + đề xuất bước đặt món
   ORDER_INVALID: 'PACKING_ORDER_INVALID', // thứ tự đặt món thiếu / thừa món, hoặc đặt món nằm trên trước món đỡ
+  PAD_UNAVAILABLE: 'PACKING_PAD_UNAVAILABLE', // AOFP-881 — không lót đáy được: kho chưa có vật tư loại đó, hoặc kiện đi túi niêm phong
+  INSTRUCTION_AI_UNAVAILABLE: 'PACKING_INSTRUCTION_AI_UNAVAILABLE', // AOFP-881 — AI không dịch được câu chỉ dẫn (thiếu key, lỗi, trả sai)
   PROPOSAL_INVALID: 'PACKING_PROPOSAL_INVALID', // đề xuất không có thay đổi, câu thiếu mã SKU, bước không tồn tại
   // ---- AOFP-772 quy trình mẫu
   PROCEDURE_INVALID: 'PACKING_PROCEDURE_INVALID', // quy trình thiếu bước bắt buộc / sai mã bước / thiếu câu

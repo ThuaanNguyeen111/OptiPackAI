@@ -1,5 +1,5 @@
 /** AOFP-772 — dựng / kiểm bản nháp "Cấu hình lại kế hoạch": mỗi kiện một thùng, mỗi món đúng một kiện. */
-import type { ReconfigureOptions, ReconfigureProposal } from '../../api/packing-plan.api'
+import type { PadInput, ReconfigureInstruction, ReconfigureOptions, ReconfigureProposal } from '../../api/packing-plan.api'
 import { PACKING_REASON_LABELS, type AdjustmentReason, type PackingPlan } from '../../types/packing-plan'
 
 export type ReconfigureUnit = ReconfigureOptions['items'][number]
@@ -7,7 +7,8 @@ export type ReconfigureUnit = ReconfigureOptions['items'][number]
  * `scope` = phạm vi được đóng chung kiện: một đơn, hoặc nhóm các đơn cùng người nhận đang đóng chung.
  * `order` = thứ tự đặt món người đóng tự chọn (khoá món); null = để hệ thống tính.
  */
-export type ParcelDraft = { id: number; scope: string; boxCode: string; order: string[] | null }
+/** `pad` = lớp lót đáy (AOFP-881); không có / null = không lót. */
+export type ParcelDraft = { id: number; scope: string; boxCode: string; order: string[] | null; pad?: PadInput | null }
 
 /** AOFP-848 — kiện để hệ thống tự chọn bao bì nhỏ nhất còn trống chứa vừa. */
 export const AUTO_BOX = 'auto'
@@ -23,7 +24,9 @@ export function initialDraft(plan: PackingPlan, units: ReconfigureUnit[]): { par
   for (const u of units) {
     if (u.parcelNo === null) continue
     if (!parcels.some((p) => p.id === u.parcelNo)) {
-      parcels.push({ id: u.parcelNo, scope: scopeOf(u), boxCode: plan.parcels.find((p) => p.parcelNo === u.parcelNo)?.box.code ?? '', order: null })
+      const current = plan.parcels.find((p) => p.parcelNo === u.parcelNo)
+      const pad = current?.bottomPad ? { pad: { materialType: current.bottomPad.materialType, layers: current.bottomPad.layers } } : {}
+      parcels.push({ id: u.parcelNo, scope: scopeOf(u), boxCode: current?.box.code ?? '', order: null, ...pad })
     }
     assign[unitId(u)] = u.parcelNo
   }
@@ -60,10 +63,33 @@ export function unitIndexOf(itemKey: string): string | null {
  * Các kiện sẽ gửi lên: chỉ kiện đang có món (kiện rỗng là trạng thái dở dang khi kéo thả, không phải lỗi), theo đúng
  * thứ tự hiển thị. Dùng chung cho xem thử và lưu để hai nơi luôn thấy cùng một bản.
  */
-export function sentParcels(parcels: ParcelDraft[], units: ReconfigureUnit[], assign: Record<string, number>): { id: number; boxCode: string; items: { orderId: string; itemKey: string }[]; ordered: boolean }[] {
+export function sentParcels(parcels: ParcelDraft[], units: ReconfigureUnit[], assign: Record<string, number>): { id: number; boxCode: string; items: { orderId: string; itemKey: string }[]; ordered: boolean; bottomPad?: PadInput }[] {
   return parcels
-    .map((p) => ({ id: p.id, boxCode: p.boxCode, items: itemsOfParcel(p, units, assign).map((u) => ({ orderId: u.orderId, itemKey: u.itemKey })), ordered: p.order !== null }))
+    .map((p) => ({ id: p.id, boxCode: p.boxCode, items: itemsOfParcel(p, units, assign).map((u) => ({ orderId: u.orderId, itemKey: u.itemKey })), ordered: p.order !== null, ...(p.pad ? { bottomPad: p.pad } : {}) }))
     .filter((p) => p.items.length > 0)
+}
+
+/**
+ * AOFP-881 — áp chỉ dẫn AI đã dịch vào bản nháp. `parcel_no` đếm theo các kiện đang có món (đúng số hiện trên màn);
+ * null = mọi kiện. Kiện đi túi niêm phong (`isMailer`) không lót được nên bỏ qua. Trả số kiện đã đổi.
+ */
+export function applyInstruction(
+  parcels: ParcelDraft[],
+  liveIds: number[],
+  instruction: ReconfigureInstruction,
+  isMailer: (boxCode: string) => boolean,
+): { parcels: ParcelDraft[]; changed: number } {
+  if (instruction.action === 'none') return { parcels, changed: 0 }
+  const only = instruction.parcel_no === null ? null : (liveIds[instruction.parcel_no - 1] ?? null)
+  const pad: PadInput | null =
+    instruction.action === 'set_bottom_pad' && instruction.material_type ? { materialType: instruction.material_type, layers: instruction.layers ?? 1 } : null
+  let changed = 0
+  const next = parcels.map((p) => {
+    if (!liveIds.includes(p.id) || (only !== null && p.id !== only) || (pad && isMailer(p.boxCode))) return p
+    changed += 1
+    return { ...p, pad }
+  })
+  return { parcels: next, changed }
 }
 
 /** Lỗi của riêng cách chia kiện (chưa xét lý do): món chưa vào kiện nào, kiện có món mà chưa chọn thùng. */

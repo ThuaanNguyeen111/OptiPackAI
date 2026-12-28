@@ -1,4 +1,6 @@
 import { PackagingStockAlertService } from '../packaging-materials/packaging-stock-alert.service';
+import type { MaterialSpec } from '../packaging/engine/types';
+import { PAD_LAYER_MM, PAD_MATERIAL_LABELS, lowerBox, withBottomPad, type BottomPad, type PadMaterialType } from './utils/bottom-pad.util';
 import { GroupEventsService } from '../order-groups/group-events.service';
 import type { WasteResult } from '../packaging-materials/packaging-materials.service';
 import { HttpStatus, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
@@ -179,6 +181,8 @@ interface ReconfigureDraft {
   shareGroup: string | null;
   firstOrderId: Types.ObjectId;
   ordered: boolean;
+  /** AOFP-881 — lớp lót đáy người đóng yêu cầu; null = không lót. */
+  pad: { material_type: PadMaterialType; layers: number } | null;
 }
 
 interface PackedDraft {
@@ -495,7 +499,8 @@ function storedBoxOf(parcel: PlanParcel): BoxSpec {
     code: parcel.box.code,
     name: parcel.box.name,
     kind: parcel.box.kind ?? 'box',
-    inner: dimsOf(parcel.box.inner_mm),
+    // AOFP-881 — toạ độ món tính từ mặt trên lớp lót đáy, nên lòng thùng để kiểm / so sánh thấp đi đúng độ dày lớp lót.
+    inner: { ...dimsOf(parcel.box.inner_mm), height_mm: parcel.box.inner_mm.height_mm - (parcel.bottom_pad?.thickness_mm ?? 0) },
     outer: dimsOf(parcel.box.outer_mm),
     tare_g: parcel.box.tare_g,
     max_load_g: parcel.box.max_load_g,
@@ -1354,7 +1359,7 @@ export class PackingPlanService implements OnModuleInit {
     const adjustment: PackingPlan['adjustments'][number] = {
       kind: 'reconfigure',
       // Lời nhắc về thứ tự đặt (người đóng vẫn giữ thứ tự của mình) được ghi lại để Admin xem.
-      detail: [changes.length > 0 ? changes.map((c) => c.detail).join('; ') : `Cấu hình lại ${String(parcels.length)} kiện`, ...packed.flatMap((r) => (r.warning ? [`Lưu ý: ${r.warning}`] : []))].join('; '),
+      detail: [changes.length > 0 ? changes.map((c) => c.detail).join('; ') : `Cấu hình lại ${String(parcels.length)} kiện`, ...packed.flatMap((r) => (r.parcel?.bottom_pad ? [`Kiện ${String(r.parcelNo)}: lót đáy ${String(r.parcel.bottom_pad.layers)} lớp ${r.parcel.bottom_pad.name}`] : [])), ...packed.flatMap((r) => (r.warning ? [`Lưu ý: ${r.warning}`] : []))].join('; '),
       reason: dto.reason,
       note,
       by: new Types.ObjectId(userId),
@@ -1475,7 +1480,7 @@ export class PackingPlanService implements OnModuleInit {
       // Kiện gộp nhiều đơn dùng mã món có tiền tố để 2 đơn cùng SKU không trùng mã.
       const units = entries.map((e) => (orderIds.length > 1 ? (e.prefixed ?? e.plain) : e.given));
       const owners = new Map(entries.map((e, i) => [units[i]?.item_key ?? '', new Types.ObjectId(e.orderId)]));
-      return { parcelNo, boxCode: input.box_code, units, owners, shareGroup, firstOrderId: new Types.ObjectId(orderIds[0]), ordered: input.ordered === true };
+      return { parcelNo, boxCode: input.box_code, units, owners, shareGroup, firstOrderId: new Types.ObjectId(orderIds[0]), ordered: input.ordered === true, pad: input.bottom_pad ?? null };
     });
     const missing = [...allUnits].filter((canon) => !seen.has(canon));
     if (missing.length > 0) {
@@ -1518,15 +1523,29 @@ export class PackingPlanService implements OnModuleInit {
       let boxCode = d.boxCode;
       try {
         let solved: SolvedParcel;
+        // AOFP-881 — có lót đáy thì xếp trong lòng thùng đã hạ đi độ dày lớp lót; chỉ thùng carton lót được.
+        const pad = d.pad ? await this.bottomPadOf(d.parcelNo, d.pad) : null;
+        const padMm = pad?.pad.thickness_mm ?? 0;
+        let usable: PackContainer[] = [];
         if (auto) {
           candidates ??= await this.autoContainers();
-          const picked = await this.packIntoSmallest(d, plan, candidates, free);
+          usable = pad ? candidates.flatMap((c) => (c.box ? [{ ...c, box: lowerBox(c.box, padMm) }] : [])) : candidates;
+          const picked = await this.packIntoSmallest(d, plan, usable, free);
           solved = picked.solved;
           boxCode = picked.code;
           used.set(boxCode, (used.get(boxCode) ?? 0) + 1);
         } else {
           try {
-            solved = await this.packSingle(d.units, await this.containerOf(d.boxCode), plan, d.parcelNo);
+            const container = await this.containerOf(d.boxCode);
+            if (pad && !container.box) {
+              throw new AppException(
+                PACKING_ERROR_CODES.PAD_UNAVAILABLE,
+                `Kiện ${String(d.parcelNo)}: túi niêm phong không lót đáy được — bỏ lớp lót hoặc chọn thùng carton.`,
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                { parcelNo: d.parcelNo },
+              );
+            }
+            solved = await this.packSingle(d.units, pad && container.box ? { ...container, box: lowerBox(container.box, padMm) } : container, plan, d.parcelNo);
           } catch (error: unknown) {
             if (!(error instanceof AppException) || error.errorCode !== PACKING_ERROR_CODES.BOX_DOES_NOT_FIT) throw error;
             const skus = [...new Set(d.units.map((u) => u.sku))];
@@ -1543,7 +1562,7 @@ export class PackingPlanService implements OnModuleInit {
           // Thứ tự đặt là quyền của người đóng (quyết định 28/12/2026): xếp lại VỊ TRÍ theo đúng thứ tự họ chọn — món
           // đặt trước nằm dưới — nên hình 3D từng bước khớp tuyệt đối, không món nào lơ lửng. Túi niêm phong là một
           // chồng theo đúng thứ tự gửi lên nên không cần xếp lại.
-          const inOrder = await this.packOrdered(d, plan, auto ? (candidates ?? []) : null, solved.box, free);
+          const inOrder = await this.packOrdered(d, plan, auto ? usable : null, solved.box, free);
           if (inOrder.code !== boxCode) {
             used.set(boxCode, (used.get(boxCode) ?? 0) - 1);
             boxCode = inOrder.code;
@@ -1555,12 +1574,15 @@ export class PackingPlanService implements OnModuleInit {
             warning = `Kiện ${String(d.parcelNo)} — thứ tự bạn chọn chưa đúng luật an toàn: ${broken.join('; ')}. Hình 3D xếp đúng theo thứ tự này.`;
           }
         }
+        // Trả kiện về thùng thật và cộng vật tư lót (trừ tồn, tính tiền như mọi vật tư).
+        if (pad) solved = withBottomPad(solved, lowerBox(solved.box, -padMm), pad.spec, pad.pad.layers, await this.chargeOf(plan));
         const parcel = rebuildParcel(solved, d.parcelNo, fragileKeysOf(d.units), {
           owners: d.owners,
           planOrders: plan.orders,
           shareGroup: d.shareGroup,
           fallbackOrderId: d.firstOrderId,
         });
+        if (pad) parcel.bottom_pad = pad.pad;
         results.push({ parcelNo: d.parcelNo, boxCode, auto, parcel, error: null, warning });
       } catch (error: unknown) {
         if (!(error instanceof AppException)) throw error;
@@ -1582,6 +1604,21 @@ export class PackingPlanService implements OnModuleInit {
       ...[...mailers].sort((a, b) => a.width_mm * a.length_mm - b.width_mm * b.length_mm).map((mailer) => ({ code: mailer.code, mailer, box: null })),
       ...[...boxes].sort((a, b) => volumeOf(a) - volumeOf(b) || (a.price_vnd ?? 0) - (b.price_vnd ?? 0)).map((box) => ({ code: box.code, mailer: null, box })),
     ];
+  }
+
+  /** AOFP-881 — vật tư + độ dày của lớp lót đáy người đóng yêu cầu; kho chưa có vật tư loại đó thì báo rõ. */
+  private async bottomPadOf(parcelNo: number, input: { material_type: PadMaterialType; layers: number }): Promise<{ pad: BottomPad; spec: MaterialSpec }> {
+    const spec = (await this.materialService.planningData()).catalog.find((m) => m.type === input.material_type);
+    if (!spec) {
+      throw new AppException(
+        PACKING_ERROR_CODES.PAD_UNAVAILABLE,
+        `Kiện ${String(parcelNo)}: kho chưa có vật tư ${PAD_MATERIAL_LABELS[input.material_type]} để lót đáy — thêm ở Vật liệu đóng gói hoặc chọn loại khác.`,
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        { parcelNo, materialType: input.material_type },
+      );
+    }
+    const pad: BottomPad = { material_type: input.material_type, code: spec.code, name: spec.name, layers: input.layers, thickness_mm: input.layers * PAD_LAYER_MM[input.material_type] };
+    return { pad, spec };
   }
 
   /**

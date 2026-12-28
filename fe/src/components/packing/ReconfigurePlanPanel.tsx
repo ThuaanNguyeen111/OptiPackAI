@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, CircleAlert, GripVertical, Mail, Package, Plus, RefreshCw, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowDown, ArrowUp, CircleAlert, GripVertical, Mail, Package, Plus, RefreshCw, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import {
   backToPicking,
   getReconfigureOptions,
   previewReconfigure,
   recomputePackingPlan,
   reconfigurePackingPlan,
+  translateReconfigureInstruction,
   type ReconfigureOptions,
   type ReconfigurePreview,
   type ReconfigureProposal,
@@ -20,9 +21,20 @@ import { Checkbox } from '../ui/Choice'
 import { Input } from '../ui/Input'
 import { Select } from '../ui/Select'
 import { LoadingSkeleton } from '../ui/Spinner'
-import { ADJUSTMENT_REASONS, PACKING_REASON_LABELS, type AdjustmentReason, type PackingPlan, type RejectReason } from '../../types/packing-plan'
+import {
+  ADJUSTMENT_REASONS,
+  MAX_PAD_LAYERS,
+  PACKING_REASON_LABELS,
+  PAD_MATERIAL_LABELS,
+  PAD_MATERIAL_TYPES,
+  type AdjustmentReason,
+  type PackingPlan,
+  type PadMaterialType,
+  type RejectReason,
+} from '../../types/packing-plan'
 import {
   AUTO_BOX,
+  applyInstruction,
   draftProblem,
   initialDraft,
   itemsOfParcel,
@@ -72,6 +84,10 @@ export function ReconfigureForm({
   const [over, setOver] = useState<number | 'new' | null>(null)
   // Dòng đang được kéo qua và nửa trên / nửa dưới của nó: chỗ món sẽ rơi vào khi thả để đổi thứ tự đặt.
   const [overRow, setOverRow] = useState<{ id: string; after: boolean } | null>(null)
+  // AOFP-881 — câu người đóng nhờ bằng lời; `said` = việc vừa áp + những ý chưa làm được.
+  const [ask, setAsk] = useState('')
+  const [asking, setAsking] = useState(false)
+  const [said, setSaid] = useState<{ done: string | null; unsupported: string[]; error: string | null } | null>(null)
   // Kết quả xếp thử gắn với đúng bản nháp đã gửi (`key`): đổi bản nháp là kết quả cũ tự hết hiệu lực.
   // `ids`: kiện nào ứng với từng dòng kết quả, để còn dùng lại được thứ tự đặt của lượt xếp thử gần nhất.
   const [preview, setPreview] = useState<{ key: string; ids: number[]; data: ReconfigurePreview | null; error: string | null } | null>(null)
@@ -100,7 +116,7 @@ export function ReconfigureForm({
   const scopes = useMemo(() => [...new Set(units.map(scopeOf))], [units])
   const sent = useMemo(() => sentParcels(parcels, units, assign), [parcels, units, assign])
   const structure = options ? structureProblem(units, parcels, assign, vi) : null
-  const previewKey = options && !structure ? JSON.stringify(sent.map(({ boxCode, items, ordered }) => ({ boxCode, items, ordered }))) : null
+  const previewKey = options && !structure ? JSON.stringify(sent.map(({ boxCode, items, ordered, bottomPad }) => ({ boxCode, items, ordered, bottomPad }))) : null
 
   // Xếp thử sau mỗi lần đổi (chờ một nhịp để gom các thao tác liền nhau). Không lưu gì ở máy chủ.
   useEffect(() => {
@@ -222,7 +238,7 @@ export function ReconfigureForm({
     try {
       const { plan: next, learned } = await reconfigurePackingPlan(groupId, {
           expectedVersion: plan.version,
-          parcels: sent.map(({ boxCode, items, ordered }) => ({ boxCode, items, ordered })),
+          parcels: sent.map(({ boxCode, items, ordered, bottomPad }) => ({ boxCode, items, ordered, ...(bottomPad ? { bottomPad } : {}) })),
           reason,
           note: note.trim() || undefined,
         })
@@ -233,6 +249,38 @@ export function ReconfigureForm({
       setProblem(formatApiError(err))
     } finally {
       setBusy(false)
+    }
+  }
+
+  const setPad = (id: number, pad: ParcelDraft['pad']): void => setParcels((all) => all.map((x) => (x.id === id ? { ...x, pad } : x)))
+  const padText = (type: PadMaterialType, layers: number): string =>
+    t(`lót đáy ${String(layers)} lớp ${PAD_MATERIAL_LABELS[type].vi.toLowerCase()}`, `${String(layers)} bottom layer(s) of ${PAD_MATERIAL_LABELS[type].en.toLowerCase()}`)
+
+  /** AOFP-881 — AI chỉ dịch câu chữ thành chỉ dẫn; hệ thống áp vào bản đang sửa rồi tự xếp thử lại. */
+  async function applyAsk(): Promise<void> {
+    const text = ask.trim()
+    if (text.length < 3 || asking) return
+    setAsking(true)
+    setSaid(null)
+    try {
+      const live = sent.map((x) => x.id)
+      const instruction = await translateReconfigureInstruction(groupId, text, Math.max(1, live.length))
+      const applied = applyInstruction(parcels, live, instruction, (code) => kindOf(code) === 'mailer')
+      setParcels(applied.parcels)
+      const where = instruction.parcel_no === null ? t('mọi kiện thùng', 'every carton parcel') : t(`kiện ${String(instruction.parcel_no)}`, `parcel ${String(instruction.parcel_no)}`)
+      const done =
+        applied.changed === 0
+          ? null
+          : instruction.action === 'set_bottom_pad' && instruction.material_type
+            ? t(`Đã áp: ${padText(instruction.material_type, instruction.layers ?? 1)} cho ${where}.`, `Applied: ${padText(instruction.material_type, instruction.layers ?? 1)} for ${where}.`)
+            : t(`Đã bỏ lớp lót đáy của ${where}.`, `Removed the bottom layer of ${where}.`)
+      const skipped = instruction.action !== 'none' && applied.changed === 0 ? [t('Kiện đi túi niêm phong không lót đáy được.', 'A mailer parcel cannot take a bottom layer.')] : []
+      setSaid({ done, unsupported: [...skipped, ...instruction.unsupported], error: null })
+      if (done) setAsk('')
+    } catch (err: unknown) {
+      setSaid({ done: null, unsupported: [], error: formatApiError(err) })
+    } finally {
+      setAsking(false)
     }
   }
 
@@ -253,6 +301,46 @@ export function ReconfigureForm({
             'Drag items up or down to change the placing order, onto another parcel or onto "Add a parcel" to regroup. The system can pick the box. Every change is trial-packed at once; nothing changes until you save.',
           )}
         </p>
+        <form
+          className="space-y-2 rounded-lg border border-line bg-surface-alt p-3"
+          aria-label={t('Nhờ hệ thống bằng lời', 'Ask in words')}
+          onSubmit={(event) => {
+            event.preventDefault()
+            void applyAsk()
+          }}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              controlSize="sm"
+              wrapperClassName="min-w-0 flex-1"
+              className="min-w-[14rem] flex-1"
+              value={ask}
+              maxLength={300}
+              disabled={busy || asking}
+              onChange={(event) => setAsk(event.target.value)}
+              placeholder={t('Ví dụ: tôi muốn lót 1 lớp chống sốc dưới đáy thùng', 'e.g. put one shock-absorbing layer at the bottom of the box')}
+              aria-label={t('Nói điều bạn muốn', 'Say what you want')}
+            />
+            <Button type="submit" variant="secondary" size="sm" disabled={busy || asking || ask.trim().length < 3}>
+              <Sparkles aria-hidden className="size-4" />
+              {asking ? t('Đang hiểu câu…', 'Reading…') : t('Áp dụng', 'Apply')}
+            </Button>
+          </div>
+          <p className="text-xs text-ink-muted">
+            {t(
+              'AI chỉ dịch câu của bạn thành cấu hình; hệ thống tự xếp lại và hình 3D vẽ đúng theo đó. Hiện hiểu được: lót đáy thùng (xốp hơi, giấy kraft, gối hơi, giấy pelure; 1–3 lớp).',
+              'The AI only turns your sentence into settings; the system re-packs and the 3D view follows. Understood today: a bottom layer (bubble wrap, kraft paper, air pillow, tissue paper; 1–3 layers).',
+            )}
+          </p>
+          {said?.done ? <p className="text-sm text-success" role="status">{said.done}</p> : null}
+          {said && said.unsupported.length > 0 ? (
+            <p className="text-sm text-warning" role="status">
+              {t('Chưa làm được: ', 'Not possible yet: ')}
+              {said.unsupported.join('; ')}
+            </p>
+          ) : null}
+          {said?.error ? <p className="text-sm text-danger" role="alert">{said.error}</p> : null}
+        </form>
         {scopes.map((scope, scopeIndex) => {
           const mine = parcels.filter((p) => p.scope === scope)
           const items = units.filter((u) => scopeOf(u) === scope)
@@ -347,6 +435,30 @@ export function ReconfigureForm({
                           onChange={(next) => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, boxCode: next } : x)))}
                           options={boxOptions(p.boxCode)}
                         />
+                        {kindOf(p.boxCode) === 'mailer' ? null : (
+                          // AOFP-881 — lớp lót chiếm chiều cao lòng thùng: hệ thống xếp lại ở phần còn lại, hình 3D vẽ tấm lót ở bước đầu.
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-medium text-ink-muted">{t('Lót đáy', 'Bottom layer')}</span>
+                            <Select
+                              aria-label={t(`Lót đáy kiện ${String(number)}`, `Bottom layer of parcel ${String(number)}`)}
+                              controlSize="sm"
+                              wrapperClassName="min-w-0 flex-1"
+                              value={p.pad?.materialType ?? ''}
+                              onChange={(next) => setPad(p.id, next ? { materialType: next as PadMaterialType, layers: p.pad?.layers ?? 1 } : null)}
+                              options={[{ value: '', label: t('Không lót', 'None') }, ...PAD_MATERIAL_TYPES.map((type) => ({ value: type, label: vi ? PAD_MATERIAL_LABELS[type].vi : PAD_MATERIAL_LABELS[type].en }))]}
+                            />
+                            {p.pad ? (
+                              <Select
+                                aria-label={t(`Số lớp lót kiện ${String(number)}`, `Layers for parcel ${String(number)}`)}
+                                controlSize="sm"
+                                wrapperClassName="w-24"
+                                value={String(p.pad.layers)}
+                                onChange={(next) => setPad(p.id, p.pad ? { ...p.pad, layers: Number(next) } : null)}
+                                options={Array.from({ length: MAX_PAD_LAYERS }, (_, i) => ({ value: String(i + 1), label: t(`${String(i + 1)} lớp`, `${String(i + 1)} layer(s)`) }))}
+                              />
+                            ) : null}
+                          </div>
+                        )}
                         <ParcelCheck result={pending ? null : result} empty={mineItems.length === 0} vi={vi} />
                         {!pending && result?.ok && result.warning ? (
                           // Thứ tự đặt là quyền của người đóng: chỉ nhắc, vẫn lưu được. Muốn bỏ lời nhắc thì trả thứ tự cho hệ thống.

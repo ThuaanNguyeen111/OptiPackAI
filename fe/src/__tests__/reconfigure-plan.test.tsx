@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReconfigureOptions, ReconfigureProposal } from '../api/packing-plan.api'
 import { PlanRedoPanel, ReconfigureForm } from '../components/packing/ReconfigurePlanPanel'
-import { draftProblem, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
+import { applyInstruction, draftProblem, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
 import { ApiError } from '../lib/api'
 import { itemLabels } from '../utils/item-label'
 import type { PackingPlan } from '../types/packing-plan'
@@ -12,11 +12,13 @@ const reconfigure = vi.fn()
 const options = vi.fn()
 // Mặc định bản xếp thử chưa trả về (đang thử): các test cũ không phụ thuộc kết quả xếp thử.
 const preview = vi.fn<(...args: unknown[]) => Promise<unknown>>(() => new Promise(() => {}))
+const instruct = vi.fn()
 vi.mock('../api/packing-plan.api', () => ({
   recomputePackingPlan: (...args: unknown[]) => recompute(...args) as unknown,
   reconfigurePackingPlan: (...args: unknown[]) => reconfigure(...args) as unknown,
   getReconfigureOptions: (...args: unknown[]) => options(...args) as unknown,
   previewReconfigure: (...args: unknown[]) => preview(...args) as unknown,
+  translateReconfigureInstruction: (...args: unknown[]) => instruct(...args) as unknown,
   backToPicking: vi.fn(),
 }))
 
@@ -390,3 +392,53 @@ describe('itemLabels — tên dễ đọc của món (AOFP-848)', () => {
     expect(itemLabels(['GIFT'], false).get('GIFT')).toBe('GIFT')
   })
 })
+
+describe('AOFP-881 — lót đáy thùng', () => {
+  it('áp chỉ dẫn vào bản nháp: mọi kiện thùng hoặc đúng kiện được nhắc; kiện túi bỏ qua; bỏ lót thì xoá', () => {
+    const { parcels } = initialDraft(plan, loaded.items)
+    const set = { action: 'set_bottom_pad' as const, parcel_no: null, material_type: 'bubble_wrap' as const, layers: 2, unsupported: [], model: 'm' }
+    const all = applyInstruction(parcels, [1, 2], set, () => false)
+    expect(all.changed).toBe(2)
+    expect(all.parcels.map((p) => p.pad)).toEqual([{ materialType: 'bubble_wrap', layers: 2 }, { materialType: 'bubble_wrap', layers: 2 }])
+    // "kiện 2" là kiện thứ 2 đang có món; kiện đi túi không lót được.
+    const second = applyInstruction(parcels, [1, 2], { ...set, parcel_no: 2 }, () => false)
+    expect(second.parcels.map((p) => p.pad ?? null)).toEqual([null, { materialType: 'bubble_wrap', layers: 2 }])
+    expect(applyInstruction(parcels, [1, 2], set, (code) => code === 'CTN-005').changed).toBe(1)
+    const cleared = applyInstruction(all.parcels, [1, 2], { ...set, action: 'remove_bottom_pad', material_type: null, layers: null }, () => false)
+    expect(cleared.parcels.every((p) => p.pad === null)).toBe(true)
+    expect(applyInstruction(parcels, [1, 2], { ...set, action: 'none' }, () => false)).toEqual({ parcels, changed: 0 })
+    // Kiện có lót thì gửi kèm; kiện không lót giữ nguyên dạng cũ.
+    const assign = Object.fromEntries(loaded.items.map((u) => [unitId(u), u.parcelNo ?? 0]))
+    expect(sentParcels(second.parcels, loaded.items, assign).map((p) => p.bottomPad)).toEqual([undefined, { materialType: 'bubble_wrap', layers: 2 }])
+  })
+
+  it('gõ một câu → AI dịch → thẻ kiện đổi theo, xếp thử lại kèm lớp lót, báo việc đã áp và ý chưa làm được', async () => {
+    options.mockResolvedValue(loaded)
+    instruct.mockResolvedValue({ action: 'set_bottom_pad', parcel_no: null, material_type: 'bubble_wrap', layers: 1, unsupported: ['chèn hông bằng giấy chưa làm được'], model: 'm' })
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
+    await screen.findByRole('button', { name: 'Lưu cấu hình' })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Nói điều bạn muốn' }), { target: { value: 'tôi muốn lót 1 lớp dưới đáy thùng và chèn hông' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Áp dụng' }))
+    expect(await screen.findByText('Đã áp: lót đáy 1 lớp xốp hơi cho mọi kiện thùng.')).toBeTruthy()
+    expect(screen.getByText(/Chưa làm được: chèn hông bằng giấy chưa làm được/)).toBeTruthy()
+    expect(instruct).toHaveBeenCalledWith('g1', 'tôi muốn lót 1 lớp dưới đáy thùng và chèn hông', 2)
+    // Bản xếp thử kế tiếp mang lớp lót của cả hai kiện.
+    await waitFor(() => {
+      const last = preview.mock.calls.at(-1)?.[1] as { bottomPad?: unknown }[]
+      expect(last.map((p) => p.bottomPad)).toEqual([{ materialType: 'bubble_wrap', layers: 1 }, { materialType: 'bubble_wrap', layers: 1 }])
+    })
+    expect(screen.getAllByText('1 lớp').length).toBeGreaterThan(0)
+  })
+
+  it('AI lỗi thì báo ngay dưới ô nhập, bản nháp giữ nguyên', async () => {
+    options.mockResolvedValue(loaded)
+    instruct.mockRejectedValue(new ApiError(503, ['AI tạm thời không dịch được — hãy chọn lớp lót ngay trên thẻ kiện.'], 'PACKING_INSTRUCTION_AI_UNAVAILABLE'))
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
+    await screen.findByRole('button', { name: 'Lưu cấu hình' })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Nói điều bạn muốn' }), { target: { value: 'lót đáy giúp tôi' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Áp dụng' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('AI tạm thời không dịch được')
+    expect(screen.queryByText(/Đã áp/)).toBeNull()
+  })
+})
+

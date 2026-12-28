@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { MAX_PAD_LAYERS, PAD_MATERIAL_TYPES, type PadMaterialType } from '../utils/bottom-pad.util';
 import { Type } from 'class-transformer';
 import { IsProofPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import {
@@ -165,6 +166,19 @@ export class ReconfigureItemDto {
   item_key!: string;
 }
 
+/** AOFP-881 — lớp lót đáy thùng của một kiện. */
+export class BottomPadDto {
+  @ApiProperty({ enum: PAD_MATERIAL_TYPES, example: 'bubble_wrap', description: 'Loại vật tư lót (phải có trong danh mục vật tư).' })
+  @IsIn(PAD_MATERIAL_TYPES, { message: `material_type phải là một trong: ${PAD_MATERIAL_TYPES.join(', ')}` })
+  material_type!: PadMaterialType;
+
+  @ApiProperty({ example: 1, description: `Số lớp, 1–${String(MAX_PAD_LAYERS)}.` })
+  @IsInt({ message: 'layers phải là số nguyên' })
+  @Min(1, { message: 'layers tối thiểu 1' })
+  @Max(MAX_PAD_LAYERS, { message: `layers tối đa ${String(MAX_PAD_LAYERS)}` })
+  layers!: number;
+}
+
 export class ReconfigureParcelDto {
   @ApiProperty({ example: 'CTN-009', description: 'Thùng hoặc túi niêm phong của kiện (trong danh mục, còn tồn). AOFP-848 — `auto` = để hệ thống chọn bao bì nhỏ nhất còn trống chứa vừa.' })
   @IsString({ message: 'box_code phải là chuỗi' })
@@ -186,6 +200,27 @@ export class ReconfigureParcelDto {
   @IsOptional()
   @IsBoolean({ message: 'ordered phải là true/false' })
   ordered?: boolean;
+
+  @ApiPropertyOptional({ type: BottomPadDto, description: 'AOFP-881 — lót đáy thùng trước khi đặt món (chỉ thùng carton). Lớp lót chiếm chiều cao lòng thùng; hình 3D vẽ tấm lót ở bước đầu.' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => BottomPadDto)
+  bottom_pad?: BottomPadDto | null;
+}
+
+/** AOFP-881 — câu người đóng nhờ bằng lời khi cấu hình lại (VD "lót một lớp chống sốc dưới đáy thùng"). */
+export class ReconfigureInstructionDto {
+  @ApiProperty({ example: 'Tôi muốn lót 1 lớp chống sốc dưới đáy thùng', description: 'Câu tiếng Việt, tối đa 300 ký tự. Chỉ câu chữ này được gửi cho AI.' })
+  @IsString({ message: 'text phải là chuỗi' })
+  @MinLength(3, { message: 'Câu quá ngắn' })
+  @MaxLength(300, { message: 'Câu tối đa 300 ký tự' })
+  text!: string;
+
+  @ApiProperty({ example: 2, description: 'Số kiện đang có trong bản đang sửa (để AI hiểu "kiện 2").' })
+  @IsInt({ message: 'parcel_count phải là số nguyên' })
+  @Min(1, { message: 'parcel_count tối thiểu 1' })
+  @Max(50, { message: 'parcel_count tối đa 50' })
+  parcel_count!: number;
 }
 
 /** AOFP-848 — xem thử một bản cấu hình lại: cùng dạng kiện như lúc lưu, không cần phiên bản hay lý do, không ghi gì. */

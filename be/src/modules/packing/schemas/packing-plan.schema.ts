@@ -1,4 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { PAD_MATERIAL_TYPES, type PadMaterialType } from '../utils/bottom-pad.util';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 import {
   BoxDimensionsMm,
@@ -190,6 +191,17 @@ export class PlanOrderRuleTrace {
 }
 export const PlanOrderRuleTraceSchema = SchemaFactory.createForClass(PlanOrderRuleTrace);
 
+/** AOFP-881 — lớp lót đáy thùng người đóng yêu cầu khi cấu hình lại; toạ độ z của món tính từ mặt trên lớp lót. */
+@Schema({ _id: false })
+export class PlanBottomPad {
+  @Prop({ type: String, required: true, enum: PAD_MATERIAL_TYPES }) material_type!: PadMaterialType;
+  @Prop({ type: String, required: true }) code!: string;
+  @Prop({ type: String, required: true }) name!: string;
+  @Prop({ type: Number, required: true }) layers!: number;
+  @Prop({ type: Number, required: true }) thickness_mm!: number;
+}
+export const PlanBottomPadSchema = SchemaFactory.createForClass(PlanBottomPad);
+
 /** 1 lần quét món vào kiện. `bypass` = lối tắt POST pack (không quét thật). */
 @Schema({ _id: false })
 export class PlanScan {
@@ -357,6 +369,8 @@ export class PlanParcel {
   @Prop({ type: Boolean, default: false }) manual_layout!: boolean;
   /** AOFP-772 — vết luật thứ tự đặt món; không có = kiện không có luật nào khớp. */
   @Prop({ type: PlanOrderRuleTraceSchema, default: undefined }) order_rule?: PlanOrderRuleTrace;
+  /** AOFP-881 — lớp lót đáy; null / không có = không lót. Chỉ luồng Cấu hình lại ghi; tính lại / đổi thùng / chuyển món thì bỏ. */
+  @Prop({ type: PlanBottomPadSchema, default: null }) bottom_pad?: PlanBottomPad | null;
   @Prop({ type: Number, required: true }) items_weight_g!: number;
   /** Hàng + bì thùng + vật tư. */
   @Prop({ type: Number, required: true }) estimated_weight_g!: number;

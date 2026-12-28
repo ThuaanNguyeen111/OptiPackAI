@@ -2,7 +2,7 @@ import { Component, Suspense, useContext, useEffect, useMemo, useRef, type React
 import { useFrame } from '@react-three/fiber'
 import { Edges, useGLTF } from '@react-three/drei'
 import { Box3, DoubleSide, Euler, MathUtils, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Vector3, type Group, type Material } from 'three'
-import type { PackingItemProfile, PackingMm, PackingPlacement } from '../../../types/packing-plan'
+import type { BottomPad, PackingItemProfile, PackingMm, PackingPlacement, PadMaterialType } from '../../../types/packing-plan'
 import {
   FOLD_CLIP_SHARE,
   MM,
@@ -1013,6 +1013,42 @@ function PackingSlips({ colors, inner, top, animate, index }: { colors: string[]
 /** Tờ phiếu bắt đầu hạ từ độ cao này (m) phía trên chồng hàng. */
 const SLIP_DROP = 0.14
 
+/** Màu tấm lót theo vật tư (kiểu minh hoạ phẳng như các vật tư khác). */
+const PAD_COLORS: Record<PadMaterialType, string> = {
+  bubble_wrap: '#cfe6f3',
+  kraft_paper: '#c9a877',
+  air_pillow: '#eef6fa',
+  tissue_paper: '#f7f4ec',
+}
+
+/**
+ * AOFP-881 — tấm lót đáy thùng: phủ kín lòng thùng, dày đúng `thicknessMm`, nằm trên sàn thùng. Ở bước lót tấm hạ
+ * từ miệng thùng xuống đáy; các bước sau nằm yên. Mọi món được nâng lên đúng độ dày này (xem `padY` ở PackingScene).
+ */
+function BottomPadSlab({ pad, inner, animate, index }: { pad: BottomPad; inner: Vec3; animate: boolean; index: number }): ReactNode {
+  const ref = useRef<Group>(null)
+  const clock = useMemo(() => new StepClock(), [])
+  useEffect(() => {
+    clock.reset()
+  }, [clock, index])
+  const thick = pad.thicknessMm * MM
+  useFrame((_, dt) => {
+    if (!ref.current) return
+    const p = animate ? easeInOut(Math.min(1, clock.tick(dt) / STEP_SECONDS.pad)) : 1
+    ref.current.position.y = thick / 2 + (1 - p) * inner[1]
+  })
+  return (
+    <group ref={ref} position={[0, thick / 2 + (animate ? inner[1] : 0), 0]}>
+      <mesh>
+        {/* Hụt mỗi cạnh 2 mm để mép tấm lót không trùng mặt trong của thùng (nháy hình). */}
+        <boxGeometry args={[inner[0] - 0.004, thick, inner[2] - 0.004]} />
+        <meshLambertMaterial color={PAD_COLORS[pad.materialType]} />
+        <Edges color="#7c8f94" />
+      </mesh>
+    </group>
+  )
+}
+
 export function PackingScene({
   boxCode,
   innerMm,
@@ -1025,6 +1061,7 @@ export function PackingScene({
   tintOf,
   slipColors,
   materials,
+  pad,
   modelUrls,
 }: {
   boxCode: string
@@ -1042,6 +1079,8 @@ export function PackingScene({
   slipColors?: string[]
   /** Vật tư của kiện (gối hơi, xốp hơi, tem…) để vẽ minh hoạ. */
   materials?: { name: string; quantity: number; code?: string | null }[]
+  /** AOFP-881 — lớp lót đáy thùng: vẽ tấm lót và nâng mọi món lên đúng độ dày. */
+  pad?: BottomPad | null
   /** 27/11/2026 — mô hình 3D Admin gắn cho thùng / túi / vật liệu chống sốc (trang Vật liệu đóng gói). */
   modelUrls?: PackagingModelUrls
 }): ReactNode {
@@ -1050,7 +1089,12 @@ export function PackingScene({
   const boxLook = looks[boxCode]
   const inner = boxSize(innerMm)
   const outer = boxSize(outerMm)
-  const floorY = Math.max(0, (outer[1] - inner[1]) / 2)
+  const boardY = Math.max(0, (outer[1] - inner[1]) / 2)
+  // Toạ độ z của món tính từ MẶT TRÊN lớp lót: sàn đặt món cao hơn sàn thùng đúng độ dày lớp lót, lòng còn lại thấp đi.
+  const padMm = !mailer && pad ? pad.thicknessMm : 0
+  const floorY = boardY + padMm * MM
+  const usableMm = padMm > 0 ? { ...innerMm, heightMm: innerMm.heightMm - padMm } : innerMm
+  const padAt = steps.findIndex((s) => s.kind === 'pad')
   const current = steps[index]
   const closing = current?.kind === 'close'
   const customUrl = modelUrls?.byCode[boxCode]
@@ -1101,12 +1145,17 @@ export function PackingScene({
           closing={closing}
           counts={counts}
           placements={placements}
-          inner={innerMm}
-          innerSize={inner}
+          inner={usableMm}
+          innerSize={padMm > 0 ? boxSize(usableMm) : inner}
           outerSize={outer}
           floorY={floorY}
           index={index}
         />
+      ) : null}
+      {pad && padMm > 0 && padAt >= 0 && index >= padAt ? (
+        <group position={[0, boardY, 0]}>
+          <BottomPadSlab pad={pad} inner={inner} animate={index === padAt} index={index} />
+        </group>
       ) : null}
       <group position={[0, floorY, 0]}>
         <PackedStack kind={current?.kind} index={index} lidLook={boxLook}>

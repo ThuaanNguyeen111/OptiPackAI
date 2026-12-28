@@ -1,4 +1,5 @@
 import { Warehouse, WarehouseSchema } from '../warehouse/schemas/warehouse.schema';
+import { ReconfigureInstructionAiService } from './reconfigure-instruction-ai.service';
 import { Module } from '@nestjs/common';
 import { ProductModelsModule } from '../product-models/product-models.module';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -98,6 +99,7 @@ import { ChoiceExplanationService } from './choice-explanation.service';
     PackingSettingsService,
     PackingReportService,
     PackingProcedureService, // AOFP-772 — quy trình mẫu
+    ReconfigureInstructionAiService, // AOFP-881 — dịch câu nói của người đóng thành chỉ dẫn cấu hình
     ReconfigureLearningService, // AOFP-772 — học từ cấu hình lại
     PackingEstimateService, // AOFP-763 — ước tính tiền bao bì bằng chạy thử bộ giải
     PackingFeedbackService,

@@ -1743,3 +1743,13 @@ Máy chủ đã xong (AOFP-852). Đo trên web thật trước khi sửa: mở h
 - [x] BE: thao tác ghi trên kế hoạch đóng gói phát tin «nhóm vừa đổi» qua `/realtime/order-groups` (trước chỉ thao tác lấy hàng / phân công mới phát).
 - [x] Web `/app/packing`: nhận tin của nhóm ĐANG MỞ thì tải lại kế hoạch của nhóm đó (kiện, hình 3D, hướng dẫn, phiên đóng gói), giữ kiện đang xem nếu còn. Nhóm khác đổi thì chỉ tải lại hàng đợi như cũ.
 - [ ] App React Native: chưa nghe kênh này ở màn Đóng gói.
+
+
+## 58. AOFP-881 — Lót đáy thùng theo ý người đóng, nhập bằng lời (28/12/2026)
+
+- [x] Hộp Cấu hình lại: mỗi kiện thùng có ô **Lót đáy** (Không lót / Xốp hơi / Giấy kraft / Gối hơi / Giấy pelure) + số lớp 1–3; kiện túi niêm phong không có ô này. Đổi là xếp thử lại ngay (đầy, cân, tiền bao bì gồm vật tư lót).
+- [x] Ô **Nói điều bạn muốn** ở đầu hộp: gõ câu ("tôi muốn lót 1 lớp chống sốc dưới đáy thùng") → `POST …/reconfigure-instruction` → áp vào các kiện, báo "Đã áp: …" và "Chưa làm được: …". AI lỗi thì báo ngay dưới ô, vẫn chọn tay được.
+- [x] Hình 3D + danh sách bước: bước **Lót đáy thùng** đứng ngay sau bước chuẩn bị; tấm lót phủ kín đáy, dày đúng `thicknessMm`; mọi món và vật liệu chèn nâng lên đúng độ dày đó. Nguồn chung `buildPackSteps` (`pad`) nên hình 3D và bước chữ luôn khớp.
+- [x] `workMaterials(parcel)`: vật tư của kiện trừ phần lót, dùng ở mọi chỗ dựng bước / vẽ vật tư trong thùng (lót xốp hơi không sinh bước bọc phụ kiện, lót gối hơi không sinh bước chèn).
+- [ ] App React Native: chưa có ô lót đáy và chưa vẽ tấm lót.
+
