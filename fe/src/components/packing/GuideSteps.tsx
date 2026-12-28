@@ -120,8 +120,14 @@ export function GuideSteps({
             loading={busy}
             icon={<RefreshCw aria-hidden />}
             onClick={onWrite}
+            // Dễ nhầm với "Cấu hình lại": nút này chỉ nhờ AI viết lại CÂU CHỮ của các bước, kế hoạch giữ nguyên.
+            title={
+              vi
+                ? 'AI viết lại câu chữ của các bước. Thùng, vị trí và thứ tự đặt món không đổi; muốn đổi những thứ đó thì dùng "Cấu hình lại".'
+                : 'The AI rewrites the wording of the steps. Box, positions and placing order stay the same; use "Reconfigure" to change those.'
+            }
           >
-            {guide ? (vi ? 'Viết lại' : 'Rewrite') : vi ? 'Viết hướng dẫn' : 'Write guide'}
+            {guide ? (vi ? 'Viết lại lời hướng dẫn' : 'Rewrite wording') : vi ? 'Viết hướng dẫn' : 'Write guide'}
           </Button>
         ) : null}
       </div>
