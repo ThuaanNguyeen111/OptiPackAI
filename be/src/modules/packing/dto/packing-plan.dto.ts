@@ -166,7 +166,7 @@ export class ReconfigureItemDto {
 }
 
 export class ReconfigureParcelDto {
-  @ApiProperty({ example: 'CTN-009', description: 'Thùng hoặc túi niêm phong của kiện (trong danh mục, còn tồn).' })
+  @ApiProperty({ example: 'CTN-009', description: 'Thùng hoặc túi niêm phong của kiện (trong danh mục, còn tồn). AOFP-848 — `auto` = để hệ thống chọn bao bì nhỏ nhất còn trống chứa vừa.' })
   @IsString({ message: 'box_code phải là chuỗi' })
   @MinLength(1, { message: 'box_code không được trống' })
   box_code!: string;
@@ -186,6 +186,17 @@ export class ReconfigureParcelDto {
   @IsOptional()
   @IsBoolean({ message: 'ordered phải là true/false' })
   ordered?: boolean;
+}
+
+/** AOFP-848 — xem thử một bản cấu hình lại: cùng dạng kiện như lúc lưu, không cần phiên bản hay lý do, không ghi gì. */
+export class ReconfigurePreviewDto {
+  @ApiProperty({ type: [ReconfigureParcelDto], description: 'Toàn bộ kiện của nhóm — phủ đủ mọi món, mỗi món đúng 1 kiện.' })
+  @IsArray({ message: 'parcels phải là mảng' })
+  @ArrayMinSize(1, { message: 'Cần ít nhất 1 kiện' })
+  @ArrayMaxSize(50, { message: 'Tối đa 50 kiện' })
+  @ValidateNested({ each: true })
+  @Type(() => ReconfigureParcelDto)
+  parcels!: ReconfigureParcelDto[];
 }
 
 /** AOFP-772 — cấu hình lại kế hoạch (thay Từ chối + Đóng thủ công). */

@@ -1171,6 +1171,52 @@ describe('PackingPlanService', () => {
         expect(options.boxes.map((b) => b.code)).toEqual(expect.arrayContaining(['BOX-S', 'BOX-M', 'BOX-L']));
         expect(options.boxes.find((b) => b.code === 'BOX-L')?.available).toBe(50);
       });
+
+      it('AOFP-848 — kiện để `auto`: hệ thống tự chọn bao bì còn trống chứa vừa; món nằm gọn trong bao bì được chọn', async () => {
+        const plan = await computed();
+        const created = await reconfigure(plan, draftOf(plan, 'auto'));
+        expect(created.parcels).toHaveLength(plan.parcels.length);
+        for (const parcel of created.parcels) {
+          expect(parcel.box.code).not.toBe('auto');
+          for (const q of parcel.placements) {
+            expect(q.x + q.dx).toBeLessThanOrEqual(parcel.box.inner_mm.length_mm);
+            expect(q.y + q.dy).toBeLessThanOrEqual(parcel.box.inner_mm.width_mm);
+            expect(q.z + q.dz).toBeLessThanOrEqual(parcel.box.inner_mm.height_mm);
+          }
+        }
+        // Bao bì vừa được chọn mà hết tồn thì lần sau hệ thống lấy cái khác, không báo hết thùng.
+        const taken = created.parcels[0]?.box.code ?? '';
+        stock.set(taken, 0);
+        const again = await service.reconfigurePreview(groupId, { parcels: draftOf(created, 'auto') });
+        expect(again.parcels.every((x) => x.boxCode !== taken)).toBe(true);
+      });
+
+      it('AOFP-848 — xem thử: báo đúng kiện không vừa, các kiện khác vẫn có kết quả, và không ghi gì', async () => {
+        const plan = await computed();
+        const drafts = draftOf(plan);
+        const shoes = drafts.find((d) => d.items.some((i) => i.item_key.startsWith('SHOE')));
+        if (!shoes) throw new Error('fixture không có kiện giày');
+        const index = drafts.indexOf(shoes);
+        shoes.box_code = 'BOX-S';
+        const preview = await service.reconfigurePreview(groupId, { parcels: drafts });
+        expect(preview.ok).toBe(false);
+        expect(preview.packagingCostVnd).toBeNull();
+        expect(preview.parcels[index]).toMatchObject({ ok: false, auto: false, boxCode: 'BOX-S', fillRatio: null, packagingCostVnd: null });
+        expect(preview.parcels[index]?.message).toContain(`Kiện ${String(index + 1)} (BOX-S)`);
+        expect(preview.parcels.filter((_, i) => i !== index).every((x) => x.ok && x.fillRatio !== null && x.packagingCostVnd !== null)).toBe(true);
+        expect(planModel.docs).toHaveLength(1);
+        expect(planModel.docs[0]?.is_active).toBe(true);
+
+        // Để hệ thống chọn cho kiện giày: cả bản xem thử xếp được và có tổng tiền để so với kế hoạch đang có.
+        shoes.box_code = 'auto';
+        const fixed = await service.reconfigurePreview(groupId, { parcels: drafts });
+        expect(fixed.ok).toBe(true);
+        expect(fixed.parcels[index]).toMatchObject({ ok: true, auto: true });
+        expect(fixed.parcels[index]?.boxCode).not.toBe('BOX-S');
+        expect(fixed.packagingCostVnd).toBe(fixed.parcels.reduce((sum, x) => sum + (x.packagingCostVnd ?? 0), 0));
+        expect(fixed.currentPackagingCostVnd).toBeGreaterThanOrEqual(0);
+        expect(planModel.docs).toHaveLength(1);
+      });
     });
   });
 

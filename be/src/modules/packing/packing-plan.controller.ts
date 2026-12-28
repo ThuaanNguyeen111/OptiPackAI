@@ -9,7 +9,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../../common/enums/user-role.enum';
-import { PackingPlanService, type PlanVerification, type ReconfigureOptions } from './packing-plan.service';
+import { PackingPlanService, type PlanVerification, type ReconfigureOptions, type ReconfigurePreview } from './packing-plan.service';
 import type { PlanTotals } from './utils/plan-edit.util';
 import type { ReconfigureProposalView } from './reconfigure-learning.service';
 
@@ -64,6 +64,7 @@ import {
   SkuCostsQueryDto,
   RecomputePlanDto,
   ReconfigurePlanDto,
+  ReconfigurePreviewDto,
   StepProposalDto,
   VersionedDto,
 } from './dto/packing-plan.dto';
@@ -1152,6 +1153,17 @@ export class PackingPlanController {
   ): Promise<{ plan: PackingPlanResponse; learned: ReconfigureProposalView[] }> {
     const { plan, learned } = await this.planService.reconfigureAndLearn(groupId, dto, user.userId);
     return { plan: await this.present(plan), learned };
+  }
+
+  @Post('reconfigure-preview')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'AOFP-848 — xem thử một bản cấu hình lại: xếp thử từng kiện (kiện để `auto` thì hệ thống chọn bao bì nhỏ nhất chứa vừa) và trả từng kiện vừa hay không, độ đầy, cân, tiền bao bì. Không ghi gì, không cần lý do.',
+  })
+  async reconfigurePreview(@Param('groupId') groupId: string, @Body() dto: ReconfigurePreviewDto): Promise<ReconfigurePreview> {
+    return this.planService.reconfigurePreview(groupId, dto);
   }
 
   @Get('reconfigure-options')

@@ -1862,3 +1862,14 @@ Mỗi lần người đóng **Lưu cấu hình lại**, BE tự ghi các thay đ
 - Hướng dẫn của kiện chụp quy trình của **kho đang đóng nhóm đó** (`order_groups.warehouse_id`).
 - Luật thứ tự đặt món nay áp cả cho kiện CP-SAT thay ở nền.
 - Web: trang Quy trình đóng gói có ô chọn kho và kéo thả thẻ; màn duyệt cho Admin sửa lại câu trước khi duyệt (`edited_steps`); màn đóng gói hiện dòng "Kế hoạch đã được cấu hình lại … so với bản hệ thống tính".
+
+## 73. 🆕 28/12/2026 — Cấu hình lại tự do hơn: xem thử trước khi lưu, để hệ thống chọn thùng (AOFP-848)
+
+| | Route | Quyền | Ghi chú |
+|---|---|---|---|
+| 🆕 POST | `/order-groups/:groupId/packing-plan/reconfigure-preview` | Packaging Staff, Admin | Body `{ parcels: [{ box_code, items: [{ order_id, item_key }], ordered? }] }` (cùng dạng kiện như `reconfigure`, không cần `expected_version` hay `reason`). **Không ghi gì.** Trả `{ parcels: [{ parcelNo, boxCode, auto, ok, message, fillRatio, estimatedWeightG, packagingCostVnd }], ok, packagingCostVnd, currentPackagingCostVnd }`. Kiện không vừa / hết thùng / sai thứ tự đặt báo ở đúng kiện đó (`ok: false`, `message`), các kiện khác vẫn có kết quả. `packagingCostVnd` tổng chỉ có khi mọi kiện `ok`. |
+| 🔄 POST | `/order-groups/:groupId/packing-plan/reconfigure` | như cũ | `box_code` nhận thêm `"auto"`: hệ thống thử lần lượt từ túi / thùng nhỏ nhất **còn trống** tới khi chứa vừa các món của kiện. Thùng chỉ định giữ chỗ trước, kiện `auto` lấy trong phần còn lại. Không cái nào vừa → 422 `PACKING_BOX_DOES_NOT_FIT` ("chia bớt món sang kiện khác"). |
+
+- Web: form Cấu hình lại mỗi kiện một thẻ; kéo món sang thẻ khác hoặc thả vào ô "Thêm kiện"; ô chọn thùng có mục "Hệ thống tự chọn"; mỗi lần đổi gọi `reconfigure-preview` (chờ 400 ms) và hiện kết quả trên từng thẻ. Kiện rỗng không gửi lên. "Bỏ kiện" dồn món sang kiện bên cạnh.
+- App React Native: chưa đổi (vẫn chọn thùng tay, chưa có xem thử).
+
