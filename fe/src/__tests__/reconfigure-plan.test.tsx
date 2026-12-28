@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReconfigureOptions, ReconfigureProposal } from '../api/packing-plan.api'
 import { PlanRedoPanel, ReconfigureForm } from '../components/packing/ReconfigurePlanPanel'
-import { applyInstruction, boxFill, boxFillLabel, cartonOnlyReason, draftProblem, padParcel, padThicknessMm, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
+import { applyInstruction, boxFill, boxFillLabel, cartonOnlyReason, draftProblem, padParcel, padThicknessMm, setMaterial, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
 import { ApiError } from '../lib/api'
 import { itemLabels } from '../utils/item-label'
 import type { PackingPlan } from '../types/packing-plan'
@@ -253,8 +253,8 @@ describe('ReconfigureForm', () => {
     render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
     await screen.findByRole('button', { name: 'Lưu cấu hình' })
     fireEvent.click(screen.getByRole('button', { name: 'Tự chọn thứ tự đặt món' }))
-    expect(await screen.findByText(/không được đặt lên hàng dễ vỡ\. Hình 3D xếp đúng theo thứ tự này\. Bạn vẫn lưu được theo thứ tự này\./)).toBeTruthy()
-    expect(screen.getByText('1 kiện có lời nhắc về thứ tự đặt. Vẫn lưu được.')).toBeTruthy()
+    expect(await screen.findByText(/không được đặt lên hàng dễ vỡ\. Hình 3D xếp đúng theo thứ tự này\. Bạn vẫn lưu được\./)).toBeTruthy()
+    expect(screen.getByText('1 kiện có lời nhắc. Vẫn lưu được.')).toBeTruthy()
     // Lời nhắc không khoá nút Lưu và không đề nghị đổi thùng.
     expect((screen.getByRole('button', { name: 'Lưu cấu hình' }) as HTMLButtonElement).disabled).toBe(false)
     expect(screen.queryByRole('button', { name: 'Để hệ thống tự chọn thùng cho kiện này' })).toBeNull()
@@ -413,6 +413,57 @@ describe('AOFP-848 — xếp thử lại không xoá trắng kết quả cũ', (
     expect(screen.getByText('Xếp thử được cả 2 kiện.').closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('true')
     // Chưa có kết quả mới thì vẫn lưu được như trước (máy chủ kiểm lại khi lưu).
     expect((screen.getByRole('button', { name: 'Lưu cấu hình' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+
+describe('AOFP-881 — người đóng tự chọn vật tư của kiện', () => {
+  const result = (parcelNo: number, boxCode: string, keys: string[], orderId: string, materials: { code: string; name: string; unit: string; quantity: number; costVnd: number }[]) => ({
+    parcelNo, boxCode, auto: false, ok: true, message: null, code: null, warning: null, fillRatio: 0.7, estimatedWeightG: 400, packagingCostVnd: 4_900, boxPriceVnd: 2_900,
+    materials, placing: keys.map((itemKey) => ({ orderId, itemKey })),
+  })
+  const catalog = [
+    { code: 'BUBBLE-WRAP', name: 'Xốp hơi bọc hàng', unit: 'tấm', priceVnd: 700 },
+    { code: 'KRAFT-PAPER', name: 'Giấy kraft vò lấp trống', unit: 'tờ', priceVnd: 400 },
+  ]
+
+  it('đổi số lượng một dòng: 0 thì bỏ dòng, mã mới thì thêm, tối đa 99', () => {
+    const list = [{ code: 'BUBBLE-WRAP', quantity: 2 }]
+    expect(setMaterial(list, 'BUBBLE-WRAP', 3)).toEqual([{ code: 'BUBBLE-WRAP', quantity: 3 }])
+    expect(setMaterial(list, 'BUBBLE-WRAP', 0)).toEqual([])
+    expect(setMaterial(list, 'KRAFT-PAPER', 1)).toEqual([{ code: 'BUBBLE-WRAP', quantity: 2 }, { code: 'KRAFT-PAPER', quantity: 1 }])
+    expect(setMaterial(list, 'KRAFT-PAPER', 500)).toEqual([{ code: 'BUBBLE-WRAP', quantity: 2 }, { code: 'KRAFT-PAPER', quantity: 99 }])
+  })
+
+  it('thẻ kiện hiện vật tư hệ thống tính + tiền bao bì gồm những khoản nào; bấm thêm một tấm thì kiện chuyển sang "bạn chọn" và lượt xếp thử kế tiếp mang danh sách mới', async () => {
+    options.mockResolvedValue({ ...loaded, materials: catalog })
+    preview.mockResolvedValueOnce({
+      ok: true, packagingCostVnd: 7_500, currentPackagingCostVnd: 5_200,
+      parcels: [
+        result(1, 'CTN-005', ['TEE#1', 'TEE#2'], 'o1', [{ code: 'BUBBLE-WRAP', name: 'Xốp hơi bọc hàng', unit: 'tấm', quantity: 2, costVnd: 1_400 }]),
+        { ...result(2, 'CTN-001', ['CAP#1'], 'o2', []), packagingCostVnd: 2_600, boxPriceVnd: 2_600 },
+      ],
+    })
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
+    expect(await screen.findByText('Xếp thử được cả 2 kiện.')).toBeTruthy()
+    const first = within(screen.getByRole('region', { name: 'Kiện 1' }))
+    expect(first.getByText(/Vật tư: hệ thống tính theo luật/)).toBeTruthy()
+    expect(first.getByText('Xốp hơi bọc hàng')).toBeTruthy()
+    // 4.900 đ = thùng 2.900 + vật tư 1.400 + phần còn lại 600 (túi zip, lót đáy).
+    expect(first.getByText(/Bao bì gồm: thùng \/ túi 2\.900 đ \+ vật tư 1\.400 đ \+ túi zip, lót đáy 600 đ/)).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Kiện 2' })).getByText('Kiện này không dùng vật tư nào.')).toBeTruthy()
+
+    fireEvent.click(first.getByRole('button', { name: 'Thêm Xốp hơi bọc hàng ở kiện 1' }))
+    expect(await first.findByText(/Vật tư: bạn chọn/)).toBeTruthy()
+    await waitFor(() => {
+      const last = preview.mock.calls.at(-1)?.[1] as { materials?: unknown }[]
+      expect(last.map((p) => p.materials)).toEqual([[{ code: 'BUBBLE-WRAP', quantity: 3 }], undefined])
+    })
+    // Quay về theo luật: không gửi danh sách nữa.
+    fireEvent.click(first.getByRole('button', { name: 'Theo luật của hệ thống' }))
+    await waitFor(() => {
+      const last = preview.mock.calls.at(-1)?.[1] as { materials?: unknown }[]
+      expect(last.map((p) => p.materials)).toEqual([undefined, undefined])
+    })
   })
 })
 

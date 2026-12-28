@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, CircleAlert, GripVertical, Mail, Package, Plus, RefreshCw, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
+import { ArrowDown, ArrowUp, CircleAlert, GripVertical, Mail, Minus, Package, Plus, RefreshCw, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import {
   backToPicking,
   getReconfigureOptions,
@@ -40,6 +40,7 @@ import {
   cartonOnlyReason,
   padParcel,
   padThicknessMm,
+  setMaterial,
   draftProblem,
   initialDraft,
   itemsOfParcel,
@@ -121,7 +122,7 @@ export function ReconfigureForm({
   const scopes = useMemo(() => [...new Set(units.map(scopeOf))], [units])
   const sent = useMemo(() => sentParcels(parcels, units, assign), [parcels, units, assign])
   const structure = options ? structureProblem(units, parcels, assign, vi) : null
-  const previewKey = options && !structure ? JSON.stringify(sent.map(({ boxCode, items, ordered, bottomPad }) => ({ boxCode, items, ordered, bottomPad }))) : null
+  const previewKey = options && !structure ? JSON.stringify(sent.map(({ boxCode, items, ordered, bottomPad, materials }) => ({ boxCode, items, ordered, bottomPad, materials }))) : null
 
   // Xếp thử sau mỗi lần đổi (chờ một nhịp để gom các thao tác liền nhau). Không lưu gì ở máy chủ.
   useEffect(() => {
@@ -259,7 +260,7 @@ export function ReconfigureForm({
     try {
       const { plan: next, learned } = await reconfigurePackingPlan(groupId, {
           expectedVersion: plan.version,
-          parcels: sent.map(({ boxCode, items, ordered, bottomPad }) => ({ boxCode, items, ordered, ...(bottomPad ? { bottomPad } : {}) })),
+          parcels: sent.map(({ boxCode, items, ordered, bottomPad, materials }) => ({ boxCode, items, ordered, ...(bottomPad ? { bottomPad } : {}), ...(materials ? { materials } : {}) })),
           reason,
           note: note.trim() || undefined,
         })
@@ -496,6 +497,15 @@ export function ReconfigureForm({
                             ) : null}
                           </div>
                         )}
+                        <ParcelMaterials
+                          vi={vi}
+                          number={number}
+                          busy={busy}
+                          chosen={p.materials ?? null}
+                          computed={seen?.materials ?? []}
+                          catalog={options.materials ?? []}
+                          onChange={(materials) => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, materials } : x)))}
+                        />
                         {p.pad && mineItems.some((u) => (u.padCreditMm ?? 0) > 0) ? (
                           <p className="text-xs text-ink-muted">
                             {t(
@@ -521,12 +531,14 @@ export function ReconfigureForm({
                             <p className="flex items-start gap-1.5 text-sm text-warning">
                               <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
                               <span>
-                                {result.warning} {t('Bạn vẫn lưu được theo thứ tự này.', 'You can still save this order.')}
+                                {result.warning} {t('Bạn vẫn lưu được.', 'You can still save.')}
                               </span>
                             </p>
-                            <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => setOrder(p.id, null)}>
-                              {t('Để hệ thống tính lại thứ tự đặt', 'Let the system work out the placing order')}
-                            </Button>
+                            {custom ? (
+                              <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => setOrder(p.id, null)}>
+                                {t('Để hệ thống tính lại thứ tự đặt', 'Let the system work out the placing order')}
+                              </Button>
+                            ) : null}
                           </div>
                         ) : null}
                         {result && !result.ok && result.code === ORDER_DOES_NOT_FIT && custom ? (
@@ -720,7 +732,7 @@ export function ReconfigureForm({
               </p>
               {reminded > 0 ? (
                 <p className="text-sm text-warning">
-                  {t(`${String(reminded)} kiện có lời nhắc về thứ tự đặt. Vẫn lưu được.`, `${String(reminded)} parcel(s) have a placing-order reminder. Saving is still allowed.`)}
+                  {t(`${String(reminded)} kiện có lời nhắc. Vẫn lưu được.`, `${String(reminded)} parcel(s) have a reminder. Saving is still allowed.`)}
                 </p>
               ) : null}
               <dl className="divide-y divide-line text-sm">
@@ -795,7 +807,100 @@ function ParcelCheck({ result, empty, vi }: { result: ReconfigurePreview['parcel
     result.packagingCostVnd != null ? t(`bao bì ${vnd(result.packagingCostVnd, vi)}`, `packaging ${vnd(result.packagingCostVnd, vi)}`) : '',
   ].filter(Boolean)
   const line = parts.join(' · ')
-  return <p className="text-sm text-ink">{line.charAt(0).toUpperCase() + line.slice(1)}</p>
+  // Tiền bao bì gồm những khoản nào: thùng / túi + vật tư + phần còn lại (túi zip bọc món, lớp lót đáy).
+  const materials = (result.materials ?? []).reduce((sum, m) => sum + m.costVnd, 0)
+  const box = result.boxPriceVnd ?? 0
+  const rest = (result.packagingCostVnd ?? 0) - box - materials
+  const split =
+    result.packagingCostVnd != null && result.materials !== undefined
+      ? [
+          t(`thùng / túi ${vnd(box, vi)}`, `box ${vnd(box, vi)}`),
+          t(`vật tư ${vnd(materials, vi)}`, `materials ${vnd(materials, vi)}`),
+          ...(rest > 0 ? [t(`túi zip, lót đáy ${vnd(rest, vi)}`, `zip bags, bottom layer ${vnd(rest, vi)}`)] : []),
+        ].join(' + ')
+      : ''
+  return (
+    <div className="space-y-0.5">
+      <p className="text-sm text-ink">{line.charAt(0).toUpperCase() + line.slice(1)}</p>
+      {split ? <p className="text-xs text-ink-muted">{t(`Bao bì gồm: ${split}`, `Packaging: ${split}`)}</p> : null}
+    </div>
+  )
+}
+
+/**
+ * AOFP-881 — vật tư của một kiện. Mặc định hệ thống tính theo luật chọn vật tư; người đóng bấm sửa một dòng là kiện
+ * chuyển sang "bạn chọn" kể từ đúng danh sách hệ thống vừa tính, và có lối quay về theo luật.
+ */
+function ParcelMaterials({
+  vi,
+  number,
+  busy,
+  chosen,
+  computed,
+  catalog,
+  onChange,
+}: {
+  vi: boolean
+  number: number
+  busy: boolean
+  /** Danh sách người đóng tự chọn; null = theo luật. */
+  chosen: { code: string; quantity: number }[] | null
+  /** Danh sách hệ thống tính ở lượt xếp thử gần nhất (kèm tiền). */
+  computed: NonNullable<ReconfigurePreview['parcels'][number]['materials']>
+  catalog: NonNullable<ReconfigureOptions['materials']>
+  onChange: (materials: { code: string; quantity: number }[] | null) => void
+}) {
+  const t = (a: string, b: string): string => (vi ? a : b)
+  const current = chosen ?? computed.flatMap((m) => (m.code ? [{ code: m.code, quantity: m.quantity }] : []))
+  const specOf = (code: string) => catalog.find((m) => m.code === code)
+  const rows = current.map((m) => ({ ...m, name: specOf(m.code)?.name ?? computed.find((x) => x.code === m.code)?.name ?? m.code, priceVnd: specOf(m.code)?.priceVnd ?? null }))
+  const addable = catalog.filter((m) => !current.some((x) => x.code === m.code))
+  const total = rows.reduce((sum, m) => sum + (m.priceVnd ?? 0) * m.quantity, 0)
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <span className="text-xs font-medium text-ink-muted">
+          {chosen ? t('Vật tư: bạn chọn', 'Materials: your choice') : t('Vật tư: hệ thống tính theo luật', 'Materials: by the rules')}
+          {rows.length > 0 ? ` · ${vnd(total, vi)}` : ''}
+        </span>
+        {chosen ? (
+          <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => onChange(null)}>
+            {t('Theo luật của hệ thống', 'Use the rules')}
+          </Button>
+        ) : null}
+      </div>
+      {rows.length === 0 ? <p className="text-xs text-ink-muted">{t('Kiện này không dùng vật tư nào.', 'No materials for this parcel.')}</p> : null}
+      <ul className="space-y-1">
+        {rows.map((m) => (
+          <li key={m.code} className="flex items-center gap-2 rounded-md bg-surface-alt px-2 py-1">
+            <span className="min-w-0 flex-1 truncate text-sm text-ink">{m.name}</span>
+            {m.priceVnd != null ? <span className="shrink-0 text-xs tabular-nums text-ink-muted">{vnd(m.priceVnd * m.quantity, vi)}</span> : null}
+            <Button variant="ghost" size="sm" iconOnly className="size-7" disabled={busy} aria-label={t(`Bớt ${m.name} ở kiện ${String(number)}`, `Less ${m.name} in parcel ${String(number)}`)} onClick={() => onChange(setMaterial(current, m.code, m.quantity - 1))}>
+              <Minus aria-hidden className="size-4" />
+            </Button>
+            <span className="w-6 shrink-0 text-center text-sm font-medium tabular-nums text-ink">{m.quantity}</span>
+            <Button variant="ghost" size="sm" iconOnly className="size-7" disabled={busy || m.quantity >= 99} aria-label={t(`Thêm ${m.name} ở kiện ${String(number)}`, `More ${m.name} in parcel ${String(number)}`)} onClick={() => onChange(setMaterial(current, m.code, m.quantity + 1))}>
+              <Plus aria-hidden className="size-4" />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {addable.length > 0 ? (
+        <Select
+          aria-label={t(`Thêm vật tư cho kiện ${String(number)}`, `Add a material to parcel ${String(number)}`)}
+          controlSize="sm"
+          wrapperClassName="w-full min-w-0"
+          placeholder={t('Thêm vật tư…', 'Add a material…')}
+          value=""
+          disabled={busy}
+          onChange={(code) => {
+            if (code) onChange(setMaterial(current, code, 1))
+          }}
+          options={addable.map((m) => ({ value: m.code, label: `${m.name} · ${vnd(m.priceVnd, vi)} / ${m.unit}` }))}
+        />
+      ) : null}
+    </div>
+  )
 }
 
 /** Trả nhóm về bước lấy hàng: khai món phải lấy lại (hỏng thì loại bỏ, lấy nhầm thì nhập lại kệ). */

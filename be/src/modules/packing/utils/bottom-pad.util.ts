@@ -100,3 +100,39 @@ export function allOnPad(units: PackingUnit[], placements: Pick<Placement, 'item
   return placements.every((q) => !eased.has(q.item_key) || q.z === 0);
 }
 
+/**
+ * AOFP-881 — VẬT TƯ NGƯỜI ĐÓNG TỰ CHỌN cho một kiện (thay danh sách luật tính). `chosen` = mã + số lượng; số lượng 0
+ * hoặc mã không có trong danh mục thì bỏ qua (nơi gọi đã kiểm mã). Cân, tiền vật tư, cân tính cước tính lại theo
+ * danh sách mới. Lớp lót đáy KHÔNG nằm ở đây: `withBottomPad` cộng sau.
+ */
+export function withMaterials(parcel: SolvedParcel, chosen: { code: string; quantity: number }[], catalog: MaterialSpec[], charge: ChargeRule): SolvedParcel {
+  const lines: MaterialLine[] = chosen.flatMap(({ code, quantity }) => {
+    const spec = catalog.find((m) => m.code === code);
+    return spec && quantity > 0
+      ? [{ code: spec.code, type: spec.type, name: spec.name, unit: spec.unit, quantity, weight_g: quantity * spec.weight_g_per_unit, cost_vnd: quantity * spec.price_vnd_per_unit }]
+      : [];
+  });
+  const weight = lines.reduce((sum, m) => sum + m.weight_g, 0);
+  const packageWeight = parcel.estimated_package_weight_g - parcel.materials_weight_g + weight;
+  const billable = billableWeightG(packageWeight, parcel.volumetric_weight_g, charge.billingStepG);
+  return {
+    ...parcel,
+    materials: lines,
+    materials_weight_g: weight,
+    materials_cost_vnd: lines.reduce((sum, m) => sum + m.cost_vnd, 0),
+    estimated_package_weight_g: packageWeight,
+    billable_weight_g: billable,
+    estimated_fee_vnd: estimateFeeVnd(billable, charge.billingStepG, DEFAULT_FEE_ESTIMATE),
+  };
+}
+
+/** Vật tư của kiện KHÔNG tính phần lót đáy (lớp lót nằm chung danh sách để trừ tồn): thứ người đóng thấy và sửa. */
+export function materialsWithoutPad<T extends { code: string | null; quantity: number }>(materials: T[], pad: Pick<BottomPad, 'code' | 'layers'> | null | undefined): T[] {
+  if (!pad) return materials;
+  return materials.flatMap((m) => {
+    if (m.code !== pad.code) return [m];
+    const left = m.quantity - pad.layers;
+    return left > 0 ? [{ ...m, quantity: left }] : [];
+  });
+}
+

@@ -1222,6 +1222,35 @@ describe('PackingPlanService', () => {
         expect(paper.parcels[0]?.message).toContain('kho chưa có vật tư giấy kraft');
       });
 
+      it('AOFP-881 — người đóng tự chọn vật tư của kiện: thay danh sách luật tính, tiền và cân theo danh sách mới; bỏ vật tư luật yêu cầu chỉ bị nhắc; mã lạ thì báo ở kiện', async () => {
+        const wrap = { code: 'BUBBLE-WRAP', name: 'Xốp hơi', type: 'bubble_wrap' as const, unit: 'tấm', weight_g_per_unit: 10, price_vnd_per_unit: 700 };
+        const kraft = { code: 'KRAFT-PAPER', name: 'Giấy kraft', type: 'kraft_paper' as const, unit: 'tờ', weight_g_per_unit: 15, price_vnd_per_unit: 400 };
+        // Luật: mỗi thùng 1 tấm xốp hơi.
+        const rule = { material_type: 'bubble_wrap' as const, applies_to: 'any' as const, min_units: 1, basis: 'per_carton' as const, quantity: 1 };
+        materialService.planningData.mockResolvedValue({ catalog: [wrap, kraft], rules: [rule] });
+        const plan = await computed();
+        const base = await service.reconfigurePreview(groupId, { parcels: draftOf(plan) });
+        expect(base.parcels.every((x) => x.ok && x.warning === null)).toBe(true);
+        expect(base.parcels[0]?.materials).toEqual([{ code: 'BUBBLE-WRAP', name: 'Xốp hơi', unit: 'tấm', quantity: 1, costVnd: 700 }]);
+
+        // Đổi sang 2 tờ giấy kraft, bỏ xốp hơi: lưu được, kèm lời nhắc; tiền + cân vật tư theo danh sách mới.
+        const chosen = draftOf(plan).map((d) => ({ ...d, materials: [{ code: 'KRAFT-PAPER', quantity: 2 }, { code: 'BUBBLE-WRAP', quantity: 0 }] }));
+        const preview = await service.reconfigurePreview(groupId, { parcels: chosen });
+        expect(preview.ok).toBe(true);
+        expect(preview.parcels[0]?.warning).toContain('luật chọn vật tư yêu cầu Xốp hơi nhưng bạn đã bỏ');
+        const created = await reconfigure(plan, chosen);
+        for (const parcel of created.parcels) {
+          expect(parcel.materials.map((m) => [m.code, m.quantity])).toEqual([['KRAFT-PAPER', 2]]);
+          expect(parcel.materials_cost_vnd).toBe(800);
+          expect(parcel.materials_weight_g).toBe(30);
+          expect(parcel.materials_custom).toBe(true);
+        }
+        // Mã không có trong danh mục: báo ngay ở kiện, không lưu.
+        const bad = await service.reconfigurePreview(groupId, { parcels: draftOf(created).map((d) => ({ ...d, materials: [{ code: 'KHONG-CO', quantity: 1 }] })) });
+        expect(bad.ok).toBe(false);
+        expect(bad.parcels[0]?.message).toContain('vật tư "KHONG-CO" không có trong danh mục');
+      });
+
       it('AOFP-881 — lót dày làm thùng đang dùng không còn đủ cao: câu báo nói rõ lòng thùng còn cao bao nhiêu; danh sách món kèm thể tích + cạnh ngắn nhất', async () => {
         const pillow = { code: 'AIR-PILLOW', name: 'Gối hơi', type: 'air_pillow' as const, unit: 'cái', weight_g_per_unit: 3, price_vnd_per_unit: 250 };
         materialService.planningData.mockResolvedValue({ catalog: [pillow], rules: [] });

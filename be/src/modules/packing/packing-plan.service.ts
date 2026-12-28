@@ -1,6 +1,6 @@
 import { PackagingStockAlertService } from '../packaging-materials/packaging-stock-alert.service';
 import type { MaterialPlanning, MaterialSpec } from '../packaging/engine/types';
-import { PAD_MATERIAL_LABELS, PAD_MATERIAL_TYPES, allOnPad, canRestOnPad, easeOnPad, lowerBox, padCreditMm, padLayerMm, withBottomPad, type BottomPad, type PadMaterialType } from './utils/bottom-pad.util';
+import { PAD_MATERIAL_LABELS, PAD_MATERIAL_TYPES, allOnPad, canRestOnPad, easeOnPad, lowerBox, materialsWithoutPad, padCreditMm, padLayerMm, withBottomPad, withMaterials, type BottomPad, type PadMaterialType } from './utils/bottom-pad.util';
 import { GroupEventsService } from '../order-groups/group-events.service';
 import type { WasteResult } from '../packaging-materials/packaging-materials.service';
 import { HttpStatus, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
@@ -226,6 +226,8 @@ interface ReconfigureDraft {
   shareGroup: string | null;
   firstOrderId: Types.ObjectId;
   ordered: boolean;
+  /** AOFP-881 — vật tư người đóng tự chọn (thay danh sách luật tính); null = theo luật. */
+  materials: { code: string; quantity: number }[] | null;
   /** AOFP-881 — lớp lót đáy người đóng yêu cầu; null = không lót. */
   pad: { material_type: PadMaterialType; layers: number } | null;
 }
@@ -252,8 +254,12 @@ export interface ReconfigurePreview {
     message: string | null;
     /** Mã lỗi khi `ok` là false (không vừa, hết thùng, thùng không chứa vừa theo thứ tự tự chọn): nơi hiển thị dựa vào đây để gợi ý đúng lối ra. */
     code: string | null;
-    /** Lời nhắc không chặn lưu: thứ tự đặt người đóng chọn chưa đúng luật an toàn (chịu đè, dễ vỡ). */
+    /** Lời nhắc không chặn lưu: thứ tự đặt chưa đúng luật an toàn, hoặc người đóng bỏ vật tư mà luật yêu cầu. */
     warning: string | null;
+    /** Vật tư của kiện (không gồm lớp lót đáy) kèm tiền từng dòng: thứ người đóng thấy và sửa được. */
+    materials: { code: string | null; name: string; unit: string; quantity: number; costVnd: number }[];
+    /** Giá thùng / túi của kiện (đ); null = chưa có giá. */
+    boxPriceVnd: number | null;
     fillRatio: number | null;
     estimatedWeightG: number | null;
     packagingCostVnd: number | null;
@@ -279,6 +285,8 @@ export interface ReconfigureOptions {
   boxes: { code: string; name: string; kind: 'box' | 'mailer'; sizeCm: number[]; available: number }[];
   /** AOFP-881 — vật tư lót đáy kho đang có: loại → độ dày một lớp (mm, theo danh mục; chưa khai thì mặc định theo loại). Loại không có ở đây thì kho chưa có vật tư đó. */
   padLayerMm: Partial<Record<PadMaterialType, number>>;
+  /** AOFP-881 — danh mục vật tư đang dùng, để người đóng thêm / đổi vật tư của kiện. */
+  materials: { code: string; name: string; unit: string; priceVnd: number }[];
 }
 
 interface Allocation {
@@ -1535,7 +1543,7 @@ export class PackingPlanService implements OnModuleInit {
       // Kiện gộp nhiều đơn dùng mã món có tiền tố để 2 đơn cùng SKU không trùng mã.
       const units = entries.map((e) => (orderIds.length > 1 ? (e.prefixed ?? e.plain) : e.given));
       const owners = new Map(entries.map((e, i) => [units[i]?.item_key ?? '', new Types.ObjectId(e.orderId)]));
-      return { parcelNo, boxCode: input.box_code, units, owners, shareGroup, firstOrderId: new Types.ObjectId(orderIds[0]), ordered: input.ordered === true, pad: input.bottom_pad ?? null };
+      return { parcelNo, boxCode: input.box_code, units, owners, shareGroup, firstOrderId: new Types.ObjectId(orderIds[0]), ordered: input.ordered === true, pad: input.bottom_pad ?? null, materials: input.materials ?? null };
     });
     const missing = [...allUnits].filter((canon) => !seen.has(canon));
     if (missing.length > 0) {
@@ -1610,6 +1618,21 @@ export class PackingPlanService implements OnModuleInit {
         let { solved } = packed;
         boxCode = packed.boxCode;
         if (auto) used.set(boxCode, (used.get(boxCode) ?? 0) + 1);
+        // AOFP-881 — người đóng tự chọn vật tư: thay danh sách luật tính. Bỏ loại mà luật yêu cầu thì CHỈ NHẮC.
+        let warning = packed.warning;
+        if (d.materials) {
+          const catalog = (await shared.materials()).catalog;
+          const unknown = d.materials.find((m) => m.quantity > 0 && !catalog.some((spec) => spec.code === m.code));
+          if (unknown) {
+            throw this.reconfigureInvalid(`Kiện ${String(d.parcelNo)}: vật tư "${unknown.code}" không có trong danh mục đang dùng.`, { parcelNo: d.parcelNo, code: unknown.code });
+          }
+          const ruled = solved.materials;
+          solved = withMaterials(solved, d.materials, catalog, await shared.charge());
+          const dropped = ruled.filter((m) => !solved.materials.some((x) => x.type === m.type)).map((m) => m.name);
+          if (dropped.length > 0) {
+            warning = [warning, `Kiện ${String(d.parcelNo)} — luật chọn vật tư yêu cầu ${dropped.join(', ')} nhưng bạn đã bỏ.`].filter(Boolean).join(' ');
+          }
+        }
         // Trả kiện về thùng thật và cộng vật tư lót (trừ tồn, tính tiền như mọi vật tư).
         if (pad) solved = withBottomPad(solved, lowerBox(solved.box, -padMm), pad.spec, pad.pad.layers, await shared.charge());
         const parcel = rebuildParcel(solved, d.parcelNo, fragileKeysOf(d.units), {
@@ -1619,7 +1642,8 @@ export class PackingPlanService implements OnModuleInit {
           fallbackOrderId: d.firstOrderId,
         });
         if (pad) parcel.bottom_pad = { ...pad.pad, cushion_credit_mm: creditUsed };
-        results.push({ parcelNo: d.parcelNo, boxCode, auto, parcel, error: null, warning: packed.warning });
+        if (d.materials) parcel.materials_custom = true;
+        results.push({ parcelNo: d.parcelNo, boxCode, auto, parcel, error: null, warning });
       } catch (error: unknown) {
         if (!(error instanceof AppException)) throw error;
         results.push({ parcelNo: d.parcelNo, boxCode, auto, parcel: null, error, warning: null });
@@ -1806,6 +1830,10 @@ export class PackingPlanService implements OnModuleInit {
       message: r.error?.message ?? null,
       code: r.error?.errorCode ?? null,
       warning: r.warning,
+      materials: r.parcel
+        ? materialsWithoutPad(r.parcel.materials, r.parcel.bottom_pad).map((m) => ({ code: m.code, name: m.name, unit: m.unit, quantity: m.quantity, costVnd: m.cost_vnd }))
+        : [],
+      boxPriceVnd: r.parcel?.box.price_vnd ?? null,
       fillRatio: r.parcel?.fill_ratio ?? null,
       estimatedWeightG: r.parcel?.estimated_weight_g ?? null,
       packagingCostVnd: r.parcel ? costOf(r.parcel) : null,
@@ -1904,6 +1932,7 @@ export class PackingPlanService implements OnModuleInit {
     return {
       items,
       padLayerMm: padLayers,
+      materials: materials.catalog.map((m) => ({ code: m.code, name: m.name, unit: m.unit, priceVnd: m.price_vnd_per_unit })),
       boxes: [
         ...mailers.map((m) => ({ code: m.code, name: m.name, kind: 'mailer' as const, sizeCm: [cm(m.length_mm), cm(m.width_mm)], available: availability.get(m.code)?.available ?? 0 })),
         ...boxes.map((b) => ({

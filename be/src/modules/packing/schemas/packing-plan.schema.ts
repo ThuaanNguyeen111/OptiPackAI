@@ -388,6 +388,8 @@ export class PlanParcel {
   @Prop({ type: Number, default: null }) actual_weight_kg!: number | null;
   @Prop({ type: Boolean, default: false }) is_abnormal!: boolean;
   @Prop({ type: [PlanShortfallSchema], default: [] }) materials_shortfall!: PlanShortfall[];
+  /** AOFP-881 — true = người đóng tự chọn vật tư của kiện khi cấu hình lại (không theo luật chọn vật tư). */
+  @Prop({ type: Boolean, default: false }) materials_custom?: boolean;
   /** (05/11/2026) Bảng so sánh thùng; null = kiện nhập tay / dữ liệu trước 05/11 (tính lại ở lần chỉnh tay kế tiếp). */
   @Prop({ type: PlanBoxComparisonSchema, default: null }) box_comparison?: PlanBoxComparison | null;
   // ---- phiên đóng gói (05/10/2026) — mọi trường có mặc định, bản ghi cũ đọc được.

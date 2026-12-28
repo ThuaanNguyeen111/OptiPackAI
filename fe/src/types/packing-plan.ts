@@ -121,6 +121,8 @@ export type PackingPlanParcel = {
     outerMm: PackingMm
     /** Lòng thùng — món đặt theo kích thước này. */
     innerMm?: PackingMm
+    /** Giá thùng / túi (đ); null hoặc thiếu = chưa có giá hoặc tài khoản không được xem tiền. */
+    priceVnd?: number | null
     /** Thùng đã cắt hạ: chiều cao lòng GỐC (mm); innerMm/outerMm là số sau cắt. null = không cắt. */
     cutFromInnerHeightMm?: number | null
   }
@@ -141,7 +143,9 @@ export type PackingPlanParcel = {
   volumetricWeightG: number
   /** Cân tính cước (g) = max(cân thật/ước tính, quy đổi) làm tròn bậc hãng — BE tính (AOFP-357). */
   billableWeightG: number
-  materials: { name: string; quantity: number; code?: string | null; unit?: string }[]
+  materials: { name: string; quantity: number; code?: string | null; unit?: string; costVnd?: number | null }[]
+  /** AOFP-881 — true = người đóng tự chọn vật tư của kiện (không theo luật chọn vật tư). */
+  materialsCustom?: boolean
   shippingCostVnd: number | null
   status: string
   scannedCount?: number

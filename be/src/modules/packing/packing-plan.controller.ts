@@ -475,6 +475,8 @@ export interface PackingPlanResponse {
     orderRule: { feedbackId: string; applied: boolean; reason: string | null } | null;
     /** AOFP-881 — lớp lót đáy thùng; toạ độ z của món tính từ mặt trên lớp lót. null = không lót. */
     bottomPad: { materialType: string; code: string; name: string; layers: number; thicknessMm: number; cushionCreditMm: number } | null;
+    /** AOFP-881 — true = người đóng tự chọn vật tư của kiện (không theo luật chọn vật tư). */
+    materialsCustom: boolean;
     itemsWeightG: number;
     estimatedWeightG: number;
     /** Cân được cho qua theo cài đặt đang dùng (g); null = không có cân ước tính. */
@@ -763,6 +765,7 @@ export function toPlanResponse(
       manualLayout: p.manual_layout,
       orderRule: p.order_rule ? { feedbackId: p.order_rule.feedback_id.toString(), applied: p.order_rule.applied, reason: p.order_rule.reason } : null,
       bottomPad: p.bottom_pad ? { materialType: p.bottom_pad.material_type, code: p.bottom_pad.code, name: p.bottom_pad.name, layers: p.bottom_pad.layers, thicknessMm: p.bottom_pad.thickness_mm, cushionCreditMm: p.bottom_pad.cushion_credit_mm ?? 0 } : null,
+      materialsCustom: p.materials_custom === true,
       itemsWeightG: p.items_weight_g,
       estimatedWeightG: p.estimated_weight_g,
       allowedWeightG: null,

@@ -75,6 +75,7 @@ import { MailerNotice } from './MailerBadge'
 import { PlanExplanation } from './PlanExplanation'
 import { BoxChoiceSteps } from './BoxChoiceSteps'
 import { ParcelPlanCard } from './ParcelPlanCard'
+import { ParcelCostNote } from './ParcelCostNote'
 import { BackToPickingForm, PlanRedoPanel, ReconfigureForm } from './ReconfigurePlanPanel'
 import { editSummary, learnedMessage } from './reconfigure-draft'
 import { missingReportLine } from '../../utils/missing-report'
@@ -2611,6 +2612,7 @@ export function PackagingWorkbench() {
                 </Suspense>
               ) : null}
               <MaterialTags materials={selectParcel(plan, parcelNo)?.materials ?? []} />
+              <ParcelCostNote parcel={selectParcel(plan, parcelNo)} vi={vi} />
               <BoxComparisonTable
                 comparison={selectParcel(plan, parcelNo)?.boxComparison}
                 vi={vi}
@@ -2699,8 +2701,9 @@ export function PackagingWorkbench() {
                     {boxViewerLabel(plan, parcelNo, vi)}
                   </p>
                   <p className="mt-1 text-sm text-ink-muted">{boxViewerSub(plan, parcelNo, vi)}</p>
-                  <div className="mt-3">
+                  <div className="mt-3 space-y-2">
                     <MaterialTags materials={selectParcel(plan, parcelNo)?.materials ?? []} />
+                    <ParcelCostNote parcel={selectParcel(plan, parcelNo)} vi={vi} />
                   </div>
                   {(() => {
                     const parcel =

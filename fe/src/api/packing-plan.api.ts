@@ -365,6 +365,8 @@ export type ReconfigureOptions = {
   boxes: { code: string; name: string; kind: 'box' | 'mailer'; sizeCm: number[]; available: number }[]
   /** Vật tư lót đáy kho đang có: loại → độ dày một lớp (mm) theo danh mục. Loại không có ở đây thì kho chưa có vật tư đó. */
   padLayerMm?: Partial<Record<PadMaterialType, number>>
+  /** Danh mục vật tư đang dùng, để người đóng thêm / đổi vật tư của kiện. */
+  materials?: { code: string; name: string; unit: string; priceVnd: number }[]
 }
 
 export function getReconfigureOptions(groupId: string): Promise<ReconfigureOptions> {
@@ -412,7 +414,9 @@ export async function decideReconfigureProposal(id: string, action: 'approve' | 
 /** Một kiện của bản cấu hình gửi lên BE. `boxCode: 'auto'` = để hệ thống chọn bao bì nhỏ nhất còn trống chứa vừa (AOFP-848). */
 /** AOFP-881 — lớp lót đáy người đóng yêu cầu cho một kiện. */
 export type PadInput = { materialType: PadMaterialType; layers: number }
-export type ReconfigureParcelInput = { boxCode: string; items: { orderId: string; itemKey: string }[]; ordered?: boolean; bottomPad?: PadInput | null }
+/** AOFP-881 — một dòng vật tư người đóng tự chọn cho kiện. */
+export type MaterialInput = { code: string; quantity: number }
+export type ReconfigureParcelInput = { boxCode: string; items: { orderId: string; itemKey: string }[]; ordered?: boolean; bottomPad?: PadInput | null; materials?: MaterialInput[] | null }
 
 function parcelBody(p: ReconfigureParcelInput): Record<string, unknown> {
   return {
@@ -420,6 +424,7 @@ function parcelBody(p: ReconfigureParcelInput): Record<string, unknown> {
     items: p.items.map((i) => ({ order_id: i.orderId, item_key: i.itemKey })),
     ...(p.ordered ? { ordered: true } : {}),
     ...(p.bottomPad ? { bottom_pad: { material_type: p.bottomPad.materialType, layers: p.bottomPad.layers } } : {}),
+    ...(p.materials ? { materials: p.materials.map((m) => ({ code: m.code, quantity: m.quantity })) } : {}),
   }
 }
 
@@ -440,6 +445,10 @@ export type ReconfigurePreview = {
     estimatedWeightG: number | null
     packagingCostVnd: number | null
     /** Thứ tự đặt món hệ thống tính cho kiện đã xếp được. */
+    /** Vật tư của kiện (không gồm lớp lót đáy) kèm tiền từng dòng. */
+    materials?: { code: string | null; name: string; unit: string; quantity: number; costVnd: number }[]
+    /** Giá thùng / túi của kiện (đ); null = chưa có giá. */
+    boxPriceVnd?: number | null
     placing?: { orderId: string; itemKey: string }[]
   }[]
   ok: boolean

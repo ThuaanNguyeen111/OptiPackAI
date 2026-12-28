@@ -166,6 +166,21 @@ export class ReconfigureItemDto {
   item_key!: string;
 }
 
+/** AOFP-881 — một dòng vật tư người đóng tự chọn cho kiện. */
+export class ParcelMaterialDto {
+  @ApiProperty({ example: 'AIR-PILLOW', description: 'Mã vật tư trong danh mục (đang dùng).' })
+  @IsString({ message: 'code phải là chuỗi' })
+  @MinLength(1, { message: 'code không được trống' })
+  @MaxLength(40, { message: 'code tối đa 40 ký tự' })
+  code!: string;
+
+  @ApiProperty({ example: 2, description: 'Số lượng, 0–99 (0 = không dùng).' })
+  @IsInt({ message: 'quantity phải là số nguyên' })
+  @Min(0, { message: 'quantity không được âm' })
+  @Max(99, { message: 'quantity tối đa 99' })
+  quantity!: number;
+}
+
 /** AOFP-881 — lớp lót đáy thùng của một kiện. */
 export class BottomPadDto {
   @ApiProperty({ enum: PAD_MATERIAL_TYPES, example: 'bubble_wrap', description: 'Loại vật tư lót (phải có trong danh mục vật tư).' })
@@ -206,6 +221,18 @@ export class ReconfigureParcelDto {
   @ValidateNested()
   @Type(() => BottomPadDto)
   bottom_pad?: BottomPadDto | null;
+
+  @ApiPropertyOptional({
+    type: [ParcelMaterialDto],
+    description:
+      'AOFP-881 — vật tư người đóng tự chọn cho kiện, THAY danh sách hệ thống tính theo luật (không gồm lớp lót đáy). Bỏ trống = theo luật. Bỏ vật tư mà luật yêu cầu thì chỉ nhắc, không chặn.',
+  })
+  @IsOptional()
+  @IsArray({ message: 'materials phải là mảng' })
+  @ArrayMaxSize(20, { message: 'Mỗi kiện tối đa 20 dòng vật tư' })
+  @ValidateNested({ each: true })
+  @Type(() => ParcelMaterialDto)
+  materials?: ParcelMaterialDto[] | null;
 }
 
 /** AOFP-881 — câu người đóng nhờ bằng lời khi cấu hình lại (VD "lót một lớp chống sốc dưới đáy thùng"). */

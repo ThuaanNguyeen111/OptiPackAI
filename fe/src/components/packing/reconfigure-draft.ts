@@ -1,5 +1,5 @@
 /** AOFP-772 — dựng / kiểm bản nháp "Cấu hình lại kế hoạch": mỗi kiện một thùng, mỗi món đúng một kiện. */
-import type { PadInput, ReconfigureInstruction, ReconfigureOptions, ReconfigureProposal } from '../../api/packing-plan.api'
+import type { MaterialInput, PadInput, ReconfigureInstruction, ReconfigureOptions, ReconfigureProposal } from '../../api/packing-plan.api'
 import { PACKING_REASON_LABELS, PAD_LAYER_MM, type AdjustmentReason, type PackingPlan } from '../../types/packing-plan'
 
 export type ReconfigureUnit = ReconfigureOptions['items'][number]
@@ -9,7 +9,8 @@ export type ReconfigureUnit = ReconfigureOptions['items'][number]
  */
 /** `pad` = lớp lót đáy (AOFP-881); không có / null = không lót. */
 /** `switchedFrom` = mã thùng người đóng đang chọn trước khi hệ thống tự chuyển sang "tự chọn" vì lớp lót làm thùng đó không còn đủ chỗ. */
-export type ParcelDraft = { id: number; scope: string; boxCode: string; order: string[] | null; pad?: PadInput | null; switchedFrom?: string }
+/** `materials` = vật tư người đóng tự chọn (AOFP-881); không có / null = theo luật của hệ thống. */
+export type ParcelDraft = { id: number; scope: string; boxCode: string; order: string[] | null; pad?: PadInput | null; switchedFrom?: string; materials?: MaterialInput[] | null }
 
 /** AOFP-848 — kiện để hệ thống tự chọn bao bì nhỏ nhất còn trống chứa vừa. */
 export const AUTO_BOX = 'auto'
@@ -27,7 +28,16 @@ export function initialDraft(plan: PackingPlan, units: ReconfigureUnit[]): { par
     if (!parcels.some((p) => p.id === u.parcelNo)) {
       const current = plan.parcels.find((p) => p.parcelNo === u.parcelNo)
       const pad = current?.bottomPad ? { pad: { materialType: current.bottomPad.materialType, layers: current.bottomPad.layers } } : {}
-      parcels.push({ id: u.parcelNo, scope: scopeOf(u), boxCode: current?.box.code ?? '', order: null, ...pad })
+      // Kiện đang mang vật tư người đóng tự chọn thì giữ đúng danh sách đó (trừ phần lót đáy, gửi riêng).
+      const chosen = current?.materialsCustom
+        ? {
+            materials: current.materials.flatMap((m) => {
+              const quantity = m.quantity - (current.bottomPad && m.code === current.bottomPad.code ? current.bottomPad.layers : 0)
+              return m.code && quantity > 0 ? [{ code: m.code, quantity }] : []
+            }),
+          }
+        : {}
+      parcels.push({ id: u.parcelNo, scope: scopeOf(u), boxCode: current?.box.code ?? '', order: null, ...pad, ...chosen })
     }
     assign[unitId(u)] = u.parcelNo
   }
@@ -64,9 +74,9 @@ export function unitIndexOf(itemKey: string): string | null {
  * Các kiện sẽ gửi lên: chỉ kiện đang có món (kiện rỗng là trạng thái dở dang khi kéo thả, không phải lỗi), theo đúng
  * thứ tự hiển thị. Dùng chung cho xem thử và lưu để hai nơi luôn thấy cùng một bản.
  */
-export function sentParcels(parcels: ParcelDraft[], units: ReconfigureUnit[], assign: Record<string, number>): { id: number; boxCode: string; items: { orderId: string; itemKey: string }[]; ordered: boolean; bottomPad?: PadInput }[] {
+export function sentParcels(parcels: ParcelDraft[], units: ReconfigureUnit[], assign: Record<string, number>): { id: number; boxCode: string; items: { orderId: string; itemKey: string }[]; ordered: boolean; bottomPad?: PadInput; materials?: MaterialInput[] }[] {
   return parcels
-    .map((p) => ({ id: p.id, boxCode: p.boxCode, items: itemsOfParcel(p, units, assign).map((u) => ({ orderId: u.orderId, itemKey: u.itemKey })), ordered: p.order !== null, ...(p.pad ? { bottomPad: p.pad } : {}) }))
+    .map((p) => ({ id: p.id, boxCode: p.boxCode, items: itemsOfParcel(p, units, assign).map((u) => ({ orderId: u.orderId, itemKey: u.itemKey })), ordered: p.order !== null, ...(p.pad ? { bottomPad: p.pad } : {}), ...(p.materials ? { materials: p.materials } : {}) }))
     .filter((p) => p.items.length > 0)
 }
 
@@ -137,6 +147,16 @@ export function boxFill(box: ReconfigureOptions['boxes'][number], items: Reconfi
  * Dữ liệu thật (154 kiện thùng từ 2 món): trung vị đầy 80%, khoảng 1/5 xếp được trên 85%.
  */
 export const TIGHT_FILL = 0.85
+
+/**
+ * AOFP-881 — đổi số lượng một vật tư trong danh sách của kiện. `current` = danh sách đang hiện (người đóng đã chọn,
+ * hoặc danh sách hệ thống vừa tính nếu chưa chọn gì): sửa một dòng là kiện chuyển sang "bạn chọn" kể từ danh sách đó.
+ * Số lượng 0 thì bỏ dòng; mã chưa có thì thêm.
+ */
+export function setMaterial(current: MaterialInput[], code: string, quantity: number): MaterialInput[] {
+  const next = current.filter((m) => m.code !== code)
+  return quantity > 0 ? [...next, { code, quantity: Math.min(99, Math.round(quantity)) }] : next
+}
 
 /**
  * Đặt (hoặc bỏ) lớp lót đáy cho một kiện. Nếu lớp lót làm thùng người đóng đang chọn CHẮC CHẮN không còn đủ chỗ (VD
