@@ -432,6 +432,8 @@ describe('AOFP-881 — người đóng tự chọn vật tư của kiện', () =
     expect(setMaterial(list, 'BUBBLE-WRAP', 0)).toEqual([])
     expect(setMaterial(list, 'KRAFT-PAPER', 1)).toEqual([{ code: 'BUBBLE-WRAP', quantity: 2 }, { code: 'KRAFT-PAPER', quantity: 1 }])
     expect(setMaterial(list, 'KRAFT-PAPER', 500)).toEqual([{ code: 'BUBBLE-WRAP', quantity: 2 }, { code: 'KRAFT-PAPER', quantity: 99 }])
+    // Sửa dòng đầu của danh sách 2 dòng: dòng đó giữ nguyên vị trí.
+    expect(setMaterial([{ code: 'BUBBLE-WRAP', quantity: 2 }, { code: 'KRAFT-PAPER', quantity: 1 }], 'BUBBLE-WRAP', 1)).toEqual([{ code: 'BUBBLE-WRAP', quantity: 1 }, { code: 'KRAFT-PAPER', quantity: 1 }])
   })
 
   it('thẻ kiện hiện vật tư hệ thống tính + tiền bao bì gồm những khoản nào; bấm thêm một tấm thì kiện chuyển sang "bạn chọn" và lượt xếp thử kế tiếp mang danh sách mới', async () => {

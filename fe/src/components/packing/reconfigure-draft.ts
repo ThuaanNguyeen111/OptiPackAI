@@ -151,11 +151,13 @@ export const TIGHT_FILL = 0.85
 /**
  * AOFP-881 — đổi số lượng một vật tư trong danh sách của kiện. `current` = danh sách đang hiện (người đóng đã chọn,
  * hoặc danh sách hệ thống vừa tính nếu chưa chọn gì): sửa một dòng là kiện chuyển sang "bạn chọn" kể từ danh sách đó.
- * Số lượng 0 thì bỏ dòng; mã chưa có thì thêm.
+ * Số lượng 0 thì bỏ dòng; mã chưa có thì thêm vào cuối; dòng đang có giữ nguyên vị trí.
  */
 export function setMaterial(current: MaterialInput[], code: string, quantity: number): MaterialInput[] {
-  const next = current.filter((m) => m.code !== code)
-  return quantity > 0 ? [...next, { code, quantity: Math.min(99, Math.round(quantity)) }] : next
+  if (quantity <= 0) return current.filter((m) => m.code !== code)
+  const line = { code, quantity: Math.min(99, Math.round(quantity)) }
+  // Dòng đang có thì sửa tại chỗ (không nhảy xuống cuối danh sách); mã mới thì thêm vào cuối.
+  return current.some((m) => m.code === code) ? current.map((m) => (m.code === code ? line : m)) : [...current, line]
 }
 
 /**
