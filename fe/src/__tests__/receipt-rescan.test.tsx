@@ -44,7 +44,7 @@ async function openWithScan(first: ReceiptScan) {
   })
   return screen.findByRole('button', { name: 'Quét lại' })
 }
-const count = () => screen.getByLabelText<HTMLInputElement>(/Số đếm/)
+const count = () => screen.getByLabelText<HTMLInputElement>(/Số đếm/, { selector: 'input' })
 const documentNo = () => screen.getByLabelText<HTMLInputElement>(/Số phiếu nhà cung cấp/)
 
 describe('Quét lại phiếu nhập', () => {

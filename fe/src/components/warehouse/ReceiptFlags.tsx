@@ -28,6 +28,13 @@ export function ReceiptFlags({
       </span>
     )
   }
+  if (receipt.status === 'rejected') {
+    return (
+      <span className={wrap}>
+        <Badge tone="danger">{vi ? 'Đã từ chối' : 'Rejected'}</Badge>
+      </span>
+    )
+  }
   const codes = new Set(receipt.warnings ?? [])
   if (receipt.aiUnverified) codes.add('AI_UNVERIFIED')
   const bins = (receipt.overCapacityBins ?? []).join(', ')

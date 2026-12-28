@@ -29,7 +29,7 @@ import {
   updateWarehouse,
   updateWarehouseZone,
 } from '../api/warehouse.api'
-import type { UpdateBinInput } from '../api/warehouse.api'
+import type { RestockExtra, UpdateBinInput } from '../api/warehouse.api'
 import { listAllProductMaster, listMasterSkus, listSkuMappings } from '../api/catalog.api'
 import { formatApiError, getApiErrorCode } from '../lib/api'
 import type {
@@ -621,9 +621,9 @@ export function useAdminWarehouse() {
     quantity: number,
     unitCostVnd: number,
     force = false,
-    extra?: { received_at?: string; lot_code?: string; no_photo_reason_code?: string; no_photo_reason_note?: string },
-  ): Promise<void> {
-    if (!selectedWarehouseId) return
+    extra?: RestockExtra,
+  ): Promise<number | undefined> {
+    if (!selectedWarehouseId) return undefined
     setMutating(true)
     setError(null)
     try {
@@ -636,6 +636,7 @@ export function useAdminWarehouse() {
         extra,
       )
       replaceAssignment(updated)
+      return updated.quantityOnHand
     } catch (err: unknown) {
       setError(formatApiError(err))
       throw err
@@ -647,13 +648,14 @@ export function useAdminWarehouse() {
   async function handleTransfer(
     assignmentId: string,
     input: TransferStockInput,
-  ): Promise<void> {
-    if (!selectedWarehouseId) return
+  ): Promise<number | undefined> {
+    if (!selectedWarehouseId) return undefined
     setMutating(true)
     setError(null)
     try {
-      await transferStockAssignment(selectedWarehouseId, assignmentId, input)
+      const { from } = await transferStockAssignment(selectedWarehouseId, assignmentId, input)
       await refreshAssignments()
+      return from.quantityOnHand
     } catch (err: unknown) {
       setError(formatApiError(err))
       throw err

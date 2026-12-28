@@ -4,6 +4,7 @@ import { Check, ChevronDown, Search } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { controlClass, controlHeights, type ControlSize } from './control-styles'
 import { Field, type FieldControlProps } from './Field'
+import type { HelpContent } from './HelpTip'
 
 export type SelectOption = {
   value: string
@@ -29,6 +30,7 @@ export function Select({
   options,
   placeholder = 'Chọn…',
   label,
+  help,
   hint,
   error,
   required,
@@ -47,6 +49,8 @@ export function Select({
   /** Hiện khi `value` không khớp lựa chọn nào. */
   placeholder?: string
   label?: ReactNode
+  /** Dấu "?" cạnh nhãn. */
+  help?: HelpContent
   hint?: ReactNode
   error?: ReactNode
   required?: boolean
@@ -164,7 +168,7 @@ export function Select({
 
   if (!label && !hint && !error) return trigger({})
   return (
-    <Field label={label} hint={hint} error={error} required={required} id={id} className={wrapperClassName}>
+    <Field label={label} help={help} hint={hint} error={error} required={required} id={id} className={wrapperClassName}>
       {trigger}
     </Field>
   )

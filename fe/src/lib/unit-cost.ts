@@ -25,6 +25,20 @@ export function formatVnd(value: number): string {
   return `${value.toLocaleString('vi-VN')} đ`
 }
 
+/**
+ * Tổng tiền của các dòng hàng. null = không có quyền xem giá (hoặc phiếu không có dòng nào).
+ * `missing`: có dòng chưa có giá nên tổng chưa đủ; `totalVnd` null khi không dòng nào có giá.
+ */
+export function sumLineCosts(lines: readonly (UnitCostView & { quantity: number })[]): { totalVnd: number | null; missing: boolean } | null {
+  const visible = lines.filter((line) => line.unitCostVnd !== undefined)
+  if (visible.length === 0) return null
+  const priced = visible.flatMap((line) => (typeof line.unitCostVnd === 'number' ? [line.quantity * line.unitCostVnd] : []))
+  return {
+    totalVnd: priced.length > 0 ? priced.reduce((sum, value) => sum + value, 0) : null,
+    missing: priced.length < visible.length,
+  }
+}
+
 /** null = không có quyền xem giá, không hiện gì. */
 export function unitCostText(view: UnitCostView, vi: boolean): string | null {
   if (view.unitCostVnd === undefined) return null

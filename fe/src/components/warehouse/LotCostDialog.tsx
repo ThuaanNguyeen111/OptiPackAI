@@ -7,8 +7,10 @@ import { formatDateTime } from '../../utils/format'
 import { Alert } from '../ui/Alert'
 import { Button } from '../ui/Button'
 import { FormActions } from '../ui/Field'
+import { HelpLabel, HelpTip } from '../ui/HelpTip'
 import { MoneyInput, Textarea } from '../ui/Input'
 import { Modal } from '../ui/Modal'
+import { warehouseHelp } from './warehouse-help'
 
 const REASON_MIN = 5
 const REASON_MAX = 300
@@ -23,8 +25,8 @@ function CostHistory({ lot, vi }: { lot: StockLotRecord; vi: boolean }) {
       {rows.length === 0 ? (
         <p className="mt-1 text-sm text-ink-subtle">{vi ? 'Lô này chưa sửa giá lần nào' : 'The price of this lot has never been changed'}</p>
       ) : (
-        <ol className="mt-1 max-h-56 divide-y divide-line overflow-y-auto">
-          {rows.map((row) => (
+        <ol className="mt-1 max-h-56 divide-y divide-line overflow-y-auto pb-1">
+          {rows.map((row, i) => (
             <li key={`${row.at}-${row.toVnd ?? 0}`} className="py-2 text-sm">
               <p className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <span className="tabular-nums text-ink">
@@ -33,7 +35,12 @@ function CostHistory({ lot, vi }: { lot: StockLotRecord; vi: boolean }) {
                 <span className="text-xs text-ink-subtle">{formatDateTime(row.at)}</span>
               </p>
               <p className="break-words text-ink-muted">{row.reason}</p>
-              {row.followsSourceLot ? <p className="text-xs text-ink-subtle">{vi ? 'Đổi theo lô gốc' : 'Changed with the source lot'}</p> : null}
+              {row.followsSourceLot ? (
+                <p className="text-xs text-ink-subtle">
+                  {vi ? 'Đổi theo lô gốc' : 'Changed with the source lot'}
+                  {rows.findIndex((other) => other.followsSourceLot) === i ? <HelpTip help={warehouseHelp(vi).followsSourceLot} /> : null}
+                </p>
+              ) : null}
             </li>
           ))}
         </ol>
@@ -102,7 +109,7 @@ export function LotCostDialog({
     >
       <div className="space-y-4">
         <p className="text-sm text-ink-muted">
-          {vi ? 'Giá đang dùng cho 1 cái: ' : 'Current price per unit: '}
+          <HelpLabel help={warehouseHelp(vi).lotCost}>{vi ? 'Giá đang dùng cho 1 cái' : 'Current price per unit'}</HelpLabel>{' '}
           <b className="tabular-nums text-ink">{unitCostText(lot, vi)}</b>
         </p>
         {canEdit ? (

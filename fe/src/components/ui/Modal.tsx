@@ -27,6 +27,8 @@ type OverlayProps = {
   /** `system`: nằm trên mọi lớp phủ khác (hết phiên, cảnh báo bảo mật). */
   layer?: 'default' | 'system'
   role?: 'dialog' | 'alertdialog'
+  /** id phần tử nhận con trỏ khi đóng, thay cho nút đã mở hộp. Phần tử không còn thì về nút đã mở. */
+  returnFocusTo?: string
 }
 
 /**
@@ -49,8 +51,9 @@ function Overlay({
   dismissible = true,
   layer = 'default',
   role = 'dialog',
+  returnFocusTo,
   side,
-}: OverlayProps & { side: 'center' | 'right' }) {
+}: OverlayProps & { side: 'center' | 'right' | 'bottom' }) {
   const [asking, setAsking] = useState(false)
   // Đóng hộp (từ bất kỳ đâu) thì bỏ câu hỏi đang dở, lần mở sau không còn.
   if (!open && asking) setAsking(false)
@@ -81,6 +84,12 @@ function Overlay({
             event.preventDefault()
             target.focus()
           }}
+          onCloseAutoFocus={(event) => {
+            const target = returnFocusTo ? document.getElementById(returnFocusTo) : null
+            if (!target) return
+            event.preventDefault()
+            target.focus()
+          }}
           {...(description ? {} : { 'aria-describedby': undefined })}
           className={cn(
             'fixed flex w-full flex-col border-2 border-frame bg-surface text-ink shadow-lg',
@@ -88,7 +97,9 @@ function Overlay({
             // Canh giữa không dùng transform: transform sẽ giam mọi lớp `fixed` nằm bên trong.
             side === 'center'
               ? 'inset-0 m-auto h-fit max-h-[90svh] w-[calc(100%-2rem)] rounded-lg'
-              : 'inset-y-0 right-0 rounded-l-lg',
+              : side === 'right'
+                ? 'inset-y-0 right-0 rounded-l-lg'
+                : 'inset-x-0 bottom-0 mx-auto max-h-[85svh] rounded-t-lg pb-[env(safe-area-inset-bottom)]',
             SIZES[size],
             className,
           )}
@@ -137,6 +148,11 @@ function Overlay({
 
 export function Modal(props: OverlayProps) {
   return <Overlay {...props} side="center" />
+}
+
+/** Ngăn từ dưới lên, dùng trên điện thoại. */
+export function BottomSheet(props: OverlayProps) {
+  return <Overlay {...props} side="bottom" />
 }
 
 /** Ngăn trượt bên phải cho chi tiết một bản ghi. */

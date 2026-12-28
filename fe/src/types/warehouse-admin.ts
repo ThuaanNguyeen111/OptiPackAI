@@ -339,6 +339,31 @@ export type StockReceiptLine = UnitCostView & {
   sellerSku: string
   masterSku: string | null
   quantity: number
+  /** Giá của lần nhập trước, khi người lưu đã xác nhận giá khác. Chỉ Admin và Chủ cửa hàng nhận. */
+  previousUnitCostVnd?: number | null
+}
+
+/** Một mức giá nhập trong ô; `unitCostVnd` null = các lô chưa có giá. */
+export type BinCostLevel = {
+  unitCostVnd: number | null
+  quantity: number
+  lotCount: number
+  /** Ngày nhập sớm nhất của mức giá này. */
+  receivedFrom: string
+  estimated: boolean
+  /** Có lô cũ nhất trong ô: đơn kế tiếp lấy ở đây. */
+  shipsNext: boolean
+}
+
+/** Giá nhập gộp theo dòng tồn (một mã trong một ô), mức giá có lô cũ nhất đứng đầu. */
+export type BinCostRecord = {
+  assignmentId: string
+  binLocationId: string
+  lotCount: number
+  totalValueVnd: number
+  /** Số cái chưa có giá, không nằm trong `totalValueVnd`. */
+  missingCostQuantity: number
+  levels: BinCostLevel[]
 }
 
 export type StockReceiptRecord = {
@@ -380,7 +405,7 @@ export type StockReceiptRecord = {
   documentNoMismatchReason?: string | null
   reviewedAt?: string | null
   /** Phiếu đã huỷ: tồn của phiếu đã trừ. */
-  status?: 'active' | 'cancelled'
+  status?: 'active' | 'cancelled' | 'rejected'
   cancelledAt?: string | null
   cancelReason?: string | null
   /** Admin / Chủ cửa hàng yêu cầu chụp lại ảnh phiếu. */
@@ -412,6 +437,8 @@ export type CreateStockReceiptInput = ReceiptEvidenceHeader & {
   confirm_new_stock?: boolean
   note?: string
   force?: boolean
+  /** Giá đúng dù khác lần nhập trước (sau lỗi 409 WH_UNIT_COST_CHANGED). */
+  confirm_cost_change?: boolean
   ai_misread?: boolean // 11/12: nhận theo số đếm tay khi lệch số AI đọc
   ai_misread_note?: string
   client_event_id?: string // AOFP-328 — gửi lại cùng mã → BE trả phiếu cũ
