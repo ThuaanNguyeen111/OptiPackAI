@@ -29,7 +29,6 @@ import {
   sentParcels,
   structureProblem,
   unitId,
-  unitIndexOf,
   type ParcelDraft,
   type ReconfigureUnit,
 } from './reconfigure-draft'
@@ -38,6 +37,8 @@ import { itemLabels } from '../../utils/item-label'
 
 /** Chờ một nhịp sau thao tác cuối rồi mới xếp thử, để kéo liền vài món chỉ tốn một lượt. */
 const PREVIEW_DELAY_MS = 400
+/** Mã lỗi BE khi thứ tự đặt người đóng tự chọn sai luật món đỡ đặt trước. */
+const ORDER_INVALID = 'PACKING_ORDER_INVALID'
 
 /**
  * AOFP-772 — không đồng ý kế hoạch thì CẤU HÌNH LẠI ngay trên kế hoạch đó (thay Từ chối + Đóng thủ công).
@@ -68,7 +69,8 @@ export function ReconfigureForm({
   const [dragging, setDragging] = useState<string | null>(null)
   const [over, setOver] = useState<number | 'new' | null>(null)
   // Kết quả xếp thử gắn với đúng bản nháp đã gửi (`key`): đổi bản nháp là kết quả cũ tự hết hiệu lực.
-  const [preview, setPreview] = useState<{ key: string; data: ReconfigurePreview | null; error: string | null } | null>(null)
+  // `ids`: kiện nào ứng với từng dòng kết quả, để còn dùng lại được thứ tự đặt của lượt xếp thử gần nhất.
+  const [preview, setPreview] = useState<{ key: string; ids: number[]; data: ReconfigurePreview | null; error: string | null } | null>(null)
 
   useEffect(() => {
     let live = true
@@ -103,10 +105,10 @@ export function ReconfigureForm({
     const timer = window.setTimeout(() => {
       previewReconfigure(groupId, sent)
         .then((data) => {
-          if (live) setPreview({ key: previewKey, data, error: null })
+          if (live) setPreview({ key: previewKey, ids: sent.map((x) => x.id), data, error: null })
         })
         .catch((err: unknown) => {
-          if (live) setPreview({ key: previewKey, data: null, error: formatApiError(err) })
+          if (live) setPreview({ key: previewKey, ids: [], data: null, error: formatApiError(err) })
         })
     }, PREVIEW_DELAY_MS)
     return () => {
@@ -162,6 +164,38 @@ export function ReconfigureForm({
     setAssign((a) => Object.fromEntries(Object.entries(a).map(([key, value]) => [key, value === parcel.id ? target.id : value])))
     setParcels((all) => all.filter((x) => x.id !== parcel.id))
   }
+  const setOrder = (id: number, order: string[] | null): void => setParcels((all) => all.map((x) => (x.id === id ? { ...x, order } : x)))
+  /** Đổi chỗ hai món liền nhau trong thứ tự đặt người đóng tự chọn. */
+  function swap(id: number, shown: ReconfigureUnit[], index: number, by: -1 | 1): void {
+    const ids = shown.map(unitId)
+    const [a, b] = [ids[index], ids[index + by]]
+    if (a === undefined || b === undefined) return
+    ids[index] = b
+    ids[index + by] = a
+    setOrder(id, ids)
+  }
+  /** Đổi thứ tự đặt BE trả (mã đơn + mã món) về khoá món của màn này; món không còn trong kiện thì bỏ qua. */
+  function placingIds(placing: { orderId: string; itemKey: string }[], mine: ReconfigureUnit[]): string[] {
+    const plain = (key: string): string => (key.includes('/') ? key.slice(key.indexOf('/') + 1) : key)
+    const ids = placing.map((q) => mine.find((u) => u.orderId === q.orderId && plain(u.itemKey) === plain(q.itemKey))).map((u) => (u ? unitId(u) : null))
+    return [...new Set(ids.filter((x): x is string => x !== null))]
+  }
+  /** Thứ tự đặt hệ thống vừa xếp thử cho kiện (đúng bản nháp đang xem); null khi chưa có hoặc không khớp đủ món. */
+  function systemOrder(id: number, mine: ReconfigureUnit[]): string[] | null {
+    const ids = placingIds(resultOf(id)?.placing ?? [], mine)
+    return ids.length > 0 && ids.length === mine.length ? ids : null
+  }
+  /**
+   * Thứ tự để bắt đầu khi người đóng bật tự chọn: thứ tự hệ thống của bản đang xem; đang xếp thử dở thì lấy lượt gần
+   * nhất (món mới thêm đứng cuối); chưa có lượt nào thì theo danh sách đang hiện.
+   */
+  function startOrder(id: number, mine: ReconfigureUnit[], shown: ReconfigureUnit[]): string[] {
+    const exact = systemOrder(id, mine)
+    if (exact) return exact
+    const at = preview?.ids.indexOf(id) ?? -1
+    const known = at >= 0 ? placingIds(preview?.data?.parcels[at]?.placing ?? [], mine) : []
+    return [...known, ...shown.map(unitId).filter((x) => !known.includes(x))]
+  }
   const canDrop = (scope: string): boolean => dragging !== null && unitOf(dragging) !== undefined && scopeOf(unitOf(dragging) as ReconfigureUnit) === scope
 
   async function save(): Promise<void> {
@@ -209,10 +243,16 @@ export function ReconfigureForm({
               {shared ? t(`Đóng chung ${String(orderCodes.length)} đơn`, `${String(orderCodes.length)} orders packed together`) : `${t('Đơn', 'Order')} ${String(scopeIndex + 1)}`}
               {orderCodes.length > 0 ? ` · ${orderCodes.join(', ')}` : ''}
             </legend>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {/* Cột tự chia theo bề rộng: 1 kiện thì thẻ rộng nửa hộp, nhiều kiện thì xếp 2–3 cột. */}
+            <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,21rem),1fr))]">
               {mine.map((p) => {
                 const mineItems = itemsOfParcel(p, units, assign)
                 const result = resultOf(p.id)
+                const custom = p.order !== null
+                // Một danh sách duy nhất: tự chọn thì theo thứ tự người đóng; không thì theo thứ tự hệ thống vừa xếp thử.
+                const system = custom ? null : systemOrder(p.id, mineItems)
+                const shown = system ? [...mineItems].sort((a, b) => system.indexOf(unitId(a)) - system.indexOf(unitId(b))) : mineItems
+                const numbered = custom || system !== null
                 const number = numberOf(p.id)
                 return (
                   <section
@@ -264,8 +304,13 @@ export function ReconfigureForm({
                       options={boxOptions(p.boxCode)}
                     />
                     <ParcelCheck result={result} checking={checking && mineItems.length > 0} empty={mineItems.length === 0} vi={vi} />
-                    {result && !result.ok && p.boxCode !== AUTO_BOX ? (
-                      // Lối ra nhanh nhất khi thùng đã chọn không vừa: giao lại việc chọn thùng cho hệ thống.
+                    {result && !result.ok && result.code === ORDER_INVALID && custom ? (
+                      // Sai thứ tự đặt thì lối ra là trả việc sắp thứ tự cho hệ thống, không phải đổi thùng.
+                      <Button variant="link" size="sm" className="self-start text-xs" disabled={busy} onClick={() => setOrder(p.id, null)}>
+                        {t('Để hệ thống tính lại thứ tự đặt', 'Let the system work out the placing order')}
+                      </Button>
+                    ) : result && !result.ok && p.boxCode !== AUTO_BOX ? (
+                      // Thùng đã chọn không vừa hoặc hết: giao lại việc chọn thùng cho hệ thống.
                       <Button
                         variant="link"
                         size="sm"
@@ -276,13 +321,34 @@ export function ReconfigureForm({
                         {t('Để hệ thống tự chọn thùng cho kiện này', 'Let the system pick the box for this parcel')}
                       </Button>
                     ) : null}
-                    <ul className="divide-y divide-line rounded-md border border-line">
-                      {mineItems.length === 0 ? (
+                    {mineItems.length > 1 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 text-xs">
+                        <span className="text-ink-muted">
+                          {custom
+                            ? t('Thứ tự đặt món: bạn tự chọn', 'Placing order: yours')
+                            : numbered
+                              ? t('Thứ tự đặt món: hệ thống tính', 'Placing order: computed')
+                              : t('Các món của kiện', 'Items of this parcel')}
+                        </span>
+                        {custom ? (
+                          <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => setOrder(p.id, null)}>
+                            {t('Để hệ thống tính', 'Let the system decide')}
+                          </Button>
+                        ) : (
+                          // Bắt đầu từ đúng thứ tự hệ thống đã tính (hợp lệ sẵn), người đóng chỉ đổi chỗ món cần đổi.
+                          <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => setOrder(p.id, startOrder(p.id, mineItems, shown))}>
+                            {t('Tự chọn thứ tự đặt món', 'Choose the placing order')}
+                          </Button>
+                        )}
+                      </div>
+                    ) : null}
+                    <ol className="divide-y divide-line rounded-md border border-line">
+                      {shown.length === 0 ? (
                         <li className="px-2 py-3 text-center text-xs text-ink-muted">{t('Kéo món vào đây', 'Drag items here')}</li>
                       ) : null}
-                      {mineItems.map((u) => {
-                        const unitNo = unitIndexOf(u.itemKey)
+                      {shown.map((u, index) => {
                         const id = unitId(u)
+                        const label = labelOf(u.itemKey)
                         return (
                           <li
                             key={id}
@@ -295,16 +361,26 @@ export function ReconfigureForm({
                               setDragging(null)
                               setOver(null)
                             }}
-                            className={cn('flex min-w-0 cursor-grab items-center gap-1.5 px-1.5 py-1.5', dragging === id && 'opacity-50')}
+                            className={cn('flex min-w-0 cursor-grab items-center gap-1.5 px-1.5 py-1', dragging === id && 'opacity-50')}
                           >
                             <GripVertical aria-hidden className="size-4 shrink-0 text-ink-subtle" />
-                            <span className="min-w-0 flex-1 break-all text-xs text-ink" title={u.itemKey}>
-                              {u.sku}
-                              {unitNo ? <span className="text-ink-muted"> · {t('món', 'unit')} {unitNo}</span> : null}
+                            {numbered ? <span className="w-5 shrink-0 text-right text-xs tabular-nums text-ink-muted">{index + 1}</span> : null}
+                            <span className="min-w-0 flex-1 text-xs text-ink" title={u.itemKey}>
+                              {label}
                             </span>
+                            {custom ? (
+                              <>
+                                <Button variant="ghost" size="sm" iconOnly className="size-7" aria-label={t(`Đưa ${label} lên`, `Move ${label} up`)} disabled={busy || index === 0} onClick={() => swap(p.id, shown, index, -1)}>
+                                  <ArrowUp aria-hidden />
+                                </Button>
+                                <Button variant="ghost" size="sm" iconOnly className="size-7" aria-label={t(`Đưa ${label} xuống`, `Move ${label} down`)} disabled={busy || index === shown.length - 1} onClick={() => swap(p.id, shown, index, 1)}>
+                                  <ArrowDown aria-hidden />
+                                </Button>
+                              </>
+                            ) : null}
                             {mine.length > 1 ? (
                               <Select
-                                aria-label={t(`Kiện của ${labelOf(u.itemKey)}`, `Parcel of ${labelOf(u.itemKey)}`)}
+                                aria-label={t(`Kiện của ${label}`, `Parcel of ${label}`)}
                                 controlSize="sm"
                                 className="w-24 shrink-0"
                                 value={String(p.id)}
@@ -315,15 +391,10 @@ export function ReconfigureForm({
                           </li>
                         )
                       })}
-                    </ul>
-                    <PlacingOrder
-                      parcel={p}
-                      number={number}
-                      items={mineItems}
-                      vi={vi}
-                      busy={busy}
-                      onChange={(order) => setParcels((all) => all.map((x) => (x.id === p.id ? { ...x, order } : x)))}
-                    />
+                    </ol>
+                    {custom ? (
+                      <p className="text-xs text-ink-muted">{t('Món đỡ bên dưới phải đặt trước món nằm trên nó; sai thì hệ thống báo ngay ở kiện này.', 'An item under another must be placed first; a wrong order is reported on this parcel at once.')}</p>
+                    ) : null}
                   </section>
                 )
               })}
@@ -453,70 +524,6 @@ function ParcelCheck({
       <CircleCheck aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       <span className="text-ink">{parts.join(' · ')}</span>
     </p>
-  )
-}
-
-/**
- * AOFP-772 — thứ tự đặt món của một kiện khi cấu hình lại. Mặc định để hệ thống tính; người đóng tự chọn thì dùng ↑↓.
- * Vị trí từng món vẫn do hệ thống xếp trong thùng đã chọn; thứ tự sai luật (đặt món nằm trên trước món đỡ) thì BE báo lúc lưu.
- */
-function PlacingOrder({
-  parcel,
-  number,
-  items,
-  vi,
-  busy,
-  onChange,
-}: {
-  parcel: ParcelDraft
-  number: number
-  items: ReconfigureUnit[]
-  vi: boolean
-  busy: boolean
-  onChange: (order: string[] | null) => void
-}) {
-  const t = (a: string, b: string): string => (vi ? a : b)
-  const labels = itemLabels(items.map((u) => u.itemKey), vi)
-  if (items.length < 2) return null
-  if (parcel.order === null) {
-    return (
-      <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => onChange(items.map(unitId))}>
-        {t('Tự chọn thứ tự đặt món', 'Choose the placing order')}
-      </Button>
-    )
-  }
-  const move = (index: number, by: -1 | 1): void => {
-    const ids = items.map(unitId)
-    const [a, b] = [ids[index], ids[index + by]]
-    if (a === undefined || b === undefined) return
-    ids[index] = b
-    ids[index + by] = a
-    onChange(ids)
-  }
-  return (
-    <div className="space-y-1 rounded-md border border-line p-2">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium text-ink">{t(`Thứ tự đặt món · kiện ${String(number)}`, `Placing order · parcel ${String(number)}`)}</p>
-        <Button variant="link" size="sm" className="text-xs" disabled={busy} onClick={() => onChange(null)}>
-          {t('Để hệ thống tính', 'Let the system decide')}
-        </Button>
-      </div>
-      <ol className="space-y-1">
-        {items.map((u, index) => (
-          <li key={unitId(u)} className="flex items-center gap-2 text-xs text-ink">
-            <span className="w-5 shrink-0 text-right tabular-nums text-ink-muted">{index + 1}</span>
-            <span className="min-w-0 flex-1 break-all">{labels.get(u.itemKey) ?? u.itemKey}</span>
-            <Button variant="ghost" size="sm" iconOnly aria-label={t(`Đưa ${labels.get(u.itemKey) ?? u.itemKey} lên`, `Move ${labels.get(u.itemKey) ?? u.itemKey} up`)} disabled={busy || index === 0} onClick={() => move(index, -1)}>
-              <ArrowUp aria-hidden />
-            </Button>
-            <Button variant="ghost" size="sm" iconOnly aria-label={t(`Đưa ${labels.get(u.itemKey) ?? u.itemKey} xuống`, `Move ${labels.get(u.itemKey) ?? u.itemKey} down`)} disabled={busy || index === items.length - 1} onClick={() => move(index, 1)}>
-              <ArrowDown aria-hidden />
-            </Button>
-          </li>
-        ))}
-      </ol>
-      <p className="text-xs text-ink-muted">{t('Món đỡ bên dưới phải đặt trước món nằm trên nó; sai thì hệ thống báo khi lưu.', 'An item under another must be placed first; the system checks on save.')}</p>
-    </div>
   )
 }
 

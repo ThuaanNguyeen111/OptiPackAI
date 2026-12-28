@@ -1203,6 +1203,13 @@ describe('PackingPlanService', () => {
         expect(preview.packagingCostVnd).toBeNull();
         expect(preview.parcels[index]).toMatchObject({ ok: false, auto: false, boxCode: 'BOX-S', fillRatio: null, packagingCostVnd: null });
         expect(preview.parcels[index]?.message).toContain(`Kiện ${String(index + 1)} (BOX-S)`);
+        expect(preview.parcels[index]?.code).toBe(PACKING_ERROR_CODES.BOX_DOES_NOT_FIT);
+        // Kiện xếp được trả kèm thứ tự đặt của bộ giải (đủ mọi món của kiện): chỗ bắt đầu hợp lệ khi tự chọn thứ tự.
+        for (const [i, x] of preview.parcels.entries()) {
+          if (!x.ok) continue;
+          expect(x.code).toBeNull();
+          expect(x.placing.map((q) => q.itemKey).sort()).toEqual((drafts[i]?.items ?? []).map((q) => q.item_key).sort());
+        }
         expect(preview.parcels.filter((_, i) => i !== index).every((x) => x.ok && x.fillRatio !== null && x.packagingCostVnd !== null)).toBe(true);
         expect(planModel.docs).toHaveLength(1);
         expect(planModel.docs[0]?.is_active).toBe(true);

@@ -471,9 +471,13 @@ export type ReconfigurePreview = {
     auto: boolean
     ok: boolean
     message: string | null
+    /** Mã lỗi khi `ok` là false (không vừa, hết thùng, sai thứ tự đặt). */
+    code?: string | null
     fillRatio: number | null
     estimatedWeightG: number | null
     packagingCostVnd: number | null
+    /** Thứ tự đặt món hệ thống tính cho kiện đã xếp được. */
+    placing?: { orderId: string; itemKey: string }[]
   }[]
   ok: boolean
   packagingCostVnd: number | null

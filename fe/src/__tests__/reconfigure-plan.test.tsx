@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReconfigureOptions, ReconfigureProposal } from '../api/packing-plan.api'
 import { PlanRedoPanel, ReconfigureForm } from '../components/packing/ReconfigurePlanPanel'
 import { draftProblem, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
@@ -209,6 +209,49 @@ describe('ReconfigureForm', () => {
       ['CTN-001', ['CAP#1']],
       ['auto', ['TEE#2']],
     ])
+  })
+
+  it('AOFP-848 — danh sách món theo thứ tự hệ thống xếp thử; bật tự chọn thì bắt đầu từ đúng thứ tự đó (hợp lệ sẵn)', async () => {
+    options.mockResolvedValue(loaded)
+    preview.mockResolvedValue({
+      ok: true, packagingCostVnd: 5_900, currentPackagingCostVnd: 5_200,
+      parcels: [
+        { parcelNo: 1, boxCode: 'CTN-005', auto: false, ok: true, message: null, code: null, fillRatio: 0.72, estimatedWeightG: 450, packagingCostVnd: 3_300, placing: [{ orderId: 'o1', itemKey: 'TEE#2' }, { orderId: 'o1', itemKey: 'TEE#1' }] },
+        { parcelNo: 2, boxCode: 'CTN-001', auto: false, ok: true, message: null, code: null, fillRatio: 0.5, estimatedWeightG: 120, packagingCostVnd: 2_600, placing: [{ orderId: 'o2', itemKey: 'CAP#1' }] },
+      ],
+    })
+    reconfigure.mockResolvedValue({ plan: { ...plan, version: 1 }, learned: [] })
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
+    expect(await screen.findByText('Thứ tự đặt món: hệ thống tính')).toBeTruthy()
+    const first = within(screen.getByRole('region', { name: 'Kiện 1' })).getAllByRole('listitem')
+    expect(first.map((li) => li.textContent)).toEqual(['1TEE · món 2', '2TEE · món 1'])
+    fireEvent.click(screen.getByRole('button', { name: 'Tự chọn thứ tự đặt món' }))
+    expect(screen.getByText('Thứ tự đặt món: bạn tự chọn')).toBeTruthy()
+    await pickReason()
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu cấu hình' }))
+    await waitFor(() => expect(reconfigure).toHaveBeenCalled())
+    const sent = (reconfigure.mock.calls[0] as [string, { parcels: { items: { itemKey: string }[]; ordered: boolean }[] }])[1]
+    expect(sent.parcels[0]).toMatchObject({ ordered: true, items: [{ orderId: 'o1', itemKey: 'TEE#2' }, { orderId: 'o1', itemKey: 'TEE#1' }] })
+    preview.mockImplementation(() => new Promise(() => {}))
+  })
+
+  it('AOFP-848 — sai thứ tự đặt thì gợi ý để hệ thống tính lại thứ tự, không gợi ý đổi thùng', async () => {
+    options.mockResolvedValue(loaded)
+    preview.mockResolvedValue({
+      ok: false, packagingCostVnd: null, currentPackagingCostVnd: 5_200,
+      parcels: [
+        { parcelNo: 1, boxCode: 'CTN-005', auto: false, ok: false, message: 'Kiện 1 — Bước 1: TEE nằm trên TEE, phải đặt TEE trước.', code: 'PACKING_ORDER_INVALID', fillRatio: null, estimatedWeightG: null, packagingCostVnd: null, placing: [] },
+        { parcelNo: 2, boxCode: 'CTN-001', auto: false, ok: true, message: null, code: null, fillRatio: 0.5, estimatedWeightG: 120, packagingCostVnd: 2_600, placing: [{ orderId: 'o2', itemKey: 'CAP#1' }] },
+      ],
+    })
+    render(<ReconfigureForm groupId="g1" plan={plan} vi onSaved={vi.fn()} />)
+    await screen.findByRole('button', { name: 'Lưu cấu hình' })
+    fireEvent.click(screen.getByRole('button', { name: 'Tự chọn thứ tự đặt món' }))
+    expect(await screen.findByRole('button', { name: 'Để hệ thống tính lại thứ tự đặt' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Để hệ thống tự chọn thùng cho kiện này' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Để hệ thống tính lại thứ tự đặt' }))
+    expect(screen.queryByText('Thứ tự đặt món: bạn tự chọn')).toBeNull()
+    preview.mockImplementation(() => new Promise(() => {}))
   })
 
   it('AOFP-848 — bỏ một kiện thì món của nó dồn sang kiện bên cạnh, không món nào bị bỏ rơi', async () => {

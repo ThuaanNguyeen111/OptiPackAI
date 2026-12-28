@@ -196,9 +196,13 @@ export interface ReconfigurePreview {
     auto: boolean;
     ok: boolean;
     message: string | null;
+    /** Mã lỗi khi `ok` là false (không vừa, hết thùng, sai thứ tự đặt): nơi hiển thị dựa vào đây để gợi ý đúng lối ra. */
+    code: string | null;
     fillRatio: number | null;
     estimatedWeightG: number | null;
     packagingCostVnd: number | null;
+    /** Thứ tự đặt món của kiện đã xếp được (theo bước): điểm xuất phát hợp lệ khi người đóng muốn tự chọn thứ tự. */
+    placing: { orderId: string; itemKey: string }[];
   }[];
   ok: boolean;
   /** Tổng tiền bao bì của bản đang thử; null khi còn kiện chưa xếp được. */
@@ -1610,9 +1614,13 @@ export class PackingPlanService implements OnModuleInit {
       auto: r.auto,
       ok: r.parcel !== null,
       message: r.error?.message ?? null,
+      code: r.error?.errorCode ?? null,
       fillRatio: r.parcel?.fill_ratio ?? null,
       estimatedWeightG: r.parcel?.estimated_weight_g ?? null,
       packagingCostVnd: r.parcel ? costOf(r.parcel) : null,
+      placing: r.parcel
+        ? [...r.parcel.placements].sort((a, b) => a.step - b.step).map((q) => ({ orderId: (q.order_id ?? r.parcel?.order_id ?? '').toString(), itemKey: q.item_key }))
+        : [],
     }));
     const ok = parcels.every((x) => x.ok);
     return {
