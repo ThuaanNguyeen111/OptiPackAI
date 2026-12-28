@@ -37,6 +37,7 @@ import {
   applyInstruction,
   boxFill,
   boxFillLabel,
+  cartonOnlyReason,
   draftProblem,
   initialDraft,
   itemsOfParcel,
@@ -167,10 +168,16 @@ export function ReconfigureForm({
     { value: AUTO_BOX, label: t('Hệ thống tự chọn (nhỏ nhất chứa vừa)', 'Let the system pick (smallest that fits)') },
     // Giữ mã đang chọn dù thùng đó đã tắt khỏi danh mục.
     ...(selected && selected !== AUTO_BOX && !options.boxes.some((b) => b.code === selected) ? [{ value: selected, label: selected }] : []),
-    ...options.boxes.map((b) => ({
-      value: b.code,
-      label: `${b.code} · ${b.sizeCm.join('×')} cm · ${b.kind === 'mailer' ? t('túi', 'mailer') : t('thùng', 'box')} (${t('còn', 'left')} ${String(b.available)})${boxFillLabel(boxFill(b, mine, pad), b.code === provenCode, vi)}`,
-    })),
+    ...options.boxes.map((b) => {
+      // Kiện buộc phải đi thùng (hàng cứng / dễ vỡ, hoặc có lót đáy) thì khoá các túi niêm phong, ghi rõ vì sao.
+      // Túi đang được chọn vẫn để mở để người đóng thấy mình đang chọn gì.
+      const blocked = b.kind === 'mailer' && b.code !== selected ? cartonOnlyReason(mine, pad, vi) : null
+      return {
+        value: b.code,
+        label: `${b.code} · ${b.sizeCm.join('×')} cm · ${b.kind === 'mailer' ? t('túi', 'mailer') : t('thùng', 'box')} (${t('còn', 'left')} ${String(b.available)})${blocked ? ` · ${blocked}` : boxFillLabel(boxFill(b, mine, pad), b.code === provenCode, vi)}`,
+        disabled: blocked !== null,
+      }
+    }),
   ]
   const numberOf = (id: number): number => parcels.findIndex((p) => p.id === id) + 1
   const labels = itemLabels(units.map((u) => u.itemKey), vi)

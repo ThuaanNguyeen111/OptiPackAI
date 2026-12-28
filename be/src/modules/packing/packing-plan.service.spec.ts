@@ -1234,7 +1234,7 @@ describe('PackingPlanService', () => {
         }
         const options = await service.reconfigureOptions(groupId);
         expect(options.items.length).toBeGreaterThan(0);
-        expect(options.items.every((u) => u.volumeMm3 > 0 && u.shapesMm.length > 0 && u.shapesMm.every((d) => d.length === 3))).toBe(true);
+        expect(options.items.every((u) => u.volumeMm3 > 0 && u.shapesMm.length > 0 && u.shapesMm.every((d) => d.length === 3) && typeof u.mailerOk === 'boolean')).toBe(true);
       });
 
       it('AOFP-848 — xem thử: báo đúng kiện không vừa, các kiện khác vẫn có kết quả, và không ghi gì', async () => {

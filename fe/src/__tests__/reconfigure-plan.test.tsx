@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReconfigureOptions, ReconfigureProposal } from '../api/packing-plan.api'
 import { PlanRedoPanel, ReconfigureForm } from '../components/packing/ReconfigurePlanPanel'
-import { applyInstruction, boxFill, boxFillLabel, draftProblem, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
+import { applyInstruction, boxFill, boxFillLabel, cartonOnlyReason, draftProblem, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
 import { ApiError } from '../lib/api'
 import { itemLabels } from '../utils/item-label'
 import type { PackingPlan } from '../types/packing-plan'
@@ -453,6 +453,16 @@ describe('AOFP-881 — lót đáy thùng', () => {
     // Thùng mà lượt xếp thử vừa xếp được thì ghi "đầy" (không mâu thuẫn với dòng "Vừa" trên thẻ kiện).
     expect(boxFillLabel({ ratio: 0.97, fits: true }, true, true)).toBe(' · đầy ~97%')
     expect(boxFillLabel(null, false, true)).toBe('')
+  })
+
+  it('kiện buộc đi thùng thì khoá túi niêm phong: có hàng cứng / dễ vỡ, hoặc có lót đáy; toàn hàng mềm thì túi vẫn chọn được', () => {
+    const soft = { ...item('o1', 'AO#1', 1), mailerOk: true }
+    const rigid = { ...item('o1', 'KINH#1', 1), mailerOk: false }
+    expect(cartonOnlyReason([soft], null, true)).toBeNull()
+    expect(cartonOnlyReason([soft, rigid], null, true)).toBe('kiện có hàng cứng / dễ vỡ, phải đi thùng')
+    expect(cartonOnlyReason([soft], { materialType: 'bubble_wrap', layers: 1 }, true)).toBe('kiện có lót đáy, phải đi thùng')
+    // Máy chủ bản cũ chưa trả `mailerOk`: không khoá mù.
+    expect(cartonOnlyReason([item('o1', 'AO#1', 1)], null, true)).toBeNull()
   })
 
   it('áp chỉ dẫn vào bản nháp: mọi kiện thùng hoặc đúng kiện được nhắc; kiện túi bỏ qua; bỏ lót thì xoá', () => {

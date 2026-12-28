@@ -269,9 +269,10 @@ export interface ReconfigureOptions {
   /**
    * `volumeMm3` / `shapesMm` (AOFP-881): thể tích và mọi dáng đặt được của món (dài × rộng × cao theo từng hướng cho
    * phép và từng mức gập) đúng như bộ xếp tính, gồm đệm hàng dễ vỡ. Màn hình dùng để tự ước tỉ lệ lấp đầy và loại
-   * thùng mà món không lọt, không phải gọi máy chủ cho mỗi thùng.
+   * thùng mà món không lọt, không phải gọi máy chủ cho mỗi thùng. `mailerOk` = món đi túi niêm phong được (hàng mềm);
+   * kiện có món `false` thì màn hình khoá các lựa chọn túi.
    */
-  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null; volumeMm3: number; shapesMm: number[][] }[];
+  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null; volumeMm3: number; shapesMm: number[][]; mailerOk: boolean }[];
   boxes: { code: string; name: string; kind: 'box' | 'mailer'; sizeCm: number[]; available: number }[];
 }
 
@@ -1841,6 +1842,7 @@ export class PackingPlanService implements OnModuleInit {
           parcelNo: at?.parcelNo ?? null,
           shareGroup: shareOf.get(a.order_id) ?? null,
           volumeMm3: unit.length_mm * unit.width_mm * unit.height_mm,
+          mailerOk: unit.mailer_ok === true,
           shapesMm: [...new Map(variantsOf(unit).map((v) => [`${String(v.dx)}x${String(v.dy)}x${String(v.dz)}`, [v.dx, v.dy, v.dz]])).values()],
         });
       }

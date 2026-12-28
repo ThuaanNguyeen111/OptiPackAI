@@ -119,6 +119,16 @@ export function boxFill(box: ReconfigureOptions['boxes'][number], items: Reconfi
 export const TIGHT_FILL = 0.85
 
 /**
+ * Vì sao kiện này buộc phải đi thùng carton (nên các lựa chọn túi niêm phong bị khoá); null = đi túi được.
+ * Túi không lót đáy được, và hàng cứng / dễ vỡ không đi túi (cùng luật với máy chủ).
+ */
+export function cartonOnlyReason(items: ReconfigureUnit[], pad: PadInput | null | undefined, vi: boolean): string | null {
+  if (pad) return vi ? 'kiện có lót đáy, phải đi thùng' : 'has a bottom layer, needs a carton'
+  if (items.some((u) => u.mailerOk === false)) return vi ? 'kiện có hàng cứng / dễ vỡ, phải đi thùng' : 'has rigid or fragile items, needs a carton'
+  return null
+}
+
+/**
  * Phần đuôi ghi sau mỗi thùng trong danh sách chọn thùng. Mỗi thùng chỉ một ý, nói thẳng lý do, để người đóng không
  * phải đoán ("đầy 97%" đi cạnh "không vừa" từng gây hiểu nhầm):
  *   · đầy ~62%                      dùng được
