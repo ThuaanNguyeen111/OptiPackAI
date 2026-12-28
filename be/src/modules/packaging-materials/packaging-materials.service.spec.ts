@@ -45,6 +45,21 @@ describe('PackagingMaterialsService', () => {
     expect(notifyIfWorse).toHaveBeenCalledWith(expect.objectContaining({ kind: 'material', code: 'MAIL-M', before: 40, after: 40, previousReorderLevel: 20, reorderLevel: 50 }));
   });
 
+  it('AOFP-881 — vật liệu đệm sửa được kích thước (dài, rộng, độ dày); thùng thì không', async () => {
+    const wrap = { ...boxM, code: 'BUBBLE-WRAP', name: 'Xốp hơi', kind: 'cushioning', length_cm: null, width_cm: null, height_cm: null };
+    materialModel.findOne.mockReturnValue(q(wrap));
+    materialModel.findOneAndUpdate.mockResolvedValue({ ...wrap, length_cm: 40, width_cm: 30, height_cm: 0.5 });
+    const updated = await service.update('BUBBLE-WRAP', { length_cm: 40, width_cm: 30, height_cm: 0.5 });
+    expect(updated.height_cm).toBe(0.5);
+    const set = (materialModel.findOneAndUpdate.mock.calls[0] as [unknown, { $set: Record<string, unknown> }])[1].$set;
+    expect(set).toEqual({ length_cm: 40, width_cm: 30, height_cm: 0.5 });
+
+    materialModel.findOneAndUpdate.mockClear();
+    materialModel.findOne.mockReturnValue(q(boxM));
+    await expect(service.update('BOX-M', { height_cm: 12 })).rejects.toMatchObject({ errorCode: E.INVALID_DEFINITION });
+    expect(materialModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
   it('khai thùng thiếu kích thước -> 400 PKG_MATERIAL_INVALID_DEFINITION', async () => {
     await expect(service.create({ code: 'BOX-X', name: 'Thùng', kind: 'box', unit_cost_vnd: 1000 })).rejects.toMatchObject({ errorCode: E.INVALID_DEFINITION });
   });

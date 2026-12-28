@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReconfigureOptions, ReconfigureProposal } from '../api/packing-plan.api'
 import { PlanRedoPanel, ReconfigureForm } from '../components/packing/ReconfigurePlanPanel'
-import { applyInstruction, boxFill, boxFillLabel, cartonOnlyReason, draftProblem, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
+import { applyInstruction, boxFill, boxFillLabel, cartonOnlyReason, draftProblem, padThicknessMm, editSummary, initialDraft, learnedMessage, sentParcels, unitId } from '../components/packing/reconfigure-draft'
 import { ApiError } from '../lib/api'
 import { itemLabels } from '../utils/item-label'
 import type { PackingPlan } from '../types/packing-plan'
@@ -423,20 +423,25 @@ describe('AOFP-881 — lót đáy thùng', () => {
     const jacket = { ...item('o1', 'AO#1', 1), volumeMm3: 2_912_000, shapesMm: [[440, 300, 22], [300, 440, 22], [220, 300, 44], [300, 220, 44], [220, 150, 88], [150, 220, 88]] }
     const box = { code: 'CTN-127', name: 'CTN-127', kind: 'box' as const, sizeCm: [30, 23, 7], available: 9 }
     const items = [glasses, jacket]
-    expect(boxFill(box, items, null)).toEqual({ ratio: 0.8, fits: true })
+    expect(boxFill(box, items, 0)).toEqual({ ratio: 0.8, fits: true })
     // Lót 1 lớp xốp hơi (5 mm): lòng còn cao 65 mm, kính cao 70 mm không lọt ở hướng nào → không vừa dù thể tích mới ~86%.
-    const padded = boxFill(box, items, { materialType: 'bubble_wrap', layers: 1 })
+    const bubble = { materialType: 'bubble_wrap' as const, layers: 1 }
+    expect(padThicknessMm(bubble, undefined)).toBe(5)
+    // Danh mục khai xốp hơi dày 8 mm thì dùng 8 mm; 2 lớp = 16 mm; không lót = 0.
+    expect(padThicknessMm({ ...bubble, layers: 2 }, { bubble_wrap: 8 })).toBe(16)
+    expect(padThicknessMm(null, { bubble_wrap: 8 })).toBe(0)
+    const padded = boxFill(box, items, padThicknessMm(bubble, undefined))
     expect(padded?.fits).toBe(false)
     expect(Math.round((padded?.ratio ?? 0) * 100)).toBe(86)
     // Ca "đầy ~97% mà không vừa": thùng 20×20×10 đủ thể tích nhưng áo khoác gập hết mức vẫn dài 22 cm.
-    const small = boxFill({ ...box, code: 'CTN-026', sizeCm: [20, 20, 10] }, items, null)
+    const small = boxFill({ ...box, code: 'CTN-026', sizeCm: [20, 20, 10] }, items, 0)
     expect(Math.round((small?.ratio ?? 0) * 100)).toBe(97)
     expect(small?.fits).toBe(false)
     // Thể tích vượt lòng thùng; túi niêm phong / thiếu số đo / kiện rỗng thì không ước.
-    expect(boxFill({ ...box, sizeCm: [20, 10, 7] }, items, null)?.fits).toBe(false)
-    expect(boxFill({ ...box, kind: 'mailer', sizeCm: [30, 20] }, items, null)).toBeNull()
-    expect(boxFill(box, [item('o1', 'AO#1', 1)], null)).toBeNull()
-    expect(boxFill(box, [], null)).toBeNull()
+    expect(boxFill({ ...box, sizeCm: [20, 10, 7] }, items, 0)?.fits).toBe(false)
+    expect(boxFill({ ...box, kind: 'mailer', sizeCm: [30, 20] }, items, 0)).toBeNull()
+    expect(boxFill(box, [item('o1', 'AO#1', 1)], 0)).toBeNull()
+    expect(boxFill(box, [], 0)).toBeNull()
   })
 
   it('nhãn trong danh sách thùng: mỗi thùng một ý, nói thẳng lý do (đầy / quá chật / có món không lọt / quá nhỏ)', () => {

@@ -10,9 +10,14 @@ import type { SolvedParcel } from '../solver/types';
 export const PAD_MATERIAL_TYPES = ['bubble_wrap', 'kraft_paper', 'air_pillow', 'tissue_paper'] as const;
 export type PadMaterialType = (typeof PAD_MATERIAL_TYPES)[number];
 
-// shortcut: độ dày mỗi lớp cố định theo loại vật tư, chưa đọc chiều cao khai ở danh mục; cần đúng theo từng mã thì đưa height vào MaterialSpec.
+/** Độ dày mỗi lớp khi danh mục CHƯA khai độ dày của vật tư đó (trang Vật liệu đóng gói → Sửa → Độ dày). */
 export const PAD_LAYER_MM: Record<PadMaterialType, number> = { bubble_wrap: 5, kraft_paper: 2, air_pillow: 20, tissue_paper: 1 };
 export const MAX_PAD_LAYERS = 3;
+
+/** Độ dày một lớp lót (mm): số khai ở danh mục, chưa khai thì mặc định theo loại. */
+export function padLayerMm(type: PadMaterialType, spec: Pick<MaterialSpec, 'thickness_mm'> | undefined): number {
+  return spec?.thickness_mm != null && spec.thickness_mm > 0 ? spec.thickness_mm : PAD_LAYER_MM[type];
+}
 
 export const PAD_MATERIAL_LABELS: Record<PadMaterialType, string> = {
   bubble_wrap: 'xốp hơi',

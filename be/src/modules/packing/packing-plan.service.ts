@@ -1,6 +1,6 @@
 import { PackagingStockAlertService } from '../packaging-materials/packaging-stock-alert.service';
 import type { MaterialPlanning, MaterialSpec } from '../packaging/engine/types';
-import { PAD_LAYER_MM, PAD_MATERIAL_LABELS, lowerBox, withBottomPad, type BottomPad, type PadMaterialType } from './utils/bottom-pad.util';
+import { PAD_MATERIAL_LABELS, PAD_MATERIAL_TYPES, lowerBox, padLayerMm, withBottomPad, type BottomPad, type PadMaterialType } from './utils/bottom-pad.util';
 import { GroupEventsService } from '../order-groups/group-events.service';
 import type { WasteResult } from '../packaging-materials/packaging-materials.service';
 import { HttpStatus, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
@@ -274,6 +274,8 @@ export interface ReconfigureOptions {
    */
   items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null; volumeMm3: number; shapesMm: number[][]; mailerOk: boolean }[];
   boxes: { code: string; name: string; kind: 'box' | 'mailer'; sizeCm: number[]; available: number }[];
+  /** AOFP-881 — vật tư lót đáy kho đang có: loại → độ dày một lớp (mm, theo danh mục; chưa khai thì mặc định theo loại). Loại không có ở đây thì kho chưa có vật tư đó. */
+  padLayerMm: Partial<Record<PadMaterialType, number>>;
 }
 
 interface Allocation {
@@ -1679,7 +1681,7 @@ export class PackingPlanService implements OnModuleInit {
         { parcelNo, materialType: input.material_type },
       );
     }
-    const pad: BottomPad = { material_type: input.material_type, code: spec.code, name: spec.name, layers: input.layers, thickness_mm: input.layers * PAD_LAYER_MM[input.material_type] };
+    const pad: BottomPad = { material_type: input.material_type, code: spec.code, name: spec.name, layers: input.layers, thickness_mm: input.layers * padLayerMm(input.material_type, spec) };
     return { pad, spec };
   }
 
@@ -1848,14 +1850,21 @@ export class PackingPlanService implements OnModuleInit {
       }
     }
     const settings = await this.settingsService.get();
-    const [boxes, mailers, availability] = await Promise.all([
+    const [boxes, mailers, availability, materials] = await Promise.all([
       this.boxService.listActiveSpecs(),
       settings.mailerEnabled ? this.boxService.listActiveMailerSpecs() : Promise.resolve([]),
       this.boxService.listAvailability({ planId: plan._id }),
+      this.materialService.planningData(),
     ]);
+    const padLayers: Partial<Record<PadMaterialType, number>> = {};
+    for (const type of PAD_MATERIAL_TYPES) {
+      const spec = materials.catalog.find((m) => m.type === type);
+      if (spec) padLayers[type] = padLayerMm(type, spec);
+    }
     const cm = (mm: number): number => Math.round(mm) / 10;
     return {
       items,
+      padLayerMm: padLayers,
       boxes: [
         ...mailers.map((m) => ({ code: m.code, name: m.name, kind: 'mailer' as const, sizeCm: [cm(m.length_mm), cm(m.width_mm)], available: availability.get(m.code)?.available ?? 0 })),
         ...boxes.map((b) => ({

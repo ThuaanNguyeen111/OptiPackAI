@@ -38,6 +38,7 @@ import {
   boxFill,
   boxFillLabel,
   cartonOnlyReason,
+  padThicknessMm,
   draftProblem,
   initialDraft,
   itemsOfParcel,
@@ -174,7 +175,7 @@ export function ReconfigureForm({
       const blocked = b.kind === 'mailer' && b.code !== selected ? cartonOnlyReason(mine, pad, vi) : null
       return {
         value: b.code,
-        label: `${b.code} · ${b.sizeCm.join('×')} cm · ${b.kind === 'mailer' ? t('túi', 'mailer') : t('thùng', 'box')} (${t('còn', 'left')} ${String(b.available)})${blocked ? ` · ${blocked}` : boxFillLabel(boxFill(b, mine, pad), b.code === provenCode, vi)}`,
+        label: `${b.code} · ${b.sizeCm.join('×')} cm · ${b.kind === 'mailer' ? t('túi', 'mailer') : t('thùng', 'box')} (${t('còn', 'left')} ${String(b.available)})${blocked ? ` · ${blocked}` : boxFillLabel(boxFill(b, mine, padThicknessMm(pad, options.padLayerMm)), b.code === provenCode, vi)}`,
         disabled: blocked !== null,
       }
     }),
@@ -467,7 +468,17 @@ export function ReconfigureForm({
                               wrapperClassName="min-w-0 flex-1"
                               value={p.pad?.materialType ?? ''}
                               onChange={(next) => setPad(p.id, next ? { materialType: next as PadMaterialType, layers: p.pad?.layers ?? 1 } : null)}
-                              options={[{ value: '', label: t('Không lót', 'None') }, ...PAD_MATERIAL_TYPES.map((type) => ({ value: type, label: vi ? PAD_MATERIAL_LABELS[type].vi : PAD_MATERIAL_LABELS[type].en }))]}
+                              options={[
+                                { value: '', label: t('Không lót', 'None') },
+                                ...PAD_MATERIAL_TYPES.map((type) => {
+                                  const name = vi ? PAD_MATERIAL_LABELS[type].vi : PAD_MATERIAL_LABELS[type].en
+                                  // Máy chủ bản cũ không trả danh sách: không khoá mù. Có danh sách mà thiếu loại này thì kho chưa có vật tư đó.
+                                  const layer = options.padLayerMm?.[type]
+                                  const missing = options.padLayerMm !== undefined && layer === undefined && p.pad?.materialType !== type
+                                  const thick = layer === undefined ? '' : t(` · ${layer.toLocaleString('vi-VN')} mm/lớp`, ` · ${String(layer)} mm/layer`)
+                                  return { value: type, label: missing ? `${name}${t(' · kho chưa có', ' · not in stock list')}` : `${name}${thick}`, disabled: missing }
+                                }),
+                              ]}
                             />
                             {p.pad ? (
                               <Select

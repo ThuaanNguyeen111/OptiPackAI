@@ -146,7 +146,7 @@ export class PackagingMaterialsService {
   // ------------------------------------------------------------ danh mục
 
   async create(dto: CreatePackagingMaterialDto): Promise<PackagingMaterialDocument> {
-    if (dto.kind === 'box' && (!dto.length_cm || !dto.width_cm || !dto.height_cm)) {
+    if (dto.kind === 'box' && (!dto.length_cm || !dto.width_cm || !dto.height_cm || dto.height_cm < 1)) {
       this.fail(E.INVALID_DEFINITION, 'Thùng phải khai đủ 3 kích thước (dài, rộng, cao).', HttpStatus.BAD_REQUEST);
     }
     if (dto.kind === 'mailer' && (!dto.length_cm || !dto.width_cm || dto.tare_g === undefined)) {
@@ -167,9 +167,10 @@ export class PackagingMaterialsService {
         unit_cost_vnd: dto.unit_cost_vnd,
         reusable: dto.kind === 'mailer' ? false : (dto.reusable ?? true),
         max_reuse_cycles: dto.max_reuse_cycles ?? 3,
-        length_cm: dto.kind === 'box' ? dto.length_cm : null,
-        width_cm: dto.kind === 'box' ? dto.width_cm : null,
-        height_cm: dto.kind === 'box' ? dto.height_cm : null,
+        // Thùng bắt buộc đủ 3 số; vật liệu đệm khai được kích thước một đơn vị (không bắt buộc), `height_cm` là độ dày.
+        length_cm: dto.kind === 'box' || dto.kind === 'cushioning' ? (dto.length_cm ?? null) : null,
+        width_cm: dto.kind === 'box' || dto.kind === 'cushioning' ? (dto.width_cm ?? null) : null,
+        height_cm: dto.kind === 'box' || dto.kind === 'cushioning' ? (dto.height_cm ?? null) : null,
         match_material_type: dto.kind === 'cushioning' ? dto.match_material_type : null,
         fefco_code: dto.kind === 'box' ? (dto.fefco_code ?? null) : null,
         ply: dto.kind === 'box' ? (dto.ply ?? null) : null,
@@ -259,8 +260,15 @@ export class PackagingMaterialsService {
     if (dto.reorder_level !== undefined) set.reorder_level = dto.reorder_level;
     if (dto.fefco_code !== undefined) set.fefco_code = dto.fefco_code;
     if (dto.ply !== undefined) set.ply = dto.ply;
+    if (dto.length_cm !== undefined) set.length_cm = dto.length_cm;
+    if (dto.width_cm !== undefined) set.width_cm = dto.width_cm;
+    if (dto.height_cm !== undefined) set.height_cm = dto.height_cm;
     if (Object.keys(set).length === 0) this.fail(E.NOTHING_TO_UPDATE, 'Không có trường nào để cập nhật.', HttpStatus.BAD_REQUEST);
     const before = await this.get(code);
+    // AOFP-881 — kích thước thùng / túi đã nằm trong các kế hoạch đã tính nên không sửa tại chỗ; chỉ vật liệu đệm sửa được.
+    if (before.kind !== 'cushioning' && (dto.length_cm !== undefined || dto.width_cm !== undefined || dto.height_cm !== undefined)) {
+      this.fail(E.INVALID_DEFINITION, 'Chỉ vật liệu đệm sửa được kích thước; thùng và túi cần tạo mã mới.', HttpStatus.BAD_REQUEST);
+    }
     const updated = (await this.materialModel.findOneAndUpdate({ code }, { $set: set }, { returnDocument: 'after' })) ?? (await this.get(code));
     if (dto.reorder_level !== undefined && dto.reorder_level !== before.reorder_level) {
       const stock = usableStock(updated);

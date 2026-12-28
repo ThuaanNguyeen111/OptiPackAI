@@ -84,6 +84,7 @@ function toMaterialSpec(material: PackagingMaterial): MaterialSpec {
     unit: material.unit ?? 'cái',
     weight_g_per_unit: material.weight_g_per_unit,
     price_vnd_per_unit: material.unit_cost_vnd,
+    thickness_mm: material.height_cm == null ? null : material.height_cm * 10,
   };
 }
 

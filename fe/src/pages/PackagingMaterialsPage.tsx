@@ -851,6 +851,7 @@ function ReuseStockPanel({ vi, access }: { vi: boolean; access: Access }) {
                       {formatDimsCm(item.lengthCm, item.widthCm, item.heightCm)}
                     </div>
                   ) : null}
+                  {item.kind === 'cushioning' ? <div className="text-xs text-ink-muted">{cushionSizeText(item, vi)}</div> : null}
                 </TableCell>
                 <TableCell className="px-3 py-2">{kindLabel(item.kind, vi)}</TableCell>
                 <TableCell className="px-3 py-2">{item.qtyReused}</TableCell>
@@ -1388,6 +1389,34 @@ function CreateMaterialDialog({
   )
 }
 
+/** Dòng kích thước của vật liệu đệm trong bảng: "40 × 30 cm · dày 5 mm"; chưa khai thì nhắc khai. */
+function cushionSizeText(item: Pick<PackagingMaterialStock, 'lengthCm' | 'widthCm' | 'heightCm'>, vi: boolean): string {
+  const num = (value: number): string => value.toLocaleString(vi ? 'vi-VN' : 'en-US', { maximumFractionDigits: 2 })
+  const parts = [
+    item.lengthCm != null && item.widthCm != null ? `${num(item.lengthCm)} × ${num(item.widthCm)} cm` : '',
+    item.heightCm != null ? tx(vi, `dày ${num(item.heightCm * 10)} mm`, `${num(item.heightCm * 10)} mm thick`) : '',
+  ].filter(Boolean)
+  return parts.length > 0 ? parts.join(' · ') : tx(vi, 'Chưa khai kích thước', 'No size entered')
+}
+
+/** Đọc 3 ô kích thước của vật liệu đệm; ô trống = không gửi; số ngoài khoảng → null. */
+function readCushionSize(data: FormData): { lengthCm?: number; widthCm?: number; heightCm?: number } | null {
+  const out: { lengthCm?: number; widthCm?: number; heightCm?: number } = {}
+  const fields = [
+    ['length_cm', 'lengthCm', 1, 500],
+    ['width_cm', 'widthCm', 1, 500],
+    ['height_cm', 'heightCm', 0.01, 50],
+  ] as const
+  for (const [name, key, min, max] of fields) {
+    const raw = String(data.get(name) ?? '').trim().replace(',', '.')
+    if (raw === '') continue
+    const value = Number(raw)
+    if (!Number.isFinite(value) || value < min || value > max) return null
+    out[key] = value
+  }
+  return out
+}
+
 function EditMaterialDialog({
   vi,
   item,
@@ -1415,11 +1444,18 @@ function EditMaterialDialog({
       setError(priceTooHigh(vi, PACKAGE_MAX_PRICE_VND))
       return
     }
+    // Vật liệu đệm: kích thước một đơn vị, ô nào để trống thì giữ nguyên số đang có.
+    const size = item.kind === 'cushioning' ? readCushionSize(data) : {}
+    if (size === null) {
+      setError(tx(vi, 'Kích thước chưa hợp lệ: dài, rộng từ 1 đến 500 cm; độ dày từ 0,01 đến 50 cm.', 'Invalid size: length and width 1–500 cm; thickness 0.01–50 cm.'))
+      return
+    }
     setBusy(true)
     void updatePackagingMaterial(item.code, {
       name,
       unitCostVnd: price ?? 0,
       reusable: data.get('reusable') === 'on',
+      ...size,
     })
       .then(() => onDone(tx(vi, 'Đã cập nhật.', 'Updated.')))
       .catch((err: unknown) => setError(formatApiError(err)))
@@ -1434,6 +1470,29 @@ function EditMaterialDialog({
           <Input name="name" defaultValue={item.name} required />
         </Field>
         <PriceField vi={vi} value={item.unitCostVnd || undefined} />
+        {item.kind === 'cushioning' ? (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium text-ink">{tx(vi, 'Kích thước một đơn vị (cm)', 'Size of one unit (cm)')}</legend>
+            <div className="grid grid-cols-3 gap-2">
+              <Field label={tx(vi, 'Dài', 'Length')}>
+                <Input name="length_cm" inputMode="decimal" defaultValue={item.lengthCm ?? ''} placeholder="40" />
+              </Field>
+              <Field label={tx(vi, 'Rộng', 'Width')}>
+                <Input name="width_cm" inputMode="decimal" defaultValue={item.widthCm ?? ''} placeholder="30" />
+              </Field>
+              <Field label={tx(vi, 'Dày', 'Thickness')}>
+                <Input name="height_cm" inputMode="decimal" defaultValue={item.heightCm ?? ''} placeholder="0,5" />
+              </Field>
+            </div>
+            <p className="text-xs text-ink-muted">
+              {tx(
+                vi,
+                'Độ dày là của một lớp (một tấm, một tờ, một gối). Lớp lót đáy thùng dùng số này để tính chỗ còn lại cho hàng; để trống thì hệ thống dùng độ dày mặc định theo loại.',
+                'Thickness is for one layer. The bottom layer of a box uses it to work out the room left for goods; left empty, a default per type is used.',
+              )}
+            </p>
+          </fieldset>
+        ) : null}
         <Checkbox name="reusable" defaultChecked={item.reusable} label={tx(vi, 'Cho phép tái sử dụng', 'Reusable')} />
         <FormActions>
           <Button type="submit" disabled={busy}>

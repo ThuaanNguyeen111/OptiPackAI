@@ -99,11 +99,16 @@ export function applyInstruction(
  * `fits: true` mới là "có thể vừa", xếp được hay không do lượt xếp thử quyết định. null = không ước được (túi niêm
  * phong, thiếu số đo, kiện chưa có món).
  */
-export function boxFill(box: ReconfigureOptions['boxes'][number], items: ReconfigureUnit[], pad: PadInput | null | undefined): { ratio: number; fits: boolean } | null {
+/** Độ dày cả lớp lót đáy của một kiện (mm): số lớp × độ dày một lớp theo danh mục; danh mục chưa có số thì mặc định theo loại. */
+export function padThicknessMm(pad: PadInput | null | undefined, layerMm: ReconfigureOptions['padLayerMm']): number {
+  return pad ? (layerMm?.[pad.materialType] ?? PAD_LAYER_MM[pad.materialType]) * pad.layers : 0
+}
+
+export function boxFill(box: ReconfigureOptions['boxes'][number], items: ReconfigureUnit[], padMm: number): { ratio: number; fits: boolean } | null {
   const [l, w, h] = box.sizeCm.map((cm) => cm * 10)
   if (box.kind !== 'box' || l === undefined || w === undefined || h === undefined || items.length === 0) return null
   if (items.some((u) => u.volumeMm3 === undefined || u.shapesMm === undefined)) return null
-  const height = h - (pad ? PAD_LAYER_MM[pad.materialType] * pad.layers : 0)
+  const height = h - padMm
   if (height <= 0) return { ratio: Number.POSITIVE_INFINITY, fits: false }
   const ratio = items.reduce((sum, u) => sum + (u.volumeMm3 ?? 0), 0) / (l * w * height)
   const everyItemGoesIn = items.every((u) => (u.shapesMm ?? []).some(([dx = 0, dy = 0, dz = 0]) => dx <= l && dy <= w && dz <= height))
