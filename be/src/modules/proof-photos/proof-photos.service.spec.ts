@@ -69,9 +69,26 @@ describe('ProofPhotosService.upload', () => {
     await expect(service.upload([{ buffer: pdf, size: pdf.length }], 'optipack/proof')).rejects.toMatchObject({ errorCode: E.INVALID_TYPE });
   });
 
-  it('Cloudinary lỗi → 502 PROOF_PHOTO_UPLOAD_FAILED', async () => {
+  it('Cloudinary treo một lần → gửi lại cùng public_id, vẫn trả ảnh', async () => {
+    mockedAxios.post.mockRejectedValueOnce(new Error('timeout of 12000ms exceeded')).mockResolvedValueOnce({
+      data: { secure_url: 'https://res.cloudinary.com/demo/image/upload/v1/optipack/proof/a.jpg', public_id: 'optipack/proof/a' },
+    });
+    await expect(service.upload([jpeg()])).resolves.toHaveLength(1);
+    const ids = mockedAxios.post.mock.calls.map((call) => (call[1] as FormData).get('public_id'));
+    expect(ids).toEqual([expect.stringMatching(/^[0-9a-f]{20}$/), ids[0]]);
+  });
+
+  it('không kết nối được cả 2 lần → 503 PROOF_PHOTO_UPLOAD_FAILED', async () => {
     mockedAxios.post.mockRejectedValue(new Error('network'));
+    await expect(service.upload([jpeg()])).rejects.toMatchObject({ errorCode: E.UPLOAD_FAILED, status: 503 });
+    expect(mockedAxios.post.mock.calls).toHaveLength(2);
+  });
+
+  it('Cloudinary từ chối ảnh → không gửi lại', async () => {
+    mockedAxios.isAxiosError.mockReturnValue(true);
+    mockedAxios.post.mockRejectedValue(Object.assign(new Error('400'), { response: { status: 400, data: {} } }));
     await expect(service.upload([jpeg()])).rejects.toMatchObject({ errorCode: E.UPLOAD_FAILED });
+    expect(mockedAxios.post.mock.calls).toHaveLength(1);
   });
 });
 
@@ -108,11 +125,11 @@ describe('ProofPhotosService.listRecent', () => {
     expect(res).toEqual({ photos: [{ url: own, createdAt: '2026-11-16T03:00:00Z', width: 1240, height: 1000 }], nextCursor: 'abc123' });
   });
 
-  it('thiếu cấu hình → 503; Cloudinary lỗi → 502 PROOF_PHOTO_LIST_FAILED', async () => {
+  it('thiếu cấu hình → 503; Cloudinary lỗi → 503 PROOF_PHOTO_LIST_FAILED', async () => {
     delete process.env.CLOUDINARY_API_KEY;
     await expect(new ProofPhotosService().listRecent('optipack/receipts')).rejects.toMatchObject({ errorCode: E.NOT_CONFIGURED });
     process.env.CLOUDINARY_API_KEY = 'key-1';
     mockedAxios.post.mockRejectedValue(new Error('boom'));
-    await expect(new ProofPhotosService().listRecent('optipack/receipts')).rejects.toMatchObject({ errorCode: E.LIST_FAILED });
+    await expect(new ProofPhotosService().listRecent('optipack/receipts')).rejects.toMatchObject({ errorCode: E.LIST_FAILED, status: 503 });
   });
 });

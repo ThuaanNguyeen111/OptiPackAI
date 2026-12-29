@@ -21,9 +21,9 @@ export async function uploadProofPhotos(
   purpose: ProofPhotoPurpose = 'proof',
 ): Promise<string[]> {
   if (files.length === 0) return []
-  const picked = files.slice(0, MAX_PROOF_PHOTOS)
-  // Ảnh phiếu gửi nguyên file: BE so md5 file gốc để chặn dùng lại phiếu cũ (AOFP-311).
-  const ready = purpose === 'receipt' ? picked : await Promise.all(picked.map(shrinkImage))
+  // Ảnh phiếu cũng thu nhỏ: file gốc vài MB qua mạng chậm không kịp 60 giây (AOFP-573).
+  // BE so md5 bản đã thu nhỏ; trình duyệt khác nén ra md5 khác thì còn pHash gắn cờ nghi trùng.
+  const ready = await Promise.all(files.slice(0, MAX_PROOF_PHOTOS).map(shrinkImage))
   const form = new FormData()
   for (const file of ready) form.append('files', file, file.name)
   const res = await apiRequest<unknown>(`/proof-photos${purpose === 'receipt' ? '?purpose=receipt' : ''}`, {

@@ -47,11 +47,17 @@ describe('shrinkImage', () => {
 })
 
 describe('uploadProofPhotos', () => {
-  it('ảnh bằng chứng gửi bản đã thu nhỏ; ảnh phiếu giữ nguyên file để BE so md5', async () => {
+  it('ảnh bằng chứng và ảnh phiếu đều gửi bản đã thu nhỏ', async () => {
     fakeBrowser(200_000)
     await uploadProofPhotos([photo()])
     expect(sentFile().size).toBe(200_000)
     await uploadProofPhotos([photo()], 'receipt')
-    expect(sentFile().size).toBe(4_000_000)
+    expect(sentFile().size).toBe(200_000)
+  })
+
+  it('phiếu PDF gửi nguyên file', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn(() => Promise.reject(new Error('decode'))))
+    await uploadProofPhotos([new File([new Uint8Array(900_000)], 'phieu.pdf', { type: 'application/pdf' })], 'receipt')
+    expect([sentFile().size, sentFile().name, sentFile().type]).toEqual([900_000, 'phieu.pdf', 'application/pdf'])
   })
 })
