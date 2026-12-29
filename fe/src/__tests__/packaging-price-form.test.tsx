@@ -57,3 +57,22 @@ it('sửa đơn giá thùng', async () => {
   await waitFor(() => expect(patches).toHaveLength(2))
   expect(patches[1]?.price_vnd).toBeNull()
 })
+
+it('AOFP-847 — Admin thấy đơn giá trong bảng và tab Chi phí theo sản phẩm; nhân viên kho không thấy giá lẫn tab chi phí', async () => {
+  const page = (
+    <ThemeProvider><MemoryRouter><AuthProvider><PortalProvider><ToastProvider><PackagingMaterialsPage /></ToastProvider></PortalProvider></AuthProvider></MemoryRouter></ThemeProvider>
+  )
+  render(page)
+  await screen.findAllByText('CTN-001')
+  expect(screen.getByRole('columnheader', { name: 'Đơn giá' })).toBeTruthy()
+  expect(screen.getByText('5.000 đ')).toBeTruthy()
+  expect(screen.getByRole('tab', { name: 'Chi phí theo sản phẩm' })).toBeTruthy()
+
+  cleanup()
+  writeSession({ accessToken: 'test', refreshToken: 'test', role: UserRole.WAREHOUSE_STAFF, mustChangePassword: false })
+  render(page)
+  await screen.findAllByText('CTN-001')
+  expect(screen.queryByRole('columnheader', { name: 'Đơn giá' })).toBeNull()
+  expect(screen.queryByText('5.000 đ')).toBeNull()
+  expect(screen.queryByRole('tab', { name: 'Chi phí theo sản phẩm' })).toBeNull()
+})

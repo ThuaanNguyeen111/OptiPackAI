@@ -25,6 +25,30 @@ export function estimateKindLabel(kind: EstimateLineKind, vi: boolean): string {
   return vi ? KINDS[kind].vi : KINDS[kind].en
 }
 
+/** Lý do của mọi kiện gộp lại, không lặp, viết hoa chữ đầu: câu "vì sao đóng như vậy" của một dòng. */
+export function estimateWhy(estimate: PackingEstimate, vi: boolean): string {
+  const reasons = [...new Set(estimate.parcels.flatMap((p) => p.reasons))]
+  const text = estimateReasonText(reasons, vi)
+  return text === '' ? '' : `${text.charAt(0).toUpperCase()}${text.slice(1)}.`
+}
+
+export type EstimatePart = { key: string; label: string; costVnd: number }
+
+/**
+ * Các khoản cộng lại thành tiền bao bì, gộp qua mọi kiện: thùng, túi niêm phong, túi zip, và từng loại vật tư theo tên.
+ * Tổng các khoản luôn bằng `totalVnd`, nên đọc được như một phép cộng.
+ */
+export function estimateParts(estimate: PackingEstimate, vi: boolean): EstimatePart[] {
+  const parts = new Map<string, EstimatePart>()
+  for (const line of estimate.parcels.flatMap((p) => p.lines)) {
+    const key = line.kind === 'material' ? `material:${line.code}` : line.kind
+    const found = parts.get(key)
+    if (found) found.costVnd += line.costVnd
+    else parts.set(key, { key, label: line.kind === 'material' ? line.name : estimateKindLabel(line.kind, vi), costVnd: line.costVnd })
+  }
+  return [...parts.values()]
+}
+
 export function vnd(value: number, vi: boolean): string {
   return `${value.toLocaleString(vi ? 'vi-VN' : 'en-US')} đ`
 }

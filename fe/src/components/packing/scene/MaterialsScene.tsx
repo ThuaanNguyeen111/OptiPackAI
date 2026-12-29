@@ -550,6 +550,7 @@ export function WrapAnimation({
 export function CloseMaterials({
   settled = false,
   closing = true,
+  closed = false,
   counts,
   placements,
   inner,
@@ -570,6 +571,8 @@ export function CloseMaterials({
   settled?: boolean
   /** Đang gập nắp: lúc này mới dán tem dễ vỡ lên nắp. */
   closing?: boolean
+  /** Nắp đã đóng từ bước trước (bước dán tem, bước kho tự thêm): tem dễ vỡ vẫn nằm trên nắp. */
+  closed?: boolean
 }): ReactNode {
   const stackTop = useMemo(
     () => placements.reduce((top, p) => Math.max(top, (p.z + p.dz) * MM), 0),
@@ -611,7 +614,7 @@ export function CloseMaterials({
   }, [clock, index])
   useFrame((_, dt) => {
     const elapsed = clock.tick(dt)
-    if (labelRef.current) labelRef.current.visible = closing && elapsed / STEP_SECONDS.close > 0.7
+    if (labelRef.current) labelRef.current.visible = closed || (closing && elapsed / STEP_SECONDS.close > 0.7)
   })
 
   const labelScale = Math.min(1, (outerSize[0] * 0.4) / NATURAL.fragile_tape[0])

@@ -118,6 +118,7 @@ export type PackStepKind =
   | 'note'
   // AOFP-881 — lót đáy thùng trước khi đặt món.
   | 'pad'
+  | 'count'
 
 export type PackStep = {
   kind: PackStepKind
@@ -144,8 +145,8 @@ export type PackStepOptions = {
 
 /** Bước của quy trình mẫu có hoạt ảnh riêng trong cảnh 3D; còn lại đứng yên (`note`). */
 const ANIMATED: Record<'carton' | 'mailer', readonly PackStepKind[]> = {
-  carton: ['fill', 'slip', 'close'],
-  mailer: ['slip', 'bagIn', 'seal', 'label'],
+  carton: ['fill', 'slip', 'count', 'close', 'label'],
+  mailer: ['slip', 'count', 'bagIn', 'seal', 'label'],
 }
 
 export const PLACEMENTS_CODE = 'placements'
@@ -241,16 +242,13 @@ export function itemRole(steps: PackStep[], index: number, item: number): ItemRo
 }
 
 /** Tên ngắn của bước thao tác không có hoạt ảnh riêng. */
-function noteLabel(code: string | undefined, vi: boolean): string {
-  if (code === 'count') return vi ? 'Đếm đủ món' : 'Count the items'
-  if (code === 'label') return vi ? 'Dán tem mã nhóm' : 'Apply the group label'
-  return vi ? 'Bước của kho' : 'Warehouse step'
-}
-
 export function stepLabel(kind: PackStepKind, vi: boolean, mailer = false, code?: string): string {
   switch (kind) {
     case 'note':
-      return noteLabel(code, vi)
+      // Bước kho tự thêm: không biết nó vẽ gì, cảnh đứng yên ở đúng trạng thái của kiện lúc đó.
+      return code === 'count' ? (vi ? 'Đếm đủ món' : 'Count the items') : vi ? 'Bước của kho' : 'Warehouse step'
+    case 'count':
+      return vi ? 'Đếm đủ món' : 'Count the items'
     case 'pad':
       return vi ? 'Lót đáy thùng' : 'Line the box bottom'
     case 'prepare':
@@ -313,8 +311,29 @@ export const STEP_SECONDS: Record<PackStepKind, number> = {
   seal: 2.2,
   label: 1,
   pad: 1.6,
+  count: 2.4,
   // Không có hoạt ảnh: dừng đủ lâu để đọc câu.
   note: 1.5,
+}
+
+/**
+ * AOFP-846 — trạng thái thùng carton ở bước `index`. Sau bước gập nắp thùng vẫn ĐÓNG (bước dán tem, bước kho tự thêm
+ * đứng sau nó), không mở lại như khi `close` còn là bước cuối. Tem mã nhóm chỉ dán lên thùng đã đóng.
+ */
+export function cartonLidAt(steps: PackStep[], index: number): { closing: boolean; closed: boolean; label: 'none' | 'applying' | 'on' } {
+  const closeAt = steps.findIndex((s) => s.kind === 'close')
+  const closed = closeAt >= 0 && index > closeAt
+  const labelAt = steps.findIndex((s, i) => s.kind === 'label' && closeAt >= 0 && i > closeAt)
+  return {
+    closing: index === closeAt,
+    closed,
+    label: labelAt < 0 || index < labelAt ? 'none' : index === labelAt ? 'applying' : 'on',
+  }
+}
+
+/** Bước đếm: số món đã có dấu ở tiến độ 0–1 của bước. Dấu hiện lần lượt, hết bước thì đủ `total` dấu. */
+export function countedAt(total: number, progress: number): number {
+  return Math.min(total, Math.floor(Math.min(1, Math.max(0, progress)) * (total + 1)))
 }
 
 /** Phần thời gian của bước gấp dành cho clip; phần còn lại là lật món lên. */

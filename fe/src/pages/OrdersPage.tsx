@@ -4,7 +4,7 @@ import { usePortal } from '../context/use-portal'
 import { UserRole } from '../types/auth'
 
 /**
- * Trang Đơn đa kênh — nối GET /orders (+ sync chỉ Admin). Owner: xem, không Lấy hàng.
+ * Trang Đơn hàng — nối GET /orders (+ sync chỉ Admin). Owner: xem, không Lấy hàng.
  * Dùng cùng giao diện bảng với trang Đơn hàng của Admin (visualStyle mặc định = admin):
  * bấm dòng mở trang chi tiết, không còn ngăn bên / CTA Lấy hàng.
  */
@@ -18,12 +18,12 @@ export function OrdersPage() {
   return (
     <MarketplaceOrdersScreen
       detailPath={(id) => `/app/orders/${id}`}
-      title={vi ? 'Đơn đa kênh' : 'Omnichannel Orders'}
+      title={vi ? 'Đơn hàng' : 'Orders'}
       canSync={canSync}
       canPick={canPick}
       breadcrumbs={[
         { label: 'OptiPackAI', to: '/app' },
-        { label: vi ? 'Đơn đa kênh' : 'Omnichannel Orders' },
+        { label: vi ? 'Đơn hàng' : 'Orders' },
       ]}
     />
   )

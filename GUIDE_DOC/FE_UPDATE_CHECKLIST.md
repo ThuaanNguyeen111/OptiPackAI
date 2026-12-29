@@ -1737,6 +1737,14 @@ Máy chủ đã xong (AOFP-852). Đo trên web thật trước khi sửa: mở h
 - [ ] Luôn ghi giờ cập nhật lấy từ `range.generatedAt`. Tải ngầm lỗi thì giữ số cũ và báo "Chưa cập nhật được", không xóa số.
 - [ ] Khối nào có dữ liệu thì hiện trước, không chờ `/dashboard/summary`. Khối đang chờ giữ sẵn chiều cao để trang không giật.
 
+## 56. 🆕 29/12/2026 — Menu của Chủ cửa hàng cùng tên, cùng nhóm với Admin
+
+Thuận chốt: menu Chủ cửa hàng đặt tên giống các vai trò khác. Chỉ đổi tên và vị trí mục, không đổi đường dẫn, quyền, dữ liệu.
+
+- [x] Web, `lib/nav-config.ts`, `STAFF_NAV`: nhóm "Cửa hàng" thành "Đơn hàng" (Orders), chỉ còn Đơn hàng, Nhóm đơn, Trả hàng. "Đơn đa kênh" thành "Đơn hàng" (Orders).
+- [x] Web: "Chi phí bao bì" sang nhóm Vận hành kho, dưới Vật liệu đóng gói. Nhân viên, Đồng bộ đơn, Cài đặt đóng gói & AI sang nhóm "Thiết lập" (Setup).
+- [x] Web: đổi cùng tên ở bảng Phân quyền (`lib/rbac.ts`), `OrdersPage.tsx`, `OrderDetailPage.tsx`, `MarketplaceOrdersView.tsx`.
+- [x] App React Native: `mobile-rn/src/features/home/tabs.ts` theo cùng tên và nhóm.
 
 ## 57. AOFP-874 — Màn Đóng gói tự cập nhật theo máy khác (28/12/2026)
 
@@ -1755,3 +1763,13 @@ Máy chủ đã xong (AOFP-852). Đo trên web thật trước khi sửa: mở h
 - [x] Hộp Cấu hình lại: mỗi kiện có khối **Vật tư** — mặc định "hệ thống tính theo luật"; bấm +/− một dòng hoặc "Thêm vật tư…" thì chuyển sang "bạn chọn" (gửi `materials`), có nút "Theo luật của hệ thống" để quay về. Dòng kết quả ghi thêm "Bao bì gồm: thùng / túi … + vật tư … + túi zip, lót đáy …".
 - [x] Màn Đóng gói: khối **Tiền bao bì của kiện** dưới các thẻ vật tư (`ParcelCostNote`, `lib/parcel-cost.ts`): phép cộng thùng + từng vật tư, và câu so với các thùng khác xếp vừa cả kiện (từ `boxComparison` đã lưu): là thấp nhất, hoặc thùng nào rẻ hơn + vì sao không chọn. Ẩn khi tài khoản không được xem tiền.
 - [ ] App React Native: chưa có ô lót đáy và chưa vẽ tấm lót.
+
+## 59. 🆕 27/12/2026 — Hoạt ảnh 3D cho bước chung của quy trình (AOFP-846)
+
+Không đổi API.
+
+- [x] Web: sau bước **gập nắp**, thùng giữ đóng ở mọi bước đứng sau (dán tem, bước kho tự thêm); trước đây vẽ lại thùng mở. Hàm thuần `cartonLidAt` trong `packing-layout.ts`.
+- [x] Web: bước **dán tem mã nhóm** của thùng — tem hạ xuống nắp đã đóng. Kho xếp dán tem trước gập nắp thì không vẽ tem.
+- [x] Web: bước **đếm đủ món** (thùng và túi) — mỗi món một dấu, hiện lần lượt (`countedAt`).
+- [x] Bước kho tự thêm vẫn là khung hình tĩnh, nhưng đúng trạng thái của kiện lúc đó.
+- [x] App React Native: màn Duyệt đề xuất đóng gói cho Admin (xem `MOBILE_UPDATE_CHECKLIST.md`).

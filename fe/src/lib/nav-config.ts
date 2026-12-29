@@ -105,7 +105,6 @@ const ADMIN_NAV: NavGroup[] = [
       inventory,
       reserveStock,
       { to: '/app/admin/packaging-materials', labelVi: 'Vật liệu đóng gói', labelEn: 'Packaging materials', icon: PackageOpen },
-      packagingCosts,
     ],
   },
   {
@@ -126,7 +125,7 @@ const ADMIN_NAV: NavGroup[] = [
   { id: 'history', label: null, items: [{ to: '/app/admin/history', labelVi: 'Lịch sử thao tác', labelEn: 'Activity history', icon: Clock }] },
 ]
 
-/** Vai trò còn lại: lọc theo quyền trang (`@Features`). */
+/** Vai trò còn lại: lọc theo quyền trang (`@Features`). Tên và vị trí mục theo menu Admin. */
 const STAFF_NAV: NavGroup[] = [
   {
     id: 'overview',
@@ -134,17 +133,13 @@ const STAFF_NAV: NavGroup[] = [
     items: [dashboard, analytics],
   },
   {
-    id: 'store',
-    label: { vi: 'Cửa hàng', en: 'Store' },
+    id: 'orders',
+    label: { vi: 'Đơn hàng', en: 'Orders' },
     icon: ShoppingBag,
     items: [
-      { to: '/app/orders', labelVi: 'Đơn đa kênh', labelEn: 'Omnichannel orders', icon: Package },
+      { to: '/app/orders', labelVi: 'Đơn hàng', labelEn: 'Orders', icon: Package },
       ...orderGroups,
       { to: RETURNS_PATH, labelVi: 'Trả hàng', labelEn: 'Returns', icon: PackageX },
-      { to: '/app/order-sync', labelVi: 'Đồng bộ đơn', labelEn: 'Order sync', icon: RefreshCw },
-      packingSettings,
-      packagingCosts,
-      { to: '/app/staff', labelVi: 'Nhân viên', labelEn: 'Staff directory', icon: Users },
     ],
   },
   {
@@ -158,22 +153,37 @@ const STAFF_NAV: NavGroup[] = [
       reserveStock,
       packingProcedure,
       { to: '/app/packaging-materials', labelVi: 'Vật liệu đóng gói', labelEn: 'Packaging materials', icon: PackageOpen },
+      packagingCosts,
+    ],
+  },
+  {
+    id: 'setup',
+    label: { vi: 'Thiết lập', en: 'Setup' },
+    icon: Settings,
+    items: [
+      { to: '/app/staff', labelVi: 'Nhân viên', labelEn: 'Staff directory', icon: Users },
+      { to: '/app/order-sync', labelVi: 'Đồng bộ đơn', labelEn: 'Order sync', icon: RefreshCw },
+      packingSettings,
     ],
   },
   { id: 'history', label: null, items: [{ to: '/app/history', labelVi: 'Lịch sử thao tác', labelEn: 'Activity history', icon: Clock }] },
 ]
 
-/** Nhân viên kho / đóng gói: Nhóm đơn (việc được giao) nằm đầu mục Vận hành kho, không nằm ở Cửa hàng. */
+/** Nhân viên kho / đóng gói: Nhóm đơn (việc được giao) nằm đầu mục Vận hành kho, không nằm ở Đơn hàng. */
 const FLOOR_STAFF_NAV: NavGroup[] = STAFF_NAV.map((group) => {
-  if (group.id === 'store') return { ...group, items: group.items.filter((item) => item.to !== ORDER_GROUPS_PATH) }
+  if (group.id === 'orders') return { ...group, items: group.items.filter((item) => item.to !== ORDER_GROUPS_PATH) }
   return group.id === warehouseHeader.id ? { ...group, items: [...orderGroups, ...group.items] } : group
 })
 
 /** Menu của một tài khoản; nhóm không còn mục nào thì bỏ. */
 export function buildNav(role: UserRole, features: readonly Feature[] | null): NavGroup[] {
   if (role === UserRole.ADMIN) return ADMIN_NAV
+  const hasMaterials = canSeeNavItem(role, '/app/packaging-materials', features)
   return (isOwnGroupsRole(role) ? FLOOR_STAFF_NAV : STAFF_NAV).map((group) => ({
     ...group,
-    items: group.items.filter((item) => canSeeNavItem(role, item.to, features)),
+    items: group.items.filter(
+      // AOFP-847 — chi phí bao bì là một tab của Vật liệu đóng gói; mục riêng chỉ còn cho tài khoản không có trang đó.
+      (item) => canSeeNavItem(role, item.to, features) && !(item === packagingCosts && hasMaterials),
+    ),
   })).filter((group) => group.items.length > 0)
 }

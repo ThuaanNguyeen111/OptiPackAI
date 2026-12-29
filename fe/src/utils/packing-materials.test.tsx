@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { buildPackSteps } from './packing-layout'
+import { buildPackSteps, cartonLidAt } from './packing-layout'
 import { closeNote, fillNote, fillSlots, generalStepNote, packOptionsFor, workMaterials } from './packing-materials'
-import type { PackingPlacement } from '../types/packing-plan'
+import type { GuideProcedureStep, PackingPlacement } from '../types/packing-plan'
 
 describe('closeNote — lời bước gập nắp theo vật tư của kiện (AOFP-349)', () => {
   it('kiện không có vật tư chèn thì không bảo chèn', () => {
@@ -145,5 +145,12 @@ describe('AOFP-881 — lót đáy thùng: bước lót đứng đầu, vật tư
     const plain = { materials: only.materials, bottomPad: null }
     expect(workMaterials(plain)).toBe(plain.materials)
   })
-})
 
+  it('quy trình mẫu của kho + có lót: lót vẫn đứng trước món, đếm và dán tem có hoạt ảnh, thùng giữ đóng khi dán tem', () => {
+    const procedure = ['placements', 'count', 'slip', 'close', 'label'].map((code) => ({ code, text: code }) as GuideProcedureStep)
+    const steps = buildPackSteps([], undefined, { pad, procedure })
+    expect(steps.map((s) => s.kind)).toEqual(['prepare', 'pad', 'count', 'slip', 'close', 'label'])
+    expect(cartonLidAt(steps, 1)).toEqual({ closing: false, closed: false, label: 'none' })
+    expect(cartonLidAt(steps, 5)).toEqual({ closing: false, closed: true, label: 'applying' })
+  })
+})

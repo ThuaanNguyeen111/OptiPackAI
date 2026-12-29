@@ -1,9 +1,11 @@
 import {
+  approveBody,
   changedSteps,
   feedbackStatus,
   initialParcels,
   itemId,
   learnedMessage,
+  learnedText,
   moveItem,
   moveStep,
   procedureChanged,
@@ -14,6 +16,7 @@ import {
   reorderItem,
   type ProcedureStep,
   type ReconfigureItem,
+  type ReviewItem,
 } from '@/features/packing/packing-edit-model';
 import { backToPickingItems, planItems, type PackingPlan } from '@/features/packing/packing-model';
 
@@ -135,6 +138,29 @@ describe('trả về lấy hàng', () => {
       { sku: 'TEE', quantity: 2, restock: true },
       { sku: 'CAP', quantity: 1 },
     ]);
+  });
+});
+
+describe('duyệt đề xuất (Admin)', () => {
+  const edit = (step: number) => ({ step, sku: 'TEE', before: { instruction: 'cũ', tip: null }, after: { instruction: 'mới', tip: null } });
+  const base: ReviewItem = { id: 'f', topic: 'step_edit', comment: '', parcelNo: 1, createdAt: null, decision: null, stepEdits: [edit(2), edit(3)], orderItemKeys: ['TEE#1', 'CAP#1'] };
+
+  it('đề xuất sửa bước: chỉ gửi các câu và thứ tự đã tick; không tick gì thì không duyệt được', () => {
+    expect(approveBody(base, { steps: [3, 9], order: false })).toEqual({ decision: 'approved', approve_steps: [3], approve_order: false });
+    expect(approveBody(base, { steps: [], order: true })).toEqual({ decision: 'approved', approve_steps: [], approve_order: true });
+    expect(approveBody(base, { steps: [], order: false })).toBeNull();
+    // Đề xuất không đổi thứ tự thì ô thứ tự không có tác dụng.
+    expect(approveBody({ ...base, orderItemKeys: [] }, { steps: [], order: true })).toBeNull();
+  });
+
+  it('góp ý thường duyệt cả câu', () => {
+    expect(approveBody({ ...base, topic: 'unclear', stepEdits: [], orderItemKeys: [] }, { steps: [], order: false })).toEqual({ decision: 'approved' });
+  });
+
+  it('mô tả cách sửa từ cấu hình lại', () => {
+    const p = { id: 'r', typeKey: 'accessory+t_shirt', kind: 'box', from: 'CTN-005', to: 'CTN-006', count: 4, userCount: 2, reverseCount: 1, contested: true, status: 'pending', autoEnabled: false, canBecomeRule: true };
+    expect(learnedText(p)).toBe('Kiện gồm accessory + t_shirt: đổi thùng CTN-005 → CTN-006 · 4 lần · 2 người · 1 lần sửa ngược');
+    expect(learnedText({ ...p, kind: 'order', to: 'shoes>t_shirt', reverseCount: 0 })).toBe('Kiện gồm accessory + t_shirt: thứ tự đặt shoes → t_shirt · 4 lần · 2 người');
   });
 });
 

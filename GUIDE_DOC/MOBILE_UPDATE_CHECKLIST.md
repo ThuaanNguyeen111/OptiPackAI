@@ -477,5 +477,6 @@ API ở `API_LIST.md` mục 68–72.
 - Khác web: app đổi thứ tự bằng ↑↓ (không chạm lần lượt), và không kiểm trước luật "món đỡ đặt trước" trên máy — máy chủ báo bước sai khi gửi.
 - **Trả về lấy hàng** (màn nhóm đóng gói, khi kế hoạch chờ chấp nhận hoặc tính lỗi): tấm chọn món phải lấy lại theo SKU của kế hoạch, số lượng bằng −/+, ô "Lấy nhầm, hàng còn tốt (nhập lại kệ)" (không tích = hàng hỏng, ghi huỷ), ghi chú. Gọi `POST …/packing-plan/back-to-picking`. Kế hoạch tính lỗi chưa xếp món nào thì khai ở bản web.
 - **Lịch sử sửa và hoàn tác quy trình** (chỉ Admin, cuối màn Quy trình đóng gói): "Xem lịch sử" → từng bản (người sửa, giờ, lý do), nút "Hoàn tác về bản này". Gọi `GET …/procedures/:kind/history`, `POST …/procedures/:kind/revert`.
-- **Chưa có trên app:** màn duyệt đề xuất của Admin và tính lại kế hoạch (làm trên web).
-- **Phát hành:** bản `android-2026.12.27`. BE, web và app lên cùng đợt vì route Từ chối đã bị gỡ.
+- **Màn Duyệt đề xuất đóng gói** (AOFP-846, chỉ Admin, Menu → Thiết lập, `/packing-review`): góp ý và đề xuất sửa bước đang chờ (`GET /packing/guide-feedback?unreviewed=true`); đề xuất sửa bước tick từng câu và thứ tự đặt rồi Duyệt (`approve_steps`, `approve_order`), Từ chối phải ghi lý do; cách sửa từ cấu hình lại: Thành luật / Bỏ / Tắt luật (`/packing/reconfigure-proposals`). Sửa câu trước khi duyệt vẫn làm trên web.
+- **Chưa có trên app:** tính lại kế hoạch (làm trên web).
+- **Phát hành:** bản `android-2026.12.27.2`. BE, web và app lên cùng đợt vì route Từ chối đã bị gỡ.

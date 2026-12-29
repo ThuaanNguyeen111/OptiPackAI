@@ -90,6 +90,7 @@ import { Button } from '../components/ui/Button'
 import { Checkbox, Switch } from '../components/ui/Choice'
 import { Pagination } from '../components/ui/Pagination'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
+import { PackagingCostsPanel } from './PackagingCostsPage'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/Table'
 import { usePagedTable, type PagedTable } from '../hooks/useLocalQueuePagination'
 import { LoadingSkeleton, Spinner } from '../components/ui/Spinner'
@@ -115,9 +116,10 @@ import {
   parseDecimal,
 } from '../utils/units'
 
-type TabId = 'boxes' | 'bags' | 'mailers' | 'cushions' | 'stock'
+type TabId = 'boxes' | 'bags' | 'mailers' | 'cushions' | 'stock' | 'costs'
 
-const TABS: TabId[] = ['boxes', 'bags', 'mailers', 'cushions', 'stock']
+// AOFP-847 — `costs` (chi phí bao bì theo sản phẩm) chỉ hiện cho tài khoản có quyền `packaging_costs`.
+const TABS: TabId[] = ['boxes', 'bags', 'mailers', 'cushions', 'stock', 'costs']
 const MATERIAL_PAGE_SIZES = [10, 20, 50]
 
 function useCatalogPaging<T extends { code: string }>(items: T[], highlightCode?: string | null) {
@@ -413,6 +415,8 @@ function useMaterialAccess(role: number | undefined) {
   const owner = role === UserRole.STORE_OWNER
   return {
     canSeeSavings: admin || owner,
+    // AOFP-847 — đơn giá là đầu vào của Chi phí bao bì: Admin và Chủ shop thấy ngay trong bảng, nhân viên kho thì không.
+    canSeePrice: admin || owner,
     canManage: admin,
     canStock: admin || warehouse,
     canSeeEngineLedger: admin || warehouse || packaging,
@@ -474,14 +478,16 @@ function Field({
 
 export function PackagingMaterialsPage() {
   const { locale } = usePortal()
-  const { session } = useAuth()
+  const { session, features } = useAuth()
   const location = useLocation()
   const [params, setParams] = useSearchParams()
   const vi = locale === 'vi'
   const adminShell = location.pathname.startsWith('/app/admin')
   const access = useMaterialAccess(session?.role)
+  const canCosts = session?.role === UserRole.ADMIN || (features ?? []).includes('packaging_costs')
+  const tabs = canCosts ? TABS : TABS.filter((id) => id !== 'costs')
   const rawTab = params.get('tab')
-  const tab: TabId = TABS.includes(rawTab as TabId) ? (rawTab as TabId) : 'boxes'
+  const tab: TabId = tabs.includes(rawTab as TabId) ? (rawTab as TabId) : 'boxes'
   const onlyLow = params.get('low') === '1'
   const [query, setQuery] = useState('')
   const highlightCode = params.get('code')
@@ -515,6 +521,7 @@ export function PackagingMaterialsPage() {
     mailers: tx(vi, 'Túi niêm phong', 'Mailers'),
     cushions: tx(vi, 'Vật liệu chống sốc', 'Shock protection'),
     stock: tx(vi, 'Kho tái sử dụng', 'Reuse stock'),
+    costs: tx(vi, 'Chi phí theo sản phẩm', 'Cost by product'),
   }
 
   function goTab(id: TabId, low = false) {
@@ -553,41 +560,42 @@ export function PackagingMaterialsPage() {
       />
       <div className="flex-1 overflow-auto bg-surface-sunken portal-gutter py-6">
         <div className="mx-auto max-w-7xl space-y-4">
-          <PageHeader title={tx(vi, 'Vật liệu đóng gói', 'Packaging materials')} />
+          <PageHeader
+            title={tx(vi, 'Vật liệu đóng gói', 'Packaging materials')}
+            description={
+              access.canSeePrice
+                ? tx(
+                    vi,
+                    'Danh mục, tồn kho và đơn giá của thùng, túi và vật liệu chống sốc. Đơn giá ở đây là số đem ra tính ở tab Chi phí theo sản phẩm.',
+                    'Catalog, stock and unit prices of boxes, bags and cushioning. These prices are what the Cost by product tab adds up.',
+                  )
+                : undefined
+            }
+          />
 
 
           <WarehouseScope.Provider value={{ warehouseId, warehouses }}>
           <Tabs value={tab} onValueChange={(next) => goTab(next as TabId)} className="gap-0">
             <TabsList>
-              {TABS.map((id) => (
-                <TabsTrigger key={id} value={id}>
+              {tabs.map((id) => (
+                // Chi phí là kết quả tính ra, không phải một loại vật liệu: đứng tách về cuối hàng tab.
+                <TabsTrigger key={id} value={id} className={id === 'costs' ? 'ml-auto' : undefined}>
                   {tabLabel[id]}
                 </TabsTrigger>
               ))}
             </TabsList>
           </Tabs>
 
-          {tab !== 'stock' ? (
-            <div className="relative max-w-sm">
-              <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-tertiary" />
-              <Input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                className="pl-9"
-                aria-label={tx(vi, 'Tìm theo mã hoặc tên', 'Search by code or name')}
-                placeholder={tx(vi, 'Tìm theo mã hoặc tên…', 'Search by code or name…')}
-              />
-            </div>
+          {/* Tab chi phí nói về sản phẩm, không về tồn kho: không hiện cảnh báo sắp hết ở đó. */}
+          {tab !== 'costs' ? (
+            <LowStockSummary
+              vi={vi}
+              refreshKey={tab}
+              tabLabel={tabLabel}
+              onPick={(id) => goTab(id, true)}
+            />
           ) : null}
-
-          <LowStockSummary
-            vi={vi}
-            refreshKey={tab}
-            tabLabel={tabLabel}
-            onPick={(id) => goTab(id, true)}
-          />
-          {onlyLow ? (
+          {onlyLow && tab !== 'costs' ? (
             <p className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
               {tx(vi, 'Đang lọc: chỉ vật liệu sắp hết / hết.', 'Filtered: low or out of stock only.')}
               <Button variant="link" size="sm" className="text-xs" onClick={() => goTab(tab)}>
@@ -596,6 +604,21 @@ export function PackagingMaterialsPage() {
             </p>
           ) : null}
 
+          <SearchSlot.Provider
+            value={
+              <div className="relative w-full sm:w-72">
+                <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-tertiary" />
+                <Input
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  className="pl-9"
+                  aria-label={tx(vi, 'Tìm theo mã hoặc tên', 'Search by code or name')}
+                  placeholder={tx(vi, 'Tìm theo mã hoặc tên…', 'Search by code or name…')}
+                />
+              </div>
+            }
+          >
           {tab === 'boxes' ? (
             <BoxesPanel vi={vi} access={access} onlyLow={onlyLow} query={query} highlightCode={highlightCode} />
           ) : null}
@@ -609,6 +632,8 @@ export function PackagingMaterialsPage() {
             <CushionsPanel vi={vi} access={access} onlyLow={onlyLow} query={query} highlightCode={highlightCode} />
           ) : null}
           {tab === 'stock' ? <ReuseStockPanel vi={vi} access={access} /> : null}
+          </SearchSlot.Provider>
+          {tab === 'costs' ? <PackagingCostsPanel vi={vi} /> : null}
           </WarehouseScope.Provider>
         </div>
       </div>
@@ -617,6 +642,9 @@ export function PackagingMaterialsPage() {
 }
 
 type Access = ReturnType<typeof useMaterialAccess>
+
+/** Ô tìm của trang, đặt vào hàng công cụ của tab đang mở (mỗi tab tự vẽ hàng công cụ của mình). */
+const SearchSlot = createContext<ReactNode>(null)
 
 /** Số vật liệu sắp hết / hết theo từng tab. Bấm vào để mở tab đó và lọc đúng các dòng này. */
 function LowStockSummary({
@@ -678,7 +706,7 @@ function LowStockSummary({
   const total = entries.reduce((sum, [, value]) => sum + value.low + value.out, 0)
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning">
+    <div className="flex w-fit max-w-full flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-warning/40 bg-warning-soft px-3 py-1.5 text-sm text-warning">
       <p className="flex items-center gap-2 font-medium">
         <AlertTriangle className="size-4 shrink-0" aria-hidden />
         {tx(
@@ -693,7 +721,7 @@ function LowStockSummary({
             key={id}
             variant="secondary"
             size="sm"
-            className="border-warning/40 text-xs"
+            className="h-7 border-warning/40 text-xs"
             onClick={() => onPick(id)}
           >
             {tabLabel[id]}:{' '}
@@ -1077,8 +1105,8 @@ function MailersPanel({
           tx(vi, 'Mã / tên', 'Code / name'),
           tx(vi, 'Khổ trải (cm)', 'Flat size (cm)'),
           tx(vi, 'Tồn', 'On hand'),
-          tx(vi, 'Ngưỡng', 'Reorder'),
           tx(vi, 'Trạng thái', 'Status'),
+          ...(access.canSeePrice ? [tx(vi, 'Đơn giá', 'Unit price')] : []),
           '',
         ]}
       >
@@ -1105,11 +1133,9 @@ function MailersPanel({
                   ? `${formatCm(item.widthCm)} × ${formatCm(item.lengthCm)} cm`
                   : '—'}
               </TableCell>
-              <TableCell className="px-3 py-2">{item.qtyNew + item.qtyReused}</TableCell>
-              <TableCell className="px-3 py-2">{item.reorderLevel ?? '—'}</TableCell>
-              <TableCell className="px-3 py-2">
-                <Badge tone={stockTone(status)}>{stockLabel(status, vi)}</Badge>
-              </TableCell>
+              <StockCell value={item.qtyNew + item.qtyReused} />
+              <StatusCell vi={vi} status={status} reorderLevel={item.reorderLevel} />
+              {access.canSeePrice ? <PriceCell vi={vi} value={item.unitCostVnd} /> : null}
               <TableCell className="px-3 py-2">
                 <RowActions
                   vi={vi}
@@ -1727,11 +1753,9 @@ function BoxesPanel({
         headers={[
           tx(vi, 'Mã / tên', 'Code / name'),
           tx(vi, 'Lòng thùng (cm)', 'Inner size (cm)'),
-          tx(vi, 'Tồn', 'On hand'),
-          tx(vi, 'Đang giữ cho đơn', 'Reserved'),
           tx(vi, 'Còn dùng được', 'Available'),
-          tx(vi, 'Ngưỡng', 'Reorder'),
           tx(vi, 'Trạng thái', 'Status'),
+          ...(access.canSeePrice ? [tx(vi, 'Đơn giá', 'Unit price')] : []),
           '',
         ]}
       >
@@ -1751,13 +1775,9 @@ function BoxesPanel({
             <TableCell className="px-3 py-2">
               {formatDimsMmAsCm(item.inner.lengthMm, item.inner.widthMm, item.inner.heightMm)}
             </TableCell>
-            <TableCell className="px-3 py-2">{item.quantityOnHand}</TableCell>
-            <TableCell className="px-3 py-2">{item.reserved}</TableCell>
-            <TableCell className="px-3 py-2">{item.available}</TableCell>
-            <TableCell className="px-3 py-2">{item.reorderLevel}</TableCell>
-            <TableCell className="px-3 py-2">
-              <Badge tone={stockTone(item.stockStatus)}>{stockLabel(item.stockStatus, vi)}</Badge>
-            </TableCell>
+            <StockCell value={item.available} detail={tx(vi, `tồn ${String(item.quantityOnHand)} · đang giữ ${String(item.reserved)}`, `on hand ${String(item.quantityOnHand)} · reserved ${String(item.reserved)}`)} />
+            <StatusCell vi={vi} status={item.stockStatus} reorderLevel={item.reorderLevel} />
+            {access.canSeePrice ? <PriceCell vi={vi} value={item.priceVnd} /> : null}
             <TableCell className="px-3 py-2">
               <RowActions
                 vi={vi}
@@ -1930,8 +1950,8 @@ function BagsPanel({
           tx(vi, 'Mã / tên', 'Code / name'),
           tx(vi, 'Khổ trải (cm)', 'Flat size (cm)'),
           tx(vi, 'Tồn', 'On hand'),
-          tx(vi, 'Ngưỡng', 'Reorder'),
           tx(vi, 'Trạng thái', 'Status'),
+          ...(access.canSeePrice ? [tx(vi, 'Đơn giá', 'Unit price')] : []),
           '',
         ]}
       >
@@ -1954,11 +1974,9 @@ function BagsPanel({
               </div>
             </TableCell>
             <TableCell className="px-3 py-2">{formatFlatMmAsCm(item.widthMm, item.lengthMm)}</TableCell>
-            <TableCell className="px-3 py-2">{item.quantityOnHand}</TableCell>
-            <TableCell className="px-3 py-2">{item.reorderLevel}</TableCell>
-            <TableCell className="px-3 py-2">
-              <Badge tone={stockTone(status)}>{stockLabel(status, vi)}</Badge>
-            </TableCell>
+            <StockCell value={item.quantityOnHand} />
+            <StatusCell vi={vi} status={status} reorderLevel={item.reorderLevel} />
+            {access.canSeePrice ? <PriceCell vi={vi} value={item.priceVnd} /> : null}
             <TableCell className="px-3 py-2">
               <RowActions
                 vi={vi}
@@ -2131,8 +2149,8 @@ function CushionsPanel({
           tx(vi, 'Mã / tên', 'Code / name'),
           tx(vi, 'Loại', 'Type'),
           tx(vi, 'Tồn', 'On hand'),
-          tx(vi, 'Ngưỡng', 'Reorder'),
           tx(vi, 'Trạng thái', 'Status'),
+          ...(access.canSeePrice ? [tx(vi, 'Đơn giá', 'Unit price')] : []),
           '',
         ]}
       >
@@ -2151,11 +2169,9 @@ function CushionsPanel({
               <div className="text-xs text-ink-muted">{cushionSizeText(item, vi)}</div>
             </TableCell>
             <TableCell className="px-3 py-2">{cushionTypeLabel(item.type, vi)}</TableCell>
-            <TableCell className="px-3 py-2">{item.quantityOnHand}</TableCell>
-            <TableCell className="px-3 py-2">{item.reorderLevel}</TableCell>
-            <TableCell className="px-3 py-2">
-              <Badge tone={stockTone(item.stockStatus)}>{stockLabel(item.stockStatus, vi)}</Badge>
-            </TableCell>
+            <StockCell value={item.quantityOnHand} />
+            <StatusCell vi={vi} status={item.stockStatus} reorderLevel={item.reorderLevel} />
+            {access.canSeePrice ? <PriceCell vi={vi} value={item.priceVndPerUnit} unit={item.unit} /> : null}
             <TableCell className="px-3 py-2">
               <RowActions
                 vi={vi}
@@ -2269,10 +2285,13 @@ function Toolbar({
   onCreate?: () => void
   createLabel: string
 }) {
+  const search = useContext(SearchSlot)
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    // Một hàng công cụ ngay trên bảng: tìm và lọc bên trái, tải lại và thêm mới bên phải.
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      {search}
       <Checkbox checked={showInactive} onChange={(event) => onToggle(event.target.checked)} label={tx(vi, 'Hiện mục đã tắt', 'Show inactive')} />
-      <div className="flex gap-2">
+      <div className="ml-auto flex gap-2">
         <Button variant="secondary" onClick={onReload} disabled={loading}>
           <RefreshCw className="mr-1 size-4" />
           {tx(vi, 'Tải lại', 'Reload')}
@@ -3230,7 +3249,45 @@ function CartonSpecFields({ vi, fefco, ply }: { vi: boolean; fefco: string; ply:
 const PACKAGE_MAX_PRICE_VND = 1_000_000
 const CUSHION_MAX_PRICE_VND = 100_000
 
-/** Ô đơn giá trong form đọc bằng `FormData`; bảng danh sách không hiện giá. */
+/** Số dùng được ngay là số chính của dòng; tồn và phần đang giữ cho đơn (nếu có) là chi tiết nhỏ bên dưới. */
+function StockCell({ value, detail }: { value: number; detail?: string }) {
+  return (
+    <TableCell className="px-3 py-2">
+      <div className="text-base font-semibold text-ink">{value}</div>
+      {detail ? <div className="text-xs text-ink-muted">{detail}</div> : null}
+    </TableCell>
+  )
+}
+
+/** Trạng thái tồn đi cùng ngưỡng cảnh báo sinh ra nó, thay cho một cột "Ngưỡng" đứng riêng. */
+function StatusCell({ vi, status, reorderLevel }: { vi: boolean; status: StockStatus; reorderLevel: number | null | undefined }) {
+  return (
+    <TableCell className="px-3 py-2">
+      <Badge tone={stockTone(status)}>{stockLabel(status, vi)}</Badge>
+      {reorderLevel != null ? <div className="mt-0.5 text-xs text-ink-muted">{tx(vi, `ngưỡng ${String(reorderLevel)}`, `reorder at ${String(reorderLevel)}`)}</div> : null}
+    </TableCell>
+  )
+}
+
+/**
+ * AOFP-847 — đơn giá ngay trong bảng: đây là số trang Chi phí bao bì đem ra cộng. Chưa có giá thì khoản đó đang được
+ * tính 0 đ, nên ghi rõ thay vì để trống.
+ */
+function PriceCell({ vi, value, unit }: { vi: boolean; value: number | null | undefined; unit?: string }) {
+  return (
+    <TableCell className="px-3 py-2">
+      {value ? (
+        <>
+          {value.toLocaleString(vi ? 'vi-VN' : 'en-US')} đ{unit ? <span className="text-ink-muted"> / {unit}</span> : null}
+        </>
+      ) : (
+        <Badge tone="warning">{tx(vi, 'Chưa có giá', 'No price')}</Badge>
+      )}
+    </TableCell>
+  )
+}
+
+/** Ô đơn giá trong form đọc bằng `FormData`. */
 function PriceField({ vi, value, perUnit = false }: { vi: boolean; value?: number | null; perUnit?: boolean }) {
   const [price, setPrice] = useState<number | undefined>(value ?? undefined)
   return (
