@@ -14,7 +14,8 @@ import type { PackableItem } from '../../../common/interfaces/packaging.interfac
 import { runBrkga, DEFAULT_BRKGA } from './brkga';
 import { mulberry32 } from './prng';
 import { cheapReject } from './proof';
-import { solveOrder, validatePlan } from './solve-order';
+import { packInOrder, solveOrder, validatePlan } from './solve-order';
+import { firstOrderViolation } from '../utils/placement-order.util';
 import type { SolveOptions, SolveResult } from './types';
 import type { BoxSpec } from '../../packaging/engine/types';
 
@@ -365,3 +366,51 @@ describe('audit F1/F2/F6 — chọn thùng theo cước, nhãn chứng minh trun
 function jacket(): PackableItem {
   return item('JACKET', [35, 28, 8], 0.9, { category: 'jacket', stackKg: 8 });
 }
+
+describe('packInOrder — xếp theo đúng thứ tự người đóng chọn (AOFP-848)', () => {
+  const items = [jean(2, 'JEAN'), tee(2, 'TEE'), sunglasses(1, 'KINH')];
+  const units = expandToUnits(items);
+  // Thùng mà bộ giải đã xếp vừa cả kiện: chắc chắn có ít nhất một cách xếp.
+  const solved = solveOrder(units, sampleBoxes(), { maxEvaluations: 600 });
+  const [first] = solved.parcels;
+  if (!first) throw new Error('fixture: bộ giải không xếp được kiện mẫu');
+  const box = first.box;
+
+  it('thứ tự nào người đóng chọn thì bước đặt đúng thứ tự đó, và không món nào nằm trên món chưa đặt', () => {
+    expect(solved.parcels).toHaveLength(1);
+    const orders = [units, [...units].reverse(), [units[2], units[0], units[4], units[1], units[3]].filter((u) => u !== undefined)];
+    let packed = 0;
+    for (const order of orders) {
+      const parcel = packInOrder(order, box);
+      if (!parcel) continue; // thứ tự này không xếp vừa thùng theo luật đỡ: nơi gọi giữ vị trí bộ giải
+      packed += 1;
+      const keys = order.map((u) => u.item_key);
+      expect([...parcel.placements].sort((a, b) => a.step - b.step).map((p) => p.item_key)).toEqual(keys);
+      expect(firstOrderViolation(parcel.placements, keys)).toBeNull();
+      expect(validatePlan([parcel], keys)).toEqual([]);
+    }
+    expect(packed).toBeGreaterThan(0);
+  });
+
+  it('món to đặt trước không chiếm hết đáy thùng của món cao đặt sau: thử cả các mức gập (ca thật 28/12/2026)', () => {
+    // Áo khoác đặt đầu tiên mà để nguyên dạng thì phủ kín đáy, kính cao bằng lòng thùng không còn chỗ.
+    const order = [units[0], units[2], units[4], units[1], units[3]].filter((u) => u !== undefined);
+    const tight = customBox('BOX-TIGHT', [box.inner.length_mm, box.inner.width_mm, box.inner.height_mm]);
+    const strict = packInOrder(order, tight);
+    const relaxed = packInOrder(order, tight, { relaxed: true });
+    // Nới luật không bao giờ xếp kém hơn đúng luật, và cách xếp nào cũng không có món lơ lửng.
+    if (strict) expect(relaxed).not.toBeNull();
+    for (const parcel of [strict, relaxed]) {
+      if (parcel) expect(firstOrderViolation(parcel.placements, order.map((u) => u.item_key))).toBeNull();
+    }
+  });
+
+  it('xác định: cùng thứ tự, cùng thùng → cùng toạ độ; món không vừa thùng → null', () => {
+    const order = [...units].reverse();
+    expect(packInOrder(order, box)?.placements).toEqual(packInOrder(order, box)?.placements);
+    const tiny = customBox('BOX-TINY', [60, 60, 40], 5_000);
+    expect(packInOrder(units, tiny)).toBeNull();
+    expect(packInOrder([], box)).toBeNull();
+  });
+});
+

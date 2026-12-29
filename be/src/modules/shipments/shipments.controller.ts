@@ -1,10 +1,10 @@
 import type { RecipientProducts } from '../orders/utils/products-by-recipient.util';
 import { ListShipmentsQueryDto, LostParcelsQueryDto } from './dto/list-query.dto';
-import { Body, Controller, Get, HttpStatus, NotFoundException, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { PickupScheduleService, type PickupSchedule } from './pickup-schedule.service';
-import { ShipmentsService, ShipmentActor, type CarrierChoice, type ShipmentBatchResult, type ShipmentRecipient } from './shipments.service';
-import { CreateShipmentBatchDto } from './dto/create-shipment-batch.dto';
+import { ShipmentsService, ShipmentActor, type CarrierChoice, type ExpressTripQuote, type ExpressTripResult, type ShipmentBatchResult, type ShipmentRecipient } from './shipments.service';
+import { CreateShipmentBatchDto, ExpressTripDto } from './dto/create-shipment-batch.dto';
 import { AppException } from '../../common/exceptions/app-exception';
 import { SHIPMENT_ERROR_CODES } from './shipments.errors';
 import { CarrierParcel, ShipmentDocument } from './schemas/shipment.schema';
@@ -452,6 +452,29 @@ export class ShipmentsController {
       dto.note,
       actorOf(user),
     );
+  }
+
+  @Post('express-trip/quote')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @ApiOperation({ summary: 'AOFP-769 — ước tính chuyến hỏa tốc nhiều khách theo thứ tự gửi vào: giờ tới, số phút đi thêm, cước. Không ghi gì.' })
+  async quoteExpressTrip(@Body() dto: ExpressTripDto): Promise<ExpressTripQuote> {
+    return this.shipmentsService.quoteExpressTrip(dto.order_group_ids);
+  }
+
+  @Post('express-trip')
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @ApiOperation({ summary: 'AOFP-769 — tạo chuyến hỏa tốc: một tài xế Ahamove ghé nhiều khách, mỗi nhóm vẫn có vận đơn riêng.' })
+  async createExpressTrip(@Body() dto: ExpressTripDto, @CurrentUser() user: AuthenticatedUser): Promise<ExpressTripResult> {
+    return this.shipmentsService.createExpressTrip(dto.order_group_ids, dto.note?.trim() ? dto.note.trim() : undefined, actorOf(user));
+  }
+
+  @Post('express-trip/:tripCode/cancel')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @ApiOperation({ summary: 'AOFP-769 — huỷ cả chuyến hỏa tốc khi tài xế chưa lấy hàng; mọi nhóm về "đã đóng gói".' })
+  async cancelExpressTrip(@Param('tripCode') tripCode: string, @Body() dto: CancelCarrierDto, @CurrentUser() user: AuthenticatedUser): Promise<{ cancelled: number }> {
+    return this.shipmentsService.cancelExpressTrip(tripCode, actorOf(user), dto.note);
   }
 
   // Khai báo TRƯỚC `:id`, nếu không "pickup-shifts" bị hiểu là mã vận đơn.

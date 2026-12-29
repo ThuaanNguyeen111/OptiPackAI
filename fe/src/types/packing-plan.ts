@@ -121,6 +121,8 @@ export type PackingPlanParcel = {
     outerMm: PackingMm
     /** Lòng thùng — món đặt theo kích thước này. */
     innerMm?: PackingMm
+    /** Giá thùng / túi (đ); null hoặc thiếu = chưa có giá hoặc tài khoản không được xem tiền. */
+    priceVnd?: number | null
     /** Thùng đã cắt hạ: chiều cao lòng GỐC (mm); innerMm/outerMm là số sau cắt. null = không cắt. */
     cutFromInnerHeightMm?: number | null
   }
@@ -141,7 +143,9 @@ export type PackingPlanParcel = {
   volumetricWeightG: number
   /** Cân tính cước (g) = max(cân thật/ước tính, quy đổi) làm tròn bậc hãng — BE tính (AOFP-357). */
   billableWeightG: number
-  materials: { name: string; quantity: number; code?: string | null; unit?: string }[]
+  materials: { name: string; quantity: number; code?: string | null; unit?: string; costVnd?: number | null }[]
+  /** AOFP-881 — true = người đóng tự chọn vật tư của kiện (không theo luật chọn vật tư). */
+  materialsCustom?: boolean
   shippingCostVnd: number | null
   status: string
   scannedCount?: number
@@ -167,6 +171,8 @@ export type PackingPlanParcel = {
   slipPrintedAt?: string | null
   /** AOFP-772 — luật thứ tự đặt món (đề xuất đã duyệt) có áp cho kiện này không; null = không có luật nào khớp. */
   orderRule?: { feedbackId: string; applied: boolean; reason: string | null } | null
+  /** AOFP-881 — lớp lót đáy thùng; toạ độ z của món tính từ MẶT TRÊN lớp lót. Không có / null = không lót. */
+  bottomPad?: BottomPad | null
   boxSourceOverride?: {
     source: 'new' | 'reused'
     planned: 'new' | 'reused' | null
@@ -658,3 +664,18 @@ export interface SmallerBox {
   parcels: number | null
   reason: string
 }
+
+/** AOFP-881 — vật tư dùng được để lót đáy thùng. */
+export const PAD_MATERIAL_TYPES = ['bubble_wrap', 'kraft_paper', 'air_pillow', 'tissue_paper'] as const
+export type PadMaterialType = (typeof PAD_MATERIAL_TYPES)[number]
+export const MAX_PAD_LAYERS = 3
+/** Độ dày mỗi lớp lót (mm) — phải khớp `PAD_LAYER_MM` ở BE (`utils/bottom-pad.util.ts`). */
+export const PAD_LAYER_MM: Record<PadMaterialType, number> = { bubble_wrap: 5, kraft_paper: 2, air_pillow: 20, tissue_paper: 1 }
+export const PAD_MATERIAL_LABELS: Record<PadMaterialType, { vi: string; en: string }> = {
+  bubble_wrap: { vi: 'Xốp hơi', en: 'Bubble wrap' },
+  kraft_paper: { vi: 'Giấy kraft', en: 'Kraft paper' },
+  air_pillow: { vi: 'Gối hơi', en: 'Air pillow' },
+  tissue_paper: { vi: 'Giấy pelure', en: 'Tissue paper' },
+}
+export type BottomPad = { materialType: PadMaterialType; code: string; name: string; layers: number; thicknessMm: number }
+

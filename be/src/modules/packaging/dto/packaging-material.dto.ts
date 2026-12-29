@@ -139,6 +139,28 @@ export class UpdatePackagingMaterialDto {
   @IsOptional()
   @IsBoolean({ message: 'reusable phải là true/false' })
   reusable?: boolean;
+
+  // AOFP-881 — kích thước một đơn vị vật tư (tấm / tờ / cái). `height_cm` là ĐỘ DÀY một lớp: lớp lót đáy thùng dùng số này.
+  @ApiPropertyOptional({ example: 40, description: 'Dài (cm) của một đơn vị.' })
+  @IsOptional()
+  @IsNumber({}, { message: 'length_cm phải là số' })
+  @Min(1, { message: 'length_cm tối thiểu 1 cm' })
+  @Max(500, { message: 'length_cm tối đa 500 cm' })
+  length_cm?: number;
+
+  @ApiPropertyOptional({ example: 30, description: 'Rộng (cm) của một đơn vị.' })
+  @IsOptional()
+  @IsNumber({}, { message: 'width_cm phải là số' })
+  @Min(1, { message: 'width_cm tối thiểu 1 cm' })
+  @Max(500, { message: 'width_cm tối đa 500 cm' })
+  width_cm?: number;
+
+  @ApiPropertyOptional({ example: 0.5, description: 'Độ dày (cm) của một lớp.' })
+  @IsOptional()
+  @IsNumber({}, { message: 'height_cm phải là số' })
+  @Min(0.01, { message: 'height_cm (độ dày) tối thiểu 0,01 cm' })
+  @Max(50, { message: 'height_cm (độ dày) tối đa 50 cm' })
+  height_cm?: number;
 }
 
 /** Nhập thêm vật tư — tồn CHỈ đổi qua route này hoặc lúc pack. */

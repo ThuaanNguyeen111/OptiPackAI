@@ -2,12 +2,14 @@ import { Component, Suspense, useContext, useEffect, useMemo, useRef, type React
 import { useFrame } from '@react-three/fiber'
 import { Edges, useGLTF } from '@react-three/drei'
 import { Box3, DoubleSide, Euler, MathUtils, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Vector3, type Group, type Material } from 'three'
-import type { PackingItemProfile, PackingMm, PackingPlacement } from '../../../types/packing-plan'
+import type { BottomPad, PackingItemProfile, PackingMm, PackingPlacement, PadMaterialType } from '../../../types/packing-plan'
 import {
   FOLD_CLIP_SHARE,
   MM,
   STEP_SECONDS,
   boxSize,
+  cartonLidAt,
+  countedAt,
   itemRole,
   workAreaFor,
   placementToThree,
@@ -787,12 +789,15 @@ function CartonFromModel({
   path,
   outer,
   closing,
+  closed,
   index,
   look,
 }: {
   path: string
   outer: Vec3
   closing: boolean
+  /** Đã gập nắp ở bước trước: giữ nắp đóng. */
+  closed: boolean
   index: number
   look?: MaterialLook
 }): ReactNode {
@@ -811,7 +816,7 @@ function CartonFromModel({
     const elapsed = clock.tick(dt)
     // Tắt gập (Admin cấu hình) = nắp để mở, giống xem trước ở trang Vật liệu.
     const fold = closing && look?.fold !== false
-    rig.setClose(fold ? easeInOut(lidProgress(lookTime(elapsed, look))) : 0)
+    rig.setClose(closed ? 1 : fold ? easeInOut(lidProgress(lookTime(elapsed, look))) : 0)
   })
   const color = look?.color ?? null
   useEffect(() => {
@@ -831,12 +836,15 @@ function StandardCarton({
   inner,
   outer,
   closing,
+  closed,
   index,
   look,
 }: {
   inner: Vec3
   outer: Vec3
   closing: boolean
+  /** Đã gập nắp ở bước trước: giữ nắp đóng. */
+  closed: boolean
   index: number
   look?: MaterialLook
 }): ReactNode {
@@ -851,6 +859,7 @@ function StandardCarton({
       color={look?.color}
       nextClose={(dt) => {
         const elapsed = clock.tick(dt)
+        if (closed) return 1
         return closing && look?.fold !== false ? easeInOut(lidProgress(lookTime(elapsed, look))) : 0
       }}
     />
@@ -1013,6 +1022,119 @@ function PackingSlips({ colors, inner, top, animate, index }: { colors: string[]
 /** Tờ phiếu bắt đầu hạ từ độ cao này (m) phía trên chồng hàng. */
 const SLIP_DROP = 0.14
 
+/** Màu tấm lót theo vật tư (kiểu minh hoạ phẳng như các vật tư khác). */
+const PAD_COLORS: Record<PadMaterialType, string> = {
+  bubble_wrap: '#cfe6f3',
+  kraft_paper: '#c9a877',
+  air_pillow: '#eef6fa',
+  tissue_paper: '#f7f4ec',
+}
+
+/**
+ * AOFP-881 — tấm lót đáy thùng: phủ kín lòng thùng, dày đúng `thicknessMm`, nằm trên sàn thùng. Ở bước lót tấm hạ
+ * từ miệng thùng xuống đáy; các bước sau nằm yên. Mọi món được nâng lên đúng độ dày này (xem `padY` ở PackingScene).
+ */
+function BottomPadSlab({ pad, inner, animate, index }: { pad: BottomPad; inner: Vec3; animate: boolean; index: number }): ReactNode {
+  const ref = useRef<Group>(null)
+  const clock = useMemo(() => new StepClock(), [])
+  useEffect(() => {
+    clock.reset()
+  }, [clock, index])
+  const thick = pad.thicknessMm * MM
+  useFrame((_, dt) => {
+    if (!ref.current) return
+    const p = animate ? easeInOut(Math.min(1, clock.tick(dt) / STEP_SECONDS.pad)) : 1
+    ref.current.position.y = thick / 2 + (1 - p) * inner[1]
+  })
+  return (
+    <group ref={ref} position={[0, thick / 2 + (animate ? inner[1] : 0), 0]}>
+      <mesh>
+        {/* Hụt mỗi cạnh 2 mm để mép tấm lót không trùng mặt trong của thùng (nháy hình). */}
+        <boxGeometry args={[inner[0] - 0.004, thick, inner[2] - 0.004]} />
+        <meshLambertMaterial color={PAD_COLORS[pad.materialType]} />
+        <Edges color="#7c8f94" />
+      </mesh>
+    </group>
+  )
+}
+
+/** Tem mã nhóm trên nắp thùng đã đóng: ở bước dán tem thì hạ xuống, các bước sau nằm yên. Nằm nửa nắp đối diện tem dễ vỡ. */
+function CartonLabel({ outer, applying, index }: { outer: Vec3; applying: boolean; index: number }): ReactNode {
+  const w = Math.min(0.1, outer[0] * 0.4)
+  const d = Math.min(0.06, outer[2] * 0.3)
+  const ref = useRef<Group>(null)
+  const clock = useMemo(() => new StepClock(), [])
+  useEffect(() => {
+    clock.reset()
+  }, [clock, index])
+  useFrame((_, dt) => {
+    const p = applying ? easeInOut(clock.tick(dt) / STEP_SECONDS.label) : 1
+    if (!ref.current) return
+    ref.current.position.y = outer[1] + 0.0022 + (1 - p) * SLIP_DROP
+    ref.current.rotation.y = (1 - p) * 0.35
+  })
+  return (
+    <group ref={ref} position={[0, outer[1] + 0.0022, -outer[2] * 0.2]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[w, d]} />
+        <meshBasicMaterial color="#ffffff" side={DoubleSide} />
+        <Edges color="#475569" />
+      </mesh>
+      {/* Vạch mã: ba vạch đậm để nhìn ra là tem có mã, không phải tờ giấy trắng. */}
+      {[-0.28, 0, 0.28].map((x) => (
+        <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x * w, 0.0004, 0]}>
+          <planeGeometry args={[w * 0.12, d * 0.6]} />
+          <meshBasicMaterial color="#1e293b" side={DoubleSide} />
+        </mesh>
+      ))}
+    </group>
+  )
+}
+
+/** Bước đếm: mỗi món một dấu tròn trên mặt, hiện lần lượt theo thứ tự đặt; vẽ xuyên qua món nằm trên để đủ số dấu. */
+function CountMarks({ placements, inner, index }: { placements: PackingPlacement[]; inner: PackingMm; index: number }): ReactNode {
+  const refs = useRef<(Group | null)[]>([])
+  const clock = useMemo(() => new StepClock(), [])
+  useEffect(() => {
+    clock.reset()
+  }, [clock, index])
+  useFrame((_, dt) => {
+    const counted = countedAt(placements.length, clock.tick(dt) / STEP_SECONDS.count)
+    refs.current.forEach((g, i) => {
+      if (g) g.visible = i < counted
+    })
+  })
+  return (
+    <>
+      {placements.map((p, i) => {
+        const { center, size } = placementToThree(p, inner)
+        const r = Math.max(0.006, Math.min(0.016, Math.min(size[0], size[2]) * 0.28))
+        return (
+          <group
+            key={p.itemKey}
+            ref={(g) => {
+              refs.current[i] = g
+            }}
+            visible={false}
+            position={[center[0], center[1] + size[1] / 2 + 0.002, center[2]]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            renderOrder={10}
+          >
+            <mesh renderOrder={10}>
+              <circleGeometry args={[r, 24]} />
+              <meshBasicMaterial color="#16a34a" depthTest={false} side={DoubleSide} />
+            </mesh>
+            <mesh renderOrder={11}>
+              <ringGeometry args={[r, r * 1.22, 24]} />
+              <meshBasicMaterial color="#ffffff" depthTest={false} side={DoubleSide} />
+            </mesh>
+          </group>
+        )
+      })}
+    </>
+  )
+}
+
 export function PackingScene({
   boxCode,
   innerMm,
@@ -1025,6 +1147,7 @@ export function PackingScene({
   tintOf,
   slipColors,
   materials,
+  pad,
   modelUrls,
 }: {
   boxCode: string
@@ -1042,6 +1165,8 @@ export function PackingScene({
   slipColors?: string[]
   /** Vật tư của kiện (gối hơi, xốp hơi, tem…) để vẽ minh hoạ. */
   materials?: { name: string; quantity: number; code?: string | null }[]
+  /** AOFP-881 — lớp lót đáy thùng: vẽ tấm lót và nâng mọi món lên đúng độ dày. */
+  pad?: BottomPad | null
   /** 27/11/2026 — mô hình 3D Admin gắn cho thùng / túi / vật liệu chống sốc (trang Vật liệu đóng gói). */
   modelUrls?: PackagingModelUrls
 }): ReactNode {
@@ -1050,19 +1175,27 @@ export function PackingScene({
   const boxLook = looks[boxCode]
   const inner = boxSize(innerMm)
   const outer = boxSize(outerMm)
-  const floorY = Math.max(0, (outer[1] - inner[1]) / 2)
+  const boardY = Math.max(0, (outer[1] - inner[1]) / 2)
+  // Toạ độ z của món tính từ MẶT TRÊN lớp lót: sàn đặt món cao hơn sàn thùng đúng độ dày lớp lót, lòng còn lại thấp đi.
+  const padMm = !mailer && pad ? pad.thicknessMm : 0
+  const floorY = boardY + padMm * MM
+  const usableMm = padMm > 0 ? { ...innerMm, heightMm: innerMm.heightMm - padMm } : innerMm
+  const padAt = steps.findIndex((s) => s.kind === 'pad')
   const current = steps[index]
-  const closing = current?.kind === 'close'
+  const lid = cartonLidAt(steps, index)
+  const closing = !mailer && lid.closing
+  // Admin tắt gập nắp cho mã thùng này thì thùng để mở suốt, hàng vẫn thấy được.
+  const shut = !mailer && lid.closed && boxLook?.fold !== false
   const customUrl = modelUrls?.byCode[boxCode]
   const area = useMemo(() => workAreaFor(outerMm, innerMm, mailer), [outerMm, innerMm, mailer])
   const sealedAt = steps.findIndex((s) => s.kind === 'seal')
   // Từ lúc dán nắp, hàng đã nằm kín trong túi.
-  const itemsHidden = sealedAt >= 0 && index >= sealedAt
+  const itemsHidden = (sealedAt >= 0 && index >= sealedAt) || shut
   const slipAt = steps.findIndex((s) => s.kind === 'slip')
   const fillAt = steps.findIndex((s) => s.kind === 'fill')
   const showSlips = slipAt >= 0 && index >= slipAt && !itemsHidden && !closing
   const stackTop = placements.reduce((top, p) => Math.max(top, (p.z + p.dz) * MM), 0)
-  const standardCarton = <StandardCarton inner={inner} outer={outer} closing={closing} index={index} look={boxLook} />
+  const standardCarton = <StandardCarton inner={inner} outer={outer} closing={closing} closed={shut} index={index} look={boxLook} />
   const carton = mailer ? (
     <ModelBoundary fallback={<Block size={[inner[0], Math.max(inner[1], 0.01), inner[2]]} color="#f1f5f9" />}>
       <Suspense fallback={null}>
@@ -1072,7 +1205,7 @@ export function PackingScene({
   ) : customUrl ? (
     <ModelBoundary fallback={standardCarton}>
       <Suspense fallback={standardCarton}>
-        <CartonFromModel path={customUrl} outer={outer} closing={closing} index={index} look={boxLook} />
+        <CartonFromModel path={customUrl} outer={outer} closing={closing} closed={shut} index={index} look={boxLook} />
       </Suspense>
     </ModelBoundary>
   ) : (
@@ -1094,25 +1227,33 @@ export function PackingScene({
       </group>
       {current?.kind === 'prepare' && counts.size > 0 ? <PrepareTray counts={counts} area={area} mailer={mailer} /> : null}
       {carton}
-      {!mailer && counts.size > 0 && (closing || (fillAt >= 0 && index >= fillAt)) ? (
+      {shut && lid.label !== 'none' ? <CartonLabel outer={outer} applying={lid.label === 'applying'} index={index} /> : null}
+      {!mailer && counts.size > 0 && (closing || shut || (fillAt >= 0 && index >= fillAt)) ? (
         <CloseMaterials
+          closed={shut}
           // Rơi vào ở bước chèn; các bước sau (phiếu, gập nắp) vật liệu đã nằm yên. Không có bước chèn thì rơi lúc gập.
-          settled={fillAt >= 0 && index > fillAt}
+          settled={shut || (fillAt >= 0 && index > fillAt)}
           closing={closing}
           counts={counts}
           placements={placements}
-          inner={innerMm}
-          innerSize={inner}
+          inner={usableMm}
+          innerSize={padMm > 0 ? boxSize(usableMm) : inner}
           outerSize={outer}
           floorY={floorY}
           index={index}
         />
+      ) : null}
+      {pad && padMm > 0 && padAt >= 0 && index >= padAt ? (
+        <group position={[0, boardY, 0]}>
+          <BottomPadSlab pad={pad} inner={inner} animate={index === padAt} index={index} />
+        </group>
       ) : null}
       <group position={[0, floorY, 0]}>
         <PackedStack kind={current?.kind} index={index} lidLook={boxLook}>
         {showSlips && slipColors ? (
           <PackingSlips colors={slipColors} inner={inner} top={stackTop} animate={current?.kind === 'slip'} index={index} />
         ) : null}
+        {current?.kind === 'count' ? <CountMarks placements={placements} inner={innerMm} index={index} /> : null}
         {placements.map((placement, item) => {
           const role = itemsHidden ? 'hidden' : itemRole(steps, index, item)
           return (

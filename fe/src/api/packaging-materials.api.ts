@@ -89,6 +89,10 @@ export type UpdatePackagingMaterialInput = {
   unitCostVnd?: number
   reusable?: boolean
   maxReuseCycles?: number
+  /** AOFP-881 — kích thước một đơn vị vật liệu đệm (cm); `heightCm` là độ dày một lớp. Chỉ vật liệu đệm sửa được. */
+  lengthCm?: number
+  widthCm?: number
+  heightCm?: number
 }
 
 function pickNullableNumber(value: unknown): number | null {
@@ -236,6 +240,9 @@ export async function updatePackagingMaterial(
   if (input.maxReuseCycles !== undefined) {
     body.max_reuse_cycles = input.maxReuseCycles
   }
+  if (input.lengthCm !== undefined) body.length_cm = input.lengthCm
+  if (input.widthCm !== undefined) body.width_cm = input.widthCm
+  if (input.heightCm !== undefined) body.height_cm = input.heightCm
   const res = await apiRequest<unknown>(
     `/packaging-materials/${encodeURIComponent(code)}`,
     { method: 'PATCH', auth: true, body },

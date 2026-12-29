@@ -163,6 +163,9 @@ export class PackingJobService {
         this.logger.warn(
           `Tự tính kế hoạch nhóm ${groupId} không thành công: ${error instanceof Error ? error.message : String(error)}`,
         );
+      } finally {
+        // AOFP-874 — kế hoạch vừa có (hoặc vừa ghi `failed`): màn Đóng gói đang mở tự tải lại.
+        this.planService.notifyChanged(groupId);
       }
     }
     return done;

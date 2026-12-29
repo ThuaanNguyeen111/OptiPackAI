@@ -76,7 +76,8 @@ describe('buildNav', () => {
     expect(buildNav(UserRole.STORE_OWNER, owner).map((g) => [g.label?.vi ?? null, ...g.items.map((i) => i.labelVi)])).toEqual([
       [null, 'Tổng quan', 'Báo cáo vận hành'],
       ['Đơn hàng', 'Đơn hàng', 'Nhóm đơn', 'Trả hàng'],
-      ['Vận hành kho', 'Vật liệu đóng gói', 'Chi phí bao bì'],
+      // AOFP-847 — có trang Vật liệu đóng gói thì Chi phí bao bì là một tab trong đó, không thành mục riêng.
+      ['Vận hành kho', 'Vật liệu đóng gói'],
       ['Thiết lập', 'Nhân viên', 'Đồng bộ đơn', 'Cài đặt đóng gói & AI'],
       [null, 'Lịch sử thao tác'],
     ])

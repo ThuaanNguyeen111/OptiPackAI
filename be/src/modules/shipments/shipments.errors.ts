@@ -37,6 +37,12 @@ export const SHIPMENT_ERROR_CODES = {
   LOST_ALREADY_ANSWERED: 'SHP_LOST_ALREADY_ANSWERED', // 409 phần mất này đã có câu trả lời
   EXPRESS_CARRIER_REQUIRED: 'SHP_EXPRESS_CARRIER_REQUIRED', // 409 nhóm hỏa tốc chỉ đi Ahamove, tạo vận đơn riêng (không gộp chuyến)
   AHAMOVE_EXPRESS_ONLY: 'SHP_AHAMOVE_EXPRESS_ONLY', // 409 Ahamove chỉ dành cho nhóm hỏa tốc
+  // AOFP-769 — chuyến hỏa tốc nhiều điểm giao (một đơn Ahamove ghé nhiều khách)
+  EXPRESS_TRIP_EXPRESS_ONLY: 'SHP_EXPRESS_TRIP_EXPRESS_ONLY', // 409 chuyến hỏa tốc chỉ nhận nhóm hỏa tốc
+  EXPRESS_TRIP_TOO_SMALL: 'SHP_EXPRESS_TRIP_TOO_SMALL', // 400 cần từ 2 nhóm
+  EXPRESS_TRIP_OVER_LIMIT: 'SHP_EXPRESS_TRIP_OVER_LIMIT', // 409 quá số điểm / đi thêm quá lâu / có điểm trễ hạn (details.problems)
+  EXPRESS_TRIP_CANCEL_TOGETHER: 'SHP_EXPRESS_TRIP_CANCEL_TOGETHER', // 409 vận đơn nằm trong chuyến: huỷ cả chuyến, không huỷ lẻ
+  EXPRESS_TRIP_NOT_FOUND: 'SHP_EXPRESS_TRIP_NOT_FOUND', // 404
   // 31/10/2026 — đơn Tiki dropship: shipper Tiki tới lấy. 19/12/2026: đã bỏ (Tiki chọn hãng như mọi đơn), giữ mã cho dữ liệu cũ
   MARKETPLACE_PICKUP: 'SHP_MARKETPLACE_PICKUP', // 409
 } as const;

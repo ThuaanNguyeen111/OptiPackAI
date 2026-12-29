@@ -1,4 +1,6 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseIntPipe, Post, Put, Query, UseGuards, UseInterceptors } from '@nestjs/common';
+import { ReconfigureInstructionAiService, type ReconfigureInstruction } from './reconfigure-instruction-ai.service';
+import { NotifyGroupChangedInterceptor, SkipGroupNotify } from '../order-groups/notify-group-changed.interceptor';
 import { ChoiceExplanationService } from './choice-explanation.service';
 import { stripMoneyComparison } from './solver/choice-explanation';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
@@ -9,7 +11,7 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../../common/enums/user-role.enum';
-import { PackingPlanService, type PlanVerification, type ReconfigureOptions } from './packing-plan.service';
+import { PackingPlanService, type PlanVerification, type ReconfigureOptions, type ReconfigurePreview } from './packing-plan.service';
 import type { PlanTotals } from './utils/plan-edit.util';
 import type { ReconfigureProposalView } from './reconfigure-learning.service';
 
@@ -64,6 +66,8 @@ import {
   SkuCostsQueryDto,
   RecomputePlanDto,
   ReconfigurePlanDto,
+  ReconfigureInstructionDto,
+  ReconfigurePreviewDto,
   StepProposalDto,
   VersionedDto,
 } from './dto/packing-plan.dto';
@@ -469,6 +473,10 @@ export interface PackingPlanResponse {
     manualLayout: boolean;
     /** AOFP-772 — luật thứ tự đặt món có áp cho kiện này không (null = không có luật nào khớp). */
     orderRule: { feedbackId: string; applied: boolean; reason: string | null } | null;
+    /** AOFP-881 — lớp lót đáy thùng; toạ độ z của món tính từ mặt trên lớp lót. null = không lót. */
+    bottomPad: { materialType: string; code: string; name: string; layers: number; thicknessMm: number; cushionCreditMm: number } | null;
+    /** AOFP-881 — true = người đóng tự chọn vật tư của kiện (không theo luật chọn vật tư). */
+    materialsCustom: boolean;
     itemsWeightG: number;
     estimatedWeightG: number;
     /** Cân được cho qua theo cài đặt đang dùng (g); null = không có cân ước tính. */
@@ -756,6 +764,8 @@ export function toPlanResponse(
         : null,
       manualLayout: p.manual_layout,
       orderRule: p.order_rule ? { feedbackId: p.order_rule.feedback_id.toString(), applied: p.order_rule.applied, reason: p.order_rule.reason } : null,
+      bottomPad: p.bottom_pad ? { materialType: p.bottom_pad.material_type, code: p.bottom_pad.code, name: p.bottom_pad.name, layers: p.bottom_pad.layers, thicknessMm: p.bottom_pad.thickness_mm, cushionCreditMm: p.bottom_pad.cushion_credit_mm ?? 0 } : null,
+      materialsCustom: p.materials_custom === true,
       itemsWeightG: p.items_weight_g,
       estimatedWeightG: p.estimated_weight_g,
       allowedWeightG: null,
@@ -975,10 +985,13 @@ export function toPlanResponse(
 @Features('packing', 'picking', 'shipping', 'order_groups')
 @Controller('order-groups/:groupId/packing-plan')
 @UseGuards(JwtAuthGuard, RolesGuard)
+// AOFP-874 — mọi thao tác ghi lên kế hoạch báo «nhóm vừa đổi» để màn Đóng gói đang mở ở máy khác tự tải lại.
+@UseInterceptors(NotifyGroupChangedInterceptor)
 export class PackingPlanController {
   constructor(
     private readonly planService: PackingPlanService,
     private readonly sessionService: PackingSessionService,
+    private readonly instructionAi: ReconfigureInstructionAiService,
     private readonly packerAssignment: PackerAssignmentService,
     private readonly settingsService: PackingSettingsService,
     private readonly choiceExplanation: ChoiceExplanationService,
@@ -1154,6 +1167,32 @@ export class PackingPlanController {
     return { plan: await this.present(plan), learned };
   }
 
+  @Post('reconfigure-instruction')
+  @SkipGroupNotify()
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @ApiOperation({
+    summary: 'AOFP-881 — dịch câu nói của người đóng thành chỉ dẫn cấu hình (hiện: lót đáy thùng)',
+    description:
+      'Chỉ gửi câu chữ + số kiện cho AI; AI không thấy đơn hàng và không quyết định cách xếp. Trả `action` (`set_bottom_pad` / `remove_bottom_pad` / `none`), `parcel_no` (null = mọi kiện thùng), `material_type`, `layers`, và `unsupported` (những ý trong câu hệ thống chưa làm được). Không ghi gì: web áp vào bản đang sửa rồi gọi `reconfigure-preview`. AI lỗi / chưa cấu hình → 503 `PACKING_INSTRUCTION_AI_UNAVAILABLE`.',
+  })
+  async reconfigureInstruction(@Body() dto: ReconfigureInstructionDto): Promise<ReconfigureInstruction> {
+    return this.instructionAi.translate(dto.text, dto.parcel_count);
+  }
+
+  @Post('reconfigure-preview')
+  @SkipGroupNotify()
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
+  @ApiOperation({
+    summary:
+      'AOFP-848 — xem thử một bản cấu hình lại: xếp thử từng kiện (kiện để `auto` thì hệ thống chọn bao bì nhỏ nhất chứa vừa) và trả từng kiện vừa hay không, độ đầy, cân, tiền bao bì. Không ghi gì, không cần lý do.',
+  })
+  async reconfigurePreview(@Param('groupId') groupId: string, @Body() dto: ReconfigurePreviewDto): Promise<ReconfigurePreview> {
+    return this.planService.reconfigurePreview(groupId, dto);
+  }
+
   @Get('reconfigure-options')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.ADMIN)
   @ApiOperation({
@@ -1203,6 +1242,8 @@ export class PackingPlanController {
   }
 
   @Post('parcels/:parcelNo/guide')
+  // Hướng dẫn sinh lười rồi lưu đệm, màn nào mở kiện cũng tự xin: không phải thay đổi cần báo.
+  @SkipGroupNotify()
   @Roles(UserRole.PACKAGING_STAFF, UserRole.WAREHOUSE_STAFF, UserRole.ADMIN)
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiOperation({ summary: 'Hướng dẫn đóng gói từng bước cho 1 kiện (AI viết lời, có câu mẫu dự phòng).' })

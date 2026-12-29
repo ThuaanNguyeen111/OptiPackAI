@@ -82,6 +82,10 @@ export type CushionMaterial = {
   quantityReused: number
   reorderLevel: number
   storageLocation: string | null
+  /** Kích thước một đơn vị (cm); `heightCm` là độ dày một lớp. null = chưa khai. */
+  lengthCm: number | null
+  widthCm: number | null
+  heightCm: number | null
   isSample: boolean
   isActive: boolean
   reusable: boolean
@@ -193,6 +197,11 @@ function mapBox(raw: unknown): PackagingBox | null {
     ply: typeof (row.ply ?? null) === 'number' ? (row.ply as number) : null,
     stockStatus: stockStatus(row.stockStatus ?? row.stock_status),
   }
+}
+
+/** Số đo cm có thể chưa khai. */
+function cm(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
 function rowsOf(res: unknown): unknown[] {
@@ -460,6 +469,9 @@ function mapCushion(raw: unknown): CushionMaterial | null {
     quantityReused: num(row.quantityReused ?? row.quantity_reused),
     reorderLevel: num(row.reorderLevel ?? row.reorder_level),
     storageLocation: str(row.storageLocation ?? row.storage_location),
+    lengthCm: cm(row.lengthCm ?? row.length_cm),
+    widthCm: cm(row.widthCm ?? row.width_cm),
+    heightCm: cm(row.heightCm ?? row.height_cm),
     isSample: bool(row.isSample ?? row.is_sample, false),
     isActive: bool(row.isActive ?? row.is_active, true),
     reusable: bool(row.reusable, false),
@@ -524,6 +536,9 @@ export async function updateCushionMaterial(
     storageLocation?: string | null
     isActive?: boolean
     reusable?: boolean
+    lengthCm?: number
+    widthCm?: number
+    heightCm?: number
   },
 ): Promise<CushionMaterial> {
   const body: Record<string, unknown> = {}
@@ -535,6 +550,9 @@ export async function updateCushionMaterial(
   if (input.storageLocation !== undefined) body.storage_location = input.storageLocation
   if (input.isActive !== undefined) body.is_active = input.isActive
   if (input.reusable !== undefined) body.reusable = input.reusable
+  if (input.lengthCm !== undefined) body.length_cm = input.lengthCm
+  if (input.widthCm !== undefined) body.width_cm = input.widthCm
+  if (input.heightCm !== undefined) body.height_cm = input.heightCm
   const res = await apiRequest<unknown>(
     `/packaging/materials/${encodeURIComponent(id)}`,
     { method: 'PATCH', auth: true, body },

@@ -12,7 +12,8 @@ export class CreatePackagingMaterialDto {
   @ApiProperty({ enum: PACKAGING_MATERIAL_KINDS }) @IsIn(PACKAGING_MATERIAL_KINDS) kind!: PackagingMaterialKind;
   @ApiPropertyOptional({ example: 35 }) @IsOptional() @IsNumber() @Min(1) @Max(500) length_cm?: number;
   @ApiPropertyOptional({ example: 25 }) @IsOptional() @IsNumber() @Min(1) @Max(500) width_cm?: number;
-  @ApiPropertyOptional({ example: 20 }) @IsOptional() @IsNumber() @Min(1) @Max(500) height_cm?: number;
+  // AOFP-881 — vật liệu đệm khai độ dày ở đây (xốp hơi 0,5 cm, giấy lụa 0,01 cm) nên sàn là 0,01; thùng vẫn phải ≥ 1 cm (kiểm ở service).
+  @ApiPropertyOptional({ example: 20 }) @IsOptional() @IsNumber() @Min(0.01) @Max(500) height_cm?: number;
   @ApiPropertyOptional({ example: 'Bubble Wrap', description: 'Vật liệu đệm: khớp material_type của gợi ý đóng gói' })
   @IsOptional() @IsString() @MaxLength(60) match_material_type?: string;
   @ApiProperty({ example: 6500 }) @IsInt() @Min(0) @Max(10_000_000) unit_cost_vnd!: number;
@@ -37,6 +38,10 @@ export class UpdatePackagingMaterialDto {
   @ApiPropertyOptional({ example: 50 }) @IsOptional() @IsInt() @Min(0) @Max(1_000_000) reorder_level?: number;
   @ApiPropertyOptional({ example: '0201' }) @IsOptional() @Matches(/^\d{4}$/, { message: 'fefco_code là 4 chữ số, VD 0201' }) fefco_code?: string;
   @ApiPropertyOptional({ example: 3 }) @IsOptional() @IsIn([3, 5, 7]) ply?: number;
+  /** AOFP-881 — kích thước một đơn vị vật liệu đệm (tấm / tờ / cái). CHỈ vật liệu đệm sửa được; thùng và túi phải tạo mã mới. */
+  @ApiPropertyOptional({ example: 40, description: 'Dài (cm) của một đơn vị vật liệu đệm.' }) @IsOptional() @IsNumber() @Min(1) @Max(500) length_cm?: number;
+  @ApiPropertyOptional({ example: 30, description: 'Rộng (cm) của một đơn vị vật liệu đệm.' }) @IsOptional() @IsNumber() @Min(1) @Max(500) width_cm?: number;
+  @ApiPropertyOptional({ example: 0.5, description: 'Độ dày (cm) của một lớp vật liệu đệm; lớp lót đáy thùng dùng số này.' }) @IsOptional() @IsNumber() @Min(0.01) @Max(50) height_cm?: number;
 }
 
 export class PurchasePackagingDto extends SupplierReceiptEvidenceDto {

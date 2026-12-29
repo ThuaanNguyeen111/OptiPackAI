@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { buildPackSteps } from './packing-layout'
-import { closeNote, fillNote, fillSlots, packOptionsFor } from './packing-materials'
-import type { PackingPlacement } from '../types/packing-plan'
+import { buildPackSteps, cartonLidAt } from './packing-layout'
+import { closeNote, fillNote, fillSlots, generalStepNote, packOptionsFor, workMaterials } from './packing-materials'
+import type { GuideProcedureStep, PackingPlacement } from '../types/packing-plan'
 
 describe('closeNote — lời bước gập nắp theo vật tư của kiện (AOFP-349)', () => {
   it('kiện không có vật tư chèn thì không bảo chèn', () => {
@@ -120,5 +120,37 @@ describe('fillSlots — gối hơi / giấy vò nhét vào khe trống cạnh h�
 
   it('thùng kín hàng thì không có khe', () => {
     expect(fillSlots([at(0, 0, 0, 200, 100, 105)], { lengthMm: 200, widthMm: 100, heightMm: 110 }, ['air_pillow', 'kraft_paper'])).toEqual([])
+  })
+})
+
+describe('AOFP-881 — lót đáy thùng: bước lót đứng đầu, vật tư lót không sinh bước bọc / chèn', () => {
+  const pad = { materialType: 'air_pillow' as const, code: 'AIR-PILLOW', name: 'Gối hơi', layers: 1, thicknessMm: 20 }
+
+  it('thùng có lót: chuẩn bị → lót đáy → … ; túi niêm phong thì không có bước lót', () => {
+    expect(buildPackSteps([], undefined, { pad }).map((s) => s.kind)).toEqual(['prepare', 'pad', 'slip', 'close'])
+    expect(buildPackSteps([], undefined, { pad, mailer: true }).map((s) => s.kind)).not.toContain('pad')
+    const step = buildPackSteps([], undefined, { pad })[1]
+    expect(step && generalStepNote(step, [], true)).toBe('Trải 1 lớp Gối hơi phẳng, kín đáy thùng (dày khoảng 20 mm) rồi mới đặt món.')
+  })
+
+  it('vật tư lót bị trừ khỏi danh sách dùng để dựng bước: lót gối hơi không biến thành bước chèn', () => {
+    const only = { materials: [{ name: 'Gối hơi', code: 'AIR-PILLOW', quantity: 1 }], bottomPad: pad }
+    expect(workMaterials(only)).toEqual([])
+    expect(buildPackSteps([], undefined, { ...packOptionsFor(workMaterials(only)), pad }).map((s) => s.kind)).toEqual(['prepare', 'pad', 'slip', 'close'])
+    // Kiện vừa lót vừa chèn gối hơi: phần chèn còn lại vẫn có bước chèn.
+    const both = { materials: [{ name: 'Gối hơi', code: 'AIR-PILLOW', quantity: 3 }], bottomPad: pad }
+    expect(workMaterials(both)).toEqual([{ name: 'Gối hơi', code: 'AIR-PILLOW', quantity: 2 }])
+    expect(buildPackSteps([], undefined, { ...packOptionsFor(workMaterials(both)), pad }).map((s) => s.kind)).toEqual(['prepare', 'pad', 'fill', 'slip', 'close'])
+    // Không lót thì trả nguyên danh sách.
+    const plain = { materials: only.materials, bottomPad: null }
+    expect(workMaterials(plain)).toBe(plain.materials)
+  })
+
+  it('quy trình mẫu của kho + có lót: lót vẫn đứng trước món, đếm và dán tem có hoạt ảnh, thùng giữ đóng khi dán tem', () => {
+    const procedure = ['placements', 'count', 'slip', 'close', 'label'].map((code) => ({ code, text: code }) as GuideProcedureStep)
+    const steps = buildPackSteps([], undefined, { pad, procedure })
+    expect(steps.map((s) => s.kind)).toEqual(['prepare', 'pad', 'count', 'slip', 'close', 'label'])
+    expect(cartonLidAt(steps, 1)).toEqual({ closing: false, closed: false, label: 'none' })
+    expect(cartonLidAt(steps, 5)).toEqual({ closing: false, closed: true, label: 'applying' })
   })
 })

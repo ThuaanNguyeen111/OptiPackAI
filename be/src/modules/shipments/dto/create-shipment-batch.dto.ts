@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsDateString,
@@ -10,6 +11,7 @@ import {
   Min,
   IsString,
   Matches,
+  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { ToLocationDto } from '../../shipping/dto/shipping.dto';
@@ -86,6 +88,22 @@ export class CreateShipmentBatchDto {
   @ValidateNested()
   @Type(() => ToLocationDto)
   to_location?: ToLocationDto;
+}
+
+/** AOFP-769 — chuyến hỏa tốc: nhóm theo ĐÚNG thứ tự giao. */
+export class ExpressTripDto {
+  @ApiProperty({ type: [String], description: 'Các nhóm hỏa tốc đã đóng gói, theo thứ tự giao.' })
+  @IsArray()
+  @ArrayMinSize(2, { message: 'Chọn ít nhất 2 nhóm.' })
+  @ArrayMaxSize(10, { message: 'Tối đa 10 nhóm một chuyến.' })
+  @IsMongoId({ each: true, message: 'Mỗi order_group_id phải đúng định dạng ObjectId.' })
+  order_group_ids!: string[];
+
+  @ApiProperty({ required: false, example: 'Gọi khách trước khi tới.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
 }
 
 export class SchedulePickupDto {

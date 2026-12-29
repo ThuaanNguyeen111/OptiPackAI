@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { MAX_PAD_LAYERS, PAD_MATERIAL_TYPES, type PadMaterialType } from '../utils/bottom-pad.util';
 import { Type } from 'class-transformer';
 import { IsProofPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 import {
@@ -165,8 +166,36 @@ export class ReconfigureItemDto {
   item_key!: string;
 }
 
+/** AOFP-881 — một dòng vật tư người đóng tự chọn cho kiện. */
+export class ParcelMaterialDto {
+  @ApiProperty({ example: 'AIR-PILLOW', description: 'Mã vật tư trong danh mục (đang dùng).' })
+  @IsString({ message: 'code phải là chuỗi' })
+  @MinLength(1, { message: 'code không được trống' })
+  @MaxLength(40, { message: 'code tối đa 40 ký tự' })
+  code!: string;
+
+  @ApiProperty({ example: 2, description: 'Số lượng, 0–99 (0 = không dùng).' })
+  @IsInt({ message: 'quantity phải là số nguyên' })
+  @Min(0, { message: 'quantity không được âm' })
+  @Max(99, { message: 'quantity tối đa 99' })
+  quantity!: number;
+}
+
+/** AOFP-881 — lớp lót đáy thùng của một kiện. */
+export class BottomPadDto {
+  @ApiProperty({ enum: PAD_MATERIAL_TYPES, example: 'bubble_wrap', description: 'Loại vật tư lót (phải có trong danh mục vật tư).' })
+  @IsIn(PAD_MATERIAL_TYPES, { message: `material_type phải là một trong: ${PAD_MATERIAL_TYPES.join(', ')}` })
+  material_type!: PadMaterialType;
+
+  @ApiProperty({ example: 1, description: `Số lớp, 1–${String(MAX_PAD_LAYERS)}.` })
+  @IsInt({ message: 'layers phải là số nguyên' })
+  @Min(1, { message: 'layers tối thiểu 1' })
+  @Max(MAX_PAD_LAYERS, { message: `layers tối đa ${String(MAX_PAD_LAYERS)}` })
+  layers!: number;
+}
+
 export class ReconfigureParcelDto {
-  @ApiProperty({ example: 'CTN-009', description: 'Thùng hoặc túi niêm phong của kiện (trong danh mục, còn tồn).' })
+  @ApiProperty({ example: 'CTN-009', description: 'Thùng hoặc túi niêm phong của kiện (trong danh mục, còn tồn). AOFP-848 — `auto` = để hệ thống chọn bao bì nhỏ nhất còn trống chứa vừa.' })
   @IsString({ message: 'box_code phải là chuỗi' })
   @MinLength(1, { message: 'box_code không được trống' })
   box_code!: string;
@@ -181,11 +210,55 @@ export class ReconfigureParcelDto {
 
   @ApiPropertyOptional({
     description:
-      'true = `items` là THỨ TỰ ĐẶT người đóng tự chọn (vị trí vẫn do bộ giải tính). Phải đúng luật món đỡ đặt trước, sai → 422 PACKING_ORDER_INVALID. Bỏ trống = giữ thứ tự bộ giải.',
+      'true = `items` là THỨ TỰ ĐẶT người đóng tự chọn (vị trí vẫn do bộ giải tính). AOFP-848 — đặt món nằm trên trước món đỡ nó thì chỉ nhắc (`warning` ở bản xem thử, ghi vào lịch sử khi lưu), không chặn.',
   })
   @IsOptional()
   @IsBoolean({ message: 'ordered phải là true/false' })
   ordered?: boolean;
+
+  @ApiPropertyOptional({ type: BottomPadDto, description: 'AOFP-881 — lót đáy thùng trước khi đặt món (chỉ thùng carton). Lớp lót chiếm chiều cao lòng thùng; hình 3D vẽ tấm lót ở bước đầu.' })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => BottomPadDto)
+  bottom_pad?: BottomPadDto | null;
+
+  @ApiPropertyOptional({
+    type: [ParcelMaterialDto],
+    description:
+      'AOFP-881 — vật tư người đóng tự chọn cho kiện, THAY danh sách hệ thống tính theo luật (không gồm lớp lót đáy). Bỏ trống = theo luật. Bỏ vật tư mà luật yêu cầu thì chỉ nhắc, không chặn.',
+  })
+  @IsOptional()
+  @IsArray({ message: 'materials phải là mảng' })
+  @ArrayMaxSize(20, { message: 'Mỗi kiện tối đa 20 dòng vật tư' })
+  @ValidateNested({ each: true })
+  @Type(() => ParcelMaterialDto)
+  materials?: ParcelMaterialDto[] | null;
+}
+
+/** AOFP-881 — câu người đóng nhờ bằng lời khi cấu hình lại (VD "lót một lớp chống sốc dưới đáy thùng"). */
+export class ReconfigureInstructionDto {
+  @ApiProperty({ example: 'Tôi muốn lót 1 lớp chống sốc dưới đáy thùng', description: 'Câu tiếng Việt, tối đa 300 ký tự. Chỉ câu chữ này được gửi cho AI.' })
+  @IsString({ message: 'text phải là chuỗi' })
+  @MinLength(3, { message: 'Câu quá ngắn' })
+  @MaxLength(300, { message: 'Câu tối đa 300 ký tự' })
+  text!: string;
+
+  @ApiProperty({ example: 2, description: 'Số kiện đang có trong bản đang sửa (để AI hiểu "kiện 2").' })
+  @IsInt({ message: 'parcel_count phải là số nguyên' })
+  @Min(1, { message: 'parcel_count tối thiểu 1' })
+  @Max(50, { message: 'parcel_count tối đa 50' })
+  parcel_count!: number;
+}
+
+/** AOFP-848 — xem thử một bản cấu hình lại: cùng dạng kiện như lúc lưu, không cần phiên bản hay lý do, không ghi gì. */
+export class ReconfigurePreviewDto {
+  @ApiProperty({ type: [ReconfigureParcelDto], description: 'Toàn bộ kiện của nhóm — phủ đủ mọi món, mỗi món đúng 1 kiện.' })
+  @IsArray({ message: 'parcels phải là mảng' })
+  @ArrayMinSize(1, { message: 'Cần ít nhất 1 kiện' })
+  @ArrayMaxSize(50, { message: 'Tối đa 50 kiện' })
+  @ValidateNested({ each: true })
+  @Type(() => ReconfigureParcelDto)
+  parcels!: ReconfigureParcelDto[];
 }
 
 /** AOFP-772 — cấu hình lại kế hoạch (thay Từ chối + Đóng thủ công). */

@@ -1,4 +1,4 @@
-import type { PackingItemProfile, PackingMm, PackingPlacement } from '../types/packing-plan'
+import type { BottomPad, PackingItemProfile, PackingMm, PackingPlacement } from '../types/packing-plan'
 import { itemModelFor } from '../components/packing/product-models'
 import { MM, actionNote, placementToThree, type PackStep, type Vec3 } from './packing-layout'
 
@@ -316,9 +316,32 @@ export function generalStepNote(step: PackStep, materials: MaterialRow[] | undef
     const tape = step.kind === 'close' && materialCounts(materials).has('fragile_tape')
     return `${step.procedure.text}${tape ? (vi ? ' Dán tem cảnh báo dễ vỡ lên nắp.' : ' Put the fragile label on the lid.') : ''}`
   }
+  if (step.kind === 'pad' && step.pad) return padNote(step.pad, vi)
   if (step.kind === 'close') return closeNote(materials, vi)
   if (step.kind === 'fill') return fillNote(materials, vi)
   return actionNote(step.kind, vi)
+}
+
+/** AOFP-881 — lời của bước lót đáy: đúng vật tư và số lớp người đóng đã chọn. */
+export function padNote(pad: BottomPad, vi: boolean): string {
+  return vi
+    ? `Trải ${String(pad.layers)} lớp ${pad.name} phẳng, kín đáy thùng (dày khoảng ${String(pad.thicknessMm)} mm) rồi mới đặt món.`
+    : `Lay ${String(pad.layers)} layer(s) of ${pad.name} flat across the box bottom (about ${String(pad.thicknessMm)} mm) before placing items.`
+}
+
+/**
+ * AOFP-881 — vật tư của kiện KHÔNG tính phần lót đáy. Lớp lót nằm chung danh sách vật tư (để trừ tồn, tính tiền) nhưng
+ * không phải vật liệu bọc món hay chèn khe: để nguyên thì kiện lót xốp hơi sẽ sinh bước "bọc xốp" cho phụ kiện, kiện
+ * lót gối hơi / giấy kraft sẽ sinh bước chèn. Mọi chỗ dựng bước và vẽ vật tư trong thùng dùng danh sách này.
+ */
+export function workMaterials<T extends MaterialRow>(parcel: { materials: T[]; bottomPad?: BottomPad | null }): T[] {
+  const pad = parcel.bottomPad
+  if (!pad) return parcel.materials
+  return parcel.materials.flatMap((m) => {
+    if (m.code !== pad.code) return [m]
+    const left = m.quantity - pad.layers
+    return left > 0 ? [{ ...m, quantity: left }] : []
+  })
 }
 
 /** Tuỳ chọn dựng bước của một kiện theo vật tư — danh sách bước chữ và hoạt ảnh 3D dùng chung. */

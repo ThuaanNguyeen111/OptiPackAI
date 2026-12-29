@@ -1,4 +1,5 @@
 import type {
+  BottomPad,
   GuideProcedureStep,
   PackingItemProfile,
   PackingMm,
@@ -115,6 +116,9 @@ export type PackStepKind =
   | 'seal'
   | 'label'
   | 'note'
+  // AOFP-881 — lót đáy thùng trước khi đặt món.
+  | 'pad'
+  | 'count'
 
 export type PackStep = {
   kind: PackStepKind
@@ -122,6 +126,8 @@ export type PackStep = {
   item: number | null
   /** AOFP-772 — bước thao tác lấy từ quy trình mẫu: câu và lưu ý đã lưu, hiện nguyên văn. */
   procedure?: GuideProcedureStep
+  /** AOFP-881 — lớp lót của bước `pad` (để câu hướng dẫn ghi đúng vật tư và số lớp). */
+  pad?: BottomPad
 }
 
 export type PackStepOptions = {
@@ -133,12 +139,14 @@ export type PackStepOptions = {
   fill?: boolean
   /** AOFP-772 — quy trình mẫu chụp trong hướng dẫn của kiện; không có thì dùng thứ tự cố định cũ. */
   procedure?: GuideProcedureStep[]
+  /** AOFP-881 — kiện có lót đáy: bước lót đứng ngay sau bước chuẩn bị, trước mọi món. */
+  pad?: BottomPad | null
 }
 
 /** Bước của quy trình mẫu có hoạt ảnh riêng trong cảnh 3D; còn lại đứng yên (`note`). */
 const ANIMATED: Record<'carton' | 'mailer', readonly PackStepKind[]> = {
-  carton: ['fill', 'slip', 'close'],
-  mailer: ['slip', 'bagIn', 'seal', 'label'],
+  carton: ['fill', 'slip', 'count', 'close', 'label'],
+  mailer: ['slip', 'count', 'bagIn', 'seal', 'label'],
 }
 
 export const PLACEMENTS_CODE = 'placements'
@@ -149,6 +157,7 @@ export function buildPackSteps(
   options: PackStepOptions = {},
 ): PackStep[] {
   const steps: PackStep[] = [{ kind: 'prepare', item: null }]
+  if (options.pad && !options.mailer) steps.push({ kind: 'pad', item: null, pad: options.pad })
   const placeItems = (): void => placements.forEach((p, item) => {
     const profile = profileFor(profiles, p.sku)
     const model = resolveItemModel(profile)
@@ -217,7 +226,7 @@ export function packStepsForParcel(
 ): { placements: PackingPlacement[]; steps: PackStep[]; mailer: boolean } {
   const placements = sortedPlacements(parcel)
   const mailer = parcel.box.kind === 'mailer'
-  return { placements, steps: buildPackSteps(placements, profiles, { ...options, mailer, procedure: parcel.guide?.procedure }), mailer }
+  return { placements, steps: buildPackSteps(placements, profiles, { ...options, mailer, procedure: parcel.guide?.procedure, pad: parcel.bottomPad }), mailer }
 }
 
 /** Món ở vị trí `item` đang ở trạng thái nào khi xem bước `index`. */
@@ -233,16 +242,15 @@ export function itemRole(steps: PackStep[], index: number, item: number): ItemRo
 }
 
 /** Tên ngắn của bước thao tác không có hoạt ảnh riêng. */
-function noteLabel(code: string | undefined, vi: boolean): string {
-  if (code === 'count') return vi ? 'Đếm đủ món' : 'Count the items'
-  if (code === 'label') return vi ? 'Dán tem mã nhóm' : 'Apply the group label'
-  return vi ? 'Bước của kho' : 'Warehouse step'
-}
-
 export function stepLabel(kind: PackStepKind, vi: boolean, mailer = false, code?: string): string {
   switch (kind) {
     case 'note':
-      return noteLabel(code, vi)
+      // Bước kho tự thêm: không biết nó vẽ gì, cảnh đứng yên ở đúng trạng thái của kiện lúc đó.
+      return code === 'count' ? (vi ? 'Đếm đủ món' : 'Count the items') : vi ? 'Bước của kho' : 'Warehouse step'
+    case 'count':
+      return vi ? 'Đếm đủ món' : 'Count the items'
+    case 'pad':
+      return vi ? 'Lót đáy thùng' : 'Line the box bottom'
     case 'prepare':
       if (mailer) return vi ? 'Chuẩn bị túi niêm phong' : 'Prepare the mailer'
       return vi ? 'Chuẩn bị thùng và vật tư' : 'Prepare box and materials'
@@ -302,8 +310,30 @@ export const STEP_SECONDS: Record<PackStepKind, number> = {
   bagIn: 3,
   seal: 2.2,
   label: 1,
+  pad: 1.6,
+  count: 2.4,
   // Không có hoạt ảnh: dừng đủ lâu để đọc câu.
   note: 1.5,
+}
+
+/**
+ * AOFP-846 — trạng thái thùng carton ở bước `index`. Sau bước gập nắp thùng vẫn ĐÓNG (bước dán tem, bước kho tự thêm
+ * đứng sau nó), không mở lại như khi `close` còn là bước cuối. Tem mã nhóm chỉ dán lên thùng đã đóng.
+ */
+export function cartonLidAt(steps: PackStep[], index: number): { closing: boolean; closed: boolean; label: 'none' | 'applying' | 'on' } {
+  const closeAt = steps.findIndex((s) => s.kind === 'close')
+  const closed = closeAt >= 0 && index > closeAt
+  const labelAt = steps.findIndex((s, i) => s.kind === 'label' && closeAt >= 0 && i > closeAt)
+  return {
+    closing: index === closeAt,
+    closed,
+    label: labelAt < 0 || index < labelAt ? 'none' : index === labelAt ? 'applying' : 'on',
+  }
+}
+
+/** Bước đếm: số món đã có dấu ở tiến độ 0–1 của bước. Dấu hiện lần lượt, hết bước thì đủ `total` dấu. */
+export function countedAt(total: number, progress: number): number {
+  return Math.min(total, Math.floor(Math.min(1, Math.max(0, progress)) * (total + 1)))
 }
 
 /** Phần thời gian của bước gấp dành cho clip; phần còn lại là lật món lên. */

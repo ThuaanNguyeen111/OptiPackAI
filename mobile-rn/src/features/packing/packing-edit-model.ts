@@ -215,6 +215,45 @@ export type MyFeedback = {
   supportedByMe?: boolean;
 };
 
+/** Một câu bước đặt món người đóng muốn sửa (đề xuất `step_edit`). */
+export type StepEdit = { step: number; sku: string; before: { instruction: string; tip: string | null }; after: { instruction: string; tip: string | null } };
+
+/** Góp ý / đề xuất trong màn duyệt của Admin. */
+export type ReviewItem = MyFeedback & {
+  submittedByEmail?: string;
+  boxCode?: string | null;
+  suggestedBoxCode?: string | null;
+  stepEdits?: StepEdit[];
+  /** Thứ tự đặt món mới (mã món); rỗng = không đổi thứ tự. */
+  orderItemKeys?: string[];
+};
+
+/**
+ * Thân `POST /packing/guide-feedback/:id/review` khi DUYỆT. Đề xuất sửa bước duyệt từng phần: chỉ các câu và thứ tự
+ * đã tick; không tick gì → null (không có gì để duyệt, phải từ chối kèm lý do). Góp ý thường duyệt cả câu.
+ */
+export function approveBody(item: ReviewItem, picked: { steps: number[]; order: boolean }): Record<string, unknown> | null {
+  if (item.topic !== 'step_edit') return { decision: 'approved' };
+  const steps = (item.stepEdits ?? []).map((e) => e.step).filter((step) => picked.steps.includes(step));
+  const order = picked.order && (item.orderItemKeys ?? []).length > 0;
+  if (steps.length === 0 && !order) return null;
+  return { decision: 'approved', approve_steps: steps, approve_order: order };
+}
+
+/** Cách sửa gom từ các lần cấu hình lại (BE `ReconfigureProposalView`). */
+export type LearnedProposal = LearnedChange & { id: string; typeKey: string; from: string; to: string; userCount: number; reverseCount: number; autoEnabled: boolean };
+
+/** "Kiện gồm accessory + t_shirt: đổi thùng CTN-005 → CTN-006 · 4 lần · 2 người". */
+export function learnedText(p: LearnedProposal): string {
+  const what =
+    p.kind === 'box' ? `đổi thùng ${p.from} → ${p.to}`
+    : p.kind === 'order' ? `thứ tự đặt ${p.to.replace(/>/g, ' → ')}`
+    : p.kind === 'move' ? 'chuyển món sang kiện khác'
+    : `số kiện ${p.from} → ${p.to}`;
+  const reverse = p.reverseCount > 0 ? ` · ${String(p.reverseCount)} lần sửa ngược` : '';
+  return `Kiện gồm ${p.typeKey.replace(/\+/g, ' + ')}: ${what} · ${String(p.count)} lần · ${String(p.userCount)} người${reverse}`;
+}
+
 export const FEEDBACK_TOPIC_LABELS: Record<string, string> = {
   wrong_step: 'Sai bước / sai thứ tự',
   unclear: 'Khó hiểu',

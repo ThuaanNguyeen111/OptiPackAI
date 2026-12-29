@@ -168,6 +168,46 @@ describe('AhamoveAdapter', () => {
     await expect(makeAdapter().createShipment(input)).rejects.toMatchObject({ errorCode: CARRIER_ERROR_CODES.COD_NOT_ALLOWED });
   });
 
+  describe('AOFP-769 — chuyến nhiều điểm giao', () => {
+    const second: CreateShipmentInput = { ...input, client_order_code: 'SHP-261201-DEF-1', cod_amount: 0, recipient: { ...input.recipient, name: 'Khách B' } };
+
+    it('ước tính + tạo đơn: kho rồi các khách theo đúng thứ tự, thu hộ và mã kiện nằm ở từng điểm; mã điểm = mã đơn + số điểm', async () => {
+      mockPost
+        .mockResolvedValueOnce(tokenOk)
+        .mockResolvedValueOnce({ data: [{ service_id: 'SGN-BIKE', data: { duration: 1500, total_price: 52000 } }] })
+        .mockResolvedValueOnce({ data: { order_id: '26ABCDEF', order: { total_pay: 52000 } } });
+      const adapter = makeAdapter();
+      expect(await adapter.estimateTrip([input, second])).toEqual({ duration_s: 1500, total_vnd: 52000 });
+      expect(await adapter.createTrip([input, second], 'Gọi trước')).toEqual({
+        trip_order_code: '26ABCDEF', stop_order_codes: ['26ABCDEF-1', '26ABCDEF-2'], total_vnd: 52000,
+      });
+      const body = (mockPost.mock.calls[2] as [string, { path: Record<string, unknown>[]; package_detail: unknown[] }])[1];
+      expect(body.path.map((p) => p.name)).toEqual(['Kho A', 'Khách A', 'Khách B']);
+      expect(body.path.slice(1).map((p) => p.tracking_number)).toEqual(['SHP-261201-ABC-1', 'SHP-261201-DEF-1']);
+      expect(body.path[1]?.cod).toBe(300000);
+      expect(body.path[2]).not.toHaveProperty('cod');
+      expect(body.package_detail).toHaveLength(2);
+    });
+
+    it('tạo chuyến lỗi mạng nhưng đơn đã có → nhận đơn đó, không gọi tài xế thứ hai', async () => {
+      mockPost
+        .mockResolvedValueOnce(tokenOk)
+        .mockRejectedValueOnce(httpError(undefined))
+        .mockResolvedValueOnce({ data: [{ service_id: 'SGN-BIKE', data: { duration: 1500, total_price: 52000 } }] });
+      mockGet.mockResolvedValue({ data: [{ _id: '26ABCDEF', status: 'ASSIGNING', path: [{}, { tracking_number: 'SHP-261201-ABC-1' }, { tracking_number: 'SHP-261201-DEF-1' }] }] });
+      expect((await makeAdapter().createTrip([input, second])).stop_order_codes).toEqual(['26ABCDEF-1', '26ABCDEF-2']);
+    });
+
+    it('tra cứu mã điểm: hỏi cả đơn, trả trạng thái của đúng điểm đó', async () => {
+      mockPost.mockResolvedValue(tokenOk);
+      mockGet.mockResolvedValue({ data: { _id: '26ABCDEF', status: 'IN PROCESS', pickup_time: 1_800_000_000, path: [{}, { status: 'COMPLETED', complete_time: 1_800_000_600 }, {}] } });
+      const adapter = makeAdapter();
+      expect(await adapter.getShipmentDetail('26ABCDEF-1')).toMatchObject({ carrier_order_code: '26ABCDEF-1', carrier_status: 'delivered' });
+      expect(await adapter.getShipmentDetail('26ABCDEF-2')).toMatchObject({ carrier_order_code: '26ABCDEF-2', carrier_status: 'delivering' });
+      expect((mockGet.mock.calls[0] as [string])[0]).toBe('/v3/orders/26ABCDEF');
+    });
+  });
+
   it('huỷ: DELETE kèm lý do; đã lấy hàng (INVALID_ORDER_STATUS) → cancelled=false', async () => {
     mockPost.mockResolvedValueOnce(tokenOk);
     mockDelete.mockResolvedValueOnce({ data: {} });

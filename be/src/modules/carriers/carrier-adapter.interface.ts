@@ -8,8 +8,10 @@ import {
   CarrierOrderDetail,
   CarrierPickShift,
   CarrierService,
+  CarrierTripEstimate,
   CreateShipmentInput,
   CreateShipmentResult,
+  CreateTripResult,
 } from './carrier.types';
 
 /** Token DI cho adapter đang dùng — chọn theo CARRIER_MODE trong carriers.module.ts. */
@@ -41,4 +43,7 @@ export interface CarrierAdapter {
   listPickShifts?(): Promise<CarrierPickShift[]>;
   /** AOFP-771 — đổi ca của đơn đã đặt, giữ nguyên mã vận đơn. */
   updatePickShift?(carrierOrderCode: string, pickShiftId: number): Promise<void>;
+  /** AOFP-769 — một đơn nhiều điểm giao; hãng không nhận đơn nhiều điểm (GHN) thì không cài. */
+  estimateTrip?(stops: CreateShipmentInput[]): Promise<CarrierTripEstimate>;
+  createTrip?(stops: CreateShipmentInput[], note?: string): Promise<CreateTripResult>;
 }

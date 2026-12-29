@@ -197,7 +197,8 @@ describe('PackagingMaterialService (28/09/2026, kho chung từ 04/10/2026)', () 
       const planning = await service.planningData();
 
       expect(planning.catalog).toEqual([
-        { code: 'FOAM', name: 'Góc xốp', type: 'foam_corner', unit: 'cái', weight_g_per_unit: 5, price_vnd_per_unit: 300 },
+        // Bản ghi cũ không có height_cm: độ dày là null (lớp lót đáy sẽ dùng mặc định theo loại), không phải NaN.
+        { code: 'FOAM', name: 'Góc xốp', type: 'foam_corner', unit: 'cái', weight_g_per_unit: 5, price_vnd_per_unit: 300, thickness_mm: null },
       ]);
       expect(planning.rules).toBe(DEFAULT_MATERIAL_RULES);
     });

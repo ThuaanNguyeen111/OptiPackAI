@@ -391,6 +391,7 @@ describe('ShippingService', () => {
         defaultServiceCode: null,
         sender: { name: null, phone: null, address: null },
         expressWarnMinutes: 60,
+        expressTrip: { maxExtraMinutes: 10, maxStops: 5 },
       });
     });
 

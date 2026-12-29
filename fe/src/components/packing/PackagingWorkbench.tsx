@@ -6,13 +6,11 @@ import { canAccessPath } from '../../lib/rbac'
 import { useAuth } from '../../context/use-auth'
 import {
   AlertTriangle,
-  ArrowLeftRight,
   Check,
   CheckCircle2,
   ChevronDown,
   Eye,
   ListOrdered,
-  Package,
   Rotate3d,
   RefreshCw,
   Search,
@@ -26,8 +24,6 @@ import {
   approvePackingPlan,
   undoApprovePackingPlan,
   assignPacker,
-  changeParcelBox,
-  movePlanItem,
   getPackagingUsage,
   getPackingPlan,
   getPackingSettings,
@@ -59,7 +55,6 @@ import {
   type PackagingMaterialStock,
 } from '../../api/packaging-materials.api'
 import { Button } from '../ui/Button'
-import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { Input } from '../ui/Input'
 import { Modal } from '../ui/Modal'
 import { Select } from '../ui/Select'
@@ -76,13 +71,11 @@ import {
   parcelOrderCaption,
   parcelOrderHeading,
 } from '../../lib/parcel-order-display'
-import { boxSelectOption, boxSpecLine } from './box-option'
 import { MailerNotice } from './MailerBadge'
-import { MoveItemDialog, type MoveItemInput } from './MoveItemDialog'
 import { PlanExplanation } from './PlanExplanation'
 import { BoxChoiceSteps } from './BoxChoiceSteps'
 import { ParcelPlanCard } from './ParcelPlanCard'
-import { canMoveAnyItem } from './move-item'
+import { ParcelCostNote } from './ParcelCostNote'
 import { BackToPickingForm, PlanRedoPanel, ReconfigureForm } from './ReconfigurePlanPanel'
 import { editSummary, learnedMessage } from './reconfigure-draft'
 import { missingReportLine } from '../../utils/missing-report'
@@ -93,10 +86,7 @@ import {
   type OrderGroup,
 } from '../../types/order-groups'
 import {
-  ADJUSTMENT_REASONS,
   outerCm,
-  PACKING_REASON_LABELS,
-  type AdjustmentReason,
   type PackagingUsageLine,
   type PackingPlan,
   type PackingPlanParcel,
@@ -485,21 +475,11 @@ export function PackagingWorkbench() {
   const [packResult, setPackResult] = useState<PackResult | null>(null)
   /** Đơn vừa đóng xong: lật hàng đợi tới đúng trang chứa nó. */
   const [revealId, setRevealId] = useState<string | null>(null)
-  const [boxConfirm, setBoxConfirm] = useState<{
-    code: string
-    name: string
-  } | null>(null)
   const [actionBusy, setActionBusy] = useState(false)
   const { toast: pushToast } = useToast()
 
-  const [planDialog, setPlanDialog] = useState<'approve' | 'adjust' | null>(null)
+  const [planDialog, setPlanDialog] = useState<'approve' | null>(null)
   const [parcelNo, setParcelNo] = useState<number | null>(null)
-  const [boxCode, setBoxCode] = useState('')
-  const [moveOpen, setMoveOpen] = useState(false)
-  const [adjustReason, setAdjustReason] = useState<AdjustmentReason>(
-    'RECOMMENDED_BOX_NOT_IN_STOCK',
-  )
-  const [adjustNote, setAdjustNote] = useState('')
   // AOFP-772 — không đồng ý kế hoạch thì cấu hình lại (thay Từ chối + Đóng thủ công).
   const [reconfigureOpen, setReconfigureOpen] = useState(false)
   const [overrideReason, setOverrideReason] = useState('')
@@ -750,22 +730,38 @@ export function PackagingWorkbench() {
   }, [loadList, loadBoxStock])
 
   // Máy chủ báo «nhóm vừa đổi» qua `/realtime/order-groups` khi có thao tác ghi trên /order-groups/:id
-  // (quét món, Hoàn tất lấy hàng, báo thiếu/hỏng, quyết định thiếu hàng, phân công…; API đóng gói KHÔNG báo).
-  // Gom các tin trong 1 giây rồi tải lại hàng đợi ngầm; các nhóm hiện ở trang này không đổi thì giữ nguyên
-  // danh sách cũ (không chạy lại gì). Tab Kẹt vẫn tự hỏi lại 15 giây như cũ.
-  const reloadOnGroupEvent = useRef<() => void>(() => undefined)
+  // (quét món, Hoàn tất lấy hàng, báo thiếu/hỏng, quyết định thiếu hàng, phân công…) và, từ AOFP-874, trên kế hoạch
+  // đóng gói (tính lại, cấu hình lại, quét, niêm phong, việc chạy nền). Gom các tin trong 1 giây rồi tải lại hàng đợi
+  // ngầm; nhóm đang mở mà vừa đổi thì tải lại luôn kế hoạch của nó, nên cả màn (kiện, hình 3D, hướng dẫn) theo kịp
+  // máy khác mà không phải bấm tải lại. Tab Kẹt vẫn tự hỏi lại 15 giây như cũ.
+  const reloadOnGroupEvent = useRef<(changed: Set<string>) => void>(() => undefined)
+  const livePlanRequest = useRef(0)
   useEffect(() => {
-    reloadOnGroupEvent.current = () => {
+    reloadOnGroupEvent.current = (changed) => {
       void loadList({ silent: true })
+      if (!selectedId || !changed.has(selectedId)) return
+      const request = ++livePlanRequest.current
+      void getPackingPlan(selectedId)
+        .then((next) => {
+          // Tin đến sau một lần tải mới hơn, hoặc kế hoạch đã bị thay (nhóm rời tab): bỏ, danh sách tự xử.
+          if (request !== livePlanRequest.current || !next) return
+          setPlan((current) => (current && current.orderGroupId === next.orderGroupId ? retainProfileStale(current, next) : current))
+          setParcelNo((no) => (next.parcels.some((p) => p.parcelNo === no) ? no : (next.parcels[0]?.parcelNo ?? null)))
+        })
+        .catch(() => undefined) // tải ngầm: lỗi thì giữ màn đang xem, tin sau sẽ tải lại
     }
-  }, [loadList])
+  }, [loadList, selectedId])
   useEffect(() => {
     let timer: number | null = null
-    const stop = listenGroupEvents(() => {
+    let changed = new Set<string>()
+    const stop = listenGroupEvents((groupId) => {
+      changed.add(groupId)
       if (timer !== null) window.clearTimeout(timer)
       timer = window.setTimeout(() => {
         timer = null
-        reloadOnGroupEvent.current()
+        const batch = changed
+        changed = new Set()
+        reloadOnGroupEvent.current(batch)
       }, 1000)
     })
     return () => {
@@ -1000,7 +996,6 @@ export function PackagingWorkbench() {
           setPlan(next)
           if (next) {
             setParcelNo(next.parcels[0]?.parcelNo ?? null)
-            setBoxCode(next.parcels[0]?.box.code ?? '')
           }
         })
         .catch((err: unknown) => {
@@ -1083,7 +1078,6 @@ export function PackagingWorkbench() {
         setPlan(next)
         if (next) {
           setParcelNo(next.parcels[0]?.parcelNo ?? null)
-          setBoxCode(next.parcels[0]?.box.code ?? '')
         }
       })
       .catch(() => undefined)
@@ -1162,89 +1156,6 @@ export function PackagingWorkbench() {
         title: vi ? 'Chưa quay lại được' : 'Could not go back',
         retry: () => void onUndoApprove(),
       })
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
-  const adjustMailer = plan?.parcels.find((parcel) => parcel.parcelNo === parcelNo)?.box.kind === 'mailer'
-  const adjustChoices = adjustMailer ? mailerStock : boxStock
-
-  async function onAdjust(): Promise<void> {
-    if (!group || !plan || parcelNo == null) {
-      setActionError(
-        vi ? 'Chọn kiện cần đổi thùng.' : 'Choose a parcel to change box.',
-      )
-      return
-    }
-    const chosen = adjustChoices.find((row) => row.code === boxCode)
-    if (!chosen) {
-      setActionError(
-        adjustMailer ? (vi ? 'Chọn túi trong danh mục.' : 'Choose a mailer from the catalog.') : vi ? 'Chọn thùng trong danh mục.' : 'Choose a box from the catalog.',
-      )
-      return
-    }
-    if (adjustReason === 'OTHER' && !adjustNote.trim()) {
-      setActionError(
-        vi ? 'Nhập ghi chú khi chọn lý do Khác.' : 'Note required for Other.',
-      )
-      return
-    }
-    setBoxConfirm({ code: chosen.code, name: chosen.name })
-  }
-
-  async function submitAdjust(): Promise<void> {
-    if (!group || !plan || parcelNo == null) return
-    const chosen = adjustChoices.find((row) => row.code === boxCode)
-    if (!chosen) return
-    setActionBusy(true)
-    setActionError(null)
-    try {
-      const next = await changeParcelBox(group.id, parcelNo, {
-        expectedVersion: plan.version,
-        boxCode: chosen.code,
-        reason: adjustReason,
-        ...(adjustReason === 'OTHER' ? { note: adjustNote.trim() } : {}),
-      })
-      setPlan((current) => retainProfileStale(current, next))
-      showSuccess(
-        vi ? 'Đã đổi thùng' : 'Box changed',
-        vi ? `Kiện ${String(parcelNo)} đóng bằng thùng ${chosen.code}.` : `Parcel ${String(parcelNo)} will use box ${chosen.code}.`,
-      )
-      setPlanDialog(null)
-    } catch (err: unknown) {
-      reloadPlanAfterConflict(err, {
-        title: vi ? 'Chưa đổi được thùng' : 'Could not change the box',
-        retry: () => void submitAdjust(),
-      })
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
-  async function submitMove(input: MoveItemInput): Promise<void> {
-    if (!group || !plan) return
-    setActionBusy(true)
-    setActionError(null)
-    try {
-      const next = await movePlanItem(group.id, input.parcelNo, {
-        expectedVersion: plan.version,
-        itemKey: input.itemKey,
-        toParcelNo: input.toParcelNo,
-        reason: input.reason,
-        note: input.note,
-      })
-      setPlan((current) => retainProfileStale(current, next))
-      // Số kiện có thể đổi (gộp / tách) nên về kiện đầu.
-      setParcelNo(next.parcels[0]?.parcelNo ?? null)
-      setMoveOpen(false)
-      showSuccess(
-        vi ? 'Đã chuyển món' : 'Item moved',
-        vi ? `Kế hoạch hiện có ${String(next.parcels.length)} kiện.` : `The plan now has ${String(next.parcels.length)} parcels.`,
-      )
-    } catch (err: unknown) {
-      setMoveOpen(false)
-      reloadPlanAfterConflict(err, { title: vi ? 'Chưa chuyển được món' : 'Could not move the item' })
     } finally {
       setActionBusy(false)
     }
@@ -2367,36 +2278,6 @@ export function PackagingWorkbench() {
                               {recomputing ? (vi ? 'Đang tính…' : 'Computing…') : vi ? 'Tính lại' : 'Recompute'}
                             </Button>
                           ) : null}
-                          {plan ? (
-                            <Button
-                              disabled={actionBusy}
-                              onClick={() => {
-                                setActionError(null)
-                                setPlanDialog('adjust')
-                              }}
-                              variant="ghost"
-                              size="sm"
-                              className="h-9 flex-1 rounded-none text-xs text-ink"
-                              icon={<Package aria-hidden />}
-                            >
-                              {vi ? 'Đổi thùng' : 'Change box'}
-                            </Button>
-                          ) : null}
-                          {plan && canMoveAnyItem(plan) ? (
-                            <Button
-                              disabled={actionBusy}
-                              onClick={() => {
-                                setActionError(null)
-                                setMoveOpen(true)
-                              }}
-                              variant="ghost"
-                              size="sm"
-                              className="h-9 flex-1 rounded-none text-xs text-ink"
-                              icon={<ArrowLeftRight aria-hidden />}
-                            >
-                              {vi ? 'Chuyển món' : 'Move item'}
-                            </Button>
-                          ) : null}
                           </div>
                         ) : null}
                       </div>
@@ -2731,6 +2612,7 @@ export function PackagingWorkbench() {
                 </Suspense>
               ) : null}
               <MaterialTags materials={selectParcel(plan, parcelNo)?.materials ?? []} />
+              <ParcelCostNote parcel={selectParcel(plan, parcelNo)} vi={vi} />
               <BoxComparisonTable
                 comparison={selectParcel(plan, parcelNo)?.boxComparison}
                 vi={vi}
@@ -2819,8 +2701,9 @@ export function PackagingWorkbench() {
                     {boxViewerLabel(plan, parcelNo, vi)}
                   </p>
                   <p className="mt-1 text-sm text-ink-muted">{boxViewerSub(plan, parcelNo, vi)}</p>
-                  <div className="mt-3">
+                  <div className="mt-3 space-y-2">
                     <MaterialTags materials={selectParcel(plan, parcelNo)?.materials ?? []} />
+                    <ParcelCostNote parcel={selectParcel(plan, parcelNo)} vi={vi} />
                   </div>
                   {(() => {
                     const parcel =
@@ -2852,26 +2735,19 @@ export function PackagingWorkbench() {
         open={planDialog !== null}
         onClose={() => setPlanDialog(null)}
         busy={actionBusy}
-        title={planDialog === 'approve' ? (vi ? 'Chấp nhận kế hoạch' : 'Accept plan') : vi ? 'Điều chỉnh thùng' : 'Adjust box'}
+        title={vi ? 'Chấp nhận kế hoạch' : 'Accept plan'}
         closeLabel={vi ? 'Đóng' : 'Close'}
         footer={
           <>
             <Button variant="secondary" disabled={actionBusy} onClick={() => setPlanDialog(null)}>
               {vi ? 'Đóng' : 'Close'}
             </Button>
-            {planDialog === 'approve' ? (
-              <Button loading={actionBusy} onClick={() => void onApprove()}>
-                {vi ? 'Bắt đầu đóng gói' : 'Start packing'}
-              </Button>
-            ) : (
-              <Button loading={actionBusy} onClick={() => void onAdjust()}>
-                {vi ? 'Đổi thùng' : 'Change box'}
-              </Button>
-            )}
+            <Button loading={actionBusy} onClick={() => void onApprove()}>
+              {vi ? 'Bắt đầu đóng gói' : 'Start packing'}
+            </Button>
           </>
         }
       >
-              {planDialog === 'approve' ? (
         <div className="space-y-3">
           {overParcelLimit ? (
             <Input
@@ -2887,58 +2763,13 @@ export function PackagingWorkbench() {
             </p>
           )}
         </div>
-      ) : (
-        <div className="grid gap-3">
-          <Select
-                  label={vi ? 'Kiện' : 'Parcel'}
-                  value={parcelNo == null ? '' : String(parcelNo)}
-                  onChange={(next) => {
-                    setParcelNo(Number(next))
-                    setBoxCode(plan?.parcels.find((parcel) => parcel.parcelNo === Number(next))?.box.code ?? '')
-                  }}
-                  options={(plan?.parcels ?? []).map((parcel) => ({ value: String(parcel.parcelNo), label: `#${String(parcel.parcelNo)} ${parcel.box.code}` }))}
-                />
-          <Select searchable
-                  label={adjustMailer ? (vi ? 'Túi trong danh mục' : 'Catalog mailer') : vi ? 'Thùng trong danh mục' : 'Catalog box'}
-                  placeholder={adjustMailer ? (vi ? 'Chọn túi' : 'Choose a mailer') : vi ? 'Chọn thùng' : 'Choose a box'}
-                  value={boxCode}
-                  onChange={setBoxCode}
-                  hint={boxSpecLine(adjustChoices.find((row) => row.code === boxCode), vi)}
-                  options={adjustChoices.map((row) => boxSelectOption(row, vi))}
-                />
-          <Select
-                  label={vi ? 'Lý do điều chỉnh' : 'Adjustment reason'}
-                  value={adjustReason}
-                  onChange={(next) => setAdjustReason(next as AdjustmentReason)}
-                  options={ADJUSTMENT_REASONS.map((key) => ({ value: key, label: vi ? PACKING_REASON_LABELS[key].vi : PACKING_REASON_LABELS[key].en }))}
-                />
-          {adjustReason === 'OTHER' ? (
-            <Input
-                    label={vi ? 'Ghi chú' : 'Note'}
-                    value={adjustNote}
-                    onChange={(event) => setAdjustNote(event.target.value)}
-                  />
-          ) : null}
-        </div>
-      )}
         {actionError ? <p className="mt-3 text-sm text-danger">{actionError}</p> : null}
       </Modal>
-
-      {moveOpen && plan ? (
-        <MoveItemDialog
-          vi={vi}
-          plan={plan}
-          initialParcelNo={parcelNo}
-          busy={actionBusy}
-          onClose={() => setMoveOpen(false)}
-          onSubmit={(input) => void submitMove(input)}
-        />
-      ) : null}
 
       <Modal
         open={reconfigureOpen && plan != null && group != null}
         onClose={() => setReconfigureOpen(false)}
-        size="lg"
+        size="xl"
         dirty
         title={vi ? 'Cấu hình lại kế hoạch' : 'Reconfigure the plan'}
         description={
@@ -3013,28 +2844,6 @@ export function PackagingWorkbench() {
           {...(outcome.retry ? { onRetry: outcome.retry } : {})}
         />
       ) : null}
-
-      <ConfirmDialog
-        open={boxConfirm !== null}
-        title={vi ? 'Xác nhận thùng' : 'Confirm box'}
-        description={
-          boxConfirm
-            ? vi
-              ? `Đổi sang thùng ${boxConfirm.name.trim() || boxConfirm.code} (${boxConfirm.code})?`
-              : `Change to box ${boxConfirm.name.trim() || boxConfirm.code} (${boxConfirm.code})?`
-            : ''
-        }
-        confirmLabel={vi ? 'Xác nhận' : 'Confirm'}
-        cancelLabel={vi ? 'Hủy' : 'Cancel'}
-        loading={actionBusy}
-        onCancel={() => {
-          if (!actionBusy) setBoxConfirm(null)
-        }}
-        onConfirm={() => {
-          setBoxConfirm(null)
-          void submitAdjust()
-        }}
-      />
 
     </div>
   )

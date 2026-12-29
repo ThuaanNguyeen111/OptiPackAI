@@ -9,6 +9,7 @@ import type {
   PackingGuideTrace,
   PlanVerification,
   PackingPlan,
+  PadMaterialType,
   PackingPlanSummary,
   PackingReport,
   PackingSettings,
@@ -75,52 +76,6 @@ export async function undoApprovePackingPlan(
     method: 'POST',
     auth: true,
     body: { expected_version: expectedVersion },
-  })
-  return res.plan
-}
-
-export async function changeParcelBox(
-  groupId: string,
-  parcelNo: number,
-  input: {
-    expectedVersion: number
-    boxCode: string
-    reason: AdjustmentReason
-    note?: string
-  },
-): Promise<PackingPlan> {
-  const res = await apiRequest<{ plan: PackingPlan }>(
-    groupPath(groupId, `/parcels/${String(parcelNo)}/change-box`),
-    {
-      method: 'POST',
-      auth: true,
-      body: {
-        expected_version: input.expectedVersion,
-        box_code: input.boxCode,
-        reason: input.reason,
-        ...(input.note ? { note: input.note } : {}),
-      },
-    },
-  )
-  return res.plan
-}
-
-/** Chuyển một món sang kiện khác (toParcelNo = null: tách ra kiện mới). */
-export async function movePlanItem(
-  groupId: string,
-  parcelNo: number,
-  input: { expectedVersion: number; itemKey: string; toParcelNo: number | null; reason: AdjustmentReason; note?: string },
-): Promise<PackingPlan> {
-  const res = await apiRequest<{ plan: PackingPlan }>(groupPath(groupId, `/parcels/${String(parcelNo)}/move-item`), {
-    method: 'POST',
-    auth: true,
-    body: {
-      expected_version: input.expectedVersion,
-      item_key: input.itemKey,
-      to_parcel_no: input.toParcelNo,
-      reason: input.reason,
-      ...(input.note ? { note: input.note } : {}),
-    },
   })
   return res.plan
 }
@@ -405,8 +360,13 @@ export function backToPicking(
 
 /** AOFP-772 — món và thùng / túi cho màn Cấu hình lại kế hoạch. */
 export type ReconfigureOptions = {
-  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null }[]
+  /** `volumeMm3` / `shapesMm`: thể tích và mọi dáng đặt được (dài × rộng × cao theo hướng + mức gập) của món như bộ xếp tính, để ước tỉ lệ lấp đầy và loại thùng món không lọt ngay trên màn hình. */
+  items: { orderId: string; platformOrderId: string | null; itemKey: string; sku: string; parcelNo: number | null; shareGroup: string | null; volumeMm3?: number; shapesMm?: number[][]; /** false = món không đi túi niêm phong được (hàng cứng / dễ vỡ). */ mailerOk?: boolean; /** Phần đệm phía dưới (mm) mà lớp lót đáy làm thay cho món này; 0 / thiếu = không. */ padCreditMm?: number }[]
   boxes: { code: string; name: string; kind: 'box' | 'mailer'; sizeCm: number[]; available: number }[]
+  /** Vật tư lót đáy kho đang có: loại → độ dày một lớp (mm) theo danh mục. Loại không có ở đây thì kho chưa có vật tư đó. */
+  padLayerMm?: Partial<Record<PadMaterialType, number>>
+  /** Danh mục vật tư đang dùng, để người đóng thêm / đổi vật tư của kiện. */
+  materials?: { code: string; name: string; unit: string; priceVnd: number }[]
 }
 
 export function getReconfigureOptions(groupId: string): Promise<ReconfigureOptions> {
@@ -451,6 +411,73 @@ export async function decideReconfigureProposal(id: string, action: 'approve' | 
   await apiRequest(`/packing/reconfigure-proposals/${id}/decision`, { method: 'POST', auth: true, body: { action } })
 }
 
+/** Một kiện của bản cấu hình gửi lên BE. `boxCode: 'auto'` = để hệ thống chọn bao bì nhỏ nhất còn trống chứa vừa (AOFP-848). */
+/** AOFP-881 — lớp lót đáy người đóng yêu cầu cho một kiện. */
+export type PadInput = { materialType: PadMaterialType; layers: number }
+/** AOFP-881 — một dòng vật tư người đóng tự chọn cho kiện. */
+export type MaterialInput = { code: string; quantity: number }
+export type ReconfigureParcelInput = { boxCode: string; items: { orderId: string; itemKey: string }[]; ordered?: boolean; bottomPad?: PadInput | null; materials?: MaterialInput[] | null }
+
+function parcelBody(p: ReconfigureParcelInput): Record<string, unknown> {
+  return {
+    box_code: p.boxCode,
+    items: p.items.map((i) => ({ order_id: i.orderId, item_key: i.itemKey })),
+    ...(p.ordered ? { ordered: true } : {}),
+    ...(p.bottomPad ? { bottom_pad: { material_type: p.bottomPad.materialType, layers: p.bottomPad.layers } } : {}),
+    ...(p.materials ? { materials: p.materials.map((m) => ({ code: m.code, quantity: m.quantity })) } : {}),
+  }
+}
+
+/** AOFP-848 — kết quả xem thử một bản cấu hình: từng kiện vừa hay không, đầy bao nhiêu, tốn bao nhiêu. */
+export type ReconfigurePreview = {
+  parcels: {
+    parcelNo: number
+    /** null = để hệ thống chọn mà không bao bì nào chứa vừa. */
+    boxCode: string | null
+    auto: boolean
+    ok: boolean
+    message: string | null
+    /** Mã lỗi khi `ok` là false (không vừa, hết thùng). */
+    code?: string | null
+    /** Lời nhắc không chặn lưu: thứ tự đặt người đóng chọn có món đặt trước món đỡ nó. */
+    warning?: string | null
+    fillRatio: number | null
+    estimatedWeightG: number | null
+    packagingCostVnd: number | null
+    /** Thứ tự đặt món hệ thống tính cho kiện đã xếp được. */
+    /** Vật tư của kiện (không gồm lớp lót đáy) kèm tiền từng dòng. */
+    materials?: { code: string | null; name: string; unit: string; quantity: number; costVnd: number }[]
+    /** Giá thùng / túi của kiện (đ); null = chưa có giá. */
+    boxPriceVnd?: number | null
+    placing?: { orderId: string; itemKey: string }[]
+  }[]
+  ok: boolean
+  packagingCostVnd: number | null
+  currentPackagingCostVnd: number
+}
+
+/** AOFP-848 — xếp thử một bản cấu hình, KHÔNG lưu: dùng để thử thoải mái trước khi bấm Lưu. */
+/** AOFP-881 — câu người đóng nhờ bằng lời, AI đã dịch sang chỉ dẫn hệ thống áp được (hiện: lót đáy thùng). */
+export type ReconfigureInstruction = {
+  action: 'set_bottom_pad' | 'remove_bottom_pad' | 'none'
+  /** null = mọi kiện thùng carton. */
+  parcel_no: number | null
+  material_type: PadMaterialType | null
+  layers: number | null
+  /** Những ý trong câu hệ thống chưa làm được. */
+  unsupported: string[]
+  model: string
+}
+
+/** Không ghi gì: chỉ dịch câu chữ; nơi gọi áp vào bản đang sửa rồi xem thử. */
+export function translateReconfigureInstruction(groupId: string, text: string, parcelCount: number): Promise<ReconfigureInstruction> {
+  return apiRequest<ReconfigureInstruction>(groupPath(groupId, '/reconfigure-instruction'), { method: 'POST', auth: true, body: { text, parcel_count: parcelCount } })
+}
+
+export function previewReconfigure(groupId: string, parcels: ReconfigureParcelInput[]): Promise<ReconfigurePreview> {
+  return apiRequest<ReconfigurePreview>(groupPath(groupId, '/reconfigure-preview'), { method: 'POST', auth: true, body: { parcels: parcels.map(parcelBody) } })
+}
+
 /**
  * AOFP-772 — cấu hình lại kế hoạch (thay Từ chối + Đóng thủ công): mọi món, mỗi món đúng 1 kiện, mỗi kiện một thùng / túi.
  * BE xếp lại vị trí trong đúng thùng đã chọn; lưu là áp ngay, người sửa tự chấp nhận được.
@@ -460,18 +487,14 @@ export function reconfigurePackingPlan(
   input: {
     expectedVersion: number
     /** `ordered`: `items` là thứ tự đặt người đóng tự chọn (BE kiểm luật món đỡ đặt trước). */
-    parcels: { boxCode: string; items: { orderId: string; itemKey: string }[]; ordered?: boolean }[]
+    parcels: ReconfigureParcelInput[]
     reason: AdjustmentReason
     note?: string
   },
 ): Promise<{ plan: PackingPlan; learned: ReconfigureProposal[] }> {
   return postReconfigure(groupId, {
     expected_version: input.expectedVersion,
-    parcels: input.parcels.map((p) => ({
-      box_code: p.boxCode,
-      items: p.items.map((i) => ({ order_id: i.orderId, item_key: i.itemKey })),
-      ...(p.ordered ? { ordered: true } : {}),
-    })),
+    parcels: input.parcels.map(parcelBody),
     reason: input.reason,
     ...(input.note ? { note: input.note } : {}),
   })

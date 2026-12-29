@@ -227,3 +227,18 @@ export class ExpressWarningDto {
   @Max(240)
   minutes!: number;
 }
+
+/** AOFP-769 — PUT /shipping/express-trip-limits. */
+export class ExpressTripLimitsDto {
+  @ApiProperty({ example: 10, description: 'Thêm một nhóm được làm chuyến dài thêm tối đa bao nhiêu phút (1–60).' })
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  max_extra_minutes!: number;
+
+  @ApiProperty({ example: 5, description: 'Số điểm giao tối đa một chuyến (2–10).' })
+  @IsInt()
+  @Min(2)
+  @Max(10)
+  max_stops!: number;
+}

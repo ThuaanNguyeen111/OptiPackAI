@@ -28,6 +28,7 @@ import {
   type ToLocationDto,
   UpdateCarrierDto,
   UpdateShippingSettingsDto,
+  ExpressTripLimitsDto,
   ExpressWarningDto,
 } from './dto/shipping.dto';
 import type { ShippingCarrierDocument } from './schemas/shipping-carrier.schema';
@@ -196,6 +197,13 @@ export class ShippingController {
   @ApiOperation({ summary: 'AOFP-771 — số phút còn lại thì tô vàng đơn hỏa tốc trên Lịch bàn giao (5–240).' })
   async setExpressWarning(@Body() body: ExpressWarningDto, @CurrentUser() user: AuthenticatedUser): Promise<ShippingSettingsView> {
     return this.shippingService.setExpressWarnMinutes(body.minutes, user.userId);
+  }
+
+  @Put('express-trip-limits')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'AOFP-769 — giới hạn chuyến hỏa tốc: số phút đi thêm tối đa khi thêm một nhóm, số điểm giao tối đa.' })
+  async setExpressTripLimits(@Body() body: ExpressTripLimitsDto, @CurrentUser() user: AuthenticatedUser): Promise<ShippingSettingsView> {
+    return this.shippingService.setExpressTripLimits(body.max_extra_minutes, body.max_stops, user.userId);
   }
 
   @Put('settings')

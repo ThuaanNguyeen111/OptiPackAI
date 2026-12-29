@@ -4,7 +4,7 @@ import { X } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { Button } from './Button'
 
-const SIZES = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-3xl' } as const
+const SIZES = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-3xl', xl: 'max-w-5xl' } as const
 
 type OverlayProps = {
   open: boolean

@@ -49,6 +49,14 @@ export class ShippingSettings {
   @Prop({ type: Number, default: 60 })
   express_warn_minutes!: number;
 
+  /** AOFP-769 — thêm một nhóm vào chuyến hỏa tốc được làm chuyến dài thêm tối đa bao nhiêu phút. */
+  @Prop({ type: Number, default: 10 })
+  express_trip_max_extra_minutes!: number;
+
+  /** AOFP-769 — số điểm giao (kiện) tối đa của một chuyến hỏa tốc. */
+  @Prop({ type: Number, default: 5 })
+  express_trip_max_stops!: number;
+
   @Prop({ type: SchemaTypes.ObjectId, default: null })
   updated_by!: Types.ObjectId | null;
 

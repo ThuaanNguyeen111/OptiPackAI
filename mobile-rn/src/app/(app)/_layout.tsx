@@ -47,6 +47,7 @@ export default function AppLayout(): React.JSX.Element {
           <Stack.Screen name="packing-reconfigure/[id]" options={{ title: 'Cấu hình lại kế hoạch' }} />
           <Stack.Screen name="packing-proposal/[id]" options={{ title: 'Đề xuất sửa bước' }} />
           <Stack.Screen name="packing-procedure" options={{ title: 'Quy trình đóng gói' }} />
+          <Stack.Screen name="packing-review" options={{ title: 'Duyệt đề xuất đóng gói' }} />
           <Stack.Screen name="change-password" options={{ title: 'Đổi mật khẩu' }} />
         </Stack>
       </SafeAreaInsetsContext.Provider>

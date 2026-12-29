@@ -32,6 +32,10 @@ export interface PackagingMaterialResponse {
   quantityOnHand: number;
   reorderLevel: number;
   storageLocation: string | null;
+  /** AOFP-881 — kích thước một đơn vị (cm); `heightCm` là độ dày một lớp. null = chưa khai. */
+  lengthCm: number | null;
+  widthCm: number | null;
+  heightCm: number | null;
   isSample: boolean;
   isActive: boolean;
   stockStatus: 'in_stock' | 'low_stock' | 'out_of_stock';
@@ -87,6 +91,9 @@ export function toMaterialResponse(doc: PackagingMaterialDocument): PackagingMat
     quantityOnHand: onHand,
     reorderLevel: doc.reorder_level,
     storageLocation: doc.storage_location,
+    lengthCm: doc.length_cm ?? null,
+    widthCm: doc.width_cm ?? null,
+    heightCm: doc.height_cm ?? null,
     isSample: doc.is_sample,
     isActive: doc.is_active,
     reusable: doc.reusable,

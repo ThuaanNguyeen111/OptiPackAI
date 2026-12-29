@@ -184,6 +184,8 @@ export interface MaterialSpec {
   unit: string;
   weight_g_per_unit: number;
   price_vnd_per_unit: number;
+  /** AOFP-881 — độ dày một lớp (mm) khai ở danh mục; null / thiếu = chưa khai. Lớp lót đáy thùng dùng số này. */
+  thickness_mm?: number | null;
 }
 
 /**

@@ -58,6 +58,21 @@ export function firstOrderViolation(placements: readonly OrderedPlacement[], ord
   return null;
 }
 
+/**
+ * Tên món dùng trong câu báo thứ tự đặt: mã SKU. Kiện có nhiều cái cùng SKU thì ghi thêm "· món n" (cùng cách màn hình
+ * gọi tên món), nếu không câu báo thành "KHOAC nằm trên KHOAC, phải đặt KHOAC trước" và không ai hiểu là cái nào.
+ */
+export function unitNamer(units: readonly { item_key: string; sku: string }[]): (itemKey: string) => string {
+  const counts = new Map<string, number>();
+  for (const unit of units) counts.set(unit.sku, (counts.get(unit.sku) ?? 0) + 1);
+  const skuOf = new Map(units.map((unit) => [unit.item_key, unit.sku]));
+  return (itemKey) => {
+    const sku = skuOf.get(itemKey) ?? itemKey;
+    const unitNo = /#(\d+)$/.exec(itemKey)?.[1];
+    return (counts.get(sku) ?? 0) > 1 && unitNo ? `${sku} · món ${unitNo}` : sku;
+  };
+}
+
 /** VD "Bước 2: áo thun ATHUN-021 nằm trên hộp kính KINH-001, phải đặt hộp kính KINH-001 trước." */
 export function describeOrderViolation(violation: OrderViolation, nameOf: (itemKey: string) => string): string {
   const below = violation.missing.map(nameOf).join(', ');

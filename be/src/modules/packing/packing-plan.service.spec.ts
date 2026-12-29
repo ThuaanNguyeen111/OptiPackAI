@@ -1171,6 +1171,138 @@ describe('PackingPlanService', () => {
         expect(options.boxes.map((b) => b.code)).toEqual(expect.arrayContaining(['BOX-S', 'BOX-M', 'BOX-L']));
         expect(options.boxes.find((b) => b.code === 'BOX-L')?.available).toBe(50);
       });
+
+      it('AOFP-848 — kiện để `auto`: hệ thống tự chọn bao bì còn trống chứa vừa; món nằm gọn trong bao bì được chọn', async () => {
+        const plan = await computed();
+        const created = await reconfigure(plan, draftOf(plan, 'auto'));
+        expect(created.parcels).toHaveLength(plan.parcels.length);
+        for (const parcel of created.parcels) {
+          expect(parcel.box.code).not.toBe('auto');
+          for (const q of parcel.placements) {
+            expect(q.x + q.dx).toBeLessThanOrEqual(parcel.box.inner_mm.length_mm);
+            expect(q.y + q.dy).toBeLessThanOrEqual(parcel.box.inner_mm.width_mm);
+            expect(q.z + q.dz).toBeLessThanOrEqual(parcel.box.inner_mm.height_mm);
+          }
+        }
+        // Bao bì vừa được chọn mà hết tồn thì lần sau hệ thống lấy cái khác, không báo hết thùng.
+        const taken = created.parcels[0]?.box.code ?? '';
+        stock.set(taken, 0);
+        const again = await service.reconfigurePreview(groupId, { parcels: draftOf(created, 'auto') });
+        expect(again.parcels.every((x) => x.boxCode !== taken)).toBe(true);
+      });
+
+      it('AOFP-881 — lót đáy: món xếp trong lòng thùng đã hạ đi độ dày lớp lót, vật tư lót vào danh sách vật tư + tiền + cân, ghi vào lịch sử', async () => {
+        const wrap = { code: 'BUBBLE-WRAP', name: 'Xốp hơi', type: 'bubble_wrap' as const, unit: 'tấm', weight_g_per_unit: 12, price_vnd_per_unit: 700 };
+        materialService.planningData.mockResolvedValue({ catalog: [wrap], rules: [] });
+        const plan = await computed();
+        const plain = await service.reconfigurePreview(groupId, { parcels: draftOf(plan, 'auto') });
+        const drafts = draftOf(plan, 'auto').map((d) => ({ ...d, bottom_pad: { material_type: 'bubble_wrap' as const, layers: 2 } }));
+        const created = await reconfigure(plan, drafts);
+        for (const parcel of created.parcels) {
+          // Có lót thì chỉ đi thùng carton; 2 lớp xốp hơi dày 10 mm.
+          expect(parcel.box.kind).toBe('box');
+          expect(parcel.bottom_pad).toMatchObject({ material_type: 'bubble_wrap', code: 'BUBBLE-WRAP', layers: 2, thickness_mm: 10 });
+          for (const q of parcel.placements) expect(q.z + q.dz).toBeLessThanOrEqual(parcel.box.inner_mm.height_mm - 10);
+          // Tỉ lệ lấp đầy tính trên thùng thật và gồm cả lớp lót: (hàng + lớp lót dày 10 mm) / lòng thùng.
+          const { length_mm: l, width_mm: w, height_mm: h } = parcel.box.inner_mm;
+          const goods = parcel.placements.reduce((sum, q) => sum + q.dx * q.dy * q.dz, 0);
+          expect(parcel.fill_ratio).toBeCloseTo((goods + l * w * 10) / (l * w * h), 6);
+          const line = parcel.materials.find((m) => m.code === 'BUBBLE-WRAP');
+          expect(line?.quantity).toBeGreaterThanOrEqual(2);
+          expect(parcel.materials_cost_vnd).toBe(parcel.materials.reduce((sum, m) => sum + m.cost_vnd, 0));
+          expect(parcel.materials_weight_g).toBe(parcel.materials.reduce((sum, m) => sum + m.weight_g, 0));
+        }
+        expect(created.adjustments[0]?.detail).toContain('lót đáy 2 lớp Xốp hơi');
+        // Không lót thì cùng kiện đó không có tiền / dòng vật tư lót.
+        expect(plain.ok).toBe(true);
+        // Kho chưa có vật tư loại được yêu cầu → báo rõ ở kiện, không lưu.
+        const paper = await service.reconfigurePreview(groupId, { parcels: draftOf(created, 'auto').map((d) => ({ ...d, bottom_pad: { material_type: 'kraft_paper' as const, layers: 1 } })) });
+        expect(paper.ok).toBe(false);
+        expect(paper.parcels[0]).toMatchObject({ ok: false, code: PACKING_ERROR_CODES.PAD_UNAVAILABLE });
+        expect(paper.parcels[0]?.message).toContain('kho chưa có vật tư giấy kraft');
+      });
+
+      it('AOFP-881 — người đóng tự chọn vật tư của kiện: thay danh sách luật tính, tiền và cân theo danh sách mới; bỏ vật tư luật yêu cầu chỉ bị nhắc; mã lạ thì báo ở kiện', async () => {
+        const wrap = { code: 'BUBBLE-WRAP', name: 'Xốp hơi', type: 'bubble_wrap' as const, unit: 'tấm', weight_g_per_unit: 10, price_vnd_per_unit: 700 };
+        const kraft = { code: 'KRAFT-PAPER', name: 'Giấy kraft', type: 'kraft_paper' as const, unit: 'tờ', weight_g_per_unit: 15, price_vnd_per_unit: 400 };
+        // Luật: mỗi thùng 1 tấm xốp hơi.
+        const rule = { material_type: 'bubble_wrap' as const, applies_to: 'any' as const, min_units: 1, basis: 'per_carton' as const, quantity: 1 };
+        materialService.planningData.mockResolvedValue({ catalog: [wrap, kraft], rules: [rule] });
+        const plan = await computed();
+        const base = await service.reconfigurePreview(groupId, { parcels: draftOf(plan) });
+        expect(base.parcels.every((x) => x.ok && x.warning === null)).toBe(true);
+        expect(base.parcels[0]?.materials).toEqual([{ code: 'BUBBLE-WRAP', name: 'Xốp hơi', unit: 'tấm', quantity: 1, costVnd: 700 }]);
+
+        // Đổi sang 2 tờ giấy kraft, bỏ xốp hơi: lưu được, kèm lời nhắc; tiền + cân vật tư theo danh sách mới.
+        const chosen = draftOf(plan).map((d) => ({ ...d, materials: [{ code: 'KRAFT-PAPER', quantity: 2 }, { code: 'BUBBLE-WRAP', quantity: 0 }] }));
+        const preview = await service.reconfigurePreview(groupId, { parcels: chosen });
+        expect(preview.ok).toBe(true);
+        expect(preview.parcels[0]?.warning).toContain('luật chọn vật tư yêu cầu Xốp hơi nhưng bạn đã bỏ');
+        const created = await reconfigure(plan, chosen);
+        for (const parcel of created.parcels) {
+          expect(parcel.materials.map((m) => [m.code, m.quantity])).toEqual([['KRAFT-PAPER', 2]]);
+          expect(parcel.materials_cost_vnd).toBe(800);
+          expect(parcel.materials_weight_g).toBe(30);
+          expect(parcel.materials_custom).toBe(true);
+        }
+        // Mã không có trong danh mục: báo ngay ở kiện, không lưu.
+        const bad = await service.reconfigurePreview(groupId, { parcels: draftOf(created).map((d) => ({ ...d, materials: [{ code: 'KHONG-CO', quantity: 1 }] })) });
+        expect(bad.ok).toBe(false);
+        expect(bad.parcels[0]?.message).toContain('vật tư "KHONG-CO" không có trong danh mục');
+      });
+
+      it('AOFP-881 — lót dày làm thùng đang dùng không còn đủ cao: câu báo nói rõ lòng thùng còn cao bao nhiêu; danh sách món kèm thể tích + cạnh ngắn nhất', async () => {
+        const pillow = { code: 'AIR-PILLOW', name: 'Gối hơi', type: 'air_pillow' as const, unit: 'cái', weight_g_per_unit: 3, price_vnd_per_unit: 250 };
+        materialService.planningData.mockResolvedValue({ catalog: [pillow], rules: [] });
+        const plan = await computed();
+        // Giữ đúng thùng của kế hoạch (vốn vừa khít) rồi lót 3 lớp gối hơi = 60 mm.
+        const boxed = draftOf(plan).filter((_, i) => plan.parcels[i]?.box.kind === 'box');
+        const preview = await service.reconfigurePreview(groupId, { parcels: draftOf(plan).map((d, i) => (plan.parcels[i]?.box.kind === 'box' ? { ...d, bottom_pad: { material_type: 'air_pillow' as const, layers: 3 } } : d)) });
+        const failed = preview.parcels.filter((x) => !x.ok);
+        expect(boxed.length).toBeGreaterThan(0);
+        expect(failed.length).toBeGreaterThan(0);
+        for (const x of failed) {
+          expect(x.code).toBe(PACKING_ERROR_CODES.BOX_DOES_NOT_FIT);
+          expect(x.message).toMatch(/lót đáy dày 60 mm thì lòng thùng chỉ còn cao -?\d+ mm, không xếp vừa /);
+        }
+        const options = await service.reconfigureOptions(groupId);
+        expect(options.items.length).toBeGreaterThan(0);
+        expect(options.items.every((u) => u.volumeMm3 > 0 && u.shapesMm.length > 0 && u.shapesMm.every((d) => d.length === 3) && typeof u.mailerOk === 'boolean' && u.padCreditMm >= 0)).toBe(true);
+      });
+
+      it('AOFP-848 — xem thử: báo đúng kiện không vừa, các kiện khác vẫn có kết quả, và không ghi gì', async () => {
+        const plan = await computed();
+        const drafts = draftOf(plan);
+        const shoes = drafts.find((d) => d.items.some((i) => i.item_key.startsWith('SHOE')));
+        if (!shoes) throw new Error('fixture không có kiện giày');
+        const index = drafts.indexOf(shoes);
+        shoes.box_code = 'BOX-S';
+        const preview = await service.reconfigurePreview(groupId, { parcels: drafts });
+        expect(preview.ok).toBe(false);
+        expect(preview.packagingCostVnd).toBeNull();
+        expect(preview.parcels[index]).toMatchObject({ ok: false, auto: false, boxCode: 'BOX-S', fillRatio: null, packagingCostVnd: null });
+        expect(preview.parcels[index]?.message).toContain(`Kiện ${String(index + 1)} (BOX-S)`);
+        expect(preview.parcels[index]?.code).toBe(PACKING_ERROR_CODES.BOX_DOES_NOT_FIT);
+        // Kiện xếp được trả kèm thứ tự đặt của bộ giải (đủ mọi món của kiện): chỗ bắt đầu hợp lệ khi tự chọn thứ tự.
+        for (const [i, x] of preview.parcels.entries()) {
+          if (!x.ok) continue;
+          expect(x.code).toBeNull();
+          expect(x.placing.map((q) => q.itemKey).sort()).toEqual((drafts[i]?.items ?? []).map((q) => q.item_key).sort());
+        }
+        expect(preview.parcels.filter((_, i) => i !== index).every((x) => x.ok && x.fillRatio !== null && x.packagingCostVnd !== null)).toBe(true);
+        expect(planModel.docs).toHaveLength(1);
+        expect(planModel.docs[0]?.is_active).toBe(true);
+
+        // Để hệ thống chọn cho kiện giày: cả bản xem thử xếp được và có tổng tiền để so với kế hoạch đang có.
+        shoes.box_code = 'auto';
+        const fixed = await service.reconfigurePreview(groupId, { parcels: drafts });
+        expect(fixed.ok).toBe(true);
+        expect(fixed.parcels[index]).toMatchObject({ ok: true, auto: true });
+        expect(fixed.parcels[index]?.boxCode).not.toBe('BOX-S');
+        expect(fixed.packagingCostVnd).toBe(fixed.parcels.reduce((sum, x) => sum + (x.packagingCostVnd ?? 0), 0));
+        expect(fixed.currentPackagingCostVnd).toBeGreaterThanOrEqual(0);
+        expect(planModel.docs).toHaveLength(1);
+      });
     });
   });
 
@@ -2313,21 +2445,31 @@ describe('PackingPlanService', () => {
         expect(await run([at('KINH#1', 1, 0, 0), at('AO#1', 2, 100, 0)])).toBeNull();
       });
 
-      it('cấu hình lại kèm thứ tự đặt tự chọn: hợp lệ thì các bước theo đúng thứ tự gửi lên; sai thì báo kiện và bước', async () => {
+      it('cấu hình lại kèm thứ tự đặt tự chọn: vị trí xếp lại theo đúng thứ tự gửi lên, không món nào lơ lửng; sai luật an toàn chỉ bị nhắc (AOFP-848)', async () => {
         const plan = await computed();
         const drafts = plan.parcels.map((p) => ({
           box_code: p.box.code,
           ordered: true,
           items: [...p.placements].sort((a, b) => b.step - a.step).map((q) => ({ order_id: (q.order_id ?? p.order_id).toString(), item_key: q.item_key })),
         }));
+        const preview = await service.reconfigurePreview(groupId, { parcels: drafts });
+        for (const x of preview.parcels) {
+          // Thùng không chứa vừa theo thứ tự đó là lỗi rõ ràng của kiện (không bao giờ lưu một cách xếp lơ lửng).
+          if (!x.ok) expect(x.code).toBe(PACKING_ERROR_CODES.ORDER_INVALID);
+          if (x.warning !== null) expect(x.warning).toMatch(/^Kiện \d+ — thứ tự bạn chọn chưa đúng luật an toàn: /);
+        }
         const attempt = service.reconfigure(groupId, { expected_version: plan.version, parcels: drafts, reason: 'OTHER', note: 'Đặt theo thói quen của kho' }, userId);
-        const created = await attempt.catch((error: unknown) => error as { errorCode?: string; message?: string });
-        if ('errorCode' in created) {
-          expect(created.errorCode).toBe(PACKING_ERROR_CODES.ORDER_INVALID);
-          expect(created.message).toMatch(/^Kiện \d+ — Bước \d+: /);
+        if (!preview.ok) {
+          await expect(attempt).rejects.toMatchObject({ errorCode: PACKING_ERROR_CODES.ORDER_INVALID });
           return;
         }
-        const next = created as PackingPlanDocument;
+        const next = await attempt;
+        const warned = preview.parcels.filter((x) => x.warning !== null).length;
+        expect((next.adjustments[0]?.detail.match(/Lưu ý: Kiện/g) ?? []).length).toBe(warned);
+        // Mọi kiện: bước nào cũng chỉ đặt lên đáy thùng hoặc món đã đặt trước đó.
+        for (const [index, p] of next.parcels.entries()) {
+          expect(firstOrderViolation(p.placements, (drafts[index]?.items ?? []).map((i) => i.item_key))).toBeNull();
+        }
         for (const [index, p] of next.parcels.entries()) {
           expect([...p.placements].sort((a, b) => a.step - b.step).map((q) => q.item_key)).toEqual(drafts[index]?.items.map((i) => i.item_key));
         }

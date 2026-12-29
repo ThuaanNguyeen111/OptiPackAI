@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, History, Lock, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, History, Lock, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import {
   listProcedureHistory,
   listProcedures,
@@ -52,6 +52,28 @@ const PRESETS: { vi: string; en: string }[] = [
   { vi: 'Dán băng keo chữ H ở đáy và nắp thùng.', en: 'Tape the bottom and lid in an H pattern.' },
   { vi: 'Kiểm tra lại tên người nhận trên phiếu trước khi đóng.', en: 'Check the recipient name on the slip before closing.' },
 ]
+
+/** Tên ngắn của các bước có sẵn, dùng ở dải tóm tắt (câu đầy đủ nằm ở thẻ bên dưới). */
+const SHORT_NAMES: Record<string, { vi: string; en: string }> = {
+  fill: { vi: 'Chèn vật liệu', en: 'Fill the gaps' },
+  slip: { vi: 'Đặt phiếu', en: 'Add the slip' },
+  count: { vi: 'Đếm món', en: 'Count the items' },
+  close: { vi: 'Gập nắp, dán thùng', en: 'Close and tape' },
+  bagIn: { vi: 'Cho vào túi', en: 'Into the mailer' },
+  seal: { vi: 'Dán miệng túi', en: 'Seal the mailer' },
+  label: { vi: 'Dán tem', en: 'Apply the label' },
+}
+const SHORT_MAX = 28
+
+/** Tên ngắn của một bước: bước có sẵn dùng tên đã đặt, bước kho tự thêm lấy đầu câu. */
+function shortStepName(step: Pick<ProcedureStep, 'type' | 'text'> & { code: string | null }, vi: boolean): string {
+  if (step.type === 'placements') return vi ? 'Đặt từng món' : 'Place the items'
+  const known = step.code ? SHORT_NAMES[step.code] : undefined
+  if (known) return vi ? known.vi : known.en
+  const text = step.text.trim()
+  if (text === '') return vi ? 'Bước mới' : 'New step'
+  return text.length > SHORT_MAX ? `${text.slice(0, SHORT_MAX - 1).trimEnd()}…` : text
+}
 
 const draftOf = (p: Procedure): DraftStep[] => p.steps.map((s) => ({ ...s, key: s.code }))
 const sentOf = (steps: DraftStep[]): { code: string | null; text: string; tip: string | null }[] =>
@@ -243,11 +265,23 @@ export function PackingProcedurePage() {
     return found ? (vi ? found.vi : found.en) : value
   }
 
+  // Dấu + nằm trên đường nối giữa hai thẻ: thêm bước đúng chỗ đó, không chen thành một dòng chữ giữa mỗi cặp bước.
   const addButton = (index: number) => (
-    <li className="flex justify-center py-0.5">
-      <Button variant="ghost" size="sm" className="h-7 text-xs text-ink-subtle hover:text-primary" icon={<Plus aria-hidden />} disabled={busy} onClick={() => addAt(index)}>
-        {t('Thêm bước ở đây', 'Add a step here')}
+    <li className="flex items-center gap-2">
+      <span aria-hidden className="h-px flex-1 bg-line" />
+      <Button
+        variant="ghost"
+        size="sm"
+        iconOnly
+        className="size-7 rounded-full text-ink-subtle hover:text-primary"
+        aria-label={t('Thêm bước ở đây', 'Add a step here')}
+        title={t('Thêm bước ở đây', 'Add a step here')}
+        disabled={busy}
+        onClick={() => addAt(index)}
+      >
+        <Plus aria-hidden />
       </Button>
+      <span aria-hidden className="h-px flex-1 bg-line" />
     </li>
   )
 
@@ -299,6 +333,43 @@ export function PackingProcedurePage() {
                         `Version ${String(base.version)} · edited by ${base.updatedByName ?? ''} at ${base.updatedAt ? formatDateTime(base.updatedAt) : ''}`,
                       )}
               </p>
+
+              <section className="rounded-lg border border-line bg-surface-alt px-4 py-3" aria-label={t('Tóm tắt quy trình', 'Procedure at a glance')}>
+                <p className="text-sm text-ink">
+                  {kind === 'carton'
+                    ? t(`Một kiện đóng thùng đi qua ${String(draft.length)} bước theo thứ tự này:`, `A carton parcel goes through these ${String(draft.length)} steps in order:`)
+                    : t(`Một kiện đóng túi niêm phong đi qua ${String(draft.length)} bước theo thứ tự này:`, `A mailer parcel goes through these ${String(draft.length)} steps in order:`)}
+                </p>
+                <ol className="mt-2.5 flex flex-wrap items-center gap-x-1 gap-y-2">
+                  {draft.map((step, i) => (
+                    <li key={step.key} className="flex items-center gap-1">
+                      <span
+                        className={cn(
+                          'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs',
+                          step.type === 'placements' ? 'border-dashed border-line-strong text-ink-muted' : 'border-line bg-surface text-ink',
+                        )}
+                      >
+                        <span className="tabular-nums text-ink-subtle">{i + 1}</span>
+                        {shortStepName(step, vi)}
+                        {step.locked ? <Lock aria-hidden className="size-3 text-ink-subtle" /> : null}
+                      </span>
+                      {/* Mũi tên đi sau thẻ để khi xuống hàng không có dòng nào mở đầu bằng mũi tên. */}
+                      {i < draft.length - 1 ? <ChevronRight aria-hidden className="size-3.5 shrink-0 text-ink-subtle" /> : null}
+                    </li>
+                  ))}
+                </ol>
+                <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-2.5 text-xs text-ink-muted">
+                  <li className="flex items-center gap-1.5">
+                    <span aria-hidden className="inline-block h-3 w-5 rounded-full border border-dashed border-line-strong" />
+                    {t('Viền nét đứt: hệ thống tính riêng cho từng kiện', 'Dashed: computed by the system for each parcel')}
+                  </li>
+                  <li className="flex items-center gap-1.5">
+                    <Lock aria-hidden className="size-3" />
+                    {t('Bắt buộc: sửa câu được, không xoá được', 'Required: wording can change, it cannot be removed')}
+                  </li>
+                  <li>{t('Các bước còn lại: kho tự sửa, thêm, xoá, đổi chỗ', 'Everything else: the warehouse edits, adds, removes and reorders')}</li>
+                </ul>
+              </section>
 
               <ol className="space-y-1" aria-label={t('Các bước của quy trình', 'Procedure steps')}>
                 {addButton(0)}
@@ -374,10 +445,15 @@ export function PackingProcedurePage() {
                                     {step.tip}
                                   </p>
                                 ) : null}
-                                {step.locked ? (
-                                  <p className="mt-1 flex items-center gap-1 text-xs text-ink-subtle">
-                                    <Lock aria-hidden className="size-3" />
-                                    {t('Bước bắt buộc: sửa câu được, không xoá được.', 'Required step: wording can change, it cannot be removed.')}
+                                {step.locked || step.type === 'custom' ? (
+                                  <p className="mt-1.5 flex flex-wrap gap-1.5">
+                                    {step.locked ? (
+                                      <Badge className="gap-1">
+                                        <Lock aria-hidden className="size-3" />
+                                        {t('Bắt buộc', 'Required')}
+                                      </Badge>
+                                    ) : null}
+                                    {step.type === 'custom' ? <Badge tone="info">{t('Kho tự thêm', 'Added by the warehouse')}</Badge> : null}
                                   </p>
                                 ) : null}
                               </>

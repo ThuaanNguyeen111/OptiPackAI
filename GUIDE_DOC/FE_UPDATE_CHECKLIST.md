@@ -1745,3 +1745,31 @@ Thuận chốt: menu Chủ cửa hàng đặt tên giống các vai trò khác. 
 - [x] Web: "Chi phí bao bì" sang nhóm Vận hành kho, dưới Vật liệu đóng gói. Nhân viên, Đồng bộ đơn, Cài đặt đóng gói & AI sang nhóm "Thiết lập" (Setup).
 - [x] Web: đổi cùng tên ở bảng Phân quyền (`lib/rbac.ts`), `OrdersPage.tsx`, `OrderDetailPage.tsx`, `MarketplaceOrdersView.tsx`.
 - [x] App React Native: `mobile-rn/src/features/home/tabs.ts` theo cùng tên và nhóm.
+
+## 57. AOFP-874 — Màn Đóng gói tự cập nhật theo máy khác (28/12/2026)
+
+- [x] BE: thao tác ghi trên kế hoạch đóng gói phát tin «nhóm vừa đổi» qua `/realtime/order-groups` (trước chỉ thao tác lấy hàng / phân công mới phát).
+- [x] Web `/app/packing`: nhận tin của nhóm ĐANG MỞ thì tải lại kế hoạch của nhóm đó (kiện, hình 3D, hướng dẫn, phiên đóng gói), giữ kiện đang xem nếu còn. Nhóm khác đổi thì chỉ tải lại hàng đợi như cũ.
+- [ ] App React Native: chưa nghe kênh này ở màn Đóng gói.
+
+
+## 58. AOFP-881 — Lót đáy thùng theo ý người đóng, nhập bằng lời (28/12/2026)
+
+- [x] Hộp Cấu hình lại: mỗi kiện thùng có ô **Lót đáy** (Không lót / Xốp hơi / Giấy kraft / Gối hơi / Giấy pelure) + số lớp 1–3; kiện túi niêm phong không có ô này. Đổi là xếp thử lại ngay (đầy, cân, tiền bao bì gồm vật tư lót).
+- [x] Ô **Nói điều bạn muốn** ở đầu hộp: gõ câu ("tôi muốn lót 1 lớp chống sốc dưới đáy thùng") → `POST …/reconfigure-instruction` → áp vào các kiện, báo "Đã áp: …" và "Chưa làm được: …". AI lỗi thì báo ngay dưới ô, vẫn chọn tay được.
+- [x] Hình 3D + danh sách bước: bước **Lót đáy thùng** đứng ngay sau bước chuẩn bị; tấm lót phủ kín đáy, dày đúng `thicknessMm`; mọi món và vật liệu chèn nâng lên đúng độ dày đó. Nguồn chung `buildPackSteps` (`pad`) nên hình 3D và bước chữ luôn khớp.
+- [x] `workMaterials(parcel)`: vật tư của kiện trừ phần lót, dùng ở mọi chỗ dựng bước / vẽ vật tư trong thùng (lót xốp hơi không sinh bước bọc phụ kiện, lót gối hơi không sinh bước chèn).
+- [x] Màn Đóng gói (web): bỏ hai nút **Đổi thùng** và **Chuyển món** cùng hộp thoại của chúng (user chốt 29/12/2026) — cả hai việc đã có trong Cấu hình lại (có xem thử, giữ được lớp lót). Còn bốn nút, bốn việc: Viết lại lời hướng dẫn (AI, chỉ câu chữ) · Tính lại (hệ thống tính từ đầu) · Cấu hình lại (người đóng tự sắp) · Bắt đầu đóng gói. API `change-box` / `move-item` của BE giữ nguyên (app còn dùng); Đổi thùng TRONG phiên đóng không đổi.
+- [x] Hộp Cấu hình lại: mỗi kiện có khối **Vật tư** — mặc định "hệ thống tính theo luật"; bấm +/− một dòng hoặc "Thêm vật tư…" thì chuyển sang "bạn chọn" (gửi `materials`), có nút "Theo luật của hệ thống" để quay về. Dòng kết quả ghi thêm "Bao bì gồm: thùng / túi … + vật tư … + túi zip, lót đáy …".
+- [x] Màn Đóng gói: khối **Tiền bao bì của kiện** dưới các thẻ vật tư (`ParcelCostNote`, `lib/parcel-cost.ts`): phép cộng thùng + từng vật tư, và câu so với các thùng khác xếp vừa cả kiện (từ `boxComparison` đã lưu): là thấp nhất, hoặc thùng nào rẻ hơn + vì sao không chọn. Ẩn khi tài khoản không được xem tiền.
+- [ ] App React Native: chưa có ô lót đáy và chưa vẽ tấm lót.
+
+## 59. 🆕 27/12/2026 — Hoạt ảnh 3D cho bước chung của quy trình (AOFP-846)
+
+Không đổi API.
+
+- [x] Web: sau bước **gập nắp**, thùng giữ đóng ở mọi bước đứng sau (dán tem, bước kho tự thêm); trước đây vẽ lại thùng mở. Hàm thuần `cartonLidAt` trong `packing-layout.ts`.
+- [x] Web: bước **dán tem mã nhóm** của thùng — tem hạ xuống nắp đã đóng. Kho xếp dán tem trước gập nắp thì không vẽ tem.
+- [x] Web: bước **đếm đủ món** (thùng và túi) — mỗi món một dấu, hiện lần lượt (`countedAt`).
+- [x] Bước kho tự thêm vẫn là khung hình tĩnh, nhưng đúng trạng thái của kiện lúc đó.
+- [x] App React Native: màn Duyệt đề xuất đóng gói cho Admin (xem `MOBILE_UPDATE_CHECKLIST.md`).

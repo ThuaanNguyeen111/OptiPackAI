@@ -8,6 +8,7 @@ const decide = vi.fn()
 vi.mock('../../api/packing-plan.api', () => ({
   listReconfigureProposals: (...args: unknown[]) => list(...args) as unknown,
   decideReconfigureProposal: (...args: unknown[]) => decide(...args) as unknown,
+  getPackingSettings: () => Promise.resolve({ autoRuleMinCount: 5, autoRuleMinUsers: 2, autoRuleReverseToDisable: 3 }),
 }))
 
 const row = (id: string, extra: Partial<ReconfigureProposal> = {}): ReconfigureProposal => ({
@@ -34,8 +35,12 @@ describe('ReconfigureProposalsCard', () => {
     expect(await screen.findByText('Đổi thùng CTN-005 → CTN-006')).toBeTruthy()
     expect(list).toHaveBeenCalledWith('pending')
     expect(screen.getAllByText(/đang dùng CTN-005/)).toHaveLength(1)
-    expect(screen.getAllByText('4 lần · 2 người')).toHaveLength(2)
-    expect(screen.getByText('1 lần · 1 người')).toBeTruthy()
+    // AOFP-847 — ca thành luật được ghi tiến độ so với ngưỡng đang cài; ca chỉ là ví dụ (chuyển món) ghi số đếm.
+    expect(await screen.findByText('4/5 lần · 2/2 người')).toBeTruthy()
+    expect(screen.getByText('1/5 lần · 1/2 người')).toBeTruthy()
+    expect(screen.getByText('4 lần · 2 người')).toBeTruthy()
+    expect(screen.getByText('Đủ 5 lần từ 2 người, không ai sửa ngược: tự thành luật')).toBeTruthy()
+    expect(screen.getByText('Luật bị sửa ngược 3 lần từ 2 người: tự tắt, về Chờ quyết')).toBeTruthy()
     expect(screen.getByText('Chưa thống nhất · 2 lần sửa ngược')).toBeTruthy()
     expect(screen.getByText('Ví dụ, không thành luật')).toBeTruthy()
     // 2 đề xuất thùng có nút duyệt, đề xuất chuyển món chỉ có nút Bỏ.

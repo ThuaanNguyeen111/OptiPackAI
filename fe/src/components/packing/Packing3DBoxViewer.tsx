@@ -30,7 +30,7 @@ import {
   MM,
   type SceneMode,
 } from '../../utils/packing-layout'
-import { generalStepNote, packOptionsFor } from '../../utils/packing-materials'
+import { generalStepNote, packOptionsFor, workMaterials } from '../../utils/packing-materials'
 import { formatDimsMmAsCm } from '../../utils/units'
 import { categoryLabel } from './product-models'
 import { PackingScene } from './scene/PackingScene'
@@ -121,7 +121,7 @@ function ParcelGuidePlayer({
   showCaption: boolean
 }): ReactNode {
   const { placements, steps, mailer } = useMemo(
-    () => packStepsForParcel(parcel, plan.itemProfiles, packOptionsFor(parcel.materials)),
+    () => packStepsForParcel(parcel, plan.itemProfiles, packOptionsFor(workMaterials(parcel))),
     [parcel, plan.itemProfiles],
   )
   const packagingModels = usePackagingModels()
@@ -214,7 +214,8 @@ function ParcelGuidePlayer({
               mailer={mailer}
               tintOf={tintOf}
               slipColors={slipColors}
-              materials={parcel.materials}
+              materials={workMaterials(parcel)}
+              pad={parcel.bottomPad}
               modelUrls={modelUrls}
             />
           </Suspense>
@@ -271,7 +272,7 @@ function ParcelGuidePlayer({
                   : ''}
               </p>
             ) : current && !placement ? (
-              <p className="mt-1 text-sm text-ink">{generalStepNote(current, parcel.materials, vi)}</p>
+              <p className="mt-1 text-sm text-ink">{generalStepNote(current, workMaterials(parcel), vi)}</p>
             ) : placement ? (
               <>
                 <p className="mt-1 text-sm text-ink">

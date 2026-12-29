@@ -12,12 +12,14 @@ import {
   CarrierParcel,
   CarrierRecipient,
   CarrierService,
+  CarrierTripEstimate,
   CreateShipmentInput,
   CreateShipmentResult,
+  CreateTripResult,
 } from '../carrier.types';
 import { CARRIER_ERROR_CODES, CarrierErrorCode } from '../carriers.errors';
 import { validateParcel } from '../utils/parcel.util';
-import { AhamoveOrder, mapAhamoveOrder } from '../utils/ahamove-status.util';
+import { AhamoveOrder, ahamoveRootOrderId, ahamoveStopIndex, isAhamoveTrip, mapAhamoveOrder } from '../utils/ahamove-status.util';
 
 /**
  * ===================================================================
@@ -29,6 +31,8 @@ import { AhamoveOrder, mapAhamoveOrder } from '../utils/ahamove-status.util';
  *   - Ước tính phí: POST /v3/orders/estimates — trả `total_price` (đồng) và `duration` (giây).
  *   - Tạo đơn: POST /v3/orders — `path[0]` là điểm lấy (kho), `path[1]` là khách;
  *     `tracking_number` = mã kiện của OptiPack (client_order_code).
+ *   - AOFP-769 — chuyến nhiều điểm: cùng endpoint, `path[1..n]` là các khách theo thứ tự giao; mã của
+ *     điểm thứ i là `{order_id}-{i}`. Số điểm tối đa do dịch vụ quy định (INVALID_MAX_STOP_POINT).
  *   - Huỷ: DELETE /v3/orders/:id (bắt buộc lý do). Đã lấy hàng (IN PROCESS) thì KHÔNG huỷ được.
  *   - Tra cứu: GET /v3/orders/:id và GET /v3/orders/tracks/:tracking_number.
  *   - Không có tài xế nhận → Ahamove TỰ HUỶ đơn (staging ~10 phút với SGN-BIKE).
@@ -49,6 +53,9 @@ const MOCK_BASE_FEE = 30_000;
 const MOCK_FREE_KG = 3;
 const MOCK_FEE_PER_KG = 5_000;
 const MOCK_DURATION_S = 45 * 60;
+/** Mock chuyến: mỗi điểm giao thêm. */
+const MOCK_EXTRA_STOP_S = 8 * 60;
+const MOCK_EXTRA_STOP_FEE = 10_000;
 
 interface AhamoveEstimateItem {
   service_id?: string;
@@ -80,6 +87,7 @@ const ERROR_MAP: Record<string, CarrierErrorCode> = {
   INVALID_DELIVERY_AREA: CARRIER_ERROR_CODES.ROUTE_NOT_SUPPORTED,
   SERVICE_NOT_VALID_AT_PICKUP: CARRIER_ERROR_CODES.ROUTE_NOT_SUPPORTED,
   INVALID_MAX_DISTANCE: CARRIER_ERROR_CODES.ROUTE_NOT_SUPPORTED,
+  INVALID_MAX_STOP_POINT: CARRIER_ERROR_CODES.ROUTE_NOT_SUPPORTED,
   CITY_NOT_FOUND: CARRIER_ERROR_CODES.INVALID_ADDRESS,
   INVALID_SERVICE_HOUR: CARRIER_ERROR_CODES.OUTSIDE_SERVICE_HOURS,
   INVALID_MAX_COD: CARRIER_ERROR_CODES.COD_NOT_ALLOWED,
@@ -152,15 +160,36 @@ export class AhamoveAdapter implements CarrierAdapter {
   async previewShipment(input: CreateShipmentInput): Promise<CreateShipmentResult> {
     this.assertParcel(input.parcel);
     if (this.mock) return this.mockResult(input, '');
+    const { data, total } = await this.estimate([input]);
+    return {
+      carrier_order_code: '',
+      sort_code: null,
+      fee: this.toBreakdown(total, data.vat_fee ?? 0),
+      expected_delivery_at: this.etaFrom(data.duration),
+    };
+  }
+
+  /** AOFP-769 — thời gian chạy + cước của cả lộ trình kho → các điểm giao, theo đúng thứ tự. */
+  async estimateTrip(stops: CreateShipmentInput[]): Promise<CarrierTripEstimate> {
+    for (const stop of stops) this.assertParcel(stop.parcel);
+    if (this.mock) return { duration_s: MOCK_DURATION_S + (stops.length - 1) * MOCK_EXTRA_STOP_S, total_vnd: this.mockTripFee(stops) };
+    const { data, total } = await this.estimate(stops);
+    if (typeof data.duration !== 'number' || data.duration <= 0) {
+      throw this.error(CARRIER_ERROR_CODES.ROUTE_NOT_SUPPORTED, 'Ahamove không báo thời gian chạy cho lộ trình này.', HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+    return { duration_s: data.duration, total_vnd: total };
+  }
+
+  private async estimate(stops: CreateShipmentInput[]): Promise<{ data: NonNullable<AhamoveEstimateItem['data']>; total: number }> {
     const items = await this.request<AhamoveEstimateItem[]>('post', '/v3/orders/estimates', {
       retry: true, // chỉ hỏi giá, không tạo gì
       body: {
         order_time: 0,
-        path: this.pathOf(input),
+        path: this.pathOf(stops),
         services: [{ _id: this.serviceId, requests: [] }],
         payment_method: this.paymentMethod,
-        items: this.itemsOf(input),
-        package_detail: [this.packageOf(input.parcel)],
+        items: stops.flatMap((stop) => this.itemsOf(stop)),
+        package_detail: stops.map((stop) => this.packageOf(stop.parcel)),
       },
     });
     const hit = (Array.isArray(items) ? items : []).find((i) => i.service_id === this.serviceId) ?? null;
@@ -174,12 +203,45 @@ export class AhamoveAdapter implements CarrierAdapter {
         { serviceId: this.serviceId },
       );
     }
-    return {
-      carrier_order_code: '',
-      sort_code: null,
-      fee: this.toBreakdown(total, data.vat_fee ?? 0),
-      expected_delivery_at: this.etaFrom(data.duration),
-    };
+    return { data, total };
+  }
+
+  /**
+   * AOFP-769 — một đơn Ahamove ghé nhiều điểm. Như `createShipment`: KHÔNG tự thử lại; báo lỗi mà
+   * tra theo mã kiện đầu thấy đơn còn hiệu lực thì nhận đơn đó (tránh gọi hai tài xế).
+   */
+  async createTrip(stops: CreateShipmentInput[], note?: string): Promise<CreateTripResult> {
+    for (const stop of stops) this.assertParcel(stop.parcel);
+    const first = stops[0]?.client_order_code ?? '';
+    const result = (root: string, total: number): CreateTripResult => ({
+      trip_order_code: root,
+      stop_order_codes: stops.map((_, i) => `${root}-${String(i + 1)}`),
+      total_vnd: Math.max(0, Math.round(total)),
+    });
+    if (this.mock) return result(`AHA-MOCK-TRIP-${first}`, this.mockTripFee(stops));
+    try {
+      const res = await this.request<AhamoveCreateResponse>('post', '/v3/orders', {
+        retry: false,
+        body: {
+          order_time: 0,
+          path: this.pathOf(stops),
+          service_id: this.serviceId,
+          requests: [],
+          payment_method: this.paymentMethod,
+          ...(note ? { remarks: note.slice(0, 500) } : {}),
+          items: stops.flatMap((stop) => this.itemsOf(stop)),
+          package_detail: stops.map((stop) => this.packageOf(stop.parcel)),
+        },
+      });
+      return result(res.order_id, res.order?.total_pay ?? res.order?.total_price ?? 0);
+    } catch (error: unknown) {
+      const existing = await this.getShipmentDetailByClientCode(first).catch(() => null);
+      if (!existing || existing.carrier_status === 'cancel') throw error;
+      const root = ahamoveRootOrderId(existing.carrier_order_code);
+      this.logger.warn(`Ahamove tạo chuyến ${first} báo lỗi nhưng đơn đã có (${root}) → dùng đơn đó.`);
+      const total = await this.estimateTrip(stops).then((e) => e.total_vnd).catch(() => 0);
+      return result(root, total);
+    }
   }
 
   /**
@@ -194,7 +256,7 @@ export class AhamoveAdapter implements CarrierAdapter {
         retry: false,
         body: {
           order_time: 0,
-          path: this.pathOf(input),
+          path: this.pathOf([input]),
           service_id: this.serviceId,
           requests: [],
           payment_method: this.paymentMethod,
@@ -250,8 +312,9 @@ export class AhamoveAdapter implements CarrierAdapter {
         updated_at: null,
       };
     }
-    const order = await this.request<AhamoveOrder>('get', `/v3/orders/${encodeURIComponent(carrierOrderCode)}`, { retry: true });
-    return this.toDetail(order, carrierOrderCode);
+    // Mã điểm giao của chuyến (`…-2`): hỏi cả đơn rồi đọc đúng điểm đó.
+    const order = await this.request<AhamoveOrder>('get', `/v3/orders/${encodeURIComponent(ahamoveRootOrderId(carrierOrderCode))}`, { retry: true });
+    return this.toDetail(order, carrierOrderCode, undefined, ahamoveStopIndex(carrierOrderCode) ?? 1);
   }
 
   /** Đơn theo mã kiện của OptiPack: ưu tiên đơn còn hiệu lực mới nhất. */
@@ -268,7 +331,9 @@ export class AhamoveAdapter implements CarrierAdapter {
     if (list.length === 0) return null;
     const newestFirst = [...list].sort((a, b) => (b.create_time ?? 0) - (a.create_time ?? 0));
     const pick = newestFirst.find((o) => (o.status ?? '').toUpperCase() !== 'CANCELLED') ?? newestFirst[0];
-    return pick ? this.toDetail(pick, pick._id ?? '', clientOrderCode) : null;
+    if (!pick) return null;
+    const stop = isAhamoveTrip(pick) ? Math.max(1, pick.path?.findIndex((p) => p.tracking_number === clientOrderCode) ?? 1) : 1;
+    return this.toDetail(pick, pick._id ?? '', clientOrderCode, stop);
   }
 
   /** Ahamove không có nhãn vận đơn — trang HTML ghi mã đơn để in dán lên kiện. */
@@ -283,20 +348,24 @@ export class AhamoveAdapter implements CarrierAdapter {
 
   // --------------------------------------------------------------- private
 
-  private pathOf(input: CreateShipmentInput): Record<string, unknown>[] {
-    const pickup = this.pickup();
-    const r = input.recipient;
+  /** Kho + các điểm giao theo thứ tự (đơn thường có 1 điểm). */
+  private pathOf(stops: CreateShipmentInput[]): Record<string, unknown>[] {
     return [
-      pickup,
-      {
-        address: ahamoveAddress(r),
-        name: r.name,
-        mobile: r.phone,
-        tracking_number: input.client_order_code,
-        ...(input.cod_amount > 0 ? { cod: Math.round(input.cod_amount) } : {}),
-        ...(input.insurance_value ? { item_value: Math.round(input.insurance_value) } : {}),
-      },
+      this.pickup(),
+      ...stops.map((stop) => ({
+        address: ahamoveAddress(stop.recipient),
+        name: stop.recipient.name,
+        mobile: stop.recipient.phone,
+        tracking_number: stop.client_order_code,
+        ...(stop.cod_amount > 0 ? { cod: Math.round(stop.cod_amount) } : {}),
+        ...(stop.insurance_value ? { item_value: Math.round(stop.insurance_value) } : {}),
+      })),
     ];
+  }
+
+  private mockTripFee(stops: CreateShipmentInput[]): number {
+    const base = stops[0] ? this.mockResult(stops[0], '').fee.total : 0;
+    return base + (stops.length - 1) * MOCK_EXTRA_STOP_FEE;
   }
 
   /** Điểm lấy hàng = kho (AHAMOVE_PICKUP_*). */
@@ -353,11 +422,12 @@ export class AhamoveAdapter implements CarrierAdapter {
     return { total: t, service_fee: Math.max(0, t - v), insurance_fee: 0, cod_fee: 0, remote_area_fee: 0, other_fee: Math.min(v, t) };
   }
 
-  private toDetail(order: AhamoveOrder, fallbackCode: string, clientOrderCode?: string): CarrierOrderDetail {
-    const mapped = mapAhamoveOrder(order);
+  private toDetail(order: AhamoveOrder, fallbackCode: string, clientOrderCode?: string, stop = 1): CarrierOrderDetail {
+    const mapped = mapAhamoveOrder(order, stop);
+    const root = order._id ?? fallbackCode;
     return {
-      carrier_order_code: order._id ?? fallbackCode,
-      client_order_code: order.path?.[1]?.tracking_number ?? clientOrderCode ?? null,
+      carrier_order_code: isAhamoveTrip(order) ? `${ahamoveRootOrderId(root)}-${String(stop)}` : root,
+      client_order_code: order.path?.[stop]?.tracking_number ?? clientOrderCode ?? null,
       carrier_status: mapped.status ?? (order.status ?? '').toLowerCase(),
       converted_weight_g: null,
       updated_at: mapped.at,
