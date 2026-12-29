@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { RefreshCw, ScanLine, WifiOff } from 'lucide-react'
 import { Button } from '../../ui/Button'
 import { Input } from '../../ui/Input'
@@ -12,9 +12,11 @@ const bar = (width: string, height?: string) => <i className="pk-wait" style={{ 
  */
 export function PickWaiting({ vi, layout, code, items, trays, error, onRetry, footer }: { vi: boolean; layout: PickLayout; code: string; items: number; trays: number; error: string | null; onRetry: () => void; footer?: ReactNode }) {
   const title = error ? (vi ? 'Chưa tải được nhóm này' : 'Could not load this group') : vi ? 'Đang mở nhóm' : 'Opening group'
+  // Khung hẹp chưa chia sẵn chiều cao: chừa đúng chiều cao kệ của kho này (kệ cao 126 px, kệ thấp 23 px mỗi tầng).
+  const shelf = !layout.wide && layout.mapped ? ({ '--face': `${String((layout.beside ? 7.875 : layout.tiers * 1.4375) - 0.25)}rem` } as CSSProperties) : undefined
   return (
     <div className="pk-bench" data-waiting={error ? 'error' : 'loading'} data-trays={trays > 0 || undefined} aria-busy={!error} {...layoutProps(layout)}>
-      <section className="pk-place" role={error ? 'alert' : 'status'}>
+      <section className="pk-place" style={shelf} data-mapped={layout.mapped ? '' : undefined} data-beside={layout.mapped && layout.beside ? '' : undefined} role={error ? 'alert' : 'status'}>
         <header>
           <p className="pk-code">{bar('min(25rem, 100%)', '2.75rem')}</p>
           <p className="pk-place-text">
@@ -25,13 +27,13 @@ export function PickWaiting({ vi, layout, code, items, trays, error, onRetry, fo
         {layout.mapped ? (
           <div className="pk-shelf-box">
             <div className="pk-shelf-wait">
-              {[0, 1, 2].map((rack) => (
+              {(layout.beside ? [0] : [0, 1, 2]).map((rack) => (
                 <i key={rack} />
               ))}
             </div>
           </div>
         ) : null}
-        <div className="pk-aisle" data-plain={layout.mapped ? undefined : ''} />
+        <div className="pk-aisle" data-plain={layout.mapped ? undefined : ''} data-line={layout.beside && !layout.wide ? '' : undefined} />
       </section>
       <div className="pk-work">
         <div className="pk-item">

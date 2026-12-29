@@ -9,6 +9,10 @@ export type PickLayout = {
    */
   work: 'bands' | 'cols' | 'stack' | 'done'
   mapped: boolean
+  /** Số tầng cao nhất trong kho. */
+  tiers: number
+  /** Kệ cao tới mức phải đứng cạnh mã ô; chỉ để khung chờ vẽ đúng dáng. */
+  beside: boolean
   trayCols: number
   listWidth: number
   /** Còn chỗ dưới danh sách để mở sẵn các nhóm chờ lấy. */
@@ -20,7 +24,7 @@ export type PickLayout = {
   gap: number
   /** Thấp hơn mức này thì khung cuộn thay vì chồng lên nhau. */
   minHeight: number
-  /** Chiều cao mặt kệ, bằng nhau cho mọi ô của nhóm. */
+  /** Chiều cao mặt kệ khi kệ nằm dưới mã ô, bằng nhau cho mọi ô của nhóm. Cả dải cao thêm `PLACE_REST`. */
   faceHeight: number
 }
 
@@ -49,7 +53,9 @@ const WIDE = 68.125
 const WORK = 36.75
 const TIGHT = 0.75
 /** Mã ô, câu chỉ đường, chân kệ và lối đi, chưa tính mặt kệ. */
-const PLACE_REST = 8.7
+export const PLACE_REST = 8.7
+/** Kệ đứng cạnh mã ô chỉ tốn thêm chân kệ và lối đi. */
+const BESIDE_REST = 4.5
 /** Dải mã ô không có hình kệ: cao vừa nội dung. */
 const PLATE = 9.125
 const BARCODE = 4
@@ -61,6 +67,8 @@ const TRAY = 2.625
 const TRAY_GAP = 0.375
 /** Món đang chọn khi đã lấy xong: một dòng tên, tối đa hai dòng số liệu. */
 const DONE_ITEM = 4.25
+/** Mặt kệ thấp nhất còn đọc được: kệ tới 4 tầng nằm dưới mã ô, kệ cao hơn đứng cạnh nên bớt được phần chữ. */
+const minFaceFor = (tiers: number): number => (tiers <= 4 ? Math.max(4.5, tiers * 1.1875) : Math.max(4.75, tiers + BESIDE_REST - PLACE_REST))
 const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value))
 
 /**
@@ -72,7 +80,7 @@ export function pickLayout(frame: Frame, input: PickLayoutInput): PickLayout {
   const H = frame.height / frame.rem
   const mapped = input.tiers > 0
   if (W < WIDE) {
-    return { wide: false, work: 'cols', mapped: mapped && !input.plain, trayCols: 1, listWidth: 0, queue: false, itemHeight: 0, trayHeight: 0, gap: TIGHT, minHeight: 0, faceHeight: 0 }
+    return { wide: false, work: 'cols', mapped: mapped && !input.plain, tiers: input.tiers, beside: input.tiers > 4, trayCols: 1, listWidth: 0, queue: false, itemHeight: 0, trayHeight: 0, gap: TIGHT, minHeight: 0, faceHeight: 0 }
   }
   const usual = clamp(W * 0.29, 19.5, 28)
   const roomy = W - usual >= 52
@@ -89,8 +97,8 @@ export function pickLayout(frame: Frame, input: PickLayoutInput): PickLayout {
   const itemWidth = Math.max(WORK, rest / 2)
 
   const solve = (shelf: boolean, columns: boolean | null): PickLayout => {
-    const minFace = shelf ? Math.max(4.5, input.tiers * 1.1875) : 0
-    const easyFace = shelf ? Math.max(6.5, minFace) - minFace : 0
+    const minFace = shelf ? minFaceFor(input.tiers) : 0
+    const easyFace = shelf ? Math.max(6.5, minFace, input.tiers > 4 ? input.tiers * 1.375 + BESIDE_REST - PLACE_REST : 0) - minFace : 0
     const maxFace = shelf ? Math.max(minFace + easyFace, Math.min(13, input.tiers * 5.5)) : 0
     const place = shelf ? PLACE_REST + minFace : PLATE
     const beside = (shelf ? BARCODE : 0) + STATUS + TIGHT
@@ -103,7 +111,8 @@ export function pickLayout(frame: Frame, input: PickLayoutInput): PickLayout {
       spare -= first * 4
       const face = Math.min(maxFace - minFace - easyFace, spare)
       spare -= face
-      return { wide: true, work, mapped: shelf, trayCols, listWidth, queue, itemHeight, trayHeight: TRAY, minHeight: used + 4 * TIGHT, gap: TIGHT + first + Math.min(shelf ? 1 : 1.75, spare / 4), faceHeight: minFace + easy + face }
+      const height = minFace + easy + face
+      return { wide: true, work, mapped: shelf, tiers: input.tiers, beside: input.tiers > 4 && height / input.tiers < 1.28, trayCols, listWidth, queue, itemHeight, trayHeight: TRAY, minHeight: used + 4 * TIGHT, gap: TIGHT + first + Math.min(shelf ? 1 : 1.75, spare / 4), faceHeight: height }
     }
     if (!shelf && (roomy ? columns !== true : columns === null)) {
       const trayCols = colsFor(rest - 3)
@@ -140,9 +149,9 @@ export function pickLayout(frame: Frame, input: PickLayoutInput): PickLayout {
   const rows = Math.max(1, Math.ceil(input.trays / trayCols))
   const room = H - (layout.mapped ? PLACE_REST + layout.faceHeight : PLATE) - STATUS - 3 - 3 * gap
   const least = (input.trays > 0 ? TRAY_HEAD + rows * (TRAY + TRAY_GAP) : 0) + gapIn + DONE_ITEM
-  const lower = layout.mapped ? clamp(least - room, 0, Math.max(0, layout.faceHeight - input.tiers * 1.1875)) : 0
+  const lower = layout.mapped ? clamp(least - room, 0, Math.max(0, layout.faceHeight - minFaceFor(input.tiers))) : 0
   const spare = Math.max(0, room - least)
-  return { ...layout, work: 'done', trayCols, faceHeight: layout.faceHeight - lower, trayHeight: TRAY + clamp((spare * 0.6) / rows, 0, layout.mapped ? 2.375 : 4), minHeight: H - room + least - Math.max(0, layout.faceHeight - lower - input.tiers * 1.1875) }
+  return { ...layout, work: 'done', trayCols, faceHeight: layout.faceHeight - lower, trayHeight: TRAY + clamp((spare * 0.6) / rows, 0, layout.mapped ? 2.375 : 4), minHeight: H - room + least - Math.max(0, layout.faceHeight - lower - minFaceFor(input.tiers)) }
 }
 
 /** Đo khung thật (không đo nội dung) nên đổi món không bao giờ đổi bố cục. */

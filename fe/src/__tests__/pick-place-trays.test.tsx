@@ -34,9 +34,12 @@ describe('mã ô và mặt kệ', () => {
     const from = parseBinPlace('KA-D2-T03-T01-1')!
     expect(placeTitle(from, true)).toBe('Khu KA, dãy D2, kệ trái 03')
     expect(placeDetail(from, true)).toBe('Tầng 01 (dưới cùng), ô 1')
-    expect(nextPlace(from, 'KA-D2-P04-T02-1', true)).toBe('bên phải lối đi, kệ 04')
+    expect(nextPlace(from, 'KA-D2-P04-T02-1', true)).toBe('bên phải lối đi, kệ 04, tầng 02, ô 1')
     expect(nextPlace(from, 'KA-D2-T03-T03-2', true)).toBe('cùng kệ, tầng 03, ô 2')
-    expect(nextPlace(from, 'KB-D1-P02-T01-2', true)).toBe('khu KB, dãy D1, kệ phải 02')
+    expect(nextPlace(from, 'KA-D2-T01-T04-2', true)).toBe('kệ 01, tầng 04, ô 2')
+    expect(nextPlace(from, 'KA-D1-P04-T03-2', true)).toBe('dãy D1, kệ phải 04, tầng 03, ô 2')
+    expect(nextPlace(from, 'KA-D2-P04-T02-1', false)).toBe('right side, rack 04, level 02, bin 1')
+    expect(nextPlace(from, 'KB-D1-P02-T01-2', true)).toBe('khu KB, dãy D1, kệ phải 02, tầng 01, ô 2')
   })
 })
 
