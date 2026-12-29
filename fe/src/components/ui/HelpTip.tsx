@@ -6,6 +6,8 @@ export type HelpContent = {
   text: string
   /** Bỏ trống khi thiếu số để làm ví dụ. */
   example?: string
+  /** Có thì hiện từng phần kèm nhãn đậm (Ý nghĩa, Cách tính, Cần lưu ý khi) thay cho `text` và `example`. */
+  parts?: readonly { name: string; text: string }[]
 }
 
 const OPEN_DELAY_MS = 150
@@ -154,6 +156,7 @@ export function HelpTip({ help, label = 'Giải thích' }: { help: HelpContent; 
               role="tooltip"
               className="help-tip-panel"
               data-below={place?.below || undefined}
+              data-parts={help.parts ? true : undefined}
               // Hộp thoại đang mở tắt chuột ở ngoài hộp: bật lại, nếu không chạm vào bảng là đóng hộp.
               style={
                 place
@@ -164,8 +167,16 @@ export function HelpTip({ help, label = 'Giải thích' }: { help: HelpContent; 
               onPointerLeave={leave}
             >
               <strong>{help.title}</strong>
-              <p>{help.text}</p>
-              {help.example ? <p className="help-tip-example">{help.example}</p> : null}
+              {help.parts ? (
+                <dl>
+                  {help.parts.map((part) => <div key={part.name}><dt>{part.name}</dt><dd>{part.text}</dd></div>)}
+                </dl>
+              ) : (
+                <>
+                  <p>{help.text}</p>
+                  {help.example ? <p className="help-tip-example">{help.example}</p> : null}
+                </>
+              )}
             </div>,
             document.body,
           )

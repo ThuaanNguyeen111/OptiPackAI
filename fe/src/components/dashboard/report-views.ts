@@ -1,6 +1,6 @@
 import { PackageCheck, Timer, Truck, Warehouse } from 'lucide-react'
 import type { TimeStage } from '../../lib/operations'
-import type { FlowBar } from '../../lib/report-operations'
+import type { BacklogStage, FlowBar } from '../../lib/report-operations'
 
 /** Bốn mục của trang, theo thứ tự hàng đi qua kho. File xuất có thêm mục kênh bán, xem `lib/report-sections.ts`. */
 export type ReportView = 'handling' | 'shipping' | 'packaging' | 'warehouse'
@@ -22,3 +22,10 @@ export const STAGE_NAMES: Record<TimeStage['key'], readonly [string, string]> = 
 export const inMillions = (most: number): boolean => most >= 1e7
 export const moneyUnit = (bars: readonly FlowBar[], read: (bar: FlowBar) => number, vi: boolean): string =>
   inMillions(Math.max(0, ...bars.map(read))) ? (vi ? 'triệu ₫' : 'million ₫') : vi ? 'nghìn ₫' : 'thousand ₫'
+
+/** Tên ba khâu của khối "Đơn đang nằm ở khâu nào", viết hoa đầu dòng và viết trong câu. */
+export const BACKLOG_NAMES: Record<BacklogStage, readonly [string, string, string, string]> = {
+  toPack: ['Chờ đóng', 'To pack', 'chờ đóng', 'to pack'],
+  toShip: ['Chờ gửi', 'To ship', 'chờ gửi', 'to ship'],
+  delivering: ['Đang giao', 'Delivering', 'đang giao', 'on the way'],
+}

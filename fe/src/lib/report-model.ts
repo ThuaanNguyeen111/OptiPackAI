@@ -1,7 +1,7 @@
 import type { DashboardSummary, OrdersByDay } from '../api/dashboard.api'
 import type { Operations } from '../api/operations.api'
 import { materialTotals, perWorkDay, timeStages, type TimeStage } from './operations'
-import { contributions, feeParts, issuesPer100, packagingParts, shipmentsOf, shippedInOrders, sumOf, type Contribution } from './report-operations'
+import { contributions, feeParts, issuesPer100, mergeCarriers, packagingParts, shipmentsOf, shippedInOrders, sumOf, type Contribution } from './report-operations'
 
 /** Số đang xem và số của khoảng ngày trước; `before` null khi không so hoặc khoảng trước chưa có số đó. */
 export type Figure = { now: number | null; before: number | null }
@@ -30,8 +30,8 @@ export function reportModel({ orders, summary, ops, before }: ReportSource, unna
     key: stage.key, hours: { now: stage.hours, before: oldTime?.stages.find((old) => old.key === stage.key)?.hours ?? null },
   }))
   const shipments = pair((x) => x.summary.delivery.shipmentsCreated)
-  const carriers = ops.shipping?.byCarrier ?? null
-  const oldCarriers = before?.ops.shipping?.byCarrier ?? null
+  const carriers = ops.shipping ? mergeCarriers(ops.shipping.byCarrier) : null
+  const oldCarriers = before?.ops.shipping ? mergeCarriers(before.ops.shipping.byCarrier) : null
   const costs = summary.costs
   // Khoảng trước không gửi hoặc không đóng đơn nào thì không có gì để so, chỉ nói gồm những gì.
   const compareFee = Boolean(oldCarriers && shipmentsOf(oldCarriers))

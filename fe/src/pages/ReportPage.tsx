@@ -8,7 +8,8 @@ import { comparedDays } from '../components/dashboard/compare-dates'
 import { ExportDialog } from '../components/dashboard/ExportDialog'
 import { LoadBlock } from '../components/dashboard/LoadBlock'
 import { reportHelp } from '../components/dashboard/report-help'
-import { CostParts, HandlingSection, Highlights, KeyFigures, PackagingSection, ShippingSection, WarehouseSection, type ReportProps } from '../components/dashboard/ReportSections'
+import { ReportWaiting } from '../components/dashboard/ReportParts'
+import { HandlingSection, Highlights, KeyFigures, PackagingSection, ShippingSection, WarehouseSection, type ReportProps } from '../components/dashboard/ReportSections'
 import { REPORT_VIEWS, sectionId, type ReportView } from '../components/dashboard/report-views'
 import { ScopeBar } from '../components/dashboard/ScopeBar'
 import { UpdatedAt } from '../components/dashboard/UpdatedAt'
@@ -24,7 +25,7 @@ import { plotStep, stepWords } from '../lib/dashboard-group'
 import { platformName } from '../lib/platforms'
 import { canAccessPath } from '../lib/rbac'
 import { reportModel } from '../lib/report-model'
-import { flowBars } from '../lib/report-operations'
+import { backlogPoints, flowBars } from '../lib/report-operations'
 import { reportSections } from '../lib/report-sections'
 import { UserRole } from '../types/auth'
 
@@ -92,7 +93,8 @@ export function ReportPage() {
     const { days } = ready.orders
     const step = plotStep(days.length)
     props = {
-      vi, model, canOpen, go, ...ready,
+      vi, model, canOpen, go, ...ready, today, scope: `${range?.from} ${range?.to} ${platform}`,
+      backlog: ready.ops.backlog ? backlogPoints(ready.ops.backlog.days, step) : null,
       help: reportHelp(model, ready.ops, ready.summary, vi),
       bars: flowBars(days, ready.ops, step),
       barName: (bar) => plotDayName(bar, step, today, vi),
@@ -109,7 +111,7 @@ export function ReportPage() {
       <main
         className="flex-1 overflow-y-auto portal-gutter py-5"
         onScroll={() => {
-          const at = REPORT_VIEWS.filter((view) => (document.getElementById(sectionId(view.id))?.getBoundingClientRect().top ?? Infinity) < 330).at(-1)?.id ?? 'handling'
+          const at = REPORT_VIEWS.filter((view) => (document.getElementById(sectionId(view.id))?.getBoundingClientRect().top ?? Infinity) < 20.6 * parseFloat(getComputedStyle(document.documentElement).fontSize)).at(-1)?.id ?? 'handling'
           if (at !== seen) setSeen(at)
         }}
       >
@@ -160,18 +162,17 @@ export function ReportPage() {
                   <Button variant="secondary" size="sm" onClick={() => olds.filter((load) => load.error).forEach((load) => load.retry())}>{t('Thử lại', 'Try again')}</Button>
                 </div>
               ) : null}
-              <KeyFigures {...props} />
+              <section className="ov-card rp-top" aria-label={t('Tóm tắt', 'Summary')}><KeyFigures {...props} /><Highlights {...props} /></section>
               <HandlingSection {...props} />
-              <div className="rp-pair"><Highlights {...props} /><CostParts {...props} /></div>
               <ShippingSection {...props} />
               <PackagingSection {...props} />
               <WarehouseSection {...props} />
             </div>
           ) : (
-            <section className="ov-card">
-              <LoadBlock vi={vi} loading={busy} rows={9}
+            busy ? <ReportWaiting vi={vi} /> : <section className="ov-card">
+              <LoadBlock vi={vi} loading={false}
                 retry={() => loads.filter((load) => !load.data).forEach((load) => load.retry())}
-                detail={loads.find((load) => load.error)?.error ?? null}
+                detail={loads.find((load) => load.error) ? `${loads.find((load) => load.error)!.error!.replace(/[.\s]+$/, '')}. ${t('Đợi vài giây rồi bấm Thử lại.', 'Wait a few seconds, then try again.')}` : null}
                 title={t('Chưa tải được báo cáo', 'Could not load the report')} />
             </section>
           )}
@@ -183,7 +184,7 @@ export function ReportPage() {
           sections={reportSections(vi)}
           scope={`${fullRange(range.firstDay, range.lastDay, vi, true)}, ${store}`}
           fileScope={`${range.firstDay}_${range.lastDay}${platform ? `_${platform}` : ''}`}
-          initial={reportSections(vi).map((item) => item.id)}
+          initial={reportSections(vi).map((item) => item.id).filter((id) => id !== 'channels')}
           empty={ready !== null
             && ready.orders.total.ordersReceived + ready.orders.total.ordersDelivered + ready.ops.packing.parcels + ready.summary.delivery.shipmentsCreated === 0}
           onExport={(chosen, format, charts) => downloadReport({ from: range.from, to: range.to, platform, sections: chosen, format, charts })}

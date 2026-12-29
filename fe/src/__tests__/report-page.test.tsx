@@ -42,6 +42,8 @@ const OPERATIONS: Operations = {
     trend: [{ date: '2026-12-21', shipments: 2, orders: 3, feeVnd: 50_000, delivered: 1 }, { date: '2026-12-22', shipments: 2, orders: 3, feeVnd: 30_000, delivered: 3 }],
   },
 }
+const day = (date: string, toPack: number, toShip: number, delivering: number) => ({ date, toPack, toShip, delivering })
+const BACKLOG = { days: [day('2026-12-21', 9, 1, 4), day('2026-12-22', 6, 2, 1)], ordersWithoutTime: 2 }
 const PREVIOUS = '2026-01-01T00:00:00.000Z'
 /** Khoảng trước: bao bì mỗi đơn 2.000 ₫, phí mỗi vận đơn 15.000 ₫, 3 kiện quay về kho. */
 const OLD_OPERATIONS: Operations = {
@@ -121,6 +123,14 @@ const press = async (name: string | RegExp): Promise<void> => {
   await settle()
 }
 const section = (name: string): HTMLElement => screen.getByRole('region', { name: new RegExp(`^${name}`) })
+/** Mở Bảng số đầy đủ của một mục; phần Chi tiết là bảng theo hãng, vật liệu, nhân viên, ngày. */
+const tables = async (name: string, detail = true): Promise<HTMLElement> => {
+  await press(`Bảng số đầy đủ: ${name}`)
+  const box = screen.getByRole('dialog')
+  if (detail) fireEvent.mouseDown(within(box).getByRole('tab', { name: 'Chi tiết' }), { button: 0 })
+  await settle()
+  return box
+}
 const VIEWS = ['Xử lý đơn', 'Vận chuyển', 'Bao bì', 'Kho']
 
 describe('trang Báo cáo vận hành', () => {
@@ -145,51 +155,101 @@ describe('trang Báo cáo vận hành', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('tổng phí và tổng bao bì bằng khung Tổng chi phí xử lý đơn ở Tổng quan', async () => {
+  it('tổng phí và tổng bao bì trong bảng số đầy đủ bằng khung Tổng chi phí xử lý đơn ở Tổng quan', async () => {
     await open()
-    expect(section('Vận chuyển').textContent).toContain('hãng thu 80.000 ₫')
-    expect(section('Bao bì').textContent).toContain('15.000 ₫ cho 5 đơn đã đóng')
-    const carriers = within(section('Vận chuyển')).getByRole('table', { name: 'Từng hãng vận chuyển' })
-    expect(within(carriers).getByText('Tất cả').closest('tr')?.textContent).toContain('80.000')
-    const materials = within(section('Bao bì')).getByRole('table', { name: 'Từng vật liệu' })
-    expect(within(materials).getByText('Tổng').closest('tr')?.textContent).toContain('15.000')
+    let box = await tables('Vận chuyển')
+    expect(within(within(box).getByRole('table', { name: 'Theo hãng' })).getByText('Tất cả').closest('tr')?.textContent).toContain('80.000')
+    fireEvent.keyDown(box, { key: 'Escape' })
+    await settle()
+    box = await tables('Bao bì')
+    expect(within(within(box).getByRole('table', { name: 'Theo vật liệu' })).getByText('Tổng').closest('tr')?.textContent).toContain('15.000')
   })
 
-  it('so với đúng khoảng ngày máy chủ trả về, các dòng cộng lại bằng mức thay đổi', async () => {
+  it('so với đúng khoảng ngày máy chủ trả về', async () => {
     await open()
     expect(calls.filter((url) => url.pathname.endsWith('/dashboard/operations')).at(-1)?.searchParams.get('from')).toBe(PREVIOUS)
-    const why = screen.getByRole('heading', { name: /thay đổi vì đâu/ }).closest('section') as HTMLElement
-    // Phí mỗi vận đơn 15.000 → 20.000; bao bì mỗi đơn 2.000 → 3.000.
-    const amounts = within(why).getAllByText(/^[+−][\d.]+ ₫$/).map((node) => Number((node.textContent ?? '').replace('−', '-').replace(/[^\d-]/g, '')))
-    expect(amounts.reduce((sum, n) => sum + n, 0)).toBe(5_000 + 1_000)
-    expect(section('Vận chuyển').textContent).toMatch(/Kiện quay về kho.*trước 3/)
+    // GHN 15.000 mỗi vận đơn ở cả hai khoảng, Ahamove khoảng trước chưa gửi.
+    expect([...section('Vận chuyển').querySelectorAll('tbody tr')].map((row) => row.textContent)).toEqual([expect.stringContaining('15.000 ₫không đổi'), expect.stringContaining('35.000 ₫trước chưa gửi')])
+    expect(section('Vận chuyển').textContent).toMatch(/Kiện quay về kho1giảm 67%/)
+    expect(section('Tóm tắt').textContent).toContain('Ahamove làm phí')
   })
 
-  it('Tất cả: không gọi khoảng trước, không còn phần so sánh, đổi tên thành gồm những gì', async () => {
+  it('Vận chuyển: GHN ghi hai kiểu mã vẫn một dòng, hãng mẫu và vận đơn không hãng chỉ có trong Bảng số đầy đủ', async () => {
+    const row = (code: string, name: string | null, shipments: number, feeVnd: number, hours: number) => ({ code, name: name as string, shipments, feeVnd, delivered: 1, firstAttempts: 1, avgDeliveryHours: hours })
+    operations = { ...OPERATIONS, shipping: { trend: [], byCarrier: [row('ghn', 'GHN', 1, 20_000, 30), row('GHN', 'Giao Hàng Nhanh', 1, 25_000, 10), row('AHAMOVE', 'Ahamove', 1, 35_000, 0.1), row('CU', 'Hãng cũ', 0, 0, 393), row('SAMPLE-ECONOMY', 'Hãng mẫu', 3, 0, 5), row('', null, 1, 0, 0.1)] } }
+    await open()
+    const box = section('Vận chuyển')
+    expect(box.querySelector('.rp-say')?.textContent).toBe('Phí mỗi vận đơn tăng 5.000 ₫, Ahamove làm tăng nhiều nhất')
+    const rows = [...box.querySelectorAll('tbody tr')].map((line) => line.textContent)
+    expect(rows).toHaveLength(2)
+    // Khoảng trước 15.000, nay (20.000 + 25.000) / 2 = 22.500.
+    expect(rows[0]).toMatch(/^Giao Hàng Nhanh2.*22\.500 ₫tăng 50%.*20 giờ/)
+    expect(rows[1]).toMatch(/^Ahamove1.*6 phút/)
+    expect([...box.querySelectorAll('.rp-quiet li')].map((line) => line.textContent)).toEqual(['Hãng cũ: không gửi vận đơn mới'])
+    expect(within(within(await tables('Vận chuyển')).getByRole('table', { name: 'Theo hãng' })).getAllByRole('row')).toHaveLength(7)
+  })
+
+  it('hãng chỉ dùng ở khoảng trước: ghi dưới bảng', async () => {
+    operations = { ...OPERATIONS, shipping: { trend: [], byCarrier: [{ ...OPERATIONS.shipping!.byCarrier[1]!, shipments: 4, feeVnd: 80_000 }] } }
+    await open()
+    // Chỉ còn một hãng thì câu đầu không nhắc tên hãng.
+    expect(section('Vận chuyển').querySelector('.rp-say')?.textContent).toBe('Phí mỗi vận đơn tăng 5.000 ₫')
+    expect(section('Vận chuyển').querySelector('.rp-quiet')?.textContent).toBe('GHN: không gửi vận đơn mới')
+  })
+
+  it('Tất cả: không gọi khoảng trước, không còn phần so sánh', async () => {
     await open('/app/analytics?range=all')
     expect(calls.some((url) => url.searchParams.get('from') === PREVIOUS)).toBe(false)
-    expect(screen.getByRole('heading', { name: /gồm những gì/ })).toBeTruthy()
-    expect(screen.queryByRole('columnheader', { name: /Khoảng trước|Thay đổi/ })).toBeNull()
+    expect(screen.queryByRole('heading', { name: /thay đổi/ })).toBeNull()
+    expect(screen.queryByRole('columnheader', { name: /thay đổi/ })).toBeNull()
     expect(document.querySelector('.rp-delta')).toBeNull()
     expect(screen.getByRole('main').textContent).not.toMatch(/so với \d|khoảng trước/i)
   })
 
-  it('máy chủ chưa trả số đơn gửi thì ghi vận đơn, không ghi đơn', async () => {
-    const day = { ...OPERATIONS.shipping!.trend[0]!, orders: undefined }
-    operations = { ...OPERATIONS, shipping: { ...OPERATIONS.shipping!, trend: [day] } }
+  it('đơn đang nằm ở khâu nào: lấy ngày cuối, nói khâu nhiều đơn nhất và ngày nhiều nhất', async () => {
+    operations = { ...OPERATIONS, backlog: BACKLOG }
     await open()
-    const sent = within(section('Xử lý đơn')).getByText('Gửi đi', { selector: 'p b' }).closest('p') as HTMLElement
-    expect(sent.textContent).toContain('4 vận đơn')
+    const text = section('Xử lý đơn').textContent ?? ''
+    expect(text).toMatch(/còn 9 đơn chưa xong, nhiều nhất ở khâu Chờ đóng/)
+    const stages = [...document.querySelectorAll('.rp-simple li')]
+    expect(stages.map((stage) => stage.querySelector('strong')?.textContent)).toEqual(['6', '2', '1'])
+    expect(stages[0]?.textContent).toContain('Ngày nhiều nhất: 21/12, 9 đơn')
+    expect(stages[1]?.textContent).toContain('Đang ở mức cao nhất')
+    // Độ dài thanh là phần của tổng số đơn chưa xong, không theo khâu lớn nhất.
+    expect(stages[0]?.querySelector<HTMLElement>('i > b')?.style.width).toMatch(/^66\.6/)
+  })
+
+  it('xem 1 ngày thì vẫn đủ ba khâu, không ghi ngày nhiều nhất', async () => {
+    operations = { ...OPERATIONS, backlog: { days: [BACKLOG.days[1]!], ordersWithoutTime: 0 } }
+    await open('/app/analytics?range=today')
+    expect(document.querySelectorAll('.rp-simple li')).toHaveLength(3)
+    expect(section('Xử lý đơn').textContent).not.toMatch(/Ngày nhiều nhất|mức cao nhất/)
+  })
+
+  it('máy chủ chưa trả số đơn từng khâu thì ghi chờ cập nhật, phần còn lại vẫn đủ', async () => {
+    await open()
+    expect(section('Xử lý đơn').textContent).toContain('chờ máy chủ cập nhật')
+    expect(section('Xử lý đơn').textContent).toContain('Thời gian từng chặng')
+    for (const name of VIEWS) expect(section(name)).toBeTruthy()
+  })
+
+  it('máy chủ chưa trả số đơn gửi thì ghi vận đơn, không ghi đơn', async () => {
+    operations = { ...OPERATIONS, shipping: { ...OPERATIONS.shipping!, trend: [{ ...OPERATIONS.shipping!.trend[0]!, orders: undefined }] } }
+    await open()
+    const box = await tables('Xử lý đơn', false)
+    expect(within(box).getByText('Vận đơn gửi đi')).toBeTruthy()
+    expect(within(box).queryByText('Đơn gửi đi')).toBeNull()
   })
 
   it('máy chủ cũ chưa có phần theo hãng thì trang vẫn mở, ghi chờ máy chủ', async () => {
     operations = { ...OPERATIONS, shipping: undefined }
     await open()
-    expect(screen.getAllByText(/chờ máy chủ cập nhật/).length).toBeGreaterThan(0)
-    expect(section('Vận chuyển').textContent).toContain('80.000 ₫')
+    expect(section('Vận chuyển').textContent).toContain('chờ máy chủ cập nhật')
+    expect((await tables('Vận chuyển', false)).textContent).toContain('80.000 ₫')
   })
 
-  it('mọi dấu "?" bấm là mở, có nội dung, không quá 3 câu', async () => {
+  it('mọi dấu "?" bấm là mở, đủ ba phần và phần nào cũng có nội dung', async () => {
+    operations = { ...OPERATIONS, backlog: BACKLOG }
     await open()
     const names = new Set<string>()
     for (const tip of within(screen.getByRole('main')).getAllByRole('button', { name: /^Giải thích: / })) {
@@ -197,17 +257,35 @@ describe('trang Báo cáo vận hành', () => {
       if (names.has(name)) continue
       names.add(name)
       fireEvent.click(tip)
-      const text = [...screen.getByRole('tooltip').querySelectorAll('p')].map((line) => line.textContent).join(' ')
-      expect(text.length, name).toBeGreaterThan(40)
-      // Dấu chấm phân cách hàng nghìn không có dấu cách theo sau nên không bị đếm.
-      expect(text.trim().split(/\. (?=\p{Lu})/u).length, text).toBeLessThanOrEqual(3)
+      const box = screen.getByRole('tooltip')
+      expect([...box.querySelectorAll('dt')].map((node) => node.textContent), name).toEqual(['Ý nghĩa', 'Cách tính', 'Cần lưu ý khi'])
+      for (const part of box.querySelectorAll('dd')) expect((part.textContent ?? '').length, name).toBeGreaterThan(20)
+      expect(box.textContent, name).not.toMatch(/undefined|NaN|null/)
     }
-    expect(names.size).toBeGreaterThan(28)
+    expect(names.size).toBeGreaterThan(20)
+  })
+
+  it('danh sách vật liệu dài thì sang trang, đổi khoảng ngày thì về trang đầu', async () => {
+    operations = { ...OPERATIONS, materials: Array.from({ length: 11 }, (_, i) => ({ ...OPERATIONS.materials[0]!, code: `M${i}`, name: `Vật liệu ${i}`, costVnd: 11_000 - i * 1000 })) }
+    await open()
+    // Mọi trang đều nằm sẵn trong khung để cột không đổi chiều cao; trang đang xem là trang không bị khóa.
+    const seen = (): string => document.querySelector('.rp-materials ul:not([data-off])')?.textContent ?? ''
+    const counter = (): string => section('Bao bì').textContent?.match(/\d+ đến \d+ trong 11/)?.[0] ?? ''
+    const [first, start] = [seen(), counter()]
+    expect(first).toContain('Vật liệu 0')
+    expect(first).not.toContain('Vật liệu 10')
+    const next = within(section('Bao bì')).getByRole<HTMLButtonElement>('button', { name: 'Trang sau' })
+    while (!next.disabled) fireEvent.click(next)
+    expect(seen()).toContain('Vật liệu 10')
+    expect(counter()).toMatch(/đến 11 trong 11$/)
+    fireEvent.click(screen.getByText('30 ngày'))
+    await settle()
+    expect([seen(), counter()]).toEqual([first, start])
   })
 
   it('bấm tên cột thì xếp lại bảng', async () => {
     await open()
-    const table = within(section('Kho')).getByRole('table', { name: 'Theo nhân viên' })
+    const table = within(await tables('Kho')).getByRole('table', { name: 'Theo nhân viên' })
     const names = (): string[] => [...table.querySelectorAll('tbody tr td:first-child')].map((cell) => cell.textContent ?? '')
     fireEvent.click(within(table).getByRole('button', { name: 'Món đã lấy' }))
     expect(names()).toEqual(['Không rõ người', 'Thanh Trúc', 'Tài khoản đã xóa'])
@@ -217,32 +295,23 @@ describe('trang Báo cáo vận hành', () => {
 
   it('túi zip chưa ghi giá thì ghi Chưa tính, không ghi 0', async () => {
     await open()
-    const zip = screen.getByText('ZIP-25X35').closest('tr') as HTMLElement
+    expect(section('Bao bì').textContent).toContain('Túi zip 25 × 35Chưa tính')
+    expect(section('Bao bì').textContent).toMatch(/túi zip của các kiện đóng trước/)
+    const zip = within(await tables('Bao bì')).getByText('ZIP-25X35').closest('tr') as HTMLElement
     expect(within(zip).getByText('Chưa tính')).toBeTruthy()
-    expect(within(zip).getByText('Túi zip')).toBeTruthy()
-    expect(screen.getByText(/túi zip của các kiện đóng trước/)).toBeTruthy()
   })
 
-  it('nhân viên không có người thì ghi Không rõ người, chưa có thời gian thì ghi Chưa có', async () => {
+  it('nhân viên không có người chỉ nằm trong bảng số đầy đủ, chưa có ngày làm thì ghi Chưa có', async () => {
     await open()
-    const unknown = screen.getByText('Không rõ người').closest('tr') as HTMLElement
-    expect(within(unknown).getAllByText('Chưa có').length).toBe(4)
-  })
-
-  it('không có đơn gộp thì ẩn Phí mỗi đơn, có đơn gộp thì hiện', async () => {
-    await open()
-    expect(within(section('Vận chuyển')).getByRole('button', { name: 'Giải thích: Phí mỗi đơn' })).toBeTruthy()
-    cleanup()
-    ordersShipped = 4
-    await open()
-    expect(within(section('Vận chuyển')).queryByRole('button', { name: 'Giải thích: Phí mỗi đơn' })).toBeNull()
-    expect(within(section('Vận chuyển')).getAllByText('Phí mỗi vận đơn').length).toBeGreaterThan(0)
+    expect(within(section('Kho')).queryByText('Không rõ người')).toBeNull()
+    const unknown = within(await tables('Kho')).getByText('Không rõ người').closest('tr') as HTMLElement
+    expect(within(unknown).getAllByText('Chưa có').length).toBe(2)
   })
 
   it('máy chủ mới tách sẵn loại hàng thì xem từng sàn vẫn có, không gọi báo cáo đóng gói', async () => {
     operations = { ...OPERATIONS, byCategory: [{ category: 't_shirt', orders: 3, parcels: 3, packagingCostVnd: 9_300, avgPerOrderVnd: 3_100, mailerRate: 0.25 }] }
     await open('/app/analytics?platform=aurelle')
-    expect(section('Bao bì').textContent).toMatch(/Áo thun3 đơn3\.100 ₫25%/)
+    expect(section('Bao bì').textContent).toMatch(/Áo thun3\.100 ₫/)
     expect(calls.some((url) => url.pathname.endsWith('/packing/reports/summary'))).toBe(false)
   })
 
@@ -262,7 +331,6 @@ describe('xuất báo cáo', () => {
   it('gửi đúng mục, định dạng, khoảng ngày, sàn và lưu đúng tên file', async () => {
     await open('/app/analytics?platform=lazada')
     await press('Xuất báo cáo')
-    fireEvent.click(screen.getByRole('checkbox', { name: /Kênh bán/ }))
     fireEvent.click(screen.getByRole('radio', { name: /CSV/ }))
     await press('Tải 4 mục')
     const sent = last('/dashboard/report/export')?.searchParams
@@ -277,7 +345,6 @@ describe('xuất báo cáo', () => {
     exported = () => Response.json({ message: 'Không có đơn nào trong khoảng ngày và sàn này nên chưa có gì để xuất.', error_code: 'DASH_REPORT_EMPTY' }, { status: 409 })
     await open()
     await press('Xuất báo cáo')
-    fireEvent.click(screen.getByRole('checkbox', { name: /Kênh bán/ }))
     await press('Tải 4 mục')
     expect(screen.getByRole('alert').textContent).toContain('chưa có gì để xuất')
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /Kênh bán/ }).checked).toBe(false)
@@ -303,13 +370,14 @@ describe('xuất báo cáo', () => {
     expect([box.checked, box.disabled]).toEqual([false, true])
     expect(screen.getByText(/không có biểu đồ/)).toBeTruthy()
     fireEvent.click(screen.getByRole('radio', { name: /PDF/ }))
-    await press('Tải 5 mục')
+    await press('Tải 4 mục')
     expect(last('/dashboard/report/export')?.searchParams.get('charts')).toBe('true')
   })
 
   it('bỏ chọn hết thì không bấm tải được', async () => {
     await open()
     await press('Xuất báo cáo')
+    await press('Chọn cả 5')
     await press('Bỏ chọn hết')
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Tải 0 mục' }).disabled).toBe(true)
   })
