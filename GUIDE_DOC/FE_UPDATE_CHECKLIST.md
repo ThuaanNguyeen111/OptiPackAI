@@ -1736,3 +1736,12 @@ Máy chủ đã xong (AOFP-852). Đo trên web thật trước khi sửa: mở h
 - [ ] Giữ số của lần xem trước trong bộ nhớ trang (theo khoảng ngày, sàn): quay lại thì hiện ngay, tải ngầm rồi thay. Đăng xuất hoặc đổi tài khoản thì xóa.
 - [ ] Luôn ghi giờ cập nhật lấy từ `range.generatedAt`. Tải ngầm lỗi thì giữ số cũ và báo "Chưa cập nhật được", không xóa số.
 - [ ] Khối nào có dữ liệu thì hiện trước, không chờ `/dashboard/summary`. Khối đang chờ giữ sẵn chiều cao để trang không giật.
+
+## 56. 🆕 29/12/2026 — Menu của Chủ cửa hàng cùng tên, cùng nhóm với Admin
+
+Thuận chốt: menu Chủ cửa hàng đặt tên giống các vai trò khác. Chỉ đổi tên và vị trí mục, không đổi đường dẫn, quyền, dữ liệu.
+
+- [x] Web, `lib/nav-config.ts`, `STAFF_NAV`: nhóm "Cửa hàng" thành "Đơn hàng" (Orders), chỉ còn Đơn hàng, Nhóm đơn, Trả hàng. "Đơn đa kênh" thành "Đơn hàng" (Orders).
+- [x] Web: "Chi phí bao bì" sang nhóm Vận hành kho, dưới Vật liệu đóng gói. Nhân viên, Đồng bộ đơn, Cài đặt đóng gói & AI sang nhóm "Thiết lập" (Setup).
+- [x] Web: đổi cùng tên ở bảng Phân quyền (`lib/rbac.ts`), `OrdersPage.tsx`, `OrderDetailPage.tsx`, `MarketplaceOrdersView.tsx`.
+- [x] App React Native: `mobile-rn/src/features/home/tabs.ts` theo cùng tên và nhóm.
