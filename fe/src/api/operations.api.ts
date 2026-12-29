@@ -44,6 +44,9 @@ export type CarrierWork = {
 /** Phí tính vào ngày tạo vận đơn. `orders` là số đơn đi trong các vận đơn đó; máy chủ cũ chưa trả. */
 export type ShippingDay = { date: string; shipments: number; orders?: number; feeVnd: number; delivered: number }
 
+/** `toPack`: đã nhận, chưa đóng xong. `toShip`: đã đóng, chưa có vận đơn. `delivering`: có vận đơn, chưa kết thúc. */
+export type BacklogDay = { date: string; toPack: number; toShip: number; delivering: number }
+
 /** Số vận hành từ `GET /dashboard/operations`. */
 export type Operations = {
   /** Trung bình của các đơn giao xong trong khoảng ngày, tính bằng phút; ba chặng cùng một nhóm đơn. */
@@ -68,6 +71,8 @@ export type Operations = {
   /** Theo ngày đóng xong. `parcels`, `units` và `shipping`: máy chủ cũ chưa trả. */
   trend: { date: string; costVnd: number; orders: number; parcels?: number; units?: number }[]
   shipping?: { byCarrier: CarrierWork[]; trend: ShippingDay[] }
+  /** Số đơn còn nằm ở từng khâu lúc hết mỗi ngày, không cộng các ngày với nhau. Máy chủ cũ chưa trả. */
+  backlog?: { days: BacklogDay[]; ordersWithoutTime: number }
   /** Bao bì theo loại hàng, đã lọc theo sàn; máy chủ cũ chưa trả. */
   byCategory?: CategoryCost[]
 }

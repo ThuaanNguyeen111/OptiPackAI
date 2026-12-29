@@ -1,5 +1,5 @@
 import type { OrdersDay } from '../api/dashboard.api'
-import type { CarrierWork, Operations } from '../api/operations.api'
+import type { BacklogDay, CarrierWork, Operations } from '../api/operations.api'
 import { groupKey, type PlotDay, type PlotStep } from './dashboard-group'
 
 /* Phép tính của trang Báo cáo vận hành. Số tiền chỉ được làm tròn ở bước cuối, và luôn làm tròn sao cho các dòng cộng lại đúng bằng tổng. */
@@ -86,6 +86,33 @@ export function contributions(now: readonly Part[], before: readonly Part[] | nu
   }]
 }
 
+/** Vận đơn cũ và mới có thể ghi mã một hãng khác nhau chữ hoa, chữ thường ("ghn", "GHN"): gộp thành một, tên lấy theo mã viết hoa. */
+export function mergeCarriers(rows: readonly CarrierWork[]): CarrierWork[] {
+  const merged = new Map<string, CarrierWork[]>()
+  for (const row of rows) {
+    const code = (row.code ?? '').trim().toUpperCase()
+    merged.set(code, [...(merged.get(code) ?? []), row])
+  }
+  return [...merged].map(([code, same]) => {
+    const timed = same.filter((row) => row.avgDeliveryHours !== null && row.delivered > 0)
+    const add = (pick: (row: CarrierWork) => number): number => sumOf(same, pick)
+    return {
+      code, name: same.find((row) => row.code === code && row.name)?.name ?? same.find((row) => row.name)?.name ?? code,
+      shipments: add((row) => row.shipments), feeVnd: add((row) => row.feeVnd), delivered: add((row) => row.delivered), firstAttempts: add((row) => row.firstAttempts),
+      avgDeliveryHours: timed.length ? sumOf(timed, (row) => (row.avgDeliveryHours ?? 0) * row.delivered) / sumOf(timed, (row) => row.delivered) : null,
+    }
+  }).sort((a, b) => Number(a.code === '') - Number(b.code === '') || b.shipments - a.shipments || a.code.localeCompare(b.code))
+}
+
+/** Hãng mẫu tạo lúc chưa nối hãng thật, đã xóa đầu tháng 12/2026; phí là số tự đặt nên không đem so. */
+export const isTrialCarrier = (code: string): boolean => code.startsWith('SAMPLE-')
+
+/** Bảng so các hãng chỉ có nghĩa với hãng có gửi hàng và có phí; phần còn lại chỉ có trong Bảng số đầy đủ. Không còn hãng nào thì giữ nguyên cả bảng. */
+export function comparableCarriers(rows: readonly CarrierWork[]): { shown: CarrierWork[]; aside: CarrierWork[] } {
+  const shown = rows.filter((row) => row.shipments > 0 && !isTrialCarrier(row.code) && (row.code !== '' || row.feeVnd > 0))
+  return shown.length ? { shown, aside: rows.filter((row) => !shown.includes(row)) } : { shown: [...rows], aside: [] }
+}
+
 export const shipmentsOf = (carriers: readonly CarrierWork[]): number => sumOf(carriers, (row) => row.shipments)
 
 /** Phí mỗi vận đơn tách theo hãng: phí của từng hãng chia cho tổng số vận đơn của mọi hãng. */
@@ -128,54 +155,87 @@ export function parcelsByWeekday(trend: Operations['trend']): { date: string; av
   })
 }
 
+/* ——— Đơn đang nằm ở khâu nào ——— */
+
+export const BACKLOG = ['toPack', 'toShip', 'delivering'] as const
+export type BacklogStage = (typeof BACKLOG)[number]
+export type BacklogPoint = BacklogDay & Pick<PlotDay, 'until'>
+
+/** Ngày ghi dưới điểm: gộp tuần, tháng thì là ngày cuối của khoảng. */
+export const pointDate = (point: BacklogPoint): string => point.until ?? point.date
+
+/** Đây là số đơn còn lại lúc hết ngày nên gộp tuần, tháng thì lấy ngày cuối, không cộng. `date` là ngày đầu của điểm. */
+export function backlogPoints(days: readonly BacklogDay[], step: PlotStep): BacklogPoint[] {
+  const points = new Map<string, BacklogPoint>()
+  for (const day of days) {
+    const key = groupKey(day.date, step)
+    points.set(key, step === 'day' ? day : { ...day, date: points.get(key)?.date ?? day.date, until: day.date })
+  }
+  return [...points.values()]
+}
+
+/**
+ * Khâu trong kho (Chờ đóng, Chờ gửi) đang giữ nhiều đơn hơn hai khâu còn lại cộng lại, từ 5 đơn trở lên.
+ * Chỉ xét ngày cuối, nên đổi khoảng ngày thì câu này không đổi. Đang giao nhiều là chuyện thường nên không tính là dồn.
+ */
+export function piledStage(days: readonly BacklogDay[]): { stage: 'toPack' | 'toShip'; orders: number } | null {
+  const last = days.at(-1)
+  if (!last) return null
+  const stage = last.toPack >= last.toShip ? 'toPack' : 'toShip'
+  const orders = last[stage]
+  return orders >= 5 && orders * 2 > last.toPack + last.toShip + last.delivering ? { stage, orders } : null
+}
+
+/* ——— Hai cột cao bằng nhau ——— */
+
+/**
+ * Xếp các khối rời vào hai cột sao cho khối `flex` (biểu đồ, tự co giãn từ `flex.height` tới `flex.most`) bù vừa phần chênh.
+ * Chiều cao tính bằng rem, chỉ là ước lượng; phần lệch nhỏ còn lại do danh sách giãn dòng.
+ */
+export function balance<K extends string>(left: number, right: number, loose: readonly { key: K; height: number }[], flex: { key: K; height: number; most: number } | null): { left: K[]; right: K[]; cost: number } {
+  let best: { cost: number; left: K[]; right: K[] } | null = null
+  for (let mask = 0; mask < 1 << loose.length; mask++) {
+    const sides: [K[], K[]] = [[], []]
+    const tall = [left, right]
+    loose.forEach((item, i) => { const side = (mask >> i) & 1; sides[side]!.push(item.key); tall[side]! += item.height })
+    for (const side of flex ? [0, 1] : [0]) {
+      const gap = flex ? tall[1 - side]! - tall[side]! - flex.height : Math.abs(tall[0]! - tall[1]!)
+      const cost = gap < 0 ? -gap : flex ? Math.max(0, gap - (flex.most - flex.height)) * 1.5 + gap * 0.05 : gap
+      if (best && best.cost <= cost) continue
+      const placed: [K[], K[]] = [[...sides[0]], [...sides[1]]]
+      if (flex) placed[side as 0 | 1].unshift(flex.key)
+      best = { cost, left: placed[0], right: placed[1] }
+    }
+  }
+  return best ?? { left: [], right: [], cost: 0 }
+}
+
 /* ——— Điểm đáng chú ý ——— */
 
 export type Highlight =
-  | { kind: 'slowest'; stage: 'placedToPacked' | 'packedToShipped' | 'shippedToDelivered'; hours: number; total: number }
-  | { kind: 'carrier'; dear: CarrierWork; cheap: CarrierWork; times: number; hoursFaster: number | null }
-  | { kind: 'material'; name: string; amount: number; of: number }
-  | { kind: 'materialShare'; name: string; costVnd: number; totalVnd: number }
-  | { kind: 'late'; late: number; settled: number; total: number }
-  | { kind: 'weekday'; busy: { date: string; average: number }; quiet: { date: string; average: number } }
+  | { kind: 'late'; late: number }
+  | { kind: 'piled'; stage: 'toPack' | 'toShip'; orders: number }
+  | { kind: 'carrier' | 'material'; name: string }
 
-const feeEach = (row: CarrierWork): number => row.feeVnd / row.shipments
+/** Phần làm số chung thay đổi nhiều nhất, bỏ dòng gom và dòng không đổi. */
+export const topChanges = (rows: readonly Contribution[], most = 3): Contribution[] => rows.filter((row) => row.key !== 'rest' && row.amount !== 0).slice(0, most)
 
-/** Câu rút từ số đang hiện theo luật cố định, không đoán nguyên nhân. Thiếu số để kết luận thì bỏ câu đó. */
-export function highlightsOf({ stages, ops, packaging, express }: {
-  stages: { key: 'placedToPacked' | 'packedToShipped' | 'shippedToDelivered'; hours: number }[] | null
-  ops: Operations
+/** Tối đa 3 câu theo thứ tự: đơn hỏa tốc trễ, khâu đang dồn đơn, hãng hoặc vật liệu làm chi phí tăng nhiều nhất. Câu nào không có thì bỏ. */
+export function highlightsOf({ late, days, fee, packaging }: {
+  late: number
+  days: readonly BacklogDay[]
   /** Đã so với khoảng trước; null khi không có gì để so. */
-  packaging: Contribution[] | null
-  express: { late: number; onTime: number; total: number }
+  fee: readonly Contribution[] | null
+  packaging: readonly Contribution[] | null
 }): Highlight[] {
   const found: Highlight[] = []
-  const total = sumOf(stages ?? [], (stage) => stage.hours)
-  const slowest = [...(stages ?? [])].sort((a, b) => b.hours - a.hours)[0]
-  if (slowest && total > 0) found.push({ kind: 'slowest', stage: slowest.key, hours: slowest.hours, total })
-
-  // Dưới 3 vận đơn thì một đơn đi xa cũng đủ làm lệch, chưa nên so hãng.
-  const carriers = (ops.shipping?.byCarrier ?? []).filter((row) => row.code && row.shipments >= 3 && row.feeVnd > 0).sort((a, b) => feeEach(a) - feeEach(b))
-  const cheap = carriers[0]
-  const dear = carriers.at(-1)
-  if (cheap && dear && feeEach(dear) / feeEach(cheap) >= 1.2) {
-    const faster = cheap.avgDeliveryHours !== null && dear.avgDeliveryHours !== null ? cheap.avgDeliveryHours - dear.avgDeliveryHours : 0
-    found.push({ kind: 'carrier', dear, cheap, times: feeEach(dear) / feeEach(cheap), hoursFaster: faster >= 1 ? faster : null })
-  }
-
-  const priced = ops.materials.filter((row) => (row.costVnd ?? 0) > 0)
-  if (packaging) {
-    const up = packaging.filter((row) => row.key !== 'rest' && row.amount > 0).sort((a, b) => b.amount - a.amount)[0]
-    if (up) found.push({ kind: 'material', name: up.name, amount: up.amount, of: priced.length })
-  } else if (priced.length > 1) {
-    const top = [...priced].sort((a, b) => (b.costVnd ?? 0) - (a.costVnd ?? 0))[0]!
-    found.push({ kind: 'materialShare', name: top.name, costVnd: top.costVnd ?? 0, totalVnd: sumOf(priced, (row) => row.costVnd ?? 0) })
-  }
-
-  if (express.late > 0) found.push({ kind: 'late', late: express.late, settled: express.late + express.onTime, total: express.total })
-
-  const week = [...(parcelsByWeekday(ops.trend) ?? [])].sort((a, b) => b.average - a.average)
-  const busy = week[0]
-  const quiet = week.at(-1)
-  if (busy && quiet && quiet.average > 0 && busy.average / quiet.average >= 1.2) found.push({ kind: 'weekday', busy, quiet })
+  if (late > 0) found.push({ kind: 'late', late })
+  const piled = piledStage(days)
+  if (piled) found.push({ kind: 'piled', ...piled })
+  // Phí hay bao bì tăng nhiều đồng hơn thì nói về bên đó, rồi mới tìm hãng hoặc vật liệu góp nhiều nhất trong bên đó.
+  const sides = [{ kind: 'carrier' as const, rows: fee ?? [] }, { kind: 'material' as const, rows: packaging ?? [] }]
+    .map((side) => ({ ...side, rise: sumOf(side.rows, (row) => row.amount) })).filter((side) => side.rise > 0).sort((a, b) => b.rise - a.rise)
+  const top = sides[0]?.rows.filter((row) => row.key !== 'rest' && row.amount > 0 && !isTrialCarrier(row.key)).sort((a, b) => b.amount - a.amount)[0]
+  if (sides[0] && top) found.push({ kind: sides[0].kind, name: top.name })
   return found
 }
