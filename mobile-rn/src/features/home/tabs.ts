@@ -150,14 +150,11 @@ const STAFF_MENU: MenuGroup[] = [
     ],
   },
   {
-    title: 'Cửa hàng',
+    title: 'Đơn hàng',
     items: [
-      { label: 'Đơn đa kênh', route: '/orders', feature: 'orders' },
+      { label: 'Đơn hàng', route: '/orders', feature: 'orders' },
       { label: 'Nhóm đơn', route: '/order-groups', feature: 'order_groups' },
       { label: 'Trả hàng', route: '/returns', feature: 'returns' },
-      { label: 'Đồng bộ đơn', path: '/app/order-sync', feature: 'order_sync' },
-      { label: 'Cài đặt đóng gói & AI', path: '/app/packaging-rules', feature: 'packaging_rules' },
-      { label: 'Nhân viên', path: '/app/staff', feature: 'staff' },
     ],
   },
   {
@@ -174,13 +171,21 @@ const STAFF_MENU: MenuGroup[] = [
       { label: 'Vật liệu đóng gói', path: '/app/packaging-materials', feature: 'packaging_materials' },
     ],
   },
+  {
+    title: 'Thiết lập',
+    items: [
+      { label: 'Nhân viên', path: '/app/staff', feature: 'staff' },
+      { label: 'Đồng bộ đơn', path: '/app/order-sync', feature: 'order_sync' },
+      { label: 'Cài đặt đóng gói & AI', path: '/app/packaging-rules', feature: 'packaging_rules' },
+    ],
+  },
   { title: null, items: [{ label: 'Lịch sử thao tác', path: '/app/history', feature: 'history' }] },
 ];
 
 /** Nhân viên kho / đóng gói: Nhóm đơn (việc được giao) nằm đầu mục Vận hành kho (khớp web `FLOOR_STAFF_NAV`). */
 const FLOOR_STAFF_MENU: MenuGroup[] = STAFF_MENU.map((group) => {
   const isGroups = (item: MenuItem) => item.feature === 'order_groups';
-  if (group.title === 'Cửa hàng') return { ...group, items: group.items.filter((item) => !isGroups(item)) };
+  if (group.title === 'Đơn hàng') return { ...group, items: group.items.filter((item) => !isGroups(item)) };
   if (group.title !== 'Vận hành kho') return group;
   return { ...group, items: [...STAFF_MENU.flatMap((g) => g.items.filter(isGroups)), ...group.items] };
 });

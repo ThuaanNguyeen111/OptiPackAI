@@ -67,6 +67,20 @@ describe('buildNav', () => {
     expect(list.some((p) => p.startsWith('/app/admin'))).toBe(false)
     expect(groups.every((g) => g.items.length > 0)).toBe(true)
   })
+
+  it('Chủ cửa hàng: tên nhóm, tên mục và thứ tự theo menu Admin', () => {
+    const owner: (typeof FEATURE_VALUES)[number][] = [
+      'dashboard', 'orders', 'order_groups', 'returns', 'order_sync', 'packaging_rules',
+      'packaging_materials', 'packaging_costs', 'staff', 'analytics', 'history',
+    ]
+    expect(buildNav(UserRole.STORE_OWNER, owner).map((g) => [g.label?.vi ?? null, ...g.items.map((i) => i.labelVi)])).toEqual([
+      [null, 'Tổng quan', 'Báo cáo vận hành'],
+      ['Đơn hàng', 'Đơn hàng', 'Nhóm đơn', 'Trả hàng'],
+      ['Vận hành kho', 'Vật liệu đóng gói', 'Chi phí bao bì'],
+      ['Thiết lập', 'Nhân viên', 'Đồng bộ đơn', 'Cài đặt đóng gói & AI'],
+      [null, 'Lịch sử thao tác'],
+    ])
+  })
 })
 
 describe('nhóm Thiết lập của Admin', () => {

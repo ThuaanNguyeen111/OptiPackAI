@@ -33,7 +33,7 @@ export type GroupMeta = {
 export type MarketplaceOrdersScreenProps = {
   detailPath: (orderId: string) => string
   marketplacePath?: string
-  /** ops = gần UI Đơn đa kênh cũ; admin = giao diện quản trị */
+  /** ops = giao diện vận hành cũ; admin = giao diện quản trị */
   visualStyle?: 'ops' | 'admin'
   breadcrumbs: { label: string; to?: string }[]
   title: string

@@ -13,7 +13,7 @@ export function OrderDetailPage() {
       groupFilterPath={(groupId) => `/app/orders?group=${encodeURIComponent(groupId)}`}
       breadcrumbs={(orderLabel) => [
         { label: 'OptiPackAI', to: '/app' },
-        { label: vi ? 'Đơn đa kênh' : 'Omnichannel Orders', to: '/app/orders' },
+        { label: vi ? 'Đơn hàng' : 'Orders', to: '/app/orders' },
         { label: orderLabel },
       ]}
     />
