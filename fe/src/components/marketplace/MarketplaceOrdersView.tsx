@@ -814,7 +814,7 @@ export function MarketplaceOrdersView({
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <h2 className="flex items-center gap-2 text-base font-semibold leading-snug text-ink">
                   <span>
-                    {vi ? 'Hàng đợi đơn đa kênh' : 'Omnichannel order queue'}
+                    {vi ? 'Hàng đợi đơn hàng' : 'Order queue'}
                   </span>
                   <Badge
                     tone="primary"

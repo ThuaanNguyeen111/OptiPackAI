@@ -18,7 +18,7 @@ import { orderPlatformsLabel } from './orders-model';
 
 export const openOrder = (id: string) => router.push({ pathname: '/order/[id]', params: { id } });
 
-/** Đơn đa kênh (chủ shop + Admin): tìm theo mã đơn / mã nhóm / người nhận, tải thêm theo trang. */
+/** Đơn hàng (chủ shop + Admin): tìm theo mã đơn / mã nhóm / người nhận, tải thêm theo trang. */
 export function OrdersScreen(): React.JSX.Element {
   const { hex } = useTheme();
   const [query, setQuery] = useState('');
