@@ -1,17 +1,25 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, type CSSProperties } from 'react'
 import { CircleCheck } from 'lucide-react'
 import { useElementWidth } from '../../../hooks/useElementWidth'
-import { buildShelfFace, parseBinPlace, placeDetail, placeTitle, racksAround, sameFace, type BinPlace } from '../../../lib/shelf-map'
+import { buildShelfFace, parseBinPlace, placeDetail, placeTitle, racksAround, sameFace, type BinPlace, type ShelfRack } from '../../../lib/shelf-map'
 import type { BinLocationRecord } from '../../../types/warehouse-admin'
-import { ShelfMap, type ShelfLayout, type ShelfMark } from './ShelfMap'
+import { PLACE_REST } from '../../../hooks/usePickLayout'
+import { rackSize, type RackLayout } from './rack-size'
+import { RackMap, ShelfMap, type ShelfLayout, type ShelfMark } from './ShelfMap'
 
 export type PlaceStep = { binCode: string; text: string; state: ShelfMark['state'] }
 
 const SHELF_LEFT = 40
 const RACK_GAP = 12
 const FOOT = 26
-/** Ô hẹp hơn mức này thì chữ "Lấy 3" không vừa. */
 const MIN_CELL = 46
+/** Khung hẹp hơn mức này là điện thoại: kệ bên trái, ba dòng chữ lớn bên phải. */
+const PHONE = 600
+const SPOT = 112
+const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value))
+
+/** Chỗ chữ số lượng cần trong ô, tính cho ít nhất hai chữ số để bấm lấy xong khung không đổi dáng. */
+const textRoom = (steps: readonly PlaceStep[]): number => Math.max(46, ...steps.map((step) => step.text.length * 7.7))
 
 function rowHeightFor(tiers: number, single: boolean): number {
   if (single) return tiers <= 4 ? 30 : 26
@@ -62,38 +70,80 @@ export function PickPlace({
   /** Đã lấy xong cả nhóm: câu này đứng vào chỗ mã ô, kệ chỉ còn để xem lại các ô đã lấy. */
   done?: { title: string; text: string }
 }) {
-  const box = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLElement>(null)
   const rem = (typeof window === 'undefined' ? 16 : parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16
-  const width = (useElementWidth(box) ?? 1078 * rem) / rem
+  const full = (useElementWidth(box) ?? 1126 * rem) / rem
+  const width = full - (full < 639 ? 32 : 48)
+  const phone = width < PHONE
   const place = useMemo(() => parseBinPlace(binCode), [binCode])
   const face = useMemo(() => (place && !unassigned ? buildShelfFace(bins, place) : null), [bins, place, unassigned])
+  const marks = useMemo(
+    () =>
+      steps.flatMap((step): ShelfMark[] => {
+        const at = parseBinPlace(step.binCode)
+        return at && place && sameFace(at, place) ? [{ rack: at.rack, tier: at.tier, cell: at.cell, text: step.text, state: step.state }] : []
+      }),
+    [steps, place],
+  )
 
-  let map: { layout: ShelfLayout; racks: ReturnType<typeof racksAround>; marks: ShelfMark[]; center: number } | null = null
+  let map: { layout: ShelfLayout; racks: ReturnType<typeof racksAround>; center: number } | null = null
+  let beside: { rack: ShelfRack; marks: ShelfMark[]; layout: RackLayout; width: number; center: number; code: number } | null = null
   if (face && place) {
     const cells = Math.max(...face.racks.map((rack) => rack.cells), 1)
-    const fit = Math.floor((width - SHELF_LEFT + RACK_GAP) / (cells * MIN_CELL + 6 + RACK_GAP))
-    const racks = racksAround(face.racks, place.rack, fit)
-    const single = racks.length === 1
-    const rowHeight = faceHeight !== null ? (faceHeight * 16) / face.tiers : width < 600 && !single ? 20 : rowHeightFor(face.tiers, single)
-    // Dãy ít kệ: kệ không giãn quá 340 px cho khỏi thành dải dài, nằm giữa.
-    const rackWidth = Math.min((width - SHELF_LEFT - RACK_GAP * (racks.length - 1)) / racks.length, 340)
-    const used = racks.length * rackWidth + RACK_GAP * (racks.length - 1)
-    const left = SHELF_LEFT + Math.max(0, (width - SHELF_LEFT - used) / 2)
-    const marks = steps.flatMap((step): ShelfMark[] => {
-      const at = parseBinPlace(step.binCode)
-      return at && sameFace(at, place) ? [{ rack: at.rack, tier: at.tier, cell: at.cell, text: step.text, state: step.state }] : []
-    })
-    map = {
-      racks,
-      marks,
-      layout: { left, gap: RACK_GAP, foot: FOOT, rackWidth, rowHeight, height: 6 + face.tiers * rowHeight + FOOT },
-      center: left + racks.findIndex((rack) => rack.rack === place.rack) * (rackWidth + RACK_GAP) + rackWidth / 2,
+    // Kệ nằm dưới mã ô khi chữ số lượng còn vừa trong ô; bớt số kệ vẽ trước, không vừa nữa thì kệ đứng cạnh.
+    const need = textRoom(steps)
+    const cap = Math.max(340, cells * 64)
+    const most = Math.floor((width - SHELF_LEFT + RACK_GAP) / (cells * MIN_CELL + 6 + RACK_GAP))
+    let count = clamp(most, 1, face.racks.length)
+    // Dãy ít kệ: kệ không giãn quá `cap` cho khỏi thành dải dài, nằm giữa.
+    const rackWidthFor = (n: number): number => Math.min((width - SHELF_LEFT - RACK_GAP * (n - 1)) / n, cap)
+    const roomFor = (n: number): number => (rackWidthFor(n) - 6) / cells - 4
+    while (count > 1 && roomFor(count) < need) count -= 1
+    const rowHeight = faceHeight !== null ? (faceHeight * 16) / face.tiers : phone ? 23 : rowHeightFor(face.tiers, count === 1)
+    const target = face.racks.find((rack) => rack.rack === place.rack)
+    if (target && (roomFor(count) < need || rowHeight < (face.tiers <= 4 ? 19 : 20.5) || (phone && face.tiers * rowHeight > 126))) {
+      const own = marks.filter((mark) => mark.rack === place.rack)
+      const tagged = !done && !phone
+      const chrome = rackSize({ ...target, cells: 1 }, face.tiers, own, { cellWidth: 0, rowHeight: 0, tagged }, vi).width
+      const count9 = Math.max(1, target.cells)
+      const room = phone ? width - (done ? 0 : SPOT + 14) : width - 364
+      const cellWidth = clamp((room - chrome) / count9, 14, Math.max(phone ? 36 : 46, (phone ? 120 : 150) / count9))
+      const rows = faceHeight !== null ? ((faceHeight + PLACE_REST - 2.875) * 16 - 30) / face.tiers : phone ? (width < 340 ? 117 : 126) / face.tiers : 20
+      const layout = { cellWidth, rowHeight: clamp(rows, 13, phone ? 22 : 30), tagged }
+      const size = rackSize(target, face.tiers, own, layout, vi)
+      beside = {
+        rack: target,
+        marks: own,
+        layout,
+        width: size.width,
+        center: Math.min(width - 48, (phone ? 0 : width - size.width) + size.x + (place.cell - 0.5) * cellWidth),
+        code: clamp((width - size.width - 28) / (binCode.length * 8.98), 2, 3),
+      }
+    } else {
+      const racks = racksAround(face.racks, place.rack, count)
+      const rackWidth = rackWidthFor(racks.length)
+      const used = racks.length * rackWidth + RACK_GAP * (racks.length - 1)
+      const left = SHELF_LEFT + Math.max(0, (width - SHELF_LEFT - used) / 2)
+      map = {
+        racks,
+        layout: { left, gap: RACK_GAP, foot: FOOT, rackWidth, rowHeight, height: 6 + face.tiers * rowHeight + FOOT },
+        // Chỉ còn một kệ nhiều ô thì chỉ đúng ô, nhiều kệ thì chỉ đúng kệ.
+        center: racks.length === 1 && cells > 3 ? left + 3 + (place.cell - 0.5) * ((rackWidth - 6) / cells) : left + racks.findIndex((rack) => rack.rack === place.rack) * (rackWidth + RACK_GAP) + rackWidth / 2,
+      }
     }
   }
-  const nextAfter = map ? map.center < width * 0.55 : true
+  const shown = map ?? beside
+  const nextAfter = shown ? shown.center < width * 0.55 : true
+  const label =
+    face && place
+      ? vi
+        ? `${placeTitle(place, true)}, dãy có ${String(face.racks.length)} kệ. ${placeDetail(place, true)}`
+        : `${placeTitle(place, false)}, ${String(face.racks.length)} racks. ${placeDetail(place, false)}`
+      : ''
+  const step = beside?.marks.find((mark) => mark.state !== 'later')
 
   return (
-    <section className="pk-place" data-mapped={map ? '' : undefined} data-done={done ? '' : undefined} aria-label={done ? done.title : vi ? 'Ô cần tới' : 'Bin to go to'}>
+    <section ref={box} className="pk-place" style={beside ? ({ '--rack-width': `${String(beside.width / 16)}rem` } as CSSProperties) : undefined} data-mapped={shown ? '' : undefined} data-beside={beside ? '' : undefined} data-done={done ? '' : undefined} aria-label={done ? done.title : vi ? 'Ô cần tới' : 'Bin to go to'}>
       {done ? (
         <header>
           <div className="pk-done" role="status">
@@ -106,7 +156,7 @@ export function PickPlace({
         </header>
       ) : (
       <header>
-        <p className="pk-code" data-quiet={quiet || undefined} data-warn={unassigned || undefined}>
+        <p className="pk-code" data-quiet={quiet || undefined} data-warn={unassigned || undefined} style={beside && !phone ? { fontSize: `${String(beside.code)}rem` } : undefined}>
           {binCode}
         </p>
         <PlaceText place={place} title={title} vi={vi} />
@@ -116,31 +166,30 @@ export function PickPlace({
             <span>{place.side === 'T' ? (vi ? 'Bên trái lối đi' : 'Left side') : vi ? 'Bên phải lối đi' : 'Right side'}</span>
           </p>
         ) : null}
+        {beside && !phone && face && place && face.racks.length > 1 ? <RackRow racks={racksAround(face.racks, place.rack, 7)} here={place.rack} marks={marks} vi={vi} /> : null}
       </header>
       )}
-      <div ref={box} className="pk-shelf-box">
-        {map && face && place ? (
-          <ShelfMap
-            racks={map.racks}
-            tiers={face.tiers}
-            marks={map.marks}
-            width={width}
-            scale={rem}
-            layout={map.layout}
-            vi={vi}
-            label={
-              vi
-                ? `${placeTitle(place, true)}, dãy có ${String(face.racks.length)} kệ. ${placeDetail(place, true)}`
-                : `${placeTitle(place, false)}, ${String(face.racks.length)} racks. ${placeDetail(place, false)}`
-            }
-          />
-        ) : null}
+      <div className="pk-shelf-box">
+        {map && face ? <ShelfMap racks={map.racks} tiers={face.tiers} marks={marks} width={width} scale={rem} layout={map.layout} vi={vi} label={label} /> : null}
+        {beside && face ? <RackMap rack={beside.rack} tiers={face.tiers} marks={beside.marks} layout={beside.layout} scale={rem} vi={vi} label={label} /> : null}
       </div>
-      {map || (next && !done) ? (
-        <div className="pk-aisle" data-plain={map ? undefined : ''} data-done={done ? '' : undefined}>
+      {beside && phone && place && step && !done ? (
+        <p className="pk-spot" data-state={step.state}>
+          <span>
+            {vi ? 'Tầng' : 'Level'} <b>{String(place.tier).padStart(2, '0')}</b>
+            {place.tier === 1 ? <small>{vi ? 'dưới cùng' : 'bottom'}</small> : null}
+          </span>
+          <span>
+            {vi ? 'Ô' : 'Bin'} <b>{place.cell}</b>
+          </span>
+          <strong>{step.text}</strong>
+        </p>
+      ) : null}
+      {shown || (next && !done) ? (
+        <div className="pk-aisle" data-plain={shown ? undefined : ''} data-line={beside && phone ? '' : undefined} data-done={done ? '' : undefined}>
           {done && place ? <span className="pk-aisle-next">{placeTitle(place, vi)}</span> : null}
-          {map && !done ? (
-            <span className="pk-aisle-here" style={{ left: `calc(var(--pk-gutter) + ${String(map.center / 16)}rem)` }}>
+          {shown && !done && !(beside && phone) ? (
+            <span className="pk-aisle-here" style={{ left: `calc(var(--pk-gutter) + ${String(shown.center / 16)}rem)` }}>
               {vi ? 'Bạn lấy ở đây' : 'Pick here'}
             </span>
           ) : null}
@@ -149,10 +198,10 @@ export function PickPlace({
               className="pk-aisle-next"
               title={next}
               style={
-                map
+                shown && !(beside && phone)
                   ? nextAfter
-                    ? { left: `calc(var(--pk-gutter) + ${String((map.center + 78) / 16)}rem)`, right: 'var(--pk-gutter)' }
-                    : { left: 'var(--pk-gutter)', right: `${String((width - map.center + 78 + 24) / 16)}rem`, textAlign: 'right' }
+                    ? { left: `calc(var(--pk-gutter) + ${String((shown.center + 78) / 16)}rem)`, maxWidth: `${String(Math.max(0, width - shown.center - 78) / 16)}rem` }
+                    : { left: 'var(--pk-gutter)', right: `${String((width - shown.center + 78 + 24) / 16)}rem` }
                   : undefined
               }
             >
@@ -171,6 +220,24 @@ function PlaceText({ place, title, vi }: { place: BinPlace | null; title: string
     <p className="pk-place-text">
       <b>{placeTitle(place, vi)}</b>
       <span>{placeDetail(place, vi)}</span>
+    </p>
+  )
+}
+
+/** Kệ cần tới là kệ thứ mấy trong dãy; kệ viền đậm là nơi lấy tiếp cùng món. */
+function RackRow({ racks, here, marks, vi }: { racks: readonly ShelfRack[]; here: number; marks: readonly ShelfMark[]; vi: boolean }) {
+  return (
+    <p className="pk-rackrow">
+      <span>{vi ? 'Kệ' : 'Rack'}</span>
+      {racks.map(({ rack }) => {
+        const later = rack !== here ? marks.find((mark) => mark.rack === rack) : undefined
+        return (
+          <b key={rack} data-state={rack === here ? 'now' : later ? 'later' : undefined}>
+            {String(rack).padStart(2, '0')}
+            {later ? <small>{later.text.charAt(0).toLowerCase() + later.text.slice(1)}</small> : null}
+          </b>
+        )
+      })}
     </p>
   )
 }

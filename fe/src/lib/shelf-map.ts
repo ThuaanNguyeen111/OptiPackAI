@@ -61,17 +61,18 @@ export function placeDetail(p: BinPlace, vi: boolean): string {
 export function nextPlace(from: BinPlace | null, toCode: string, vi: boolean): string {
   const to = parseBinPlace(toCode)
   if (!to) return toCode
-  if (!from || from.zone !== to.zone) return placeTitle(to, vi).replace(/^K/, 'k').replace(/^Z/, 'z')
+  const spot = vi ? `tầng ${two(to.tier)}, ô ${String(to.cell)}` : `level ${two(to.tier)}, bin ${String(to.cell)}`
+  if (!from || from.zone !== to.zone) return `${placeTitle(to, vi).replace(/^K/, 'k').replace(/^Z/, 'z')}, ${spot}`
   if (from.aisle !== to.aisle) {
     return vi
-      ? `dãy D${String(to.aisle)}, kệ ${to.side === 'T' ? 'trái' : 'phải'} ${two(to.rack)}`
-      : `aisle D${String(to.aisle)}, ${to.side === 'T' ? 'left' : 'right'} rack ${two(to.rack)}`
+      ? `dãy D${String(to.aisle)}, kệ ${to.side === 'T' ? 'trái' : 'phải'} ${two(to.rack)}, ${spot}`
+      : `aisle D${String(to.aisle)}, ${to.side === 'T' ? 'left' : 'right'} rack ${two(to.rack)}, ${spot}`
   }
   if (from.side !== to.side) {
     return vi
-      ? `bên ${to.side === 'T' ? 'trái' : 'phải'} lối đi, kệ ${two(to.rack)}`
-      : `${to.side === 'T' ? 'left' : 'right'} side, rack ${two(to.rack)}`
+      ? `bên ${to.side === 'T' ? 'trái' : 'phải'} lối đi, kệ ${two(to.rack)}, ${spot}`
+      : `${to.side === 'T' ? 'left' : 'right'} side, rack ${two(to.rack)}, ${spot}`
   }
-  if (from.rack !== to.rack) return vi ? `kệ ${two(to.rack)}, tầng ${two(to.tier)}` : `rack ${two(to.rack)}, level ${two(to.tier)}`
-  return vi ? `cùng kệ, tầng ${two(to.tier)}, ô ${String(to.cell)}` : `same rack, level ${two(to.tier)}, bin ${String(to.cell)}`
+  if (from.rack !== to.rack) return `${vi ? 'kệ' : 'rack'} ${two(to.rack)}, ${spot}`
+  return `${vi ? 'cùng kệ' : 'same rack'}, ${spot}`
 }
