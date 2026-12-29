@@ -272,6 +272,129 @@
     opacity: 0.35;
   }
 }
+/* Kệ lớn đứng cạnh mã ô */
+.pk-place[data-beside] {
+  display: grid;
+  grid-template: 'head rack' 1fr 'aisle aisle' auto / minmax(0, 1fr) calc(var(--rack-width, 24rem) + var(--pk-gutter));
+  column-gap: 1.75rem;
+}
+.pk-place[data-beside] > header {
+  grid-area: head;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 0.125rem 1.5rem;
+  padding-right: 0;
+}
+.pk-place[data-beside] .pk-code {
+  width: 100%;
+}
+.pk-place[data-beside] .pk-place-side {
+  margin-left: 0;
+}
+.pk-place[data-beside] .pk-place-side span {
+  display: none;
+}
+.pk-place[data-beside] > .pk-shelf-box {
+  grid-area: rack;
+  align-self: center;
+  margin: 0.5rem var(--pk-gutter) 0.125rem 0;
+}
+.pk-place[data-beside] > .pk-aisle {
+  grid-area: aisle;
+}
+.pk-place:not([data-done]) .pk-rackmap > .pk-post,
+.pk-place:not([data-done]) .pk-rackmap .pk-board {
+  fill: color-mix(in oklab, var(--wood) 70%, var(--ground));
+}
+.pk-rackmap .pk-box {
+  opacity: 0.8;
+}
+.pk-beam rect {
+  fill: color-mix(in oklab, var(--x) 20%, var(--ground));
+}
+.pk-lead {
+  fill: none;
+  stroke: var(--x);
+  stroke-width: 2;
+}
+.pk-foot rect {
+  fill: none;
+  stroke: var(--x);
+  stroke-width: 1.5;
+}
+.pk-foot[data-state='now'] rect {
+  fill: var(--x);
+}
+.pk-foot[data-state='done'] rect {
+  stroke: var(--ui-success);
+}
+.pk-foot[data-state] text {
+  font-weight: 700;
+  fill: var(--x-text);
+}
+.pk-foot[data-state='now'] text {
+  fill: var(--on-x);
+}
+.pk-foot[data-state='done'] text {
+  fill: var(--ui-success);
+}
+.pk-tag :is(rect, path) {
+  fill: var(--x);
+}
+.pk-tag text {
+  font-size: 15px;
+  font-weight: 700;
+  fill: var(--on-x);
+}
+.pk-tag[data-state='later'] rect {
+  fill: var(--ground);
+  stroke: var(--x);
+  stroke-width: 1.5;
+}
+.pk-tag[data-state='later'] text {
+  fill: var(--x-text);
+}
+.pk-tag[data-state='done'] :is(rect, path) {
+  fill: var(--ui-success);
+}
+.pk-tag[data-state='done'] text {
+  fill: var(--ui-surface);
+}
+.pk-rackrow {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: 100%;
+  margin-top: 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--ui-ink-muted);
+}
+.pk-rackrow b {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  height: 1.625rem;
+  border: 1.5px solid var(--rail);
+  border-radius: 3px;
+  padding-inline: 0.4375rem;
+  font-weight: 500;
+}
+.pk-rackrow b[data-state] {
+  border-color: var(--x);
+  font-weight: 700;
+  color: var(--x-text);
+}
+.pk-rackrow b[data-state='now'] {
+  background: var(--x);
+  color: var(--on-x);
+}
+.pk-rackrow small {
+  font-size: inherit;
+}
+.pk-spot {
+  display: none;
+}
+
 .pk-aisle {
   position: relative;
   height: 2.125rem;
@@ -301,10 +424,18 @@
   padding: 0 0.75rem;
   color: var(--on-x);
 }
-.pk-aisle-next {
+/* Câu dài (tên món dài, ô kế ở khu khác) được xuống dòng thứ hai trong lối đi */
+.pk-aisle span.pk-aisle-next {
+  display: -webkit-box;
+  top: 50%;
+  height: auto;
   overflow: hidden;
-  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   color: var(--ui-ink-muted);
+  line-height: 1.0625rem;
+  white-space: normal;
+  transform: translateY(-50%);
 }
 /* Nền che vạch đứt ngay dưới chữ, phần còn lại của lối đi vẫn có vạch */
 .pk-aisle-next {
@@ -1040,15 +1171,31 @@
   }
   .pk-group {
     gap: 0.375rem 0.875rem;
-    padding-block: 0.5rem;
+    padding: 0.5rem var(--pk-gutter);
   }
+  /* Chữ của nút cuối thẳng lề phải của trang: lề âm đúng bằng lề trong của nút */
   .pk-group-actions {
-    width: 100%;
-    margin: 0 -0.75rem;
+    margin: -0.375rem -0.5rem -0.375rem auto;
+  }
+  /* Tên người lấy dài thì xuống dòng, không cắt */
+  .pk-group > span {
+    white-space: normal;
+  }
+  .pk-group .pk-reassign {
+    height: 2.5rem;
+    margin: -0.5rem 0 -0.5rem -0.5rem;
+    padding-inline: 0.5rem;
+  }
+  /* Có thêm nút Đổi người, Nhận việc: hai nút phụ đứng liền sau, hết chỗ thì sang dòng mới, thẳng lề trái */
+  .pk-group:has(> button) {
+    column-gap: 0.5rem;
+  }
+  .pk-group:has(> button) .pk-group-actions {
+    margin-left: -0.5rem;
   }
   .pk-group-actions button {
     height: 2.5rem;
-    padding-inline: 0.75rem;
+    padding-inline: 0.5rem;
   }
   .pk-place > header {
     flex-wrap: wrap;
@@ -1104,16 +1251,145 @@
   .pk-qty output {
     min-width: 2.875rem;
   }
-  .pk-aisle:not([data-plain], [data-done]) {
-    height: 3.625rem;
+  /* Hàng nút phụ đứng chung dòng với tên người lấy, dành chiều cao cho kệ và tên món */
+  .pk-place[data-beside] {
+    grid-template: 'head head' auto 'rack spot' auto 'aisle aisle' auto / calc(var(--rack-width, 14rem) + var(--pk-gutter)) minmax(0, 1fr);
+    column-gap: 0.875rem;
+    padding-left: 0;
   }
-  .pk-aisle:not([data-plain], [data-done]) .pk-aisle-next {
-    inset: 1.9375rem 1rem auto !important;
-    width: auto;
+  .pk-place[data-beside] > header {
+    gap: 0 0.875rem;
+    padding: 0.5rem var(--pk-gutter) 0.375rem;
+  }
+  .pk-place[data-beside] .pk-place-side {
+    margin-left: auto;
+  }
+  .pk-place[data-beside]:not([data-done]) .pk-place-text > span {
+    display: none;
+  }
+  .pk-place[data-beside] > .pk-shelf-box {
+    margin: 0 0 0.375rem var(--pk-gutter);
+  }
+  .pk-place[data-beside] .pk-side {
+    width: 3.375rem;
+    height: 1.75rem;
+  }
+  .pk-spot {
+    display: flex;
+    grid-area: spot;
+    flex-direction: column;
+    justify-content: center;
+    align-items: stretch;
+    gap: 0.125rem;
+    margin: 0 var(--pk-gutter) 1.5rem 0;
+    font-size: 1.0625rem;
+    line-height: 1.625rem;
+  }
+  .pk-spot b {
+    font-size: 1.375rem;
+    font-weight: 700;
+    color: var(--x-text);
+  }
+  .pk-spot small {
+    display: block;
+    margin-top: -0.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    color: var(--ui-ink-muted);
+  }
+  .pk-spot strong {
+    margin-top: 0.375rem;
+    border-radius: 4px;
+    background: var(--x);
+    padding: 0.375rem 0.25rem;
+    font-size: 1.375rem;
+    font-weight: 700;
+    text-align: center;
+    white-space: nowrap;
+    color: var(--on-x);
+  }
+  .pk-spot[data-state='done'] strong {
+    background: var(--ui-success);
+    color: var(--ui-surface);
+  }
+  .pk-aisle[data-line] {
+    height: auto;
+    min-height: 1.875rem;
+    padding: 0.3125rem var(--pk-gutter);
+  }
+  .pk-aisle[data-line]::before {
+    display: none;
+  }
+  .pk-aisle[data-line] span.pk-aisle-next {
+    position: static;
+    display: block;
+    transform: none;
+    height: auto;
     max-width: none;
+    padding: 0;
+    line-height: 1.1875rem;
+    white-space: normal;
+  }
+  .pk-aisle:not([data-plain], [data-done], [data-line]) {
+    height: auto;
+    min-height: 3.625rem;
+    padding: 1.9375rem 1rem 0.3125rem;
+  }
+  .pk-aisle:not([data-plain], [data-done], [data-line]) span.pk-aisle-next {
+    position: static;
+    display: block;
+    line-height: 1.1875rem;
+    transform: none;
+    width: auto;
+    max-width: none !important;
     background: none;
     padding: 0;
     text-align: left !important;
+  }
+}
+/* Máy 360: bớt lề nút để hàng lọc và hàng nút phụ không rớt dòng, chừa chỗ cho tên món */
+@container pk (max-width: 23.75rem) {
+  .pk-top {
+    column-gap: 0.25rem;
+  }
+  .pk-filter [data-slot='tabs-trigger'] {
+    padding-inline: 0.4375rem;
+  }
+  .pk .pk-more {
+    padding-inline: 0.25rem;
+  }
+  .pk-group {
+    column-gap: 0.5rem;
+    padding-block: 0.25rem;
+  }
+  .pk-group-actions {
+    margin-right: -0.25rem;
+  }
+  .pk-group-actions button {
+    padding-inline: 0.25rem;
+  }
+  .pk-group:has(> button) .pk-group-actions,
+  .pk-group .pk-reassign {
+    margin-left: -0.25rem;
+  }
+  .pk-group .pk-reassign {
+    padding-inline: 0.25rem;
+  }
+  .pk-group-actions svg,
+  .pk-reassign svg {
+    display: none;
+  }
+  .pk-tabs [data-slot='tabs-trigger'] {
+    height: 2.5rem;
+  }
+  .pk-place[data-beside] > header {
+    padding-block: 0.25rem 0.125rem;
+  }
+  .pk-place[data-beside] > .pk-shelf-box {
+    margin-bottom: 0.125rem;
+  }
+  .pk-item {
+    padding-top: 0.375rem;
   }
 }
 /* ===== Màn rộng: danh sách và nhóm chờ bên trái, một việc đang làm bên phải (usePickLayout chia sẵn chiều cao) ===== */
@@ -1146,8 +1422,10 @@
   grid-template: 'list place place' max-content 'list . trays' minmax(var(--gap-out), 1fr) 'list item trays' var(--item-row) 'list . trays' minmax(var(--gap-in), 1fr) 'list stat trays' 2.125rem 'list row trays' 3.625rem 'list action trays' 3rem 'list . trays' var(--gap-out) / var(--list-width) 36.75rem minmax(0, 1fr);
 }
 .pk-bench[data-work] .pk-place {
-  display: flex;
   grid-area: place;
+}
+.pk-bench[data-work] .pk-place:not([data-beside]) {
+  display: flex;
   flex-direction: column;
 }
 .pk-bench[data-work] .pk-place > header {
