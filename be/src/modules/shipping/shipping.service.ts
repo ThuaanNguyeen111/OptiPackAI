@@ -48,6 +48,8 @@ export interface ShippingSettingsView {
   /** (21/10/2026) Người gửi in trên nhãn vận đơn tự in. */
   sender: { name: string | null; phone: string | null; address: string | null };
   expressWarnMinutes: number;
+  /** AOFP-769 — giới hạn chuyến hỏa tốc nhiều điểm giao. */
+  expressTrip: { maxExtraMinutes: number; maxStops: number };
 }
 
 /** "" hoặc khoảng trắng → null (xóa); undefined → giữ nguyên. */
@@ -266,6 +268,7 @@ export class ShippingService {
         address: doc?.sender_address ?? null,
       },
       expressWarnMinutes: doc?.express_warn_minutes ?? 60,
+      expressTrip: { maxExtraMinutes: doc?.express_trip_max_extra_minutes ?? 10, maxStops: doc?.express_trip_max_stops ?? 5 },
     };
   }
 
@@ -274,6 +277,16 @@ export class ShippingService {
     await this.settingsModel.updateOne(
       { key: 'default' },
       { $set: { express_warn_minutes: minutes, updated_by: new Types.ObjectId(userId) } },
+      { upsert: true },
+    );
+    return this.getSettings();
+  }
+
+  /** AOFP-769 — Admin chỉnh giới hạn chuyến hỏa tốc. */
+  async setExpressTripLimits(maxExtraMinutes: number, maxStops: number, userId: string): Promise<ShippingSettingsView> {
+    await this.settingsModel.updateOne(
+      { key: 'default' },
+      { $set: { express_trip_max_extra_minutes: maxExtraMinutes, express_trip_max_stops: maxStops, updated_by: new Types.ObjectId(userId) } },
       { upsert: true },
     );
     return this.getSettings();

@@ -29,12 +29,14 @@ function requireShipment(raw: unknown): Shipment {
 export async function listShipments(params: {
   status?: ShipmentStatus | string
   order_group_id?: string
+  trip_code?: string
   page?: number
   limit?: number
 } = {}): Promise<ShipmentListResult> {
   const query = toQuery({
     status: params.status,
     order_group_id: params.order_group_id,
+    trip_code: params.trip_code,
     page: params.page != null ? String(params.page) : undefined,
     limit: params.limit != null ? String(params.limit) : undefined,
   })

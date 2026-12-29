@@ -101,6 +101,21 @@ export interface CreateShipmentResult {
   expected_delivery_at: Date | null;
 }
 
+/** AOFP-769 — ước tính một đơn hãng ghé nhiều điểm giao theo đúng thứ tự gửi vào. */
+export interface CarrierTripEstimate {
+  /** Thời gian chạy từ kho qua mọi điểm (giây); chưa gồm thời gian chờ tài xế nhận đơn. */
+  duration_s: number;
+  total_vnd: number;
+}
+
+export interface CreateTripResult {
+  /** Mã đơn chung ở hãng (dùng để huỷ cả chuyến). */
+  trip_order_code: string;
+  /** Mã của từng điểm giao, cùng thứ tự gửi vào — mỗi kiện một mã riêng. */
+  stop_order_codes: string[];
+  total_vnd: number;
+}
+
 /** 25/12/2026 — phí hãng ĐÃ TÍNH cho 1 vận đơn (khác báo giá lúc tạo). */
 export interface CarrierOrderCharges {
   /** Phí chở hàng về shop khi giao không được, gồm phụ phí vùng xa chiều về. */

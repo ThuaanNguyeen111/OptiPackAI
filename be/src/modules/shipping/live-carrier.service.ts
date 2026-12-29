@@ -11,7 +11,9 @@ import type {
   CarrierParcel,
   CarrierPickShift,
   CarrierRecipient,
+  CreateShipmentInput,
   CreateShipmentResult,
+  CreateTripResult,
 } from '../carriers/carrier.types';
 import { openPickShifts } from '../carriers/utils/pick-shift.util';
 import { buildCarrierRecipient } from '../carriers/utils/recipient-address.util';
@@ -103,6 +105,22 @@ export interface ParcelBookingResult {
   carrierParcel: CarrierParcel;
   result: CreateShipmentResult;
   assumptions: string[];
+}
+
+/** AOFP-769 — một nhóm đơn trong chuyến hỏa tốc; mỗi kiện của nhóm là một điểm giao. */
+export interface TripGroupInput {
+  parcels: ParcelInput[];
+  /** Mã kiện gửi hãng, cùng thứ tự `parcels`; xem trước thì bỏ trống. */
+  clientOrderCodes?: string[];
+}
+
+export interface TripGroupQuote {
+  quote: ServiceQuote;
+  charges: ParcelCharge[];
+  /** Tới điểm cuối của nhóm sau bao lâu kể từ lúc tài xế rời kho (giây). */
+  arriveAfterS: number;
+  /** Nhóm này làm chuyến dài thêm bao nhiêu giây so với khi chưa có nó; null = nhóm đầu chuyến. */
+  extraS: number | null;
 }
 
 const VN_PHONE = /^0\d{9,10}$/;
@@ -488,6 +506,98 @@ export class LiveCarrierService {
   async orderCharges(carrierCode: string, carrierOrderCode: string): Promise<CarrierOrderCharges | null> {
     const adapter = this.adapterFor(carrierCode);
     return typeof adapter.getOrderCharges === 'function' ? adapter.getOrderCharges(carrierOrderCode) : null;
+  }
+
+  /** Các điểm giao gửi hãng của một nhóm (mỗi kiện một điểm). */
+  private async tripStops(group: TripGroupInput): Promise<{ stops: CreateShipmentInput[]; charges: ParcelCharge[]; assumptions: string[] }> {
+    const charges = await this.chargesFor(group.parcels);
+    const assumptions: string[] = [];
+    const stops: CreateShipmentInput[] = [];
+    for (const [i, p] of group.parcels.entries()) {
+      const order = await this.loadOrder(p.orderId ?? '');
+      const resolved = await this.prepareRecipient(order);
+      assumptions.push(...resolved.assumptions);
+      stops.push({
+        client_order_code: group.clientOrderCodes?.[i] ?? `Q-${order.platform_order_id}-${String(p.cartonIndex)}`.slice(0, 50),
+        recipient: resolved.recipient,
+        parcel: this.toCarrierParcel(p),
+        items: charges[i]?.items ?? [],
+        content: `Đơn ${order.platform_order_id}`.slice(0, 200),
+        cod_amount: charges[i]?.codAmount ?? 0,
+        insurance_value: charges[i]?.goodsValue ?? 0,
+      });
+    }
+    return { stops, charges, assumptions: [...new Set(assumptions)] };
+  }
+
+  /**
+   * AOFP-769 — ước tính một chuyến ghé các nhóm theo đúng thứ tự gửi vào. Hỏi hãng lộ trình kho → nhóm 1,
+   * kho → nhóm 1 → nhóm 2, …: hiệu hai lần liền nhau là số phút nhóm đó làm chuyến dài thêm, nên không cần
+   * toạ độ hay dịch vụ bản đồ riêng. Cước cả chuyến chia đều cho các kiện (phần lẻ dồn vào kiện đầu).
+   */
+  async quoteTrip(service: LiveServiceRef, groups: TripGroupInput[]): Promise<{ groups: TripGroupQuote[]; totalVnd: number }> {
+    const adapter = this.adapterFor(service.carrierCode);
+    if (!adapter.estimateTrip) throw this.tripNotSupported(service.carrierName);
+    const estimateTrip = adapter.estimateTrip.bind(adapter);
+    const built = await Promise.all(groups.map((g) => this.tripStops(g)));
+    const legs = await mapWithConcurrency(groups, QUOTE_CONCURRENCY, (_, i) => estimateTrip(built.slice(0, i + 1).flatMap((b) => b.stops)));
+    const totalVnd = legs.at(-1)?.total_vnd ?? 0;
+    const pointCount = built.reduce((sum, b) => sum + b.stops.length, 0);
+    const share = pointCount > 0 ? Math.floor(totalVnd / pointCount) : 0;
+    let remainder = totalVnd - share * pointCount;
+    const out = groups.map((g, i): TripGroupQuote => {
+      const parcels = g.parcels.map((p): ParcelQuote => {
+        const volumetricG = volumetricWeightG(p.outer, service.volumetricDivisor);
+        const costVnd = share + remainder;
+        remainder = 0;
+        return {
+          orderId: p.orderId,
+          ...(p.orderIds ? { orderIds: p.orderIds } : {}),
+          cartonIndex: p.cartonIndex,
+          ...(p.parcelNo !== undefined ? { parcelNo: p.parcelNo } : {}),
+          actualG: p.actualG,
+          volumetricG,
+          chargeableG: Math.max(Math.ceil(p.actualG), volumetricG),
+          costVnd,
+        };
+      });
+      const arriveAfterS = legs[i]?.duration_s ?? 0;
+      return {
+        arriveAfterS,
+        extraS: i === 0 ? null : arriveAfterS - (legs[i - 1]?.duration_s ?? 0),
+        charges: built[i]?.charges ?? [],
+        quote: {
+          carrierCode: service.carrierCode,
+          carrierName: service.carrierName,
+          serviceCode: service.serviceCode,
+          serviceName: service.serviceName,
+          etaMinDays: 1,
+          etaMaxDays: 1,
+          parcels,
+          totalChargeableG: parcels.reduce((sum, q) => sum + q.chargeableG, 0),
+          totalCostVnd: parcels.reduce((sum, q) => sum + q.costVnd, 0),
+          isSample: false,
+          isLive: true,
+          unavailableReason: null,
+          assumptions: built[i]?.assumptions ?? [],
+        },
+      };
+    });
+    return { groups: out, totalVnd };
+  }
+
+  /** AOFP-769 — đặt một đơn hãng cho cả chuyến. Mã điểm giao trả về phẳng theo thứ tự nhóm, rồi kiện. */
+  async bookTrip(service: LiveServiceRef, groups: TripGroupInput[], note?: string | null): Promise<CreateTripResult> {
+    const adapter = this.adapterFor(service.carrierCode);
+    if (!adapter.createTrip) throw this.tripNotSupported(service.carrierName);
+    const built = await Promise.all(groups.map((g) => this.tripStops(g)));
+    const result = await adapter.createTrip(built.flatMap((b) => b.stops), note ?? undefined);
+    this.logger.log(`Đã tạo chuyến ${this.adapterCodeFor(service.carrierCode)} ${result.trip_order_code}: ${String(result.stop_order_codes.length)} điểm giao.`);
+    return result;
+  }
+
+  private tripNotSupported(carrierName: string): AppException {
+    return new AppException(CARRIER_ERROR_CODES.NOT_SUPPORTED, `${carrierName} không nhận đơn nhiều điểm giao.`, HttpStatus.BAD_REQUEST);
   }
 
   async bookParcel(input: ParcelBookingInput): Promise<ParcelBookingResult> {

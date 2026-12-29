@@ -1884,3 +1884,17 @@ Mỗi lần người đóng **Lưu cấu hình lại**, BE tự ghi các thay đ
 - Web: form Cấu hình lại mỗi kiện một thẻ; kéo món sang thẻ khác hoặc thả vào ô "Thêm kiện"; ô chọn thùng có mục "Hệ thống tự chọn"; mỗi lần đổi gọi `reconfigure-preview` (chờ 400 ms) và hiện kết quả trên từng thẻ. Kiện rỗng không gửi lên. "Bỏ kiện" dồn món sang kiện bên cạnh.
 - App React Native: chưa đổi (vẫn chọn thùng tay, chưa có xem thử).
 
+## 74. 🆕 29/12/2026 — Chuyến hỏa tốc nhiều khách (AOFP-769)
+
+| | Route | Quyền | Ghi chú |
+|---|---|---|---|
+| 🆕 POST | `/shipments/express-trip/quote` | Coordinator, Admin | Body `{ order_group_ids: [2–10 nhóm, đúng thứ tự giao] }`. **Không ghi gì.** Trả `{ stops: [{ orderGroupId, groupCode, parcelCount, arriveAt, extraMinutes, deadline, problems }], totalMinutes, totalCostVnd, limits: { maxExtraMinutes, maxStops }, ok }`. `problems` gồm `too_far` (đi thêm quá lâu), `late` (trễ hẹn) |
+| 🆕 POST | `/shipments/express-trip` | Coordinator, Admin | Body như trên + `note?`. Tính lại rồi tạo mỗi nhóm một vận đơn, gọi một tài xế Ahamove. Trả `{ tripCode, carrierOrderCode, shipments: [{ id, orderGroupId, trackingCode }] }` |
+| 🆕 POST | `/shipments/express-trip/:tripCode/cancel` | Coordinator, Admin | Huỷ cả chuyến khi tài xế chưa lấy hàng; mọi nhóm về `packed`. Trả `{ cancelled }` |
+| 🆕 PUT | `/shipping/express-trip-limits` | Admin | `{ max_extra_minutes (1–60, mặc định 10), max_stops (2–10, mặc định 5) }`. `GET /shipping/settings` trả thêm `expressTrip` |
+| 🔄 POST | `/shipments/:id/carrier/cancel` | như cũ | Vận đơn nằm trong chuyến hỏa tốc → 409 `SHP_EXPRESS_TRIP_CANCEL_TOGETHER` |
+
+**Mã lỗi mới:** `SHP_EXPRESS_TRIP_TOO_SMALL` (400), `SHP_EXPRESS_TRIP_EXPRESS_ONLY` (409), `SHP_EXPRESS_TRIP_OVER_LIMIT` (409, `details.problems` hoặc `details.maxStops`), `SHP_EXPRESS_TRIP_CANCEL_TOGETHER` (409), `SHP_EXPRESS_TRIP_NOT_FOUND` (404).
+
+- Web: tab "đã đóng gói" ở Vận chuyển có nút "Gom chuyến hỏa tốc" khi có từ 2 nhóm hỏa tốc chờ; vận đơn trong chuyến hiện các khách cùng chuyến và nút "Huỷ cả chuyến".
+- App React Native: chưa có màn gom chuyến.

@@ -55,7 +55,9 @@ import {
 import { customerStatusOfOrder, shipmentStatusWithoutLost } from './lost-parcel.util';
 import { LostParcelsService } from './lost-parcels.service';
 import type { AhamoveOrder } from '../carriers/utils/ahamove-status.util';
-import { ahamoveEventPayload } from './ahamove-event.util';
+import { ahamoveEvents } from './ahamove-event.util';
+import { ahamoveRootOrderId } from '../carriers/utils/ahamove-status.util';
+import type { TripGroupQuote } from '../shipping/live-carrier.service';
 import { AHAMOVE_CARRIER_CODE } from '../carriers/carrier-registry';
 
 /** 01/12/2026 — vận đơn / lựa chọn đi hãng Ahamove (giao hỏa tốc). */
@@ -155,6 +157,35 @@ export interface ShipmentBatchResult {
     bookingError?: string | null;
     status?: ShipmentStatus;
   }[];
+}
+
+/** AOFP-769 — một nhóm trong bản ước tính chuyến hỏa tốc. */
+export interface ExpressTripStop {
+  orderGroupId: string;
+  groupCode: string;
+  parcelCount: number;
+  /** Dự kiến tới nơi nếu tài xế rời kho ngay bây giờ (chưa gồm thời gian chờ tài xế nhận đơn). */
+  arriveAt: Date;
+  /** Nhóm này làm chuyến dài thêm bao nhiêu phút; null = nhóm đầu chuyến. */
+  extraMinutes: number | null;
+  deadline: Date | null;
+  /** Vì sao nhóm này không đi chung chuyến được (rỗng = đi được). */
+  problems: ('too_far' | 'late')[];
+}
+
+export interface ExpressTripQuote {
+  stops: ExpressTripStop[];
+  totalMinutes: number;
+  totalCostVnd: number;
+  limits: { maxExtraMinutes: number; maxStops: number };
+  /** Mọi nhóm đều đạt giới hạn → tạo chuyến được. */
+  ok: boolean;
+}
+
+export interface ExpressTripResult {
+  tripCode: string;
+  carrierOrderCode: string;
+  shipments: { id: string; orderGroupId: string; trackingCode: string }[];
 }
 
 /** Trường thêm khi tạo vận đơn có chọn hãng / thuộc 1 chuyến. */
@@ -348,6 +379,22 @@ export class ShipmentsService {
     }
   }
 
+  /**
+   * 21/12/2026 (Thuận chốt) — hỏa tốc website quá 4 giờ kể từ lúc đặt mà chưa bàn giao → không cho giao nữa
+   * (cron SLA sẽ tự hủy nhóm trong ≤ 1 phút). Đã tạo vận đơn rồi thì không đụng (phía vận chuyển chịu).
+   */
+  private assertHandoverNotExpired(group: OrderGroupDocument): void {
+    if (!group.delivery_deadline || group.fulfillment_status === GroupFulfillmentStatus.SHIPPED) return;
+    const cutoff = expressHandoverCutoff(group.delivery_deadline);
+    if (Date.now() <= cutoff.getTime()) return;
+    throw new AppException(
+      SHIPMENT_ERROR_CODES.EXPRESS_HANDOVER_EXPIRED,
+      'Đơn hỏa tốc đã quá 4 giờ kể từ lúc khách đặt mà chưa bàn giao — không giao nữa, hệ thống sẽ tự hủy đơn.',
+      HttpStatus.CONFLICT,
+      { orderGroupId: group._id.toString(), cutoff: cutoff.toISOString() },
+    );
+  }
+
   /** (05/10/2026) Nhóm còn kiện của đơn đã hủy chưa tháo → chưa được giao. */
   private async assertNothingToUnpack(orderGroupId: string): Promise<void> {
     const count = await this.shippingService.countParcelsToUnpack(orderGroupId);
@@ -437,19 +484,7 @@ export class ShipmentsService {
     const express = group.requires_express_carrier;
     if (express && !carrier) carrier = await this.shippingService.expressCarrierChoice();
     this.assertCarrierFitsGroup(orderGroupId, express, carrier?.carrierCode);
-    // 21/12/2026 (Thuận chốt) — hỏa tốc website quá 4 giờ kể từ lúc đặt mà chưa bàn giao → không cho giao nữa
-    // (cron SLA sẽ tự hủy nhóm trong ≤ 1 phút). Đã tạo vận đơn rồi thì không đụng (phía vận chuyển chịu).
-    if (express && group.delivery_deadline && group.fulfillment_status !== GroupFulfillmentStatus.SHIPPED) {
-      const cutoff = expressHandoverCutoff(group.delivery_deadline);
-      if (Date.now() > cutoff.getTime()) {
-        throw new AppException(
-          SHIPMENT_ERROR_CODES.EXPRESS_HANDOVER_EXPIRED,
-          'Đơn hỏa tốc đã quá 4 giờ kể từ lúc khách đặt mà chưa bàn giao — không giao nữa, hệ thống sẽ tự hủy đơn.',
-          HttpStatus.CONFLICT,
-          { orderGroupId, cutoff: cutoff.toISOString() },
-        );
-      }
-    }
+    if (express) this.assertHandoverNotExpired(group);
     // 19/12/2026 — Tiki giao như mọi đơn: chọn hãng (GHN), báo giá, tem hãng. Bỏ luồng "shipper Tiki tới lấy" (31/10/2026).
     const isLegacyShipped = group.fulfillment_status === GroupFulfillmentStatus.SHIPPED;
     // 01/12/2026 — bỏ shop tự giao: vận đơn luôn có hãng, trừ vận đơn tạo bù
@@ -1379,6 +1414,8 @@ export class ShipmentsService {
     const set: Record<string, unknown> = {
       carrier_parcels: next,
       carrier_booking_error: errors.length > 0 ? errors.join(' | ') : null,
+      // AOFP-769 — đặt lại lẻ thì kiện đi đơn riêng, không còn thuộc chuyến hỏa tốc.
+      ...(this.isExpressTrip(shipment) ? { trip_code: null } : {}),
     };
     if (pending.some((p) => p.carrier_status === 'cancel')) set.carrier_incident = cancelledParcelsIncident(next);
     if (booked.length > 0) {
@@ -1567,6 +1604,14 @@ export class ShipmentsService {
         { shipmentId, status: shipment.status },
       );
     }
+    if (this.isExpressTrip(shipment)) {
+      throw new AppException(
+        SHIPMENT_ERROR_CODES.EXPRESS_TRIP_CANCEL_TOGETHER,
+        `Vận đơn nằm trong chuyến ${shipment.trip_code ?? ''} (một tài xế ghé nhiều khách) — huỷ cả chuyến, không huỷ lẻ được.`,
+        HttpStatus.CONFLICT,
+        { shipmentId, tripCode: shipment.trip_code },
+      );
+    }
     const adapter = this.requireLiveCarrier().adapterFor(shipment.carrier_code);
     const rejected: string[] = [];
     for (const p of shipment.carrier_parcels ?? []) {
@@ -1590,32 +1635,316 @@ export class ShipmentsService {
       );
     }
     const fresh = await this.getShipment(shipmentId);
-    const updated = await this.runInTransaction(async (session) => {
-      const doc = await this.shipmentModel.findOneAndUpdate(
-        { _id: fresh._id, __v: fresh.__v, status: ShipmentStatus.AWAITING_PICKUP },
-        {
-          $set: {
-            status: ShipmentStatus.CANCELLED,
-            carrier_status: 'cancel',
-            cancelled_at: new Date(),
-            'carrier_parcels.$[].carrier_status': 'cancel',
-          },
-          $inc: { __v: 1 },
-        },
-        { returnDocument: 'after', session },
-      );
-      if (!doc) this.throwConflict(shipmentId, fresh.__v);
-      await this.writeEvent(doc, ShipmentStatus.AWAITING_PICKUP, {
-        to: ShipmentStatus.CANCELLED,
-        eventType: ShipmentEventType.CARRIER_CANCELLED,
-        actor,
+    return this.runInTransaction((session) =>
+      this.closeCancelled(fresh, actor, session, {
         reasonCode: reasonCode ?? null,
         note: note ?? 'Huỷ vận đơn ở hãng trước khi lấy hàng — nhóm đơn quay về "đã đóng gói" để tạo lại',
-      }, session, { source: 'manual', carrierStatus: 'cancel' });
-      await this.moveGroupForCarrier(doc, ShipmentStatus.CANCELLED, session);
-      return doc;
+      }),
+    );
+  }
+
+  /** Vận đơn "chờ lấy hàng" → `cancelled`, nhóm đơn quay về `packed` để tạo lại. */
+  private async closeCancelled(
+    shipment: ShipmentDocument,
+    actor: ShipmentActor,
+    session: ClientSession,
+    why: { reasonCode: string | null; note: string },
+  ): Promise<ShipmentDocument> {
+    const doc = await this.shipmentModel.findOneAndUpdate(
+      { _id: shipment._id, __v: shipment.__v, status: ShipmentStatus.AWAITING_PICKUP },
+      {
+        $set: {
+          status: ShipmentStatus.CANCELLED,
+          carrier_status: 'cancel',
+          cancelled_at: new Date(),
+          'carrier_parcels.$[].carrier_status': 'cancel',
+        },
+        $inc: { __v: 1 },
+      },
+      { returnDocument: 'after', session },
+    );
+    if (!doc) this.throwConflict(shipment._id.toString(), shipment.__v);
+    await this.writeEvent(doc, ShipmentStatus.AWAITING_PICKUP, {
+      to: ShipmentStatus.CANCELLED,
+      eventType: ShipmentEventType.CARRIER_CANCELLED,
+      actor,
+      reasonCode: why.reasonCode,
+      note: why.note,
+    }, session, { source: 'manual', carrierStatus: 'cancel' });
+    await this.moveGroupForCarrier(doc, ShipmentStatus.CANCELLED, session);
+    return doc;
+  }
+
+  // ------------------------------------------------ AOFP-769: chuyến hỏa tốc
+
+  /** Vận đơn đi chung một đơn Ahamove nhiều điểm giao (chuyến của `/shipments/batch` không đi Ahamove). */
+  private isExpressTrip(shipment: Pick<Shipment, 'trip_code' | 'carrier_code'>): boolean {
+    return !!shipment.trip_code && isAhamove(shipment.carrier_code);
+  }
+
+  /** Nhóm nhận được vào chuyến: hỏa tốc, đã đóng gói xong, còn hạn bàn giao, chưa có vận đơn, không còn kiện phải tháo. */
+  private async expressTripGroups(orderGroupIds: string[]): Promise<{ group: OrderGroupDocument; reuse: ShipmentDocument | null }[]> {
+    const ids = [...new Set(orderGroupIds)];
+    if (ids.length < 2) {
+      throw new AppException(SHIPMENT_ERROR_CODES.EXPRESS_TRIP_TOO_SMALL, 'Chọn ít nhất 2 nhóm hỏa tốc để đi chung chuyến.', HttpStatus.BAD_REQUEST);
+    }
+    const out: { group: OrderGroupDocument; reuse: ShipmentDocument | null }[] = [];
+    for (const id of ids) {
+      const group = await this.orderGroupsService.findOrderGroupById(id);
+      if (!group.requires_express_carrier) {
+        throw new AppException(
+          SHIPMENT_ERROR_CODES.EXPRESS_TRIP_EXPRESS_ONLY,
+          `Nhóm ${group.group_code ?? id} không phải hỏa tốc — chuyến này chỉ nhận nhóm hỏa tốc.`,
+          HttpStatus.CONFLICT,
+          { orderGroupId: id },
+        );
+      }
+      if (group.fulfillment_status !== GroupFulfillmentStatus.PACKED) {
+        throw new AppException(
+          SHIPMENT_ERROR_CODES.GROUP_NOT_READY,
+          `Nhóm ${group.group_code ?? id} chưa ở bước "đã đóng gói" — không đưa vào chuyến được.`,
+          HttpStatus.CONFLICT,
+          { orderGroupId: id, status: group.fulfillment_status },
+        );
+      }
+      this.assertHandoverNotExpired(group);
+      const reuse = await this.assertNoShipment(group);
+      await this.assertNothingToUnpack(id);
+      out.push({ group, reuse });
+    }
+    return out;
+  }
+
+  private async planExpressTrip(orderGroupIds: string[]): Promise<{
+    members: { group: OrderGroupDocument; reuse: ShipmentDocument | null; priced: TripGroupQuote }[];
+    view: ExpressTripQuote;
+  }> {
+    const picked = await this.expressTripGroups(orderGroupIds);
+    const { expressTrip: limits } = await this.shippingService.getSettings();
+    const parcels = await Promise.all(picked.map(({ group }) => this.shippingService.parcelsOfGroup(group._id.toString())));
+    const points = parcels.reduce((sum, list) => sum + list.length, 0);
+    if (points > limits.maxStops) {
+      throw new AppException(
+        SHIPMENT_ERROR_CODES.EXPRESS_TRIP_OVER_LIMIT,
+        `Chuyến có ${String(points)} kiện, quá ${String(limits.maxStops)} điểm giao cho phép — bỏ bớt nhóm.`,
+        HttpStatus.CONFLICT,
+        { points, maxStops: limits.maxStops },
+      );
+    }
+    const choice = await this.shippingService.expressCarrierChoice();
+    const service = await this.shippingService.resolveLiveService(choice.carrierCode, choice.serviceCode);
+    const priced = await this.requireLiveCarrier().quoteTrip(service, parcels.map((list) => ({ parcels: list })));
+    const now = Date.now();
+    const members = picked.flatMap((m, i) => {
+      const quote = priced.groups[i];
+      return quote ? [{ ...m, priced: quote }] : [];
     });
-    return updated;
+    const stops = members.map(({ group, priced: p }): ExpressTripStop => {
+      const arriveAt = new Date(now + p.arriveAfterS * 1000);
+      const deadline = group.delivery_deadline ?? null;
+      return {
+        orderGroupId: group._id.toString(),
+        groupCode: group.group_code ?? group._id.toString(),
+        parcelCount: p.quote.parcels.length,
+        arriveAt,
+        extraMinutes: p.extraS === null ? null : Math.ceil(p.extraS / 60),
+        deadline,
+        problems: [
+          ...(p.extraS !== null && p.extraS > limits.maxExtraMinutes * 60 ? (['too_far'] as const) : []),
+          ...(deadline && arriveAt > deadline ? (['late'] as const) : []),
+        ],
+      };
+    });
+    return {
+      members,
+      view: {
+        stops,
+        totalMinutes: Math.ceil((members.at(-1)?.priced.arriveAfterS ?? 0) / 60),
+        totalCostVnd: priced.totalVnd,
+        limits,
+        ok: stops.every((stop) => stop.problems.length === 0),
+      },
+    };
+  }
+
+  /** AOFP-769 — ước tính chuyến theo đúng thứ tự nhóm gửi vào. Không ghi gì, không gọi tài xế. */
+  async quoteExpressTrip(orderGroupIds: string[]): Promise<ExpressTripQuote> {
+    return (await this.planExpressTrip(orderGroupIds)).view;
+  }
+
+  /**
+   * AOFP-769 — một tài xế Ahamove ghé nhiều khách hỏa tốc. Mỗi nhóm vẫn có vận đơn riêng (trạng thái, thu hộ,
+   * hoàn hàng đi độc lập); chỉ đơn ở hãng là chung. Ước tính lại lúc tạo vì đường và giờ đã khác lúc xem.
+   * Hãng từ chối thì trả mọi nhóm về "đã đóng gói" rồi báo lỗi, không để lại vận đơn dở.
+   */
+  async createExpressTrip(orderGroupIds: string[], note: string | undefined, actor: ShipmentActor): Promise<ExpressTripResult> {
+    const { members, view } = await this.planExpressTrip(orderGroupIds);
+    if (!view.ok) {
+      const bad = view.stops.filter((stop) => stop.problems.length > 0);
+      throw new AppException(
+        SHIPMENT_ERROR_CODES.EXPRESS_TRIP_OVER_LIMIT,
+        `Không đi chung chuyến được: ${bad
+          .map((stop) => `nhóm ${stop.groupCode} ${stop.problems.includes('late') ? 'sẽ trễ hẹn với khách' : `làm chuyến dài thêm ${String(stop.extraMinutes)} phút (tối đa ${String(view.limits.maxExtraMinutes)})`}`)
+          .join('; ')}.`,
+        HttpStatus.CONFLICT,
+        { problems: bad.map((stop) => ({ orderGroupId: stop.orderGroupId, problems: stop.problems })) },
+      );
+    }
+    const tripCode = this.generateTripCode();
+    const now = new Date();
+    const created = await this.runInTransaction(async (session) => {
+      const docs: ShipmentDocument[] = [];
+      for (const [i, { group, reuse, priced }] of members.entries()) {
+        const id = group._id.toString();
+        const doc = await this.createShipmentDoc(group, actor, session, {
+          ...this.quoteExtras(priced.quote, now),
+          eta_from: view.stops[i]?.arriveAt ?? now,
+          eta_to: view.stops[i]?.arriveAt ?? now,
+          trip_code: tripCode,
+          note: note ?? null,
+          ...(group.delivery_deadline ? { due_at: group.delivery_deadline } : {}),
+          ...this.liveExtras(null, priced.quote.carrierCode),
+        }, { status: ShipmentStatus.AWAITING_PICKUP, reuse, plannedParcels: this.plannedParcelsOf(priced.quote) });
+        await this.shippingService.persistCosts(id, priced.quote, session);
+        await this.writeEvent(doc, null, {
+          to: ShipmentStatus.AWAITING_PICKUP,
+          eventType: ShipmentEventType.START_DELIVERY,
+          actor,
+          note: `Chuyến ${tripCode} — điểm giao ${String(i + 1)}/${String(members.length)}, chờ ${priced.quote.carrierName} đến lấy${note ? ` — ${note}` : ''}`,
+        }, session, { skipWriteback: true }); // báo sàn "shipped" khi hãng đã nhận đơn (CARRIER_BOOKED)
+        await this.orderGroupsService.transitionFulfillmentStatus(id, GroupFulfillmentStatus.SHIPPED, group.__v, session);
+        docs.push(doc);
+      }
+      return docs;
+    });
+    return this.bookExpressTrip(tripCode, created, members.map((m) => m.priced), note, actor);
+  }
+
+  /** Gọi hãng NGOÀI transaction rồi ghi mã điểm giao lên từng kiện. */
+  private async bookExpressTrip(
+    tripCode: string,
+    shipments: ShipmentDocument[],
+    priced: TripGroupQuote[],
+    note: string | undefined,
+    actor: ShipmentActor,
+  ): Promise<ExpressTripResult> {
+    const live = this.requireLiveCarrier();
+    let parcels: Awaited<ReturnType<ShippingService['parcelsOfGroup']>>[];
+    let root: string;
+    let codes: string[];
+    try {
+      const service = await this.shippingService.resolveLiveService(shipments[0]?.carrier_code ?? '', shipments[0]?.service_code ?? '');
+      parcels = await Promise.all(shipments.map((s) => this.shippingService.parcelsOfGroup(s.order_group_id.toString())));
+      const booked = await live.bookTrip(
+        service,
+        shipments.map((s, i) => {
+          const list = parcels[i] ?? [];
+          return {
+            parcels: list,
+            clientOrderCodes: list.map((p) => (s.carrier_parcels ?? []).find((cp) => cp.parcel_no === p.parcelNo)?.client_order_code ?? ''),
+          };
+        }),
+        note,
+      );
+      root = booked.trip_order_code;
+      codes = booked.stop_order_codes;
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Chuyến ${tripCode}: hãng không nhận — ${message}`);
+      await this.runInTransaction(async (session) => {
+        for (const s of shipments) await this.closeCancelled(s, SYSTEM_ACTOR, session, { reasonCode: null, note: `Hãng không nhận chuyến ${tripCode}: ${message}` });
+      });
+      throw error;
+    }
+    const at = new Date();
+    let next = 0;
+    // Chia mã theo đúng thứ tự đã gửi hãng: nhóm, rồi kiện trong nhóm.
+    const plan = shipments.map((s, i) => ({
+      s,
+      parcels: (parcels[i] ?? []).map((p, j) => ({
+        no: p.parcelNo ?? -1,
+        code: codes[next++] ?? '',
+        dims: live.toCarrierParcel(p),
+        fee: priced[i]?.quote.parcels[j]?.costVnd ?? 0,
+        cod: priced[i]?.charges[j]?.codAmount ?? 0,
+      })),
+    }));
+    const save = this.runInTransaction(async (session) => {
+      for (const { s, parcels: list } of plan) {
+        const carrierParcels = (s.toObject<Shipment>().carrier_parcels ?? []).map((cp) => {
+          const hit = list.find((p) => p.no === cp.parcel_no);
+          return hit
+            ? Object.assign(cp, {
+                ...hit.dims,
+                carrier_order_code: hit.code,
+                fee: { total: hit.fee, service_fee: hit.fee, insurance_fee: 0, cod_fee: 0, remote_area_fee: 0, other_fee: 0 },
+                expected_delivery_at: s.eta_to,
+                carrier_status: 'ready_to_pick',
+                carrier_status_at: at,
+                cod_amount: hit.cod,
+              })
+            : cp;
+        });
+        const doc = await this.shipmentModel.findOneAndUpdate(
+          { _id: s._id, __v: s.__v },
+          { $set: { carrier_parcels: carrierParcels, carrier_status: 'ready_to_pick', ...(list.length === 1 ? { tracking_code: list[0]?.code } : {}) }, $inc: { __v: 1 } },
+          { returnDocument: 'after', session },
+        );
+        if (!doc) this.throwConflict(s._id.toString(), s.__v);
+        await this.writeEvent(doc, doc.status, {
+          to: doc.status,
+          eventType: ShipmentEventType.CARRIER_BOOKED,
+          actor: SYSTEM_ACTOR,
+          note: `Đã đặt chuyến ${doc.carrier_name ?? ''} ${root}: ${list.map((p) => `kiện ${String(p.no)} = ${p.code}`).join(', ')}`,
+        }, session, { source: 'manual', carrierStatus: 'ready_to_pick' });
+      }
+    });
+    await save.catch(async (error: unknown) => {
+      // Hãng đã nhận mà mình không ghi được mã: huỷ đơn hãng, nếu không tài xế vẫn tới lấy một chuyến không ai theo dõi.
+      await live.adapterFor(shipments[0]?.carrier_code).cancelShipment(root, 'Shop huỷ: lỗi ghi vận đơn').catch((e: unknown) => {
+        this.logger.error(`Chuyến ${tripCode}: không huỷ được đơn hãng ${root} — huỷ tay. ${e instanceof Error ? e.message : String(e)}`);
+      });
+      throw error;
+    });
+    this.logger.log(`Chuyến hỏa tốc ${tripCode} (${root}): ${String(shipments.length)} nhóm, người tạo ${actor.userId}.`);
+    return {
+      tripCode,
+      carrierOrderCode: root,
+      shipments: plan.map(({ s, parcels: list }) => ({ id: s._id.toString(), orderGroupId: s.order_group_id.toString(), trackingCode: list[0]?.code ?? s.shipment_code })),
+    };
+  }
+
+  /** AOFP-769 — huỷ cả chuyến (chỉ khi tài xế chưa lấy hàng): một đơn ở hãng nên không huỷ lẻ từng khách được. */
+  async cancelExpressTrip(tripCode: string, actor: ShipmentActor, note?: string): Promise<{ cancelled: number }> {
+    const all = await this.shipmentModel.find({ trip_code: tripCode, status: { $ne: ShipmentStatus.CANCELLED } });
+    const trip = all.filter((s) => this.isExpressTrip(s));
+    if (trip.length === 0) {
+      throw new AppException(SHIPMENT_ERROR_CODES.EXPRESS_TRIP_NOT_FOUND, `Không có chuyến hỏa tốc ${tripCode} đang chạy.`, HttpStatus.NOT_FOUND, { tripCode });
+    }
+    const moving = trip.find((s) => s.status !== ShipmentStatus.AWAITING_PICKUP);
+    if (moving) {
+      throw new AppException(
+        SHIPMENT_ERROR_CODES.CARRIER_CANCEL_NOT_ALLOWED,
+        `Tài xế đã lấy hàng của chuyến ${tripCode} — không huỷ được nữa.`,
+        HttpStatus.CONFLICT,
+        { tripCode, shipmentId: moving._id.toString(), status: moving.status },
+      );
+    }
+    const code = trip.flatMap((s) => s.carrier_parcels ?? []).find((p) => p.carrier_order_code)?.carrier_order_code;
+    if (code) {
+      const r = await this.requireLiveCarrier().adapterFor(trip[0]?.carrier_code).cancelShipment(ahamoveRootOrderId(code), note);
+      if (!r.cancelled) {
+        throw new AppException(SHIPMENT_ERROR_CODES.CARRIER_CANCEL_REJECTED, `Hãng từ chối huỷ: ${r.message ?? 'không rõ lý do'}`, HttpStatus.CONFLICT, { tripCode });
+      }
+    }
+    // Webhook "đã huỷ" của hãng có thể tới trước và đóng vận đơn rồi: đọc lại, chỉ đóng vận đơn còn chờ.
+    await this.runInTransaction(async (session) => {
+      const waiting = await this.shipmentModel.find({ trip_code: tripCode, status: ShipmentStatus.AWAITING_PICKUP }).session(session);
+      for (const s of waiting) {
+        await this.closeCancelled(s, actor, session, { reasonCode: null, note: note ?? `Huỷ chuyến ${tripCode} trước khi lấy hàng — nhóm đơn quay về "đã đóng gói"` });
+      }
+    });
+    return { cancelled: trip.length };
   }
 
   /** C5 — nút MÔ PHỎNG trạng thái hãng (demo). Bật bằng CARRIER_MANUAL_STATUS_ENABLED=true. */
@@ -1999,19 +2328,24 @@ export class ShipmentsService {
     if (!expected || !secretMatches(given, expected)) {
       throw new AppException(SHIPMENT_ERROR_CODES.WEBHOOK_UNAUTHORIZED, 'Sai khoá bí mật webhook.', HttpStatus.UNAUTHORIZED);
     }
-    const evt = ahamoveEventPayload(body);
-    if (!evt) return { ok: true, result: 'ignored:unknown_status' };
-    let result: string;
-    try {
-      result = await this.processCarrierEvent(evt.payload, 'carrier_webhook', { userId: 'carrier:ahamove', role: null }, 'ahamove');
-    } catch (error: unknown) {
-      if (error instanceof AppException && error.errorCode === SHIPMENT_ERROR_CODES.STATE_CONFLICT) {
-        throw new AppException(SHIPMENT_ERROR_CODES.STATE_CONFLICT, error.message, HttpStatus.SERVICE_UNAVAILABLE);
+    const events = ahamoveEvents(body);
+    if (events.length === 0) return { ok: true, result: 'ignored:unknown_status' };
+    const results: string[] = [];
+    for (const evt of events) {
+      // AOFP-769 — callback của riêng một điểm: dùng mã điểm khi đó đúng là kiện của một chuyến.
+      const ofTrip = evt.stopCode !== null && (await this.shipmentModel.exists({ 'carrier_parcels.carrier_order_code': evt.stopCode })) !== null;
+      const orderCode = ofTrip && evt.stopCode ? evt.stopCode : evt.orderCode;
+      try {
+        results.push(await this.processCarrierEvent({ ...evt.payload, OrderCode: orderCode }, 'carrier_webhook', { userId: 'carrier:ahamove', role: null }, 'ahamove'));
+      } catch (error: unknown) {
+        if (error instanceof AppException && error.errorCode === SHIPMENT_ERROR_CODES.STATE_CONFLICT) {
+          throw new AppException(SHIPMENT_ERROR_CODES.STATE_CONFLICT, error.message, HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        throw error;
       }
-      throw error;
+      await this.recordCarrierDriver(orderCode, evt.driverName, evt.driverPhone);
     }
-    await this.recordCarrierDriver(evt.orderCode, evt.driverName, evt.driverPhone);
-    return { ok: true, result };
+    return { ok: true, result: results.join(',') };
   }
 
   /** 01/12/2026 — tài xế hãng nhận đơn (Ahamove) → tên + SĐT trên vận đơn (báo về AURELLE cho khách). */

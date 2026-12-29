@@ -24,7 +24,7 @@ Khách AURELLE chọn "Hỏa tốc" lúc đặt
 |---|---|
 | Nhóm hỏa tốc chọn GHN / hãng khác | 409 `SHP_EXPRESS_CARRIER_REQUIRED` |
 | Nhóm thường chọn AHAMOVE | 409 `SHP_AHAMOVE_EXPRESS_ONLY` |
-| Nhóm hỏa tốc gộp vào chuyến (`POST /shipments/batch`) | 409 `SHP_EXPRESS_CARRIER_REQUIRED` |
+| Nhóm hỏa tốc gộp vào chuyến (`POST /shipments/batch`) | 409 `SHP_EXPRESS_CARRIER_REQUIRED` — dùng `POST /shipments/express-trip` (mục 7) |
 | Tạo vận đơn không chọn hãng (nhóm thường, không phải Tiki) | 400 `SHP_CARRIER_REQUIRED` |
 | Chưa có hãng AHAMOVE trong danh mục | 409 `SHIP_EXPRESS_CARRIER_MISSING` |
 | `GET /shipping/quote/:groupId` | Nhóm hỏa tốc chỉ ra báo giá Ahamove; nhóm thường không có Ahamove |
@@ -106,7 +106,25 @@ Mã lỗi Ahamove khác: `INVALID_DELIVERY_AREA`, `INVALID_PICKUP_AREA`, `INVALI
 ## 6. Giới hạn
 
 - Ahamove không có nhãn vận đơn: "In nhãn" trả 1 trang HTML ghi mã đơn Ahamove để dán lên kiện.
-- Nhóm nhiều kiện → mỗi kiện 1 đơn Ahamove (có thể nhiều tài xế).
+- Nhóm nhiều kiện → mỗi kiện 1 đơn Ahamove (có thể nhiều tài xế); đi trong chuyến (mục 7) thì mọi kiện chung 1 đơn.
 - Tài liệu Ahamove không ghi giới hạn số request, chính sách gửi lại webhook, giới hạn cân/kích
   thước của SGN-BIKE và phí huỷ — cần hỏi support@ahamove.com nếu dùng thật.
 - Đã lấy hàng (IN PROCESS) thì Ahamove không cho huỷ (`cancelled = false`).
+
+## 7. 🆕 29/12/2026 — Chuyến hỏa tốc nhiều khách (AOFP-769)
+
+Một đơn Ahamove ghé nhiều điểm: `path[0]` là kho, `path[1..n]` là các khách theo thứ tự Điều phối xếp.
+Mỗi kiện là một điểm, có `tracking_number` và `cod` riêng. Mỗi nhóm đơn vẫn có vận đơn riêng.
+
+- **Mã:** kiện ở điểm thứ i mang mã `{mã đơn Ahamove}-{i}`; các vận đơn chung `trip_code`.
+- **Điều kiện đi chung:** khách thêm vào làm chuyến dài thêm không quá 10 phút, mọi khách kịp hạn 3 giờ,
+  tối đa 5 kiện. Admin đổi được hai số (`PUT /shipping/express-trip-limits`).
+- **Số phút đi thêm** = thời gian Ahamove ước tính cho lộ trình có khách đó trừ lộ trình chưa có khách đó.
+- **Trạng thái đọc theo từng điểm:** một khách giao thất bại không đụng khách khác; `IN_RETURN` / `RETURNED`
+  của cả đơn chỉ áp cho điểm thất bại.
+- **Huỷ:** chỉ huỷ được cả chuyến, khi tài xế chưa lấy hàng. Hãng từ chối lúc tạo thì mọi nhóm về "đã đóng gói".
+- **Cước:** chia đều cho các kiện, phần lẻ vào kiện đầu.
+
+Chưa kiểm với Ahamove thật: số điểm tối đa của SGN-BIKE (quá thì trả `INVALID_MAX_STOP_POINT` →
+`CARRIER_ROUTE_NOT_SUPPORTED`), đơn vị của `duration` (code hiểu là giây), callback từng điểm có kèm đủ `path` không.
+Giờ tới chưa gồm thời gian chờ tài xế nhận đơn.

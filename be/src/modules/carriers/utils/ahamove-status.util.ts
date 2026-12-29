@@ -17,6 +17,10 @@
  *   sub_status RETURNED                          → returned      (kho vẫn phải quét nhận hàng hoàn)
  *   CANCELLED (kể cả tự huỷ vì không có tài xế)  → cancel        (luồng "đặt lại kiện đã huỷ")
  * Lưu ý của Ahamove: COMPLETED KHÔNG có nghĩa là khách đã nhận — phải xem trạng thái điểm giao.
+ *
+ * AOFP-769 — đơn NHIỀU điểm giao (chuyến hỏa tốc): mỗi kiện là một điểm, mã `{mã đơn}-{số điểm}`
+ * (đúng cách Ahamove đánh mã callback từng điểm). Trạng thái đọc theo ĐIỂM: điểm đã COMPLETED là đã
+ * giao dù đơn còn chạy, và IN_RETURN / RETURNED của cả đơn chỉ áp cho điểm FAILED.
  * Hàm thuần, không I/O.
  * ===================================================================
  */
@@ -75,9 +79,23 @@ export function ahamoveRootOrderId(id: string): string {
   return id.trim().replace(/-\d+$/, '');
 }
 
-/** Điểm giao đầu tiên (Ahamove: path[0] là điểm lấy hàng). */
-export function ahamoveDropPoint(order: AhamoveOrder): AhamovePathPoint | null {
-  return order.path?.[1] ?? null;
+/** AOFP-769 — số điểm giao trong mã (`26ABCDEF-2` → 2); mã đơn thường → null. */
+export function ahamoveStopIndex(id: string): number | null {
+  const m = /-(\d+)$/.exec(id.trim());
+  return m ? Number(m[1]) : null;
+}
+
+/** Đơn có từ 2 điểm giao trở lên (path[0] là điểm lấy hàng). */
+export function isAhamoveTrip(order: AhamoveOrder): boolean {
+  return (order.path?.length ?? 0) > 2;
+}
+
+/** Trạng thái phải đọc theo điểm: đơn nhiều điểm, hoặc callback của riêng một điểm (mã có hậu tố). */
+const readPerStop = (order: AhamoveOrder): boolean => isAhamoveTrip(order) || ahamoveStopIndex(order._id ?? '') !== null;
+
+/** Điểm giao thứ `stop` (Ahamove: path[0] là điểm lấy hàng). */
+export function ahamoveDropPoint(order: AhamoveOrder, stop = 1): AhamovePathPoint | null {
+  return order.path?.[stop] ?? null;
 }
 
 /** SĐT tài xế Ahamove dạng 84xxxxxxxxx → 0xxxxxxxxx; chuỗi khác giữ nguyên. */
@@ -88,8 +106,10 @@ export function ahamovePhoneToLocal(phone: string | null | undefined): string | 
 }
 
 /** Mốc giờ Ahamove là giây Unix (số thực); 0 = chưa có. */
-function latestTime(order: AhamoveOrder): Date | null {
-  const drop = ahamoveDropPoint(order);
+function latestTime(order: AhamoveOrder, stop: number): Date | null {
+  const drop = ahamoveDropPoint(order, stop);
+  // Chuyến: điểm đã giao xong giữ giờ của chính nó, không nhảy theo giờ các điểm sau.
+  if (readPerStop(order) && drop?.complete_time) return new Date(Math.round(drop.complete_time * 1000));
   const stamps = [
     order.create_time, order.order_time, order.accept_time, order.board_time, order.pickup_time,
     order.complete_time, order.cancel_time, drop?.complete_time, drop?.fail_time, drop?.return_time,
@@ -98,10 +118,11 @@ function latestTime(order: AhamoveOrder): Date | null {
   return new Date(Math.round(Math.max(...stamps) * 1000));
 }
 
-function statusOf(order: AhamoveOrder): string | null {
+function statusOf(order: AhamoveOrder, stop: number): string | null {
   const status = (order.status ?? '').trim().toUpperCase();
   const sub = (order.sub_status ?? '').trim().toUpperCase();
-  const drop = (ahamoveDropPoint(order)?.status ?? '').trim().toUpperCase();
+  const drop = (ahamoveDropPoint(order, stop)?.status ?? '').trim().toUpperCase();
+  if (readPerStop(order) && drop === 'COMPLETED') return 'delivered';
   if (status === 'CANCELLED') return 'cancel';
   if (sub === 'RETURNED') return 'returned';
   if (sub === 'IN_RETURN') return 'returning';
@@ -112,11 +133,12 @@ function statusOf(order: AhamoveOrder): string | null {
   return null;
 }
 
-export function mapAhamoveOrder(order: AhamoveOrder): MappedAhamoveStatus {
-  const status = statusOf(order);
-  const drop = ahamoveDropPoint(order);
+/** `stop` = điểm giao cần đọc (đơn thường luôn là 1). */
+export function mapAhamoveOrder(order: AhamoveOrder, stop = 1): MappedAhamoveStatus {
+  const status = statusOf(order, stop);
+  const drop = ahamoveDropPoint(order, stop);
   const reasonText = status === 'cancel' ? order.cancel_comment : drop?.fail_comment;
   const reason = reasonText?.trim() ? reasonText.trim() : null;
   const driverName = order.supplier_name?.trim() ? order.supplier_name.trim() : null;
-  return { status, at: latestTime(order), reason, driverName, driverPhone: ahamovePhoneToLocal(order.supplier_id) };
+  return { status, at: latestTime(order, stop), reason, driverName, driverPhone: ahamovePhoneToLocal(order.supplier_id) };
 }

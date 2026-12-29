@@ -35,6 +35,7 @@ import {
   cancelCarrierShipment,
   deliverShipment,
   failShipment,
+  getShipment,
   listCarrierStatuses,
   listFailureReasonCodes,
   listShipmentEvents,
@@ -70,6 +71,9 @@ import { QueuePaginationBar } from '../components/ui/QueuePaginationBar'
 import { AddressAreaSelects } from '../components/shipping/AddressAreaSelects'
 import { PickupShiftPicker } from '../components/shipping/PickupShiftPicker'
 import { BulkShipmentDialog } from '../components/shipping/BulkShipmentDialog'
+import { ExpressTripDialog } from '../components/shipping/ExpressTripDialog'
+import { ExpressTripPanel } from '../components/shipping/ExpressTripPanel'
+import { cancelExpressTrip } from '../api/express-trip.api'
 import type { OrderGroup } from '../types/order-groups'
 import type { PackingPlan } from '../types/packing-plan'
 import { planWeightKg, planWeights } from '../types/packing-plan'
@@ -521,6 +525,7 @@ export function ShippingPage() {
   // AOFP-325 — banner sửa địa chỉ đang mở cho vận đơn nào; hộp xác nhận huỷ ở hãng.
   const [fixingShipmentId, setFixingShipmentId] = useState<string | null>(null)
   const [confirmCarrierCancel, setConfirmCarrierCancel] = useState(false)
+  const [expressTripOpen, setExpressTripOpen] = useState(false)
   const [batchIds, setBatchIds] = useState<string[]>([])
   /** Chế độ chọn nhiều nhóm để giao chung một chuyến; ngoài chế độ này hàng đợi không có ô tích. */
   const [batchMode, setBatchMode] = useState(false)
@@ -1299,6 +1304,8 @@ export function ShippingPage() {
     [tab, packedGroups],
   )
   const canBatch = tripCandidates.length >= 2
+  // AOFP-769 — từ 2 nhóm hỏa tốc đang chờ thì một tài xế giao chung được.
+  const expressWaiting = packedGroups.filter((group) => group.requiresExpressCarrier)
   const batching = batchMode && canBatch && !bulkPicking
   const visiblePacked = visibleRows.flatMap((row) => (row.kind === 'packed' ? [row.group] : []))
   // Nhóm vừa rời hàng đợi (người khác tạo xong) thì không tính nữa.
@@ -1321,6 +1328,8 @@ export function ShippingPage() {
     setBatchIds([])
   }
   const carrierManaged = selected?.kind === 'shipment' && selected.shipment.carrierManaged === true
+  // Vận đơn đi chung một tài xế với khách khác: huỷ là huỷ cả chuyến.
+  const expressTripCode = selected?.kind === 'shipment' && isAhamoveCode(selected.shipment.carrierCode) ? (selected.shipment.tripCode ?? null) : null
   const documentGroupId =
     selected?.kind === 'packed'
       ? selected.group.id
@@ -1520,6 +1529,10 @@ export function ShippingPage() {
         const next = await syncCarrierShipment(id)
         focusShipment(next)
         showToast(vi ? 'Đã đồng bộ trạng thái hãng.' : 'Synced carrier status.')
+      } else if (action === 'cancel' && expressTripCode) {
+        await cancelExpressTrip(expressTripCode)
+        focusShipment(await getShipment(id))
+        showToast(vi ? 'Đã huỷ cả chuyến.' : 'Cancelled the whole trip.')
       } else if (action === 'cancel') {
         const next = await cancelCarrierShipment(id, actionNote)
         focusShipment(next)
@@ -1703,6 +1716,11 @@ export function ShippingPage() {
                     {tab === 'packed' && packedGroups.length >= 2 && !picking ? (
                       <Button size="sm" variant="secondary" icon={<ListChecks aria-hidden />} onClick={() => setBulkMode(true)}>
                         {vi ? 'Tạo hàng loạt' : 'Create in bulk'}
+                      </Button>
+                    ) : null}
+                    {tab === 'packed' && expressWaiting.length >= 2 && !picking ? (
+                      <Button size="sm" variant="secondary" icon={<Zap aria-hidden />} onClick={() => setExpressTripOpen(true)}>
+                        {vi ? 'Gom chuyến hỏa tốc' : 'Express trip'}
                       </Button>
                     ) : null}
                     {tab === 'packed' && canBatch && !bulkPicking ? (
@@ -2157,8 +2175,8 @@ export function ShippingPage() {
                     ) : null}
                     <p className="text-xs text-ink-muted">
                       {vi
-                        ? 'Bấm Tạo vận đơn & in nhãn: hệ thống tự gọi Ahamove và báo về website. Không chọn hãng, không gộp chuyến.'
-                        : 'Press Create shipment & print label: the system books Ahamove and updates the website. No carrier choice, no shared trip.'}
+                        ? 'Bấm Tạo vận đơn & in nhãn: hệ thống tự gọi Ahamove và báo về website. Có từ 2 khách hỏa tốc đang chờ thì bấm «Gom chuyến hỏa tốc» để một tài xế giao chung.'
+                        : 'Press Create shipment & print label: the system books Ahamove and updates the website. With 2 or more express customers waiting, use “Express trip” to share one driver.'}
                     </p>
                   </section>
                 ) : (
@@ -2717,10 +2735,11 @@ export function ShippingPage() {
                             size="sm"
                             className="border-danger/40 text-xs text-danger"
                           >
-                            {vi ? 'Huỷ ở hãng' : 'Cancel at carrier'}
+                            {expressTripCode ? (vi ? 'Huỷ cả chuyến' : 'Cancel the trip') : vi ? 'Huỷ ở hãng' : 'Cancel at carrier'}
                           </Button>
                         ) : null}
                       </div>
+                      {expressTripCode ? <ExpressTripPanel shipment={selected.shipment} vi={vi} onOpen={focusShipment} /> : null}
                       {/* AOFP-325 — chỉ hiện khi BE bật cờ mô phỏng (danh sách không rỗng) và hãng còn đổi được trạng thái. */}
                       {simulateOptions.length > 0 && !CARRIER_TERMINAL_STATUSES.includes(selected.shipment.status) ? (
                         <div className="space-y-2 rounded-lg border border-dashed border-line bg-surface-alt p-3">
@@ -2780,13 +2799,17 @@ export function ShippingPage() {
                       ) : null}
                       <ConfirmDialog
                         open={confirmCarrierCancel}
-                        title={vi ? 'Huỷ vận đơn ở hãng?' : 'Cancel the carrier shipment?'}
+                        title={expressTripCode ? (vi ? 'Huỷ cả chuyến hỏa tốc?' : 'Cancel the whole express trip?') : vi ? 'Huỷ vận đơn ở hãng?' : 'Cancel the carrier shipment?'}
                         description={
-                          vi
+                          expressTripCode
+                            ? vi
+                              ? `Một tài xế giao chung nên không huỷ riêng từng khách được. Mọi khách của chuyến ${expressTripCode} quay về "đã đóng gói" để tạo lại.`
+                              : `One driver serves the whole trip, so customers cannot be cancelled one by one. Every group of ${expressTripCode} goes back to "packed".`
+                            : vi
                             ? `Mọi kiện sẽ bị huỷ ở ${selected.shipment.carrierName ?? 'hãng'}, nhóm đơn quay về "đã đóng gói" để tạo vận đơn mới.`
                             : 'Every parcel is cancelled at the carrier and the group goes back to "packed".'
                         }
-                        confirmLabel={vi ? 'Huỷ ở hãng' : 'Cancel at carrier'}
+                        confirmLabel={expressTripCode ? (vi ? 'Huỷ cả chuyến' : 'Cancel the trip') : vi ? 'Huỷ ở hãng' : 'Cancel at carrier'}
                         cancelLabel={vi ? 'Giữ vận đơn' : 'Keep shipment'}
                         loading={actionBusy}
                         onCancel={() => setConfirmCarrierCancel(false)}
@@ -2923,6 +2946,21 @@ export function ShippingPage() {
           </div>
         </div>
       </footer>
+
+      {expressTripOpen ? (
+        <ExpressTripDialog
+          groups={expressWaiting}
+          vi={vi}
+          isAdmin={isAdmin}
+          onCreated={(tripCode, groupIds) => {
+            setExpressTripOpen(false)
+            setUnprinted((current) => [...new Set([...current, ...groupIds])])
+            showToast(vi ? `Đã gọi tài xế cho chuyến ${tripCode}.` : `Driver booked for trip ${tripCode}.`)
+            void loadData()
+          }}
+          onClose={() => setExpressTripOpen(false)}
+        />
+      ) : null}
 
       {bulkRun ? (
         <BulkShipmentDialog
