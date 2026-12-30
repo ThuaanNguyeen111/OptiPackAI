@@ -17,6 +17,7 @@ import { User, UserDocument } from '../users/schemas/user.schema';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { parseGroupCode } from '../order-groups/utils/group-code.util';
+import { assertPickerOwnsGroup } from '../order-groups/utils/picker-access.util';
 import { HistoryQueryDto } from './dto/history-query.dto';
 import {
   CATEGORY_LABELS, describeUserAgent, loginFailureLabel, MOVEMENT_CATEGORY, PACKAGING_MOVE_LABELS, PLAN_ACTIVITY_LABELS, RETURN_SOURCE_LABELS,
@@ -183,12 +184,17 @@ export class HistoryService {
   }
 
   /** Dòng thời gian đầy đủ của 1 nhóm đơn (cũ → mới), mọi loại trừ đăng nhập. */
-  async timeline(groupRef: string, role?: UserRole): Promise<{ orderGroupId: string; items: HistoryItem[] }> {
+  async timeline(groupRef: string, user?: Pick<AuthenticatedUser, 'userId' | 'role'>): Promise<{ orderGroupId: string; items: HistoryItem[] }> {
     const code = parseGroupCode(groupRef);
     if (!code && !Types.ObjectId.isValid(groupRef)) throw new BadRequestException('Mã nhóm đơn không hợp lệ');
     const group = code ? await this.groupModel.findOne({ group_code: code }).select('_id').lean() : null;
     if (code && !group) throw new NotFoundException('Không tìm thấy nhóm đơn');
     const gid = group?._id ?? new Types.ObjectId(groupRef);
+    if (user?.role === UserRole.WAREHOUSE_STAFF) {
+      const owned = await this.groupModel.findOne({ _id: gid }).select('assigned_staff_id fulfillment_status').lean();
+      if (!owned) throw new NotFoundException('Không tìm thấy nhóm đơn');
+      assertPickerOwnsGroup(owned, user.userId, 'view');
+    }
     const returns = await this.returnModel.find({ order_group_id: gid }).select('_id replacement_group_id').lean();
     const groupIds = [gid, ...returns.flatMap((r) => (r.replacement_group_id ? [r.replacement_group_id] : []))];
     const ctx: Ctx = {
@@ -202,7 +208,7 @@ export class HistoryService {
       groupIds,
       returnIds: returns.map((r) => r._id),
       timeline: true,
-      money: canSeeMoney(role),
+      money: canSeeMoney(user?.role),
     };
     const [items, orders] = await Promise.all([this.collect(ctx), this.fromOrders(groupIds)]);
     if (items.length === 0 && orders.length === 0) throw new NotFoundException('Không có lịch sử cho nhóm đơn này');
@@ -265,7 +271,8 @@ export class HistoryService {
       before,
       limit,
       categories,
-      actorId: query.mine === 'true' ? user.userId : (query.actor_id ?? null),
+      // Nhân viên kho chỉ xem thao tác của chính mình: ép theo tài khoản, không tin tham số gửi lên.
+      actorId: query.mine === 'true' || user.role === UserRole.WAREHOUSE_STAFF ? user.userId : (query.actor_id ?? null),
       sku: sku ? new RegExp(`^${escapeRegex(sku)}$`, 'i') : null,
       actions: query.action ? query.action.split(',') : null,
       groupIds,

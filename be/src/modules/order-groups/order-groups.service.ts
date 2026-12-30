@@ -80,6 +80,7 @@ import { UserRole } from '../../common/enums/user-role.enum';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { addBusinessHours } from './utils/add-business-hours.util';
 import { groupIdSuffixFilters } from './utils/group-id-search.util';
+import { assertPickerOwnsGroup } from './utils/picker-access.util';
 import { groupCodeLabel, parseGroupCode } from './utils/group-code.util';
 import { expressPackDueSoon, expressPackOverdue } from './utils/express-overdue.util';
 import { EXPRESS_PACK_OVERDUE_CANCEL_REASON, EXPRESS_TIMEOUT_CANCEL_REASON, applyShortAllowance } from './utils/express-shortage';
@@ -1653,21 +1654,7 @@ export class OrderGroupsService {
     pickerId: string,
     mode: 'view' | 'act',
   ): void {
-    const ownerId = group.assigned_staff_id?.toString();
-    if (ownerId === pickerId) return;
-    const groupId = group._id.toString();
-    if (!ownerId && PICKING_WORKLOAD_STATUSES.includes(group.fulfillment_status)) {
-      if (mode === 'view') return;
-      throw new AppException(
-        ORD_GROUP_ERROR_CODES.CLAIM_REQUIRED,
-        'Nhóm đơn này chưa có người lấy. Bấm «Nhận việc» trước khi lấy hàng.',
-        HttpStatus.FORBIDDEN,
-        { groupId },
-      );
-    }
-    throw new AppException(ORD_GROUP_ERROR_CODES.NOT_ASSIGNED_TO_YOU, 'Nhóm đơn này không giao cho bạn.', HttpStatus.FORBIDDEN, {
-      groupId,
-    });
+    assertPickerOwnsGroup(group, pickerId, mode);
   }
 
   // Chức năng: Đổi trạng thái nhóm: kiểm bảng chuyển trạng thái hợp lệ + version (409 nếu người khác vừa sửa), ghi lịch sử.

@@ -98,6 +98,42 @@ describe('HistoryService (23/10/2026)', () => {
     expect(models.activity.find).not.toHaveBeenCalled();
   });
 
+  it('nhân viên kho chỉ thấy thao tác của chính mình, dù gửi lên người khác; Admin vẫn xem được mọi người', async () => {
+    const now = Date.now();
+    const me = user(UserRole.WAREHOUSE_STAFF);
+    const other = new Types.ObjectId().toHexString();
+    const act = (actor: string, i: number) => ({
+      _id: new Types.ObjectId(), occurred_at: new Date(now - i * 1000), category: 'picking', action: `a${String(i)}`, summary: 's', actor_id: actor,
+      order_group_id: null, entity_type: 'order_group', entity_id: null, entity_code: null, from_status: null, to_status: null, skus: [], quantity: null, note: null,
+    });
+    const rows = { activity: [act(me.userId, 1), act(other, 2)] };
+    for (const query of [{}, { actor_id: other }]) {
+      const { service, models } = build(rows);
+      expect((await service.list(me, query)).items.map((i) => i.action)).toEqual(['a1']);
+      for (const source of [models.activity, models.movement, models.packaging]) {
+        for (const read of [source.find, source.countDocuments]) {
+          expect((read.mock.calls[0] as unknown[] | undefined)?.[0]).toMatchObject({ actor_id: me.userId });
+        }
+      }
+    }
+    const { service } = build(rows);
+    expect((await service.list(user(UserRole.ADMIN), {})).items).toHaveLength(2);
+  });
+
+  it('dòng thời gian: nhân viên kho không mở được nhóm giao cho người khác', async () => {
+    const gid = new Types.ObjectId();
+    const me = user(UserRole.WAREHOUSE_STAFF);
+    const open = (staff: string, role = me): Promise<unknown> => {
+      const { service, models } = build({ activity: [{ _id: new Types.ObjectId(), occurred_at: new Date(), category: 'picking', action: 'x', summary: 's', actor_id: staff, order_group_id: gid, skus: [] }] });
+      models.group.findOne.mockReturnValue({ select: () => ({ lean: () => Promise.resolve({ _id: gid, assigned_staff_id: new Types.ObjectId(staff), fulfillment_status: 'picking' } as never) }) });
+      return service.timeline(gid.toHexString(), role);
+    };
+    const other = new Types.ObjectId().toHexString();
+    await expect(open(other)).rejects.toMatchObject({ errorCode: 'ORD_GROUP_NOT_ASSIGNED_TO_YOU' });
+    await expect(open(me.userId)).resolves.toMatchObject({ orderGroupId: gid.toHexString() });
+    await expect(open(other, user(UserRole.ADMIN))).resolves.toMatchObject({ orderGroupId: gid.toHexString() });
+  });
+
   it('vận chuyển: câu mô tả có hãng, dịch vụ, mã vận đơn và người nhận', async () => {
     const gid = new Types.ObjectId();
     const sid = new Types.ObjectId();
