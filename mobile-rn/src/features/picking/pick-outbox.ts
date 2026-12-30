@@ -112,6 +112,10 @@ export function pickRejectionMessage(entry: Pick<LocalPick, 'error' | 'errorCode
       return 'Nhóm đơn vừa được cập nhật. Kiểm tra lại danh sách lấy hàng.';
     case 'ORD_GROUP_PICK_NOT_ALLOWED':
       return 'Nhóm đơn hiện không thể tiếp tục lấy hàng.';
+    case 'ORD_GROUP_NOT_ASSIGNED_TO_YOU':
+      return 'Nhóm đơn không còn giao cho bạn. Báo Admin trước khi lấy tiếp.';
+    case 'ORD_GROUP_CLAIM_REQUIRED':
+      return 'Nhóm đơn chưa có người lấy. Bấm «Nhận việc» rồi quét lại.';
     case 'ORD_GROUP_WRONG_WAREHOUSE':
       return 'Nhóm đơn đang lấy hàng ở kho khác.';
     case 'ORD_GROUP_ITEM_NOT_IN_GROUP':

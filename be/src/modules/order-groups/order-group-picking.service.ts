@@ -136,6 +136,7 @@ export class OrderGroupPickingService {
     binLocationId?: string, // K3
     actorId = 'system', // K3 — ghi sổ cái
     expectedPickRound?: number,
+    onlyPickerId?: string, // có giá trị (nhân viên kho) = nhóm phải đang giao cho người này
   ): Promise<PickItemResult> {
     // Idempotency TRƯỚC mọi kiểm tra khác — Mobile App gửi lại sau khi
     // mất mạng phải nhận lại kết quả CŨ, kể cả khi group đã sang trạng
@@ -146,6 +147,8 @@ export class OrderGroupPickingService {
     }
 
     const group = await this.core.loadGroupOrThrow(groupId);
+    // Sau bước chống trùng: lượt đã ghi trước khi đổi người vẫn trả lại kết quả cũ.
+    if (onlyPickerId) this.core.assertPickerOwns(group, onlyPickerId, 'act');
     const round = (group.pick_round as number | undefined) ?? 0;
     if (expectedPickRound !== undefined && round !== expectedPickRound) {
       throw new AppException(

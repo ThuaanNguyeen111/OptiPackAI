@@ -1773,3 +1773,11 @@ Không đổi API.
 - [x] Web: bước **đếm đủ món** (thùng và túi) — mỗi món một dấu, hiện lần lượt (`countedAt`).
 - [x] Bước kho tự thêm vẫn là khung hình tĩnh, nhưng đúng trạng thái của kiện lúc đó.
 - [x] App React Native: màn Duyệt đề xuất đóng gói cho Admin (xem `MOBILE_UPDATE_CHECKLIST.md`).
+
+## 60. 🆕 30/12/2026 — Nhân viên kho chỉ thấy nhóm của mình ở Lấy hàng
+
+BE đã lọc, web và app không phải đổi cách gọi API (xem `API_LIST.md`, dòng 30/12/2026 của `GET /order-groups`).
+
+- [ ] Kiểm lại trên màn Lấy hàng bằng tài khoản Warehouse: tab "Tất cả" chỉ còn nhóm của mình và nhóm chưa có người; mở link nhóm của người khác thì hiện câu báo của BE, không để màn trống.
+- [ ] Nhóm chưa có người: chỉ hiện "Nhận việc", nhận xong mới hiện "Bắt đầu lấy hàng" (bấm trước sẽ nhận `403 ORD_GROUP_CLAIM_REQUIRED`).
+- [ ] Trang Lịch sử với tài khoản Warehouse và Packaging: BE luôn chỉ trả thao tác của chính mình, nên ẩn ô lọc theo tôi (đang tích hay không cũng ra một kết quả).

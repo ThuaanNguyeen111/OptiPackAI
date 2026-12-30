@@ -28,7 +28,7 @@ export class HistoryController {
 
   @Get()
   @Roles(...ALL_ROLES)
-  @ApiOperation({ summary: 'Lịch sử thao tác (mới → cũ), lọc theo loại/ngày/người/SKU/đơn; phân trang `page` + `limit`, trả `page`, `limit`, `total` (con trỏ cũ `before`/`nextBefore` vẫn dùng được). 400 khi page × limit > 5.000; 403 khi lọc loại vai trò không được xem.' })
+  @ApiOperation({ summary: 'Lịch sử thao tác (mới → cũ), lọc theo loại/ngày/người/SKU/đơn; nhân viên kho và nhân viên đóng gói luôn chỉ nhận thao tác của chính mình; phân trang `page` + `limit`, trả `page`, `limit`, `total` (con trỏ cũ `before`/`nextBefore` vẫn dùng được). 400 khi page × limit > 5.000; 403 khi lọc loại vai trò không được xem.' })
   list(@CurrentUser() user: AuthenticatedUser, @Query() query: HistoryQueryDto): Promise<HistoryListResult> {
     return this.history.list(user, query);
   }
@@ -42,9 +42,9 @@ export class HistoryController {
 
   @Get('order-groups/:id/timeline')
   @Roles(...ALL_ROLES)
-  @ApiOperation({ summary: 'Xem dòng thời gian của nhóm đơn.', description: 'Truyền mã nhóm nghiệp vụ hoặc ID hiện có của nhóm vào tham số id.' })
+  @ApiOperation({ summary: 'Xem dòng thời gian của nhóm đơn.', description: 'Truyền mã nhóm nghiệp vụ hoặc ID hiện có của nhóm vào tham số id. Nhân viên kho, nhân viên đóng gói: nhóm giao cho người khác → 403 ORD_GROUP_NOT_ASSIGNED_TO_YOU.' })
   timeline(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.history.timeline(id, user.role);
+    return this.history.timeline(id, user);
   }
 
   @Get('export')

@@ -37,16 +37,16 @@ describe('OrderGroupsController — trang Nhóm đơn của nhân viên (mine=tr
   const OTHER = '64b000000000000000000002';
   const user = (role: UserRole): AuthenticatedUser => ({ userId: ME, email: 'x@y.vn', role, mustChangePassword: false });
 
-  it('nhân viên kho: ép theo chính mình, bỏ qua người khác gửi lên; không có mine thì trang Lấy hàng vẫn thấy tất cả', async () => {
+  it('nhân viên kho: mine ép theo chính mình; không có mine thì chỉ nhóm của mình + nhóm chưa có người; Admin không bị ép', async () => {
     const listOrderGroups = jest.fn().mockResolvedValue([]);
     const service = { listOrderGroups, getOrderCountsForGroups: jest.fn().mockResolvedValue(new Map()), getPackersForGroups: jest.fn().mockResolvedValue(new Map()) };
     const controller = new OrderGroupsController(service as never, {} as never, {} as never);
     await controller.list({ mine: 'true', assigned_staff_id: OTHER }, user(UserRole.WAREHOUSE_STAFF));
     expect(listOrderGroups).toHaveBeenLastCalledWith(expect.objectContaining({ assignedStaffId: ME }));
     await controller.list({}, user(UserRole.WAREHOUSE_STAFF));
-    expect(listOrderGroups).toHaveBeenLastCalledWith(expect.objectContaining({ assignedStaffId: undefined }));
+    expect(listOrderGroups).toHaveBeenLastCalledWith(expect.objectContaining({ assignedStaffId: undefined, pickerView: ME }));
     await controller.list({ mine: 'true' }, user(UserRole.ADMIN));
-    expect(listOrderGroups).toHaveBeenLastCalledWith(expect.objectContaining({ assignedStaffId: undefined, assignedPackerId: undefined }));
+    expect(listOrderGroups).toHaveBeenLastCalledWith(expect.objectContaining({ assignedStaffId: undefined, assignedPackerId: undefined, pickerView: undefined }));
   });
 
   it.each([

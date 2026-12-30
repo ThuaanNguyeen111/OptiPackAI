@@ -428,7 +428,8 @@ export class ShipmentsController {
   // AOFP-518 — Đóng gói xem vận đơn vừa tạo (mã, hãng, trạng thái) ở ô Nhãn vận đơn.
   @Roles(UserRole.ADMIN, UserRole.SHIPPING_COORDINATOR, UserRole.PACKAGING_STAFF, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({ summary: 'Vận đơn của 1 nhóm đơn (null nếu chưa có).' })
-  async byGroup(@Param('groupId') groupId: string): Promise<ShipmentResponse | null> {
+  async byGroup(@Param('groupId') groupId: string, @CurrentUser() user: AuthenticatedUser): Promise<ShipmentResponse | null> {
+    await this.groups.assertPackerAccess(groupId, user);
     const doc = await this.shipmentsService.findByGroup(groupId);
     return doc ? this.response(doc) : null;
   }
@@ -648,7 +649,10 @@ export class ShipmentsController {
   // AOFP-518 — Điều phối tạo vận đơn rồi in nhãn luôn; Đóng gói vẫn in lại được (cùng quyền với GET /documents/shipping-label/:groupId).
   @Roles(UserRole.PACKAGING_STAFF, UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Link in nhãn của hãng (GHN A5, sống ~30 phút) cho mọi kiện đã có mã hãng.' })
-  async carrierLabel(@Param('id') id: string): Promise<{ url: string; expiresAt: Date; carrierOrderCodes: string[] }> {
+  async carrierLabel(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser): Promise<{ url: string; expiresAt: Date; carrierOrderCodes: string[] }> {
+    if (user.role === UserRole.PACKAGING_STAFF) {
+      await this.groups.assertPackerAccess((await this.shipmentsService.getShipment(id)).order_group_id.toString(), user);
+    }
     return this.shipmentsService.getCarrierLabel(id);
   }
 

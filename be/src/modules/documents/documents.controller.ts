@@ -4,6 +4,9 @@ import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
+import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { DocumentsService } from './documents.service';
 import { BinLabelsQueryDto, PackingSlipQueryDto, ShippingLabelsQueryDto, SkuLabelsQueryDto } from './dto/document-query.dto';
@@ -25,7 +28,10 @@ function sendPdf(res: Response, buffer: Buffer, filename: string): void {
 @Controller('documents')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class DocumentsController {
-  constructor(private readonly documentsService: DocumentsService) {}
+  constructor(
+    private readonly documentsService: DocumentsService,
+    private readonly orderGroups: OrderGroupsService,
+  ) {}
 
   @Get('packing-slip/:groupId')
   @Roles(
@@ -41,8 +47,10 @@ export class DocumentsController {
   async packingSlip(
     @Param('groupId') groupId: string,
     @Query() q: PackingSlipQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
     @Res() res: Response,
   ): Promise<void> {
+    await this.orderGroups.assertPackerAccess(groupId, user);
     sendPdf(
       res,
       await this.documentsService.buildPackingSlip(groupId, q.parcel),
@@ -53,7 +61,11 @@ export class DocumentsController {
   @Get('shipping-label/:groupId/codes')
   @Roles(UserRole.PACKAGING_STAFF, UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
   @ApiOperation({ summary: 'Mã in trên nhãn kiện. Trả null khi nhóm chưa có vận đơn.' })
-  async shippingLabelCodes(@Param('groupId') groupId: string): ReturnType<DocumentsService['shippingLabelCodes']> {
+  async shippingLabelCodes(
+    @Param('groupId') groupId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): ReturnType<DocumentsService['shippingLabelCodes']> {
+    await this.orderGroups.assertPackerAccess(groupId, user);
     return this.documentsService.shippingLabelCodes(groupId);
   }
 
@@ -66,8 +78,10 @@ export class DocumentsController {
   })
   async shippingLabel(
     @Param('groupId') groupId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Res() res: Response,
   ): Promise<void> {
+    await this.orderGroups.assertPackerAccess(groupId, user);
     sendPdf(
       res,
       await this.documentsService.buildShippingLabels(groupId),
@@ -81,8 +95,9 @@ export class DocumentsController {
     summary:
       'Nhãn vận chuyển của nhiều nhóm đơn trong một file PDF (`?group_ids=a,b`, tối đa 100 nhóm, 500 nhãn), dùng sau khi tạo vận đơn hàng loạt. Một nhóm chưa có vận đơn → 404, không in thiếu âm thầm.',
   })
-  async shippingLabels(@Query() q: ShippingLabelsQueryDto, @Res() res: Response): Promise<void> {
+  async shippingLabels(@Query() q: ShippingLabelsQueryDto, @CurrentUser() user: AuthenticatedUser, @Res() res: Response): Promise<void> {
     const ids = [...new Set(q.group_ids.toLowerCase().split(','))];
+    for (const id of ids) await this.orderGroups.assertPackerAccess(id, user);
     sendPdf(res, await this.documentsService.buildShippingLabelsFor(ids), 'shipping-labels.pdf');
   }
 
@@ -92,7 +107,13 @@ export class DocumentsController {
     summary:
       'AOFP-518 — Tem mã nhóm đơn 70×40 mm (PDF), mỗi kiện một tem: mã nhóm cỡ lớn + Code128 = group_code + "Kiện n/N". Đóng gói dán lên kiện sau niêm phong; Điều phối quét ở trang Vận chuyển để tạo vận đơn.',
   })
-  async groupLabel(@Param('groupId') groupId: string, @Query() query: PackingSlipQueryDto, @Res() res: Response): Promise<void> {
+  async groupLabel(
+    @Param('groupId') groupId: string,
+    @Query() query: PackingSlipQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Res() res: Response,
+  ): Promise<void> {
+    await this.orderGroups.assertPackerAccess(groupId, user);
     sendPdf(res, await this.documentsService.buildGroupLabels(groupId, query.parcel), `group-label-${groupId}.pdf`);
   }
 
@@ -156,8 +177,10 @@ export class DocumentsController {
   async pickingList(
     @Param('warehouseId') warehouseId: string,
     @Param('groupId') groupId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Res() res: Response,
   ): Promise<void> {
+    await this.orderGroups.assertPickerAccess(groupId, user, 'view');
     sendPdf(res, await this.documentsService.buildPickingList(warehouseId, groupId), `picking-list-${groupId}.pdf`);
   }
 
