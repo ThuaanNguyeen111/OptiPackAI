@@ -97,7 +97,7 @@ const SKU_REASONS: Record<string, { label: string; message: (sku: string, n: num
   },
   PRODUCT_MORE_FRAGILE_THAN_EXPECTED: {
     label: 'Bật dễ vỡ / giảm tải chồng của SKU, hoặc tăng đệm trong cài đặt',
-    message: (sku, n) => `SKU ${sku} dễ vỡ hơn dự kiến ${String(n)} lần.`,
+    message: (sku, n) => `${String(n)} lần báo SKU ${sku} dễ vỡ hơn dự kiến.`,
   },
   ITEM_DAMAGED: {
     label: 'Kiểm tra hồ sơ và cách bọc SKU',

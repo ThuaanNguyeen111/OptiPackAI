@@ -124,44 +124,56 @@ const press = async (name: string | RegExp): Promise<void> => {
 }
 const section = (name: string): HTMLElement => screen.getByRole('region', { name: new RegExp(`^${name}`) })
 /** Mở Bảng số đầy đủ của một mục; phần Chi tiết là bảng theo hãng, vật liệu, nhân viên, ngày. */
-const tables = async (name: string, detail = true): Promise<HTMLElement> => {
+const tables = async (name: string, detail: string | null = 'Chi tiết'): Promise<HTMLElement> => {
   await press(`Bảng số đầy đủ: ${name}`)
   const box = screen.getByRole('dialog')
-  if (detail) fireEvent.mouseDown(within(box).getByRole('tab', { name: 'Chi tiết' }), { button: 0 })
+  if (detail) fireEvent.mouseDown(within(box).getByRole('tab', { name: detail }), { button: 0 })
   await settle()
   return box
 }
-const VIEWS = ['Xử lý đơn', 'Vận chuyển', 'Bao bì', 'Kho']
+const VIEWS = ['Xử lý đơn', 'Chi phí gửi hàng', 'Kho']
+/** Một trong hai cột của khung chi phí. */
+const cost = (view: 'shipping' | 'packaging'): HTMLElement => document.getElementById(`muc-${view}`) as HTMLElement
 
 describe('trang Báo cáo vận hành', () => {
-  it('link cũ của tab Báo cáo đóng gói mở sang mục Kho, giữ khoảng ngày và sàn', async () => {
+  it('link cũ của tab Báo cáo đóng gói mở sang khung Kho, giữ khoảng ngày và sàn', async () => {
+    const seen: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { seen.push(this.id) }
     await open('/app?tab=report&range=30&platform=tiki')
     expect(address()).toBe('/app/analytics?range=30&platform=tiki&muc=warehouse')
-    expect(screen.getByRole('button', { name: 'Kho', current: true })).toBeTruthy()
+    expect(seen).toEqual(['muc-warehouse'])
   })
 
-  it('4 mục cùng nằm trên trang, bấm tên mục thì ghi vào địa chỉ, không có doanh thu', async () => {
+  it('link cũ tới mục Vận chuyển, Bao bì mở đúng cột trong khung chi phí', async () => {
+    const seen: string[] = []
+    Element.prototype.scrollIntoView = function (this: Element) { seen.push(this.id) }
+    await open('/app/analytics?muc=packaging')
+    expect(seen).toEqual(['muc-packaging'])
+    for (const view of ['shipping', 'packaging'] as const) expect(section('Chi phí gửi hàng').contains(cost(view))).toBe(true)
+  })
+
+  it('3 khung theo đường đi của đơn, đầu khung là số thật, không có doanh thu', async () => {
+    operations = { ...OPERATIONS, backlog: BACKLOG }
     await open()
-    for (const name of VIEWS) expect(section(name)).toBeTruthy()
-    expect(within(screen.getByRole('navigation', { name: 'Các mục của báo cáo' })).getAllByRole('button').map((button) => button.textContent)).toEqual(VIEWS)
-    await press('Bao bì')
-    expect(address()).toContain('muc=packaging')
+    expect(screen.getAllByRole('heading', { level: 2 }).map((node) => node.textContent)).toEqual([
+      expect.stringMatching(/còn 9 đơn chưa tới tay khách/), 'Gửi hàng tốn 95.000 ₫', expect.stringMatching(/^Mỗi người đóng 6 kiện một ngày/),
+    ])
     expect(screen.getByRole('main').textContent).not.toMatch(/doanh thu|tiền lời/i)
   })
 
   it('link cũ tới mục Kênh bán mở đầu trang, không báo lỗi', async () => {
     await open('/app/analytics?muc=channels')
-    expect(screen.getByRole('button', { name: 'Xử lý đơn', current: true })).toBeTruthy()
+    expect(section('Xử lý đơn')).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('tổng phí và tổng bao bì trong bảng số đầy đủ bằng khung Tổng chi phí xử lý đơn ở Tổng quan', async () => {
     await open()
-    let box = await tables('Vận chuyển')
+    let box = await tables('Chi phí gửi hàng', 'Vận chuyển')
     expect(within(within(box).getByRole('table', { name: 'Theo hãng' })).getByText('Tất cả').closest('tr')?.textContent).toContain('80.000')
     fireEvent.keyDown(box, { key: 'Escape' })
     await settle()
-    box = await tables('Bao bì')
+    box = await tables('Chi phí gửi hàng', 'Bao bì')
     expect(within(within(box).getByRole('table', { name: 'Theo vật liệu' })).getByText('Tổng').closest('tr')?.textContent).toContain('15.000')
   })
 
@@ -169,32 +181,32 @@ describe('trang Báo cáo vận hành', () => {
     await open()
     expect(calls.filter((url) => url.pathname.endsWith('/dashboard/operations')).at(-1)?.searchParams.get('from')).toBe(PREVIOUS)
     // GHN 15.000 mỗi vận đơn ở cả hai khoảng, Ahamove khoảng trước chưa gửi.
-    expect([...section('Vận chuyển').querySelectorAll('tbody tr')].map((row) => row.textContent)).toEqual([expect.stringContaining('15.000 ₫không đổi'), expect.stringContaining('35.000 ₫trước chưa gửi')])
-    expect(section('Vận chuyển').textContent).toMatch(/Kiện quay về kho1giảm 67%/)
-    expect(section('Tóm tắt').textContent).toContain('Ahamove làm phí')
+    expect([...cost('shipping').querySelectorAll('tbody tr')].map((row) => row.textContent)).toEqual([expect.stringContaining('15.000 ₫không đổi'), expect.stringContaining('35.000 ₫trước chưa gửi')])
+    expect(cost('shipping').textContent).toContain('Ahamove làm tăng nhiều nhất')
+    expect((await tables('Chi phí gửi hàng', null)).textContent).toMatch(/Kiện quay về kho31giảm 67%/)
   })
 
   it('Vận chuyển: GHN ghi hai kiểu mã vẫn một dòng, hãng mẫu và vận đơn không hãng chỉ có trong Bảng số đầy đủ', async () => {
     const row = (code: string, name: string | null, shipments: number, feeVnd: number, hours: number) => ({ code, name: name as string, shipments, feeVnd, delivered: 1, firstAttempts: 1, avgDeliveryHours: hours })
     operations = { ...OPERATIONS, shipping: { trend: [], byCarrier: [row('ghn', 'GHN', 1, 20_000, 30), row('GHN', 'Giao Hàng Nhanh', 1, 25_000, 10), row('AHAMOVE', 'Ahamove', 1, 35_000, 0.1), row('CU', 'Hãng cũ', 0, 0, 393), row('SAMPLE-ECONOMY', 'Hãng mẫu', 3, 0, 5), row('', null, 1, 0, 0.1)] } }
     await open()
-    const box = section('Vận chuyển')
-    expect(box.querySelector('.rp-say')?.textContent).toBe('Phí mỗi vận đơn tăng 5.000 ₫, Ahamove làm tăng nhiều nhất')
+    const box = cost('shipping')
+    expect(box.querySelector('.rp-cost-head')?.textContent).toMatch(/20\.000 ₫mỗi vận đơn.*tăng 33%Ahamove làm tăng nhiều nhất$/)
     const rows = [...box.querySelectorAll('tbody tr')].map((line) => line.textContent)
     expect(rows).toHaveLength(2)
     // Khoảng trước 15.000, nay (20.000 + 25.000) / 2 = 22.500.
     expect(rows[0]).toMatch(/^Giao Hàng Nhanh2.*22\.500 ₫tăng 50%.*20 giờ/)
     expect(rows[1]).toMatch(/^Ahamove1.*6 phút/)
     expect([...box.querySelectorAll('.rp-quiet li')].map((line) => line.textContent)).toEqual(['Hãng cũ: không gửi vận đơn mới'])
-    expect(within(within(await tables('Vận chuyển')).getByRole('table', { name: 'Theo hãng' })).getAllByRole('row')).toHaveLength(7)
+    expect(within(within(await tables('Chi phí gửi hàng', 'Vận chuyển')).getByRole('table', { name: 'Theo hãng' })).getAllByRole('row')).toHaveLength(7)
   })
 
   it('hãng chỉ dùng ở khoảng trước: ghi dưới bảng', async () => {
     operations = { ...OPERATIONS, shipping: { trend: [], byCarrier: [{ ...OPERATIONS.shipping!.byCarrier[1]!, shipments: 4, feeVnd: 80_000 }] } }
     await open()
     // Chỉ còn một hãng thì câu đầu không nhắc tên hãng.
-    expect(section('Vận chuyển').querySelector('.rp-say')?.textContent).toBe('Phí mỗi vận đơn tăng 5.000 ₫')
-    expect(section('Vận chuyển').querySelector('.rp-quiet')?.textContent).toBe('GHN: không gửi vận đơn mới')
+    expect(cost('shipping').querySelector('.rp-cost-head')?.textContent).toMatch(/tăng 33%$/)
+    expect(cost('shipping').querySelector('.rp-quiet')?.textContent).toBe('GHN: không gửi vận đơn mới')
   })
 
   it('Tất cả: không gọi khoảng trước, không còn phần so sánh', async () => {
@@ -209,34 +221,40 @@ describe('trang Báo cáo vận hành', () => {
   it('đơn đang nằm ở khâu nào: lấy ngày cuối, nói khâu nhiều đơn nhất và ngày nhiều nhất', async () => {
     operations = { ...OPERATIONS, backlog: BACKLOG }
     await open()
-    const text = section('Xử lý đơn').textContent ?? ''
-    expect(text).toMatch(/còn 9 đơn chưa xong, nhiều nhất ở khâu Chờ đóng/)
-    const stages = [...document.querySelectorAll('.rp-simple li')]
+    expect(section('Xử lý đơn').textContent).toContain('Nhiều nhất ở khâu Chờ đóng')
+    const stages = [...document.querySelectorAll('.rp-line > li')]
     expect(stages.map((stage) => stage.querySelector('strong')?.textContent)).toEqual(['6', '2', '1'])
     expect(stages[0]?.textContent).toContain('Ngày nhiều nhất: 21/12, 9 đơn')
-    expect(stages[1]?.textContent).toContain('Đang ở mức cao nhất')
-    // Độ dài thanh là phần của tổng số đơn chưa xong, không theo khâu lớn nhất.
-    expect(stages[0]?.querySelector<HTMLElement>('i > b')?.style.width).toMatch(/^66\.6/)
+    expect(stages[1]?.textContent).toContain('Đang cao nhất trong các ngày đang xem')
+  })
+
+  it('đơn kẹt: nói ngay đầu khung, chia theo bước đang giữ, và số thời gian giảm không còn tô xanh', async () => {
+    operations = { ...OPERATIONS, backlog: { ...BACKLOG, toPack: { total: 6, stuckAfterDays: 3, stuck: 4, oldestDays: 62, steps: { pick: 1, shortage: 0, approve: 5, pack: 0 } } } }
+    await open()
+    expect(section('Xử lý đơn').textContent).toContain('4 đơn chờ đóng đã hơn 3 ngày, lâu nhất 62 ngày')
+    expect(section('Xử lý đơn').textContent).toContain('chưa gồm 4 đơn kẹt')
+    expect([...document.querySelectorAll('.rp-wait-steps li')].map((row) => row.textContent)).toEqual(['5 chờ chấp nhận kế hoạch', '1 chưa lấy xong hàng'])
+    expect(document.querySelector('.rp-foot .rp-delta')?.getAttribute('data-mood') ?? null).toBeNull()
   })
 
   it('xem 1 ngày thì vẫn đủ ba khâu, không ghi ngày nhiều nhất', async () => {
     operations = { ...OPERATIONS, backlog: { days: [BACKLOG.days[1]!], ordersWithoutTime: 0 } }
     await open('/app/analytics?range=today')
-    expect(document.querySelectorAll('.rp-simple li')).toHaveLength(3)
-    expect(section('Xử lý đơn').textContent).not.toMatch(/Ngày nhiều nhất|mức cao nhất/)
+    expect(document.querySelectorAll('.rp-line > li')).toHaveLength(3)
+    expect(section('Xử lý đơn').textContent).not.toMatch(/Ngày nhiều nhất|cao nhất/)
   })
 
   it('máy chủ chưa trả số đơn từng khâu thì ghi chờ cập nhật, phần còn lại vẫn đủ', async () => {
     await open()
     expect(section('Xử lý đơn').textContent).toContain('chờ máy chủ cập nhật')
-    expect(section('Xử lý đơn').textContent).toContain('Thời gian từng chặng')
+    expect(section('Xử lý đơn').textContent).toContain('Đặt đến đóng xong')
     for (const name of VIEWS) expect(section(name)).toBeTruthy()
   })
 
   it('máy chủ chưa trả số đơn gửi thì ghi vận đơn, không ghi đơn', async () => {
     operations = { ...OPERATIONS, shipping: { ...OPERATIONS.shipping!, trend: [{ ...OPERATIONS.shipping!.trend[0]!, orders: undefined }] } }
     await open()
-    const box = await tables('Xử lý đơn', false)
+    const box = await tables('Xử lý đơn', null)
     expect(within(box).getByText('Vận đơn gửi đi')).toBeTruthy()
     expect(within(box).queryByText('Đơn gửi đi')).toBeNull()
   })
@@ -244,8 +262,8 @@ describe('trang Báo cáo vận hành', () => {
   it('máy chủ cũ chưa có phần theo hãng thì trang vẫn mở, ghi chờ máy chủ', async () => {
     operations = { ...OPERATIONS, shipping: undefined }
     await open()
-    expect(section('Vận chuyển').textContent).toContain('chờ máy chủ cập nhật')
-    expect((await tables('Vận chuyển', false)).textContent).toContain('80.000 ₫')
+    expect(cost('shipping').textContent).toContain('chờ máy chủ cập nhật')
+    expect((await tables('Chi phí gửi hàng', null)).textContent).toContain('80.000 ₫')
   })
 
   it('mọi dấu "?" bấm là mở, đủ ba phần và phần nào cũng có nội dung', async () => {
@@ -262,25 +280,30 @@ describe('trang Báo cáo vận hành', () => {
       for (const part of box.querySelectorAll('dd')) expect((part.textContent ?? '').length, name).toBeGreaterThan(20)
       expect(box.textContent, name).not.toMatch(/undefined|NaN|null/)
     }
-    expect(names.size).toBeGreaterThan(20)
+    expect(names.size).toBeGreaterThan(14)
   })
 
-  it('danh sách vật liệu dài thì sang trang, đổi khoảng ngày thì về trang đầu', async () => {
+  it('nhiều vật liệu thì nêu 7 loại tốn nhất, phần còn lại gom một dòng và cộng lại đúng tổng', async () => {
     operations = { ...OPERATIONS, materials: Array.from({ length: 11 }, (_, i) => ({ ...OPERATIONS.materials[0]!, code: `M${i}`, name: `Vật liệu ${i}`, costVnd: 11_000 - i * 1000 })) }
     await open()
-    // Mọi trang đều nằm sẵn trong khung để cột không đổi chiều cao; trang đang xem là trang không bị khóa.
-    const seen = (): string => document.querySelector('.rp-materials ul:not([data-off])')?.textContent ?? ''
-    const counter = (): string => section('Bao bì').textContent?.match(/\d+ đến \d+ trong 11/)?.[0] ?? ''
-    const [first, start] = [seen(), counter()]
-    expect(first).toContain('Vật liệu 0')
-    expect(first).not.toContain('Vật liệu 10')
-    const next = within(section('Bao bì')).getByRole<HTMLButtonElement>('button', { name: 'Trang sau' })
-    while (!next.disabled) fireEvent.click(next)
-    expect(seen()).toContain('Vật liệu 10')
-    expect(counter()).toMatch(/đến 11 trong 11$/)
+    const rows = [...cost('packaging').querySelectorAll('.rp-materials li')].map((row) => row.textContent)
+    expect(rows).toHaveLength(8)
+    expect(rows[0]).toBe('Vật liệu 011.000 ₫')
+    expect(rows[7]).toBe('4 loại khác10.000 ₫')
+  })
+
+  it('nhân viên quá một trang thì sang trang, đổi khoảng ngày thì về trang đầu', async () => {
+    operations = { ...OPERATIONS, staff: Array.from({ length: 8 }, (_, i) => ({ ...OPERATIONS.staff[0]!, id: `n${i}`, name: `Nhân viên ${i}` })) }
+    await open()
+    // Mọi trang đều nằm sẵn trong khung để khung không đổi chiều cao; trang đang xem là trang không bị khóa.
+    const seen = (): string => document.querySelector('.rp-staff ul:not([data-off])')?.textContent ?? ''
+    expect(seen()).toContain('Nhân viên 5')
+    expect(seen()).not.toContain('Nhân viên 6')
+    fireEvent.click(within(section('Kho')).getByRole('button', { name: 'Trang sau' }))
+    expect(seen()).toContain('Nhân viên 7')
     fireEvent.click(screen.getByText('30 ngày'))
     await settle()
-    expect([seen(), counter()]).toEqual([first, start])
+    expect(seen()).toContain('Nhân viên 0')
   })
 
   it('bấm tên cột thì xếp lại bảng', async () => {
@@ -295,9 +318,9 @@ describe('trang Báo cáo vận hành', () => {
 
   it('túi zip chưa ghi giá thì ghi Chưa tính, không ghi 0', async () => {
     await open()
-    expect(section('Bao bì').textContent).toContain('Túi zip 25 × 35Chưa tính')
-    expect(section('Bao bì').textContent).toMatch(/túi zip của các kiện đóng trước/)
-    const zip = within(await tables('Bao bì')).getByText('ZIP-25X35').closest('tr') as HTMLElement
+    expect(cost('packaging').textContent).toContain('Túi zip 25 × 35Chưa tính')
+    expect(cost('packaging').textContent).toMatch(/túi zip của các kiện đóng trước/)
+    const zip = within(await tables('Chi phí gửi hàng', 'Bao bì')).getByText('ZIP-25X35').closest('tr') as HTMLElement
     expect(within(zip).getByText('Chưa tính')).toBeTruthy()
   })
 
@@ -311,14 +334,14 @@ describe('trang Báo cáo vận hành', () => {
   it('máy chủ mới tách sẵn loại hàng thì xem từng sàn vẫn có, không gọi báo cáo đóng gói', async () => {
     operations = { ...OPERATIONS, byCategory: [{ category: 't_shirt', orders: 3, parcels: 3, packagingCostVnd: 9_300, avgPerOrderVnd: 3_100, mailerRate: 0.25 }] }
     await open('/app/analytics?platform=aurelle')
-    expect(section('Bao bì').textContent).toMatch(/Áo thun3\.100 ₫/)
+    expect((await tables('Chi phí gửi hàng', 'Bao bì')).textContent).toMatch(/Áo thun33\.100/)
     expect(calls.some((url) => url.pathname.endsWith('/packing/reports/summary'))).toBe(false)
   })
 
   it('máy chủ cũ: loại hàng chỉ có khi xem tất cả sàn', async () => {
     await open('/app/analytics?platform=lazada')
     expect(calls.some((url) => url.pathname.endsWith('/packing/reports/summary'))).toBe(false)
-    expect(screen.getByText('Số này chỉ có khi xem tất cả sàn.')).toBeTruthy()
+    expect((await tables('Chi phí gửi hàng', 'Bao bì')).textContent).toContain('chỉ có khi xem tất cả sàn')
   })
 })
 

@@ -150,7 +150,7 @@ export type OrderPlace = 'delivered' | 'inTransit' | 'preparing' | 'returned' | 
 /** Phần của đơn đủ để biết đơn đang ở đâu. */
 type OrderSpot = Pick<OrderLean, '_id' | 'status' | 'consolidated_group_id'>;
 
-type OrderStates = Map<string, { place: OrderPlace; steps: number }>;
+type OrderStates = Map<string, { place: OrderPlace; steps: number; group: GroupFulfillmentStatus | null }>;
 
 /** Đơn đặt trong khoảng đang xem, cho ô dự kiến. */
 interface PlacedOrders {
@@ -743,7 +743,7 @@ export class MoneyService {
   }
 
   /** 28/12/2026 — mọi đơn đã nhận tới `to` và chỗ hiện tại của đơn, cùng tập đơn và cùng luật với `whereNow` của `ordersByDay`. */
-  async receivedUntil(to: Date, platform: MarketplacePlatform | null): Promise<{ groupId: string | null; receivedAt: Date; place: OrderPlace; steps: number }[]> {
+  async receivedUntil(to: Date, platform: MarketplacePlatform | null): Promise<{ groupId: string | null; receivedAt: Date; place: OrderPlace; steps: number; group: GroupFulfillmentStatus | null }[]> {
     const orders = await this.orderModel
       .find({ created_at: { $lt: to }, origin: { $ne: 'replacement' }, ...NOT_DEMO, ...(platform ? { platform } : {}) })
       .select('status consolidated_group_id created_at')
@@ -836,7 +836,7 @@ export class MoneyService {
     return new Map(orders.map((o) => {
       const group = groupOf.get(String(o.consolidated_group_id));
       const shipment = shipmentOf.get(String(o.consolidated_group_id));
-      return [String(o._id), { place: placeOf(o, group, shipment), steps: stepsDone(o, group, shipment?.status) }];
+      return [String(o._id), { place: placeOf(o, group, shipment), steps: stepsDone(o, group, shipment?.status), group: group ?? null }];
     }));
   }
 

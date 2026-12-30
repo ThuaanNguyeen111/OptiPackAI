@@ -8,7 +8,7 @@ import { num, vnd } from './overview-format'
 /* Mọi dấu "?" của trang Báo cáo vận hành. Mỗi dấu đúng 3 phần: ý nghĩa, cách tính, cần lưu ý khi. Số nào trong Cách tính cũng có tên; thiếu số thì bỏ câu đó. */
 
 export type ReportHelpKey =
-  | 'lead' | 'feeEach' | 'packagingEach' | 'parcelsEach' | 'highlights'
+  | 'lead' | 'feeEach' | 'packagingEach' | 'parcelsEach'
   | 'backlog' | 'placedToPacked' | 'packedToShipped' | 'shippedToDelivered' | 'express' | 'finished'
   | 'carrierFirstTry' | 'carrierHours' | 'cameBack' | 'shipments' | 'feeByDay'
   | 'materials' | 'packagingChange' | 'category' | 'packagingByDay' | 'reuse' | 'saved'
@@ -31,15 +31,16 @@ export function reportHelp(model: ReportModel, ops: Operations, summary: Dashboa
   const { packing, issues } = ops
   const settled = express.onTime + express.late
   const missing = ops.backlog?.ordersWithoutTime ?? 0
+  const wait = ops.backlog?.toPack
   const hours = model.stages.map((stage) => one(stage.hours.now))
   const sum = model.materials
   return {
     lead: h(w('Thời gian hoàn tất đơn', 'Time to complete an order'),
-      w('Thời gian trung bình từ lúc đặt hàng đến lúc khách nhận được hàng. Với Lazada và Tiki, tính từ lúc đơn về OptiPack.', 'Average time from ordering to the customer receiving the goods. For Lazada and Tiki it starts when the order reaches OptiPack.'),
+      w('Thời gian trung bình từ lúc đặt hàng đến lúc khách nhận được hàng. Với Lazada và Tiki, tính từ lúc đơn về OptiPack. Chỉ tính các đơn đã giao xong.', 'Average time from ordering to the customer receiving the goods. For Lazada and Tiki it starts when the order reaches OptiPack. Delivered orders only.'),
       hours.length === 3
         ? [w(`Đặt đến đóng xong ${hours[0]} giờ, đóng xong đến gửi ${hours[1]} giờ, gửi đến giao ${hours[2]} giờ. Tổng cộng ${one(model.lead.now)} giờ.`, `Order to packed ${hours[0]} h, packed to shipped ${hours[1]} h, shipped to delivered ${hours[2]} h. ${one(model.lead.now)} h in total.`)]
         : [w('Cộng thời gian đặt đến đóng xong, đóng xong đến gửi và gửi đến giao.', 'Order to packed, packed to shipped and shipped to delivered, added up.')],
-      w('Thời gian tăng. Chặng tăng nhiều nhất là nơi cần kiểm tra trước.', 'It rises. Check the stage that rose most first.')),
+      w('Thời gian tăng. Chặng tăng nhiều nhất là nơi cần kiểm tra trước. Thời gian giảm trong khi còn nhiều đơn kẹt thì chưa phải là kho làm nhanh hơn.', 'It rises. Check the stage that rose most first. A fall while many orders are stuck does not mean the warehouse got faster.')),
     feeEach: h(w('Phí mỗi vận đơn', 'Fee per shipment'),
       w('Số tiền trung bình phải trả hãng vận chuyển cho một lần gửi hàng.', 'Average amount paid to the carrier for one shipment.'),
       [w('Tổng phí hãng thu', 'Total carrier fees'), Boolean(delivery.shipmentsCreated) && vnd(costs.shippingCostVnd) + ',', w('chia cho', 'over'), Boolean(delivery.shipmentsCreated) && num(delivery.shipmentsCreated), delivery.shipmentsCreated ? w(`vận đơn đã gửi, bằng ${vnd(model.feeEach.now ?? 0)}.`, `shipments sent, is ${vnd(model.feeEach.now ?? 0)}.`) : w('số vận đơn đã gửi.', 'the shipments sent.')],
@@ -57,15 +58,12 @@ export function reportHelp(model: ReportModel, ops: Operations, summary: Dashboa
         : w('Số kiện, chia cho số ngày công đóng gói.', 'Parcels over the packing days.'),
       w('Ngày nghỉ không tính.', 'Days off are not counted.')],
       w('Số giảm có thể do ít đơn, chưa chắc nhân viên làm chậm. Nên xem cùng số đơn nhận.', 'A fall can come from fewer orders, not slower staff. Read it together with the orders received.')),
-    highlights: h(w('Điểm đáng chú ý', 'Worth noting'),
-      w('Những thay đổi lớn nhất trong khoảng ngày đang xem.', 'The largest changes on the days in view.'),
-      [w('Hệ thống so các số trên trang theo quy tắc cố định, không phải AI dự đoán.', 'The figures on this page are compared by fixed rules, not predicted by AI.')],
-      w('Bấm vào từng câu để tới mục liên quan.', 'Press a line to go to its section.')),
     backlog: h(w('Đơn đang nằm ở khâu nào', 'Where orders are waiting'),
       w('Số đơn chưa hoàn tất còn nằm ở từng khâu, tính tới ngày cuối đang xem.', 'Unfinished orders still at each stage on the last day in view.'),
       [w('Chờ đóng là đơn đã nhận nhưng chưa đóng xong. Chờ gửi là đơn đã đóng xong nhưng chưa có vận đơn. Đang giao là đơn đã có vận đơn nhưng chưa kết thúc. Đơn đã hủy và đơn chờ thanh toán không tính.', 'To pack: received, not packed yet. To ship: packed, no shipment yet. Delivering: has a shipment, not finished. Canceled and unpaid orders are left out.'),
+        wait !== undefined && w(`Đơn chờ đóng quá ${num(wait.stuckAfterDays)} ngày kể từ lúc nhận được tính là đơn kẹt.`, `Orders not packed ${num(wait.stuckAfterDays)} days after they arrived count as stuck.`),
         missing > 0 && w(`Có ${num(missing)} đơn thiếu mốc giờ nên không tính ở đây.`, `${num(missing)} orders have no timestamps and are left out.`)],
-      w('Cả thanh là tổng số đơn chưa xong, phần tô màu là số đơn ở khâu đó. Khâu tô dài nhất đang giữ nhiều đơn nhất. Số của từng ngày nằm trong Bảng số đầy đủ.', 'The full bar is every unfinished order; the filled part is that stage. The longest fill holds the most orders. Daily figures are in the full tables.')),
+      w('Một khâu trong kho giữ nhiều đơn hơn hẳn hai khâu còn lại, hoặc đơn chờ đóng nằm lại nhiều ngày. Số của từng ngày nằm trong Bảng số đầy đủ.', 'One warehouse stage holds far more orders than the other two, or orders to pack stay for days. Daily figures are in the full tables.')),
     placedToPacked: h(w('Đặt đến đóng xong', 'Order to packed'),
       w('Thời gian từ lúc đặt hàng đến lúc niêm phong xong kiện. Với Lazada và Tiki, tính từ lúc đơn về OptiPack.', 'Time from ordering to sealing the parcel. For Lazada and Tiki it starts when the order reaches OptiPack.'),
       [w(`Trung bình của ${num(model.leadOrders)} đơn đã giao có đủ mốc giờ. Thời gian chờ qua đêm cũng được tính.`, `Average of ${num(model.leadOrders)} delivered orders with every timestamp. Waiting overnight counts too.`)],
@@ -77,7 +75,7 @@ export function reportHelp(model: ReportModel, ops: Operations, summary: Dashboa
     shippedToDelivered: h(w('Gửi đến giao', 'Shipped to delivered'),
       w('Thời gian từ lúc tạo vận đơn đến lúc khách nhận hàng.', 'Time from creating the shipment to the customer receiving it.'),
       [w('Gồm cả thời gian chờ hãng đến lấy và thời gian vận chuyển.', 'Waiting for pickup and transport are both included.')],
-      w('Thời gian tăng. Nên so các hãng ở mục Vận chuyển.', 'It rises. Compare the carriers in Shipping.')),
+      w('Thời gian tăng. Nên so các hãng ở bảng Phí vận chuyển.', 'It rises. Compare the carriers under Shipping fees.')),
     express: h(w('Hỏa tốc đúng hẹn', 'Express on time'),
       w('Tỷ lệ đơn hỏa tốc giao kịp thời hạn đã hẹn với khách.', 'Share of express orders delivered by the promised time.'),
       [settled > 0 && w(`${num(express.onTime)} đơn đúng hẹn, chia cho ${num(settled)} đơn đã có kết quả.`, `${num(express.onTime)} on time over ${num(settled)} settled orders.`), w('Đơn chưa tới hạn không tính.', 'Orders not due yet are left out.')],
