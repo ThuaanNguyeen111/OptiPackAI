@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { OrdersDay } from '../api/dashboard.api'
 import type { CarrierWork, Operations } from '../api/operations.api'
 import { materialTotals } from '../lib/operations'
-import { backlogPoints, balance, changeOf, comparableCarriers, contributions, feeParts, flowBars, highlightsOf, mergeCarriers, packagingParts, parcelsByWeekday, piledStage, pointDate, roundToTotal, shipmentsOf, shippedInOrders, sumOf, topChanges } from '../lib/report-operations'
+import { backlogPoints, changeOf, comparableCarriers, contributions, feeParts, flowBars, mergeCarriers, packagingParts, packWaitSteps, parcelsByWeekday, pointDate, roundToTotal, shipmentsOf, shippedInOrders, sumOf, topChanges } from '../lib/report-operations'
 
 const carrier = (code: string, shipments: number, feeVnd: number, hours: number | null = 20): CarrierWork => ({ code, name: code, shipments, feeVnd, delivered: shipments, firstAttempts: shipments, avgDeliveryHours: hours })
 const material = (code: string, costVnd: number | null) => ({ code, name: `Vật liệu ${code}`, kind: 'box' as const, used: 3, fresh: 3, reused: 0, costVnd, savedVnd: 0 })
@@ -35,10 +35,8 @@ describe('so các hãng', () => {
     expect(comparableCarriers([carrier('GHN', 1, 9), carrier('', 1, 9)]).aside).toEqual([])
   })
 
-  it('hãng mẫu không đem so, cũng không được nhắc là hãng làm phí tăng', () => {
+  it('hãng mẫu không đem so', () => {
     expect(comparableCarriers([carrier('GHN', 9, 9), carrier('SAMPLE-ECONOMY', 3, 211_500)]).aside.map((row) => row.code)).toEqual(['SAMPLE-ECONOMY'])
-    const fee = contributions([{ key: 'SAMPLE-ECONOMY', name: 'Hãng mẫu', value: 900 }, { key: 'GHN', name: 'GHN', value: 300 }], [{ key: 'GHN', name: 'GHN', value: 200 }])
-    expect(highlightsOf({ late: 0, days: [], fee, packaging: null })).toEqual([{ kind: 'carrier', name: 'GHN' }])
   })
 
   it('không còn hãng nào để so thì giữ nguyên bảng', () => {
@@ -133,44 +131,15 @@ describe('đơn đang nằm ở khâu nào', () => {
     expect(backlogPoints(days, 'day')).toEqual(days)
   })
 
-  it('chỉ báo dồn khi khâu trong kho giữ từ 5 đơn và nhiều hơn hai khâu còn lại cộng lại, xét ngày cuối', () => {
-    expect(piledStage([at('a', 0, 0, 0), at('b', 22, 5, 8)])).toEqual({ stage: 'toPack', orders: 22 })
-    expect(piledStage([at('a', 2, 9, 3)])).toEqual({ stage: 'toShip', orders: 9 })
-    expect(piledStage([at('a', 30, 0, 0), at('b', 4, 0, 0)])).toBeNull()
-    expect(piledStage([at('a', 6, 3, 3)])).toBeNull()
-    expect(piledStage([at('a', 1, 0, 40)])).toBeNull()
-    expect(piledStage([])).toBeNull()
+  it('các bước đang giữ đơn chờ đóng: nhiều đơn đứng trước, bước không có đơn thì bỏ', () => {
+    const wait = { total: 22, stuckAfterDays: 3, stuck: 14, oldestDays: 40, steps: { pick: 4, shortage: 0, approve: 12, pack: 6 } }
+    expect(packWaitSteps(wait).map((row) => [row.step, row.orders])).toEqual([['approve', 12], ['pack', 6], ['pick', 4]])
+    expect(packWaitSteps({ ...wait, steps: null })).toEqual([])
   })
 })
 
-describe('hai cột cao bằng nhau', () => {
-  it('khối co giãn đứng ở cột thấp hơn, không khối nào bị bỏ', () => {
-    const placed = balance(30, 12, [{ key: 'nhỏ', height: 6 }], { key: 'biểu đồ', height: 11, most: 17 })
-    expect(placed.right).toContain('biểu đồ')
-    expect([...placed.left, ...placed.right].sort()).toEqual(['biểu đồ', 'nhỏ'])
-  })
-})
-
-describe('điểm đáng chú ý', () => {
+describe('bên làm chi phí thay đổi', () => {
   const part = (key: string, value: number) => ({ key, name: key, value })
-  const busy = [{ date: '2026-12-26', toPack: 22, toShip: 5, delivering: 8 }]
-
-  it('không có gì đáng nói thì không có câu nào', () => {
-    expect(highlightsOf({ late: 0, days: [], fee: null, packaging: null })).toEqual([])
-  })
-
-  it('tối đa 3 câu: đơn hỏa tốc trễ, khâu dồn đơn, bên làm chi phí tăng nhiều nhất', () => {
-    const fee = contributions([part('GHN', 900), part('AHAMOVE', 300)], [part('GHN', 200), part('AHAMOVE', 280)])
-    const packaging = contributions([part('Thùng', 500)], [part('Thùng', 100)])
-    expect(highlightsOf({ late: 2, days: busy, fee, packaging })).toEqual([
-      { kind: 'late', late: 2 }, { kind: 'piled', stage: 'toPack', orders: 22 }, { kind: 'carrier', name: 'GHN' },
-    ])
-    expect(highlightsOf({ late: 0, days: [], fee: contributions([part('GHN', 150)], [part('GHN', 100)]), packaging })).toEqual([{ kind: 'material', name: 'Thùng' }])
-  })
-
-  it('chi phí giảm hoặc không có khoảng trước thì không nói về chi phí', () => {
-    expect(highlightsOf({ late: 0, days: [], fee: contributions([part('GHN', 100)], [part('GHN', 200)]), packaging: null })).toEqual([])
-  })
 
   it('mức thay đổi nhiều nhất bỏ dòng gom và dòng không đổi', () => {
     const rows = [{ ...part('rest', 0), before: 0, amount: 90 }, { ...part('A', 0), before: 0, amount: 0 }, { ...part('B', 0), before: 0, amount: -7 }]

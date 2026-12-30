@@ -9,7 +9,7 @@ import { ExportDialog } from '../components/dashboard/ExportDialog'
 import { LoadBlock } from '../components/dashboard/LoadBlock'
 import { reportHelp } from '../components/dashboard/report-help'
 import { ReportWaiting } from '../components/dashboard/ReportParts'
-import { HandlingSection, Highlights, KeyFigures, PackagingSection, ShippingSection, WarehouseSection, type ReportProps } from '../components/dashboard/ReportSections'
+import { CostSection, HandlingSection, WarehouseSection, type ReportProps } from '../components/dashboard/ReportSections'
 import { REPORT_VIEWS, sectionId, type ReportView } from '../components/dashboard/report-views'
 import { ScopeBar } from '../components/dashboard/ScopeBar'
 import { UpdatedAt } from '../components/dashboard/UpdatedAt'
@@ -35,7 +35,7 @@ function scrollToView(view: ReportView): void {
   document.getElementById(sectionId(view))?.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'start' })
 }
 
-/** Báo cáo vận hành: một trang, 4 mục nối nhau. Địa chỉ: `?muc=warehouse&range=30`. Doanh thu nằm ở Tổng quan. */
+/** Báo cáo vận hành: một trang, 3 khung theo đường đi của đơn. Địa chỉ: `?muc=warehouse&range=30`. Doanh thu nằm ở Tổng quan. */
 export function ReportPage() {
   const { locale } = usePortal()
   const vi = locale === 'vi'
@@ -43,10 +43,9 @@ export function ReportPage() {
   const { session, features } = useAuth()
   const canOpen = useCallback((path: string) => canAccessPath(session?.role ?? UserRole.STORE_OWNER, path, features), [session?.role, features])
   const scope = useScope()
-  const { params, update, today, preset, platform, range, query, waiting } = scope
-  // Link cũ tới mục Kênh bán (`?muc=channels`) mở đầu trang.
-  const asked = REPORT_VIEWS.find((view) => view.id === params.get('muc'))?.id ?? null
-  const [seen, setSeen] = useState<ReportView | null>(null)
+  const { params, today, preset, platform, range, query, waiting } = scope
+  // Link cũ tới mục đã bỏ (`?muc=channels`) mở đầu trang.
+  const asked = REPORT_VIEWS.find((view) => view === params.get('muc')) ?? null
   const [exporting, setExporting] = useState(false)
   const opener = useRef<HTMLButtonElement | null>(null)
 
@@ -73,11 +72,6 @@ export function ReportPage() {
   const before = canCompare && oldSummary.data && oldOperations.data ? { summary: oldSummary.data, ops: oldOperations.data } : null
   const store = platform ? platformName(platform) : t('tất cả sàn', 'all platforms')
 
-  const go = (view: ReportView): void => {
-    update({ muc: view })
-    setSeen(view)
-    scrollToView(view)
-  }
   // Mở bằng link có sẵn mục: chờ có số rồi cuộn tới đúng một lần.
   const arrived = useRef(false)
   const shown = ready !== null && !waiting && range !== null
@@ -93,7 +87,7 @@ export function ReportPage() {
     const { days } = ready.orders
     const step = plotStep(days.length)
     props = {
-      vi, model, canOpen, go, ...ready, today, scope: `${range?.from} ${range?.to} ${platform}`,
+      vi, model, canOpen, ...ready, today, scope: `${range?.from} ${range?.to} ${platform}`,
       backlog: ready.ops.backlog ? backlogPoints(ready.ops.backlog.days, step) : null,
       help: reportHelp(model, ready.ops, ready.summary, vi),
       bars: flowBars(days, ready.ops, step),
@@ -104,17 +98,10 @@ export function ReportPage() {
     }
   }
 
-  const current = seen ?? asked ?? 'handling'
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
       <PortalTopBar breadcrumbs={[{ label: 'OptiPackAI', to: '/app' }, { label: t('Báo cáo vận hành', 'Operations report') }]} />
-      <main
-        className="flex-1 overflow-y-auto portal-gutter py-5"
-        onScroll={() => {
-          const at = REPORT_VIEWS.filter((view) => (document.getElementById(sectionId(view.id))?.getBoundingClientRect().top ?? Infinity) < 20.6 * parseFloat(getComputedStyle(document.documentElement).fontSize)).at(-1)?.id ?? 'handling'
-          if (at !== seen) setSeen(at)
-        }}
-      >
+      <main className="flex-1 overflow-y-auto portal-gutter py-5">
         <div className="ov rp mx-auto max-w-7xl">
           <PageHeader
             title={t('Báo cáo vận hành', 'Operations report')}
@@ -137,14 +124,6 @@ export function ReportPage() {
             onCustom={scope.pickCustom}
             onPlatform={scope.setPlatform}
           />
-          <nav className="rp-nav" aria-label={t('Các mục của báo cáo', 'Report sections')}>
-            {REPORT_VIEWS.map((view) => (
-              <Button key={view.id} variant="ghost" aria-current={current === view.id ? 'true' : undefined} disabled={!props} onClick={() => go(view.id)}>
-                <span>{vi ? view.vi : view.en}</span>
-              </Button>
-            ))}
-          </nav>
-
           {waiting ? (
             <section className="ov-card">
               <LoadBlock vi={vi} loading={waiting.loading} retry={waiting.retry} rows={8} detail={waiting.error}
@@ -162,10 +141,8 @@ export function ReportPage() {
                   <Button variant="secondary" size="sm" onClick={() => olds.filter((load) => load.error).forEach((load) => load.retry())}>{t('Thử lại', 'Try again')}</Button>
                 </div>
               ) : null}
-              <section className="ov-card rp-top" aria-label={t('Tóm tắt', 'Summary')}><KeyFigures {...props} /><Highlights {...props} /></section>
               <HandlingSection {...props} />
-              <ShippingSection {...props} />
-              <PackagingSection {...props} />
+              <CostSection {...props} />
               <WarehouseSection {...props} />
             </div>
           ) : (
