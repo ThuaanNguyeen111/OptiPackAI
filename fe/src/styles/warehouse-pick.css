@@ -1782,6 +1782,194 @@
   }
 }
 
+/* Ô vừa lấy: mức hàng hạ xuống, ô kế hiện viền, gọn trong 900 ms giữ dấu tích. Mặc định trong suốt để khi tắt
+   animation chỉ còn trạng thái thật nằm bên dưới. */
+.pk {
+  --pk-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --pk-lower: cubic-bezier(0.35, 0, 0.3, 1);
+}
+.pk-motion {
+  pointer-events: none;
+}
+.pk-motion > svg,
+.pk-motion-next,
+.pk-motion-trail,
+.pk-motion-glyph,
+.pk-spot-plate {
+  opacity: 0;
+}
+.pk-motion :is(rect, g) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.pk-motion .pk-motion-hold rect {
+  fill: var(--x);
+}
+/* Mặt trên của phần hàng, để thấy rõ mức đang hạ */
+.pk-motion .pk-motion-level > .pk-motion-top {
+  fill: color-mix(in oklab, var(--x) 62%, var(--ui-ink));
+}
+.pk-motion .pk-motion-hold text {
+  font-size: 13px;
+  font-weight: 700;
+  fill: var(--on-x);
+}
+.pk-motion-tag .pk-motion-hold text {
+  font-size: 15px;
+}
+.pk-motion > svg {
+  animation: pk-keep 900ms both;
+}
+.pk-motion-level {
+  animation: pk-level 400ms var(--pk-lower) both;
+}
+.pk-motion-hold {
+  animation: pk-hold 400ms var(--pk-lower) both;
+}
+/* Lấy một phần: hàng còn lại đứng yên ở mức mới, chữ cũ nhường chỗ cho dấu tích */
+.pk-motion svg[data-left] text {
+  animation: pk-hide 140ms ease-out both;
+}
+.pk-motion-glyph {
+  animation: pk-show 140ms ease-out 140ms both;
+}
+.pk-motion-glyph path {
+  fill: none;
+  stroke: var(--ui-surface);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pk-motion .pk-motion-glyph text {
+  font-size: 13px;
+  font-weight: 700;
+  fill: var(--ui-surface);
+}
+.pk-mark[data-fresh] rect {
+  animation: none;
+}
+.pk-mark[data-fresh='picked'] path,
+.pk-motion-glyph path {
+  stroke-dasharray: 1;
+  animation: pk-tick 180ms var(--pk-out) 200ms both;
+}
+.pk-mark[data-fresh='chain'] path {
+  animation: pk-again 160ms var(--pk-out);
+}
+.pk-motion-next {
+  fill: var(--active);
+  stroke: var(--x);
+  stroke-width: 1.5;
+  animation: pk-next 220ms var(--pk-out) 540ms forwards;
+}
+/* Ô kế không có trên hình kệ: câu "Tiếp theo" nhích một nhịp. `translate` riêng vì phần tử đã dùng `transform`. */
+.pk-aisle-next[data-lead] {
+  animation: pk-nudge 300ms 540ms;
+}
+.pk-beam[data-leave] rect {
+  opacity: 0;
+  animation: pk-leave 260ms ease-out;
+}
+.pk-motion-trail {
+  fill: var(--ui-success);
+  pointer-events: none;
+  animation: pk-leave 220ms ease-out;
+}
+.pk-spot strong {
+  position: relative;
+  overflow: hidden;
+}
+.pk-spot-plate {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  overflow: hidden;
+  font-style: normal;
+  --fall: 100%;
+  --rise: -100%;
+  animation:
+    pk-keep 420ms both,
+    pk-level 400ms var(--pk-lower) both;
+}
+.pk-spot-plate span {
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: var(--x);
+  color: var(--on-x);
+  animation: pk-hold 400ms var(--pk-lower) both;
+}
+@keyframes pk-tick {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes pk-again {
+  from {
+    opacity: 0.2;
+  }
+}
+@keyframes pk-level {
+  to {
+    transform: translateY(var(--fall));
+  }
+}
+@keyframes pk-hold {
+  to {
+    transform: translateY(var(--rise));
+  }
+}
+@keyframes pk-keep {
+  from,
+  to {
+    opacity: 1;
+  }
+}
+@keyframes pk-show {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes pk-hide {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes pk-next {
+  from {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pk-nudge {
+  0% {
+    translate: 0;
+    animation-timing-function: var(--pk-out);
+  }
+  40% {
+    translate: 6px;
+    animation-timing-function: var(--pk-travel);
+  }
+  100% {
+    translate: 0;
+  }
+}
+@keyframes pk-leave {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pk *,
   .pk *::before {

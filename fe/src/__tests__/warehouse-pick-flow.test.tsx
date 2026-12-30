@@ -13,7 +13,7 @@ import { UserRole } from '../types/auth'
 
 const GROUP = 'aaaaaaaaaaaaaaaaaaaaaaaa'
 const KHO = 'bbbbbbbbbbbbbbbbbbbbbbbb'
-const store = vi.hoisted(() => ({ picked: [0, 0], pick: null as null | ReturnType<typeof vi.fn>, lists: 0, status: 'picking', staff: null as null | string, hold: null as null | Promise<void> }))
+const store = vi.hoisted(() => ({ picked: [0, 0], pick: null as null | ReturnType<typeof vi.fn>, lists: 0, status: 'picking', staff: null as null | string, hold: null as null | Promise<void>, split: false }))
 vi.mock('../lib/group-events', () => ({ listenGroupEvents: () => () => {} }))
 vi.mock('../api/order-groups.api', async (importOriginal) => {
   const real = await importOriginal<typeof import('../api/order-groups.api')>()
@@ -24,15 +24,20 @@ vi.mock('../api/order-groups.api', async (importOriginal) => {
   })
   store.pick = vi.fn((_id: string, input: { sku: string; scanned_quantity: number }) => {
     store.picked[input.sku === 'AO' ? 0 : 1]! += input.scanned_quantity
-    return Promise.resolve({ sku: input.sku, decrementedBy: input.scanned_quantity, remainingStock: 5, requestedQuantity: input.scanned_quantity, shortBy: 0 })
+    return Promise.resolve({ sku: input.sku, decrementedBy: input.scanned_quantity, remainingStock: store.split ? 0 : 5, requestedQuantity: input.scanned_quantity, shortBy: 0 })
   })
   return { ...real, listOrderGroups: () => Promise.resolve([current()]), listWarehouseStaffQueue: () => Promise.resolve([current()]), getOrderGroupById: () => (store.hold ?? Promise.resolve()).then(current), pickOrderGroupItem: store.pick }
 })
 vi.mock('../api/warehouse.api', async (importOriginal) => {
+  const step = (bin: string, quantity: number, onHand: number) => ({ bin_location_id: `id-${bin}`, bin_code: bin, zone_type: 'pick', quantity, quantity_on_hand: onHand })
   const item = (sku: string, name: string, bin: string, picked: number, split: [string, number][]) => ({
     sku, name, variation: 'Đen, M', quantity: split.reduce((sum, row) => sum + row[1], 0), picked_quantity: picked, bin_code: bin, bin_location_id: `id-${bin}`, zone_code: 'KA', oldest_lot: null, other_bins: [], picked_bins: [],
     order_allocations: split.map(([order_id, quantity]) => ({ order_id, platform_order_id: order_id, recipient_name: '', quantity })),
-    pick_plan_shortfall: 0, pick_plan: [{ bin_location_id: `id-${bin}`, bin_code: bin, zone_type: 'pick', quantity: split.reduce((sum, row) => sum + row[1], 0), quantity_on_hand: 9 }],
+    pick_plan_shortfall: 0,
+    // `split`: ô đầu chỉ có 1 cái, phần còn lại nằm ở ô kế.
+    pick_plan: store.split && sku === 'AO'
+      ? [step(bin, 1, 1), step('KA-D2-T01-T01-1', 2, 9)]
+      : [step(bin, split.reduce((sum, row) => sum + row[1], 0), 9)],
   })
   const bin = (binCode: string) => ({ id: `id-${binCode}`, binCode, isActive: true, quantityOnHandTotal: 9 })
   return {
@@ -50,6 +55,7 @@ beforeEach(() => {
   store.status = 'picking'
   store.staff = 'nv1'
   store.hold = null
+  store.split = false
   sessionStorage.clear()
   writeSession({ accessToken: 't', refreshToken: 't', role: UserRole.ADMIN, mustChangePassword: false })
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
@@ -182,4 +188,65 @@ it('chưa có dữ liệu thì chỉ hiện khung chờ; mất mạng thì báo 
   fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
   expect(await screen.findByRole('region', { name: 'Bỏ vào khay' })).toBeTruthy()
   expect(screen.queryByText(/Hệ thống chưa trả lời/)).toBeNull()
+})
+
+/** Đếm số lượt chuyển động của ô vừa lấy được gắn vào trang (nhãn cạnh kệ lớn không tính). */
+function countRuns(): () => number {
+  let runs = 0
+  const one = '.pk-motion:not(.pk-motion-tag)'
+  const watch = new MutationObserver((list) => {
+    for (const change of list) for (const node of change.addedNodes) {
+      if (node instanceof Element) runs += (node.matches(one) ? 1 : 0) + node.querySelectorAll(one).length
+    }
+  })
+  watch.observe(document.body, { childList: true, subtree: true })
+  return () => runs
+}
+/** Danh sách ô về sau danh sách lấy hàng: chờ hình kệ hiện rồi mới lấy, không thì chưa có gì để chuyển động. */
+const shelved = (): Promise<void> => waitFor(() => expect(document.querySelector('.pk-mark')).toBeTruthy())
+async function take(code: string): Promise<void> {
+  fireEvent.change(box(), { target: { value: code } })
+  await act(async () => {
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    await Promise.resolve()
+  })
+}
+
+it('ô vừa lấy chỉ chuyển động đúng một lần; mở trang, mở lại thì không, con trỏ vẫn ở ô quét', async () => {
+  const runs = countRuns()
+  await open()
+  await shelved()
+  await focused()
+  expect(runs()).toBe(0)
+  await take('KA-D2-T03-T01-1')
+  await waitFor(() => expect(document.querySelectorAll('.pk-motion')).toHaveLength(1))
+  expect(document.querySelector('.pk-motion')?.textContent).toBe('Lấy 3')
+  expect(document.activeElement).toBe(box())
+  await waitFor(() => expect(region('Ô cần tới').textContent).toContain('KA-D2-P04-T02-1'), { timeout: 3000 })
+  expect(document.querySelector('.pk-motion')).toBeNull()
+  await focused()
+  expect(runs()).toBe(1)
+  cleanup()
+  await open()
+  await focused()
+  expect(runs()).toBe(1)
+})
+
+it('ô hết hàng, còn lấy ở ô kế: giữ nguyên ô vừa lấy và dòng Lấy lần lượt trong giờ giữ, xong mới sang ô kế', async () => {
+  store.split = true
+  await open()
+  await shelved()
+  const plan = (): string => document.querySelector('.pk-item-plan')?.textContent ?? ''
+  const before = plan()
+  expect(before).toContain('KA-D2-T01-T01-1')
+  fireEvent.click(screen.getByRole('button', { name: 'Giảm số lượng' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Giảm số lượng' }))
+  await take('KA-D2-T03-T01-1')
+  await waitFor(() => expect(document.querySelector('.pk-motion')).toBeTruthy())
+  // Món chia hai khay nên có hộp hỏi khay mở lên: tìm thẳng khung kệ, không qua vai trò.
+  const place = document.querySelector('.pk-place')!
+  expect(place.querySelector('.pk-code')?.textContent).toBe('KA-D2-T03-T01-1')
+  expect(place.textContent).toContain('Tiếp theo: kệ 01')
+  expect(plan()).toBe(before)
+  await waitFor(() => expect(place.querySelector('.pk-code')?.textContent).toBe('KA-D2-T01-T01-1'), { timeout: 3000 })
 })

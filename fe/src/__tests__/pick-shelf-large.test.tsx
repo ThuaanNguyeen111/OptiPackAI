@@ -120,3 +120,41 @@ it.each([[1126, 620, 16], [1615, 760, 20]])('khung %i x %i, chữ %i: kệ tới
     expect(layoutProps(layout)).toBeTruthy()
   }
 })
+
+describe('ô vừa lấy trên kệ lớn', () => {
+  const run = (left = 0) => ({ id: 1, bin: 'KA-D2-T03-T06-5', next: 'KA-D2-T03-T02-2', text: 'Lấy 1', left, chain: false })
+  const place = (steps: PlaceStep[], picked: ReturnType<typeof run> | null) => (
+    <PickPlace binCode="KA-D2-T03-T06-5" title="" quiet={false} unassigned={false} bins={store(9, 9)} steps={steps} next={null} faceHeight={pickLayout({ width: DESKTOP.frame, height: DESKTOP.height, rem: 16 }, { items: 3, trays: 2, tiers: 9, plain: false, issues: 0, longItem: false, names: [20] }).faceHeight} run={picked} vi />
+  )
+  it.each([
+    ['một ô, số một chữ số', [at(6, 5, 'Lấy 1')]],
+    ['hai ô của cùng món', [at(6, 5, 'Lấy 2'), at(2, 2, 'Lấy 2', 'later')]],
+  ])('%s: nhãn đổi sang Đã lấy mà kệ không xê ngang', (_name, steps) => {
+    width = DESKTOP.place
+    const { container, rerender } = render(place(steps, null))
+    const frame = (): string => `${String(num(container.querySelector('.pk-post'), 'x'))} ${container.querySelector('.pk-rackmap')!.getAttribute('viewBox')!}`
+    const before = frame()
+    rerender(place([at(6, 5, 'Đã lấy', 'done')], run()))
+    expect(container.querySelector('.pk-tag > text')?.textContent).toBe('Đã lấy')
+    expect(frame()).toBe(before)
+  })
+
+  it('lấy một phần: mức hàng chỉ hạ tới phần còn lại, lấy hết thì hạ cả ô', () => {
+    width = DESKTOP.place
+    const { container, rerender } = render(place([at(6, 5, 'Đã lấy', 'done')], run(0.75)))
+    const fall = (): number => {
+      const level = container.querySelector<SVGElement>('.pk-motion:not(.pk-motion-tag) > svg')!
+      return parseFloat(level.style.getPropertyValue('--fall')) / num(level, 'height')
+    }
+    expect(fall()).toBeCloseTo(0.25)
+    rerender(place([at(6, 5, 'Đã lấy', 'done')], run(0)))
+    expect(fall()).toBeCloseTo(1)
+  })
+
+  it('lấy dồn cùng ô: không chạy lại từ đầu', () => {
+    width = DESKTOP.place
+    const { container } = render(place([at(6, 5, 'Đã lấy', 'done')], { ...run(), chain: true }))
+    expect(container.querySelector('.pk-motion')).toBeNull()
+    expect(container.querySelector('.pk-mark')?.getAttribute('data-fresh')).toBe('chain')
+  })
+})

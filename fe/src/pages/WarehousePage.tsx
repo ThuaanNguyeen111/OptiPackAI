@@ -52,6 +52,7 @@ import { PickWaiting } from '../components/warehouse/pick/PickWaiting'
 import { PickQueue } from '../components/warehouse/pick/PickQueue'
 import { BinBarcode } from '../components/warehouse/pick/BinBarcode'
 import { PickList, type PickListRow } from '../components/warehouse/pick/PickList'
+import type { PickedRun } from '../components/warehouse/pick/PickMotion'
 import { PickPlace, type PlaceStep } from '../components/warehouse/pick/PickPlace'
 import { PickTrays, type TrayRow } from '../components/warehouse/pick/PickTrays'
 import { ReportDamagedDialog, type DamagedCandidate, type DamagedSubmit } from '../components/warehouse/ReportDamagedDialog'
@@ -718,7 +719,8 @@ export function WarehousePage() {
   /** Nhóm đã nạp bộ đếm khay từ sessionStorage — chặn ghi đè trước khi nạp xong. */
   const trayLoadedFor = useRef('')
   /** Món vừa lấy: hiện dấu tích trên thẻ món một lúc rồi mới sang món kế. */
-  const [justPicked, setJustPicked] = useState<{ key: string; sku: string; count: number; bin: string; then: string } | null>(null)
+  const [justPicked, setJustPicked] = useState<{ key: string; sku: string; count: number; bin: string; then: string; id: number; chain: boolean; before: PickLine | undefined } | null>(null)
+  const pickSeq = useRef(0)
   /** Câu "Đã lấy…, tiếp theo…" ở dòng trạng thái, giữ tới lần quét kế. */
   const [lastPicked, setLastPicked] = useState<string | null>(null)
   /** Bấm Enter khi mã chưa đủ hoặc không khớp: báo sai ngay. */
@@ -1466,7 +1468,12 @@ export function WarehousePage() {
         ? `${vi ? 'Tiếp theo' : 'Next'}: ${pickLineName(nextPending)}${nextPending.bin_code ? `, ${vi ? 'ô' : 'bin'} ${nextPending.bin_code}` : ''}`
         : vi ? 'Đã lấy đủ cả nhóm' : 'Whole group picked'
     if (holdTimer.current !== null) window.clearTimeout(holdTimer.current)
-    setJustPicked({ key: line.key, sku: line.sku, count, bin, then })
+    const id = ++pickSeq.current
+    const before = lines.find((row) => row.key === line.key)
+    setJustPicked((prev) => {
+      const same = prev?.key === line.key
+      return { key: line.key, sku: line.sku, count, bin, then, id, chain: same && prev.bin === bin, before: same ? prev.before : before }
+    })
     setLastPicked(`${vi ? 'Đã lấy' : 'Picked'} ${String(count)} ${pickLineName(line)}. ${then}`)
     holdTimer.current = window.setTimeout(() => {
       holdTimer.current = null
@@ -2110,6 +2117,21 @@ export function WarehousePage() {
             .filter((step) => step.bin_location_id !== activeLine.bin_location_id)
             .map((step): PlaceStep => ({ binCode: step.bin_code, text: picksText(step.quantity), state: 'later' })),
         ]
+  // Lượt vừa lấy cho hình kệ: ô nào, còn bao nhiêu, tới đâu tiếp.
+  // Dòng "Lấy lần lượt" giữ nguyên trong giờ giữ: ngắn đi một hàng là cả sơ đồ kệ nhích xuống.
+  const planLine = (activeHeld && justPicked.before) || activeLine
+  const heldBin = activeHeld ? justPicked.bin || activeLine.bin_code : ''
+  const sameBinLeft = activeHeld && activeLine.bin_code === heldBin ? (stepHere?.quantity ?? remainingForActive) : 0
+  const pickedRun: PickedRun | null = activeHeld
+    ? {
+        id: justPicked.id,
+        bin: heldBin,
+        next: remainingForActive > 0 ? activeLine.bin_code : (lines.find((line) => line.key !== activeLine.key && line.qtyPicked < line.quantity)?.bin_code ?? ''),
+        text: picksText(justPicked.count),
+        left: remainingForActive > 0 && sameBinLeft > 0 ? sameBinLeft / (sameBinLeft + justPicked.count) : 0,
+        chain: justPicked.chain,
+      }
+    : null
   const acceptedShort = lines.some((line) => line.short_allowed_quantity > 0)
   const doneHead = !finished
     ? undefined
@@ -2148,10 +2170,10 @@ export function WarehousePage() {
           }
   const nextHint = (() => {
     if (!activeLine || finished) return null
-    const from = parseBinPlace(activeLine.bin_code)
+    const from = parseBinPlace(heldBin || activeLine.bin_code)
     const where = (code: string): string => (parseBinPlace(code) ? nextPlace(from, code, vi) : `${vi ? 'ô' : 'bin'} ${binDisplayCode(code)}`)
     const head = vi ? 'Tiếp theo: ' : 'Next: '
-    const later = activeLine.pick_plan.find((step) => step.bin_location_id !== activeLine.bin_location_id)
+    const later = activeLine.pick_plan.find((step) => (heldBin ? step.bin_code !== heldBin : step.bin_location_id !== activeLine.bin_location_id))
     if (later && remainingForActive > 0) {
       return vi
         ? `${head}${where(later.bin_code)}${later.zone_type === 'reserve' ? ' (dự trữ)' : ''}, lấy thêm ${String(later.quantity)} cái món này`
@@ -2699,8 +2721,10 @@ export function WarehousePage() {
         ) : (
           <div className="pk-bench" data-trays={trays.length > 0 || undefined} data-done={finished || undefined} onMouseDown={keepScanFocus} {...layoutProps(layout)}>
             <PickPlace
+              key={selectedId}
+              run={pickedRun}
               vi={vi}
-              binCode={binUnassigned ? UNASSIGNED_BIN : binDisplayCode(activeLine.bin_code)}
+              binCode={binUnassigned ? UNASSIGNED_BIN : binDisplayCode(heldBin || activeLine.bin_code)}
               title={binUnassigned ? (vi ? 'Liên hệ Admin để gán ô cho mã này' : 'Ask an admin to assign a bin') : activeLine.zone_code ? `${vi ? 'Khu' : 'Zone'} ${activeLine.zone_code}` : ''}
               unassigned={binUnassigned}
               steps={placeSteps}
@@ -2748,16 +2772,16 @@ export function WarehousePage() {
                     </p>
                   ) : null}
                 </div>
-                {activeLine.pick_plan.length > 1 || activeLine.pick_plan_shortfall > 0 ? (
+                {planLine && (planLine.pick_plan.length > 1 || planLine.pick_plan_shortfall > 0) ? (
                   <p className="pk-item-plan">
                     <span>
                       {vi ? 'Lấy lần lượt: ' : 'Pick in order: '}
-                      <b>{formatPickPlan(activeLine.pick_plan, vi)}</b>
-                      {activeLine.pick_plan_shortfall > 0 ? (
+                      <b>{formatPickPlan(planLine.pick_plan, vi)}</b>
+                      {planLine.pick_plan_shortfall > 0 ? (
                         <em>
                           {vi
-                            ? ` · kho còn thiếu ${String(activeLine.pick_plan_shortfall)}`
-                            : ` · ${String(activeLine.pick_plan_shortfall)} short in stock`}
+                            ? ` · kho còn thiếu ${String(planLine.pick_plan_shortfall)}`
+                            : ` · ${String(planLine.pick_plan_shortfall)} short in stock`}
                         </em>
                       ) : null}
                     </span>
@@ -2796,7 +2820,7 @@ export function WarehousePage() {
                 <>
                   {/* Ẩn chứ không gỡ khi lấy đủ: giữ nguyên nối điện thoại bên dưới để điện thoại bấm Hoàn tất. */}
                   <div className="pk-scan" hidden={pickDone}>
-                    {binUnassigned ? null : <BinBarcode code={activeLine.bin_code} matched={isVerified} />}
+                    {binUnassigned ? null : <BinBarcode code={heldBin || activeLine.bin_code} matched={isVerified} />}
                     <p className="pk-scan-status" data-tone={scanStatus.tone} role={scanStatus.tone === 'danger' ? 'alert' : 'status'} title={scanStatus.text}>
                       {scanStatus.tone === 'success' ? <CheckCircle2 aria-hidden /> : scanStatus.tone === 'danger' ? <XCircle aria-hidden /> : scanStatus.tone === 'warning' ? <AlertTriangle aria-hidden /> : null}
                       <span>{scanStatus.text}</span>
