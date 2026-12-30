@@ -1,5 +1,6 @@
+import { GroupFulfillmentStatus } from '../../order-groups/enums/group-fulfillment-status.enum';
 import {
-  backlogOf, completionOf, livePicks, materialsOf, pickMinutesOf, planOutcomes, roundKeepingTotal, shippingOf, staffOf, trendOf,
+  backlogOf, completionOf, livePicks, materialsOf, packWaitOf, pickMinutesOf, planOutcomes, roundKeepingTotal, shippingOf, staffOf, trendOf,
   type MaterialMovement, type PackedParcel, type PickMovement, type PickStart,
 } from './operations.util';
 
@@ -160,5 +161,26 @@ describe('đơn đang nằm ở khâu nào', () => {
   });
   it('gửi đi mà không có giờ đóng thì qua thẳng đang giao; việc sau lúc xem chưa tính', () => {
     expect(rows([{ receivedAt: at(20, '08:00'), packedAt: null, shippedAt: at(21, '08:00'), closedAt: at(23, '15:00') }], at(23, '12:00'))).toEqual([[1, 0, 0], [0, 0, 1], [0, 0, 1], [0, 0, 1]]);
+  });
+
+  describe('đơn chờ đóng', () => {
+    const G = GroupFulfillmentStatus;
+    const stay = (receivedAt: Date, group: GroupFulfillmentStatus | null, packedAt: Date | null = null) => ({ receivedAt, packedAt, shippedAt: null, closedAt: null, group });
+    const until = at(23, '12:00');
+    it('đếm đơn chờ quá 3 ngày, đơn lâu nhất, và đang vướng việc nào; tổng khớp ngày cuối', () => {
+      const stays = [
+        stay(at(10, '08:00'), G.PENDING_APPROVAL), stay(at(20, '11:00'), G.PICKED), stay(at(20, '12:00'), G.APPROVED_FOR_PACKING),
+        stay(at(23, '09:00'), G.PICKING), stay(at(23, '10:00'), null), stay(at(22, '10:00'), G.PARTIAL_NEEDS_REVIEW),
+        stay(at(12, '08:00'), G.PACKED, at(13, '08:00')), stay(at(23, '13:00'), G.PICKING),
+      ];
+      expect(packWaitOf(until, stays, true)).toEqual({ total: 6, stuckAfterDays: 3, stuck: 2, oldestDays: 13, steps: { pick: 2, shortage: 1, approve: 2, pack: 1 } });
+      expect(backlogOf(DAYS, until, stays).at(-1)?.toPack).toBe(6);
+    });
+    it('đóng sau lúc xem thì lúc đó vẫn đang chờ; khoảng đã qua không trả bước', () => {
+      expect(packWaitOf(until, [stay(at(18, '08:00'), G.PACKED, at(23, '15:00'))], false)).toEqual({ total: 1, stuckAfterDays: 3, stuck: 1, oldestDays: 5, steps: null });
+    });
+    it('không còn đơn nào chờ', () => {
+      expect(packWaitOf(until, [], true)).toMatchObject({ total: 0, stuck: 0, oldestDays: null });
+    });
   });
 });

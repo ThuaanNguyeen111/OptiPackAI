@@ -234,6 +234,9 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
         expect(r.backlog.days.map((d) => [d.date.slice(8), d.toPack, d.toShip, d.delivering])).toEqual([
           ['20', 2, 0, 0], ['21', 2, 0, 2], ['22', 1, 0, 2], ['23', 1, 1, 1], ['24', 1, 1, 0], ['25', 1, 1, 0], ['26', 1, 1, 0],
         ]);
+        // Đơn nhận 10/12 chờ đóng 16 ngày, chưa lấy hàng. Xem khoảng đã qua thì vẫn biết chờ bao lâu, không biết vướng bước nào.
+        expect(r.backlog.toPack).toEqual({ total: 1, stuckAfterDays: 3, stuck: 1, oldestDays: 16, steps: { pick: 1, shortage: 0, approve: 0, pack: 0 } });
+        expect((await ops.report(FROM, at(22, '00:00').toISOString(), undefined, NOW)).backlog.toPack).toMatchObject({ total: 2, stuck: 1, oldestDays: 11, steps: null });
         const { total } = await money.ordersByDay('2026-12-01T00:00:00.000Z', TO, undefined, NOW);
         const last = r.backlog.days[6];
         expect([(last?.toPack ?? 0) + (last?.toShip ?? 0), last?.delivering]).toEqual([total.whereNow.preparing, total.whereNow.inTransit]);

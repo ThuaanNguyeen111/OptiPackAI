@@ -1,5 +1,5 @@
 import type { OrdersDay } from '../api/dashboard.api'
-import type { BacklogDay, CarrierWork, Operations } from '../api/operations.api'
+import type { BacklogDay, CarrierWork, Operations, PackWait } from '../api/operations.api'
 import { groupKey, type PlotDay, type PlotStep } from './dashboard-group'
 
 /* Phép tính của trang Báo cáo vận hành. Số tiền chỉ được làm tròn ở bước cuối, và luôn làm tròn sao cho các dòng cộng lại đúng bằng tổng. */
@@ -174,68 +174,11 @@ export function backlogPoints(days: readonly BacklogDay[], step: PlotStep): Back
   return [...points.values()]
 }
 
-/**
- * Khâu trong kho (Chờ đóng, Chờ gửi) đang giữ nhiều đơn hơn hai khâu còn lại cộng lại, từ 5 đơn trở lên.
- * Chỉ xét ngày cuối, nên đổi khoảng ngày thì câu này không đổi. Đang giao nhiều là chuyện thường nên không tính là dồn.
- */
-export function piledStage(days: readonly BacklogDay[]): { stage: 'toPack' | 'toShip'; orders: number } | null {
-  const last = days.at(-1)
-  if (!last) return null
-  const stage = last.toPack >= last.toShip ? 'toPack' : 'toShip'
-  const orders = last[stage]
-  return orders >= 5 && orders * 2 > last.toPack + last.toShip + last.delivering ? { stage, orders } : null
-}
+export type PackWaitStep = keyof NonNullable<PackWait['steps']>
 
-/* ——— Hai cột cao bằng nhau ——— */
-
-/**
- * Xếp các khối rời vào hai cột sao cho khối `flex` (biểu đồ, tự co giãn từ `flex.height` tới `flex.most`) bù vừa phần chênh.
- * Chiều cao tính bằng rem, chỉ là ước lượng; phần lệch nhỏ còn lại do danh sách giãn dòng.
- */
-export function balance<K extends string>(left: number, right: number, loose: readonly { key: K; height: number }[], flex: { key: K; height: number; most: number } | null): { left: K[]; right: K[]; cost: number } {
-  let best: { cost: number; left: K[]; right: K[] } | null = null
-  for (let mask = 0; mask < 1 << loose.length; mask++) {
-    const sides: [K[], K[]] = [[], []]
-    const tall = [left, right]
-    loose.forEach((item, i) => { const side = (mask >> i) & 1; sides[side]!.push(item.key); tall[side]! += item.height })
-    for (const side of flex ? [0, 1] : [0]) {
-      const gap = flex ? tall[1 - side]! - tall[side]! - flex.height : Math.abs(tall[0]! - tall[1]!)
-      const cost = gap < 0 ? -gap : flex ? Math.max(0, gap - (flex.most - flex.height)) * 1.5 + gap * 0.05 : gap
-      if (best && best.cost <= cost) continue
-      const placed: [K[], K[]] = [[...sides[0]], [...sides[1]]]
-      if (flex) placed[side as 0 | 1].unshift(flex.key)
-      best = { cost, left: placed[0], right: placed[1] }
-    }
-  }
-  return best ?? { left: [], right: [], cost: 0 }
-}
-
-/* ——— Điểm đáng chú ý ——— */
-
-export type Highlight =
-  | { kind: 'late'; late: number }
-  | { kind: 'piled'; stage: 'toPack' | 'toShip'; orders: number }
-  | { kind: 'carrier' | 'material'; name: string }
+/** Các bước đang giữ đơn chờ đóng, nhiều đơn đứng trước. */
+export const packWaitSteps = (wait: PackWait | undefined): { step: PackWaitStep; orders: number }[] =>
+  (Object.entries(wait?.steps ?? {}) as [PackWaitStep, number][]).map(([step, orders]) => ({ step, orders })).filter((row) => row.orders > 0).sort((a, b) => b.orders - a.orders)
 
 /** Phần làm số chung thay đổi nhiều nhất, bỏ dòng gom và dòng không đổi. */
 export const topChanges = (rows: readonly Contribution[], most = 3): Contribution[] => rows.filter((row) => row.key !== 'rest' && row.amount !== 0).slice(0, most)
-
-/** Tối đa 3 câu theo thứ tự: đơn hỏa tốc trễ, khâu đang dồn đơn, hãng hoặc vật liệu làm chi phí tăng nhiều nhất. Câu nào không có thì bỏ. */
-export function highlightsOf({ late, days, fee, packaging }: {
-  late: number
-  days: readonly BacklogDay[]
-  /** Đã so với khoảng trước; null khi không có gì để so. */
-  fee: readonly Contribution[] | null
-  packaging: readonly Contribution[] | null
-}): Highlight[] {
-  const found: Highlight[] = []
-  if (late > 0) found.push({ kind: 'late', late })
-  const piled = piledStage(days)
-  if (piled) found.push({ kind: 'piled', ...piled })
-  // Phí hay bao bì tăng nhiều đồng hơn thì nói về bên đó, rồi mới tìm hãng hoặc vật liệu góp nhiều nhất trong bên đó.
-  const sides = [{ kind: 'carrier' as const, rows: fee ?? [] }, { kind: 'material' as const, rows: packaging ?? [] }]
-    .map((side) => ({ ...side, rise: sumOf(side.rows, (row) => row.amount) })).filter((side) => side.rise > 0).sort((a, b) => b.rise - a.rise)
-  const top = sides[0]?.rows.filter((row) => row.key !== 'rest' && row.amount > 0 && !isTrialCarrier(row.key)).sort((a, b) => b.amount - a.amount)[0]
-  if (sides[0] && top) found.push({ kind: sides[0].kind, name: top.name })
-  return found
-}
