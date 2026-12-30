@@ -13,8 +13,8 @@ import { UserRole } from '../types/auth'
 
 const GROUP = 'aaaaaaaaaaaaaaaaaaaaaaaa'
 const KHO = 'bbbbbbbbbbbbbbbbbbbbbbbb'
-const store = vi.hoisted(() => ({ picked: [0, 0], pick: null as null | ReturnType<typeof vi.fn>, lists: 0, status: 'picking', staff: null as null | string, hold: null as null | Promise<void>, split: false }))
-vi.mock('../lib/group-events', () => ({ listenGroupEvents: () => () => {} }))
+const store = vi.hoisted(() => ({ picked: [0, 0], pick: null as null | ReturnType<typeof vi.fn>, lists: 0, status: 'picking', staff: null as null | string, hold: null as null | Promise<void>, split: false, onGroup: null as null | ((id: string) => void) }))
+vi.mock('../lib/group-events', () => ({ listenGroupEvents: (fn: (id: string) => void) => ((store.onGroup = fn), () => {}) }))
 vi.mock('../api/order-groups.api', async (importOriginal) => {
   const real = await importOriginal<typeof import('../api/order-groups.api')>()
   const order = (id: string, platform: string, fullName: string) => ({ id, platform, platformOrderId: id, status: 'pending', recipient: { fullName }, items: [] })
@@ -30,15 +30,24 @@ vi.mock('../api/order-groups.api', async (importOriginal) => {
 })
 vi.mock('../api/warehouse.api', async (importOriginal) => {
   const step = (bin: string, quantity: number, onHand: number) => ({ bin_location_id: `id-${bin}`, bin_code: bin, zone_type: 'pick', quantity, quantity_on_hand: onHand })
-  const item = (sku: string, name: string, bin: string, picked: number, split: [string, number][]) => ({
-    sku, name, variation: 'Đen, M', quantity: split.reduce((sum, row) => sum + row[1], 0), picked_quantity: picked, bin_code: bin, bin_location_id: `id-${bin}`, zone_code: 'KA', oldest_lot: null, other_bins: [], picked_bins: [],
-    order_allocations: split.map(([order_id, quantity]) => ({ order_id, platform_order_id: order_id, recipient_name: '', quantity })),
-    pick_plan_shortfall: 0,
-    // `split`: ô đầu chỉ có 1 cái, phần còn lại nằm ở ô kế.
-    pick_plan: store.split && sku === 'AO'
-      ? [step(bin, 1, 1), step('KA-D2-T01-T01-1', 2, 9)]
-      : [step(bin, split.reduce((sum, row) => sum + row[1], 0), 9)],
-  })
+  const lot = (code: string) => ({ lot_code: code, received_at: '2026-12-18T03:00:00.000Z', quantity_remaining: 9 })
+  // `split`: ô đầu chỉ có 1 cái (lô LO-1), phần còn lại nằm ở ô kế (lô LO-2). Lấy hết ô đầu thì máy chủ chỉ sang ô kế.
+  const SECOND = 'KA-D2-T01-T01-1'
+  const item = (sku: string, name: string, first: string, picked: number, split: [string, number][]) => {
+    const total = split.reduce((sum, row) => sum + row[1], 0)
+    const two = store.split && sku === 'AO'
+    const moved = two && picked > 0
+    const bin = moved ? SECOND : first
+    return {
+      sku, name, variation: 'Đen, M', quantity: total, picked_quantity: picked, bin_code: bin, bin_location_id: `id-${bin}`, zone_code: 'KA',
+      oldest_lot: lot(moved ? 'LO-2' : 'LO-1'),
+      other_bins: two && !moved ? [{ bin_location_id: `id-${SECOND}`, bin_code: SECOND, zone_type: 'pick', quantity_on_hand: 9, oldest_lot: lot('LO-2') }] : [],
+      picked_bins: moved ? [{ bin_location_id: `id-${first}`, bin_code: first, quantity: 1, stock_before: 1, stock_after: 0 }] : [],
+      order_allocations: split.map(([order_id, quantity]) => ({ order_id, platform_order_id: order_id, recipient_name: '', quantity })),
+      pick_plan_shortfall: 0,
+      pick_plan: two ? [...(moved ? [] : [step(first, 1, 1)]), step(SECOND, 2, 9)] : [step(first, total - picked, 9 - picked)],
+    }
+  }
   const bin = (binCode: string) => ({ id: `id-${binCode}`, binCode, isActive: true, quantityOnHandTotal: 9 })
   return {
     ...(await importOriginal<typeof import('../api/warehouse.api')>()),
@@ -56,6 +65,7 @@ beforeEach(() => {
   store.staff = 'nv1'
   store.hold = null
   store.split = false
+  store.onGroup = null
   sessionStorage.clear()
   writeSession({ accessToken: 't', refreshToken: 't', role: UserRole.ADMIN, mustChangePassword: false })
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))))
@@ -237,7 +247,10 @@ it('ô hết hàng, còn lấy ở ô kế: giữ nguyên ô vừa lấy và dò
   await open()
   await shelved()
   const plan = (): string => document.querySelector('.pk-item-plan')?.textContent ?? ''
+  const stock = (): string => document.querySelector('.pk-item-stock')?.textContent ?? ''
   const before = plan()
+  const stockBefore = stock()
+  expect(stockBefore).toMatch(/Tồn ô trước khi lấy: 1 · sau khi lấy: 0.*LO-1/)
   expect(before).toContain('KA-D2-T01-T01-1')
   fireEvent.click(screen.getByRole('button', { name: 'Giảm số lượng' }))
   fireEvent.click(screen.getByRole('button', { name: 'Giảm số lượng' }))
@@ -248,5 +261,55 @@ it('ô hết hàng, còn lấy ở ô kế: giữ nguyên ô vừa lấy và dò
   expect(place.querySelector('.pk-code')?.textContent).toBe('KA-D2-T03-T01-1')
   expect(place.textContent).toContain('Tiếp theo: kệ 01')
   expect(plan()).toBe(before)
+  // Tồn ô và số lô cũng là của ô vừa lấy, chưa nhảy sang ô kế.
+  expect(stock()).toBe(stockBefore)
   await waitFor(() => expect(place.querySelector('.pk-code')?.textContent).toBe('KA-D2-T01-T01-1'), { timeout: 3000 })
+  expect(stock()).toContain('LO-2')
+})
+
+/** Điện thoại hay máy khác vừa lấy `count` cái áo: máy chủ đổi số rồi báo nhóm vừa đổi. */
+async function pickedElsewhere(count: number): Promise<void> {
+  const asked = store.lists
+  store.picked[0]! += count
+  act(() => store.onGroup?.(GROUP))
+  await waitFor(() => expect(store.lists).toBeGreaterThan(asked), { timeout: 3000 })
+}
+const qty = (): string => document.querySelector('.pk-qty')?.textContent ?? ''
+
+it('điện thoại lấy một phần: ô số lượng về đúng số còn lại, quét là xác nhận được', async () => {
+  await open()
+  await shelved()
+  await focused()
+  expect(qty()).toContain('3/3')
+  await pickedElsewhere(1)
+  await waitFor(() => expect(qty()).toContain('2/2'))
+  await waitFor(() => expect(document.querySelector('.pk-motion')).toBeNull(), { timeout: 3000 })
+  fireEvent.change(box(), { target: { value: 'KA-D2-T03-T01-1' } })
+  expect(screen.getByRole('button', { name: 'Xác nhận lấy 2 cái' })).toHaveProperty('disabled', false)
+})
+
+it('điện thoại lấy một phần mà số đang chỉnh vẫn hợp lệ: giữ nguyên số đó', async () => {
+  await open()
+  await shelved()
+  await focused()
+  fireEvent.click(screen.getByRole('button', { name: 'Giảm số lượng' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Giảm số lượng' }))
+  expect(qty()).toContain('1/3')
+  await pickedElsewhere(1)
+  await waitFor(() => expect(qty()).toContain('1/2'))
+})
+
+it('điện thoại lấy hết ô: dấu đã lấy, tồn và lô vẫn của ô đó trong giờ giữ, xong mới sang ô kế', async () => {
+  store.split = true
+  await open()
+  await shelved()
+  const code = (): string => document.querySelector('.pk-place .pk-code')?.textContent ?? ''
+  const stock = (): string => document.querySelector('.pk-item-stock')?.textContent ?? ''
+  const before = stock()
+  await pickedElsewhere(1)
+  await waitFor(() => expect(document.querySelector('.pk-motion')).toBeTruthy())
+  expect(code()).toBe('KA-D2-T03-T01-1')
+  expect(stock()).toBe(before)
+  await waitFor(() => expect(code()).toBe('KA-D2-T01-T01-1'), { timeout: 3000 })
+  expect(stock()).toContain('LO-2')
 })

@@ -122,7 +122,7 @@ import { displayRef } from '../utils/displayRef'
 import { formatDimsCm, formatKg } from '../utils/units'
 import { newClientEventId } from '../utils/client-event-id'
 import { createPickEventIds, matchPickScan } from '../utils/pick-scan'
-import { applyPickToLine, binStockChanges, extraStockWhenShort, formatPickPlan, partialPickMessage, type MovedToBin, type PickPlanLine } from '../utils/pick-plan'
+import { applyPickToLine, binStockChanges, extraStockWhenShort, formatPickPlan, heldBinLine, lastPickedBin, partialPickMessage, type MovedToBin, type PickPlanLine } from '../utils/pick-plan'
 import { setVisibleInterval } from '../utils/visible-interval'
 import { listenGroupEvents } from '../lib/group-events'
 import { platformName } from '../lib/platforms'
@@ -161,9 +161,10 @@ function isBinAssigned(binCode: string): boolean {
 }
 
 /** 23/12/2026 — tồn ô trước / sau khi lấy; ô không đủ cho đơn mới hiện thêm số còn trong Khu lưu trữ. */
-function BinStockLines({ line, vi, className }: { line: PickPlanLine; vi: boolean; className?: string }) {
+/** `plan`: dòng để xét ô có đủ hay không, khi khác với dòng đang hiện tồn. */
+function BinStockLines({ line, plan = line, vi, className }: { line: PickPlanLine; plan?: PickPlanLine; vi: boolean; className?: string }) {
   const changes = binStockChanges(line)
-  const extra = extraStockWhenShort(line)
+  const extra = extraStockWhenShort(plan)
   if (changes.length === 0 && !extra) return null
   return (
     <div className={className}>
@@ -1064,7 +1065,7 @@ export function WarehousePage() {
       setLines(nextLines)
       persistLinesProgress(nextLines)
       if (bumped && bumped.line.key === activeLine?.key) {
-        celebrate(bumped.line, bumped.count, bumped.line.bin_code, nextLines, true)
+        celebrate(bumped.line, bumped.count, lastPickedBin(activeLine, nextLines.find((row) => row.key === activeLine.key) ?? bumped.line), nextLines, true)
       }
       const movedActive = moved.find((m) => m.line.key === activeLine?.key)
       if (movedActive) {
@@ -1254,6 +1255,8 @@ export function WarehousePage() {
   const remainingForActive = activeLine
     ? Math.max(0, activeLine.quantity - activeLine.qtyPicked)
     : 0
+  // Điện thoại hay máy khác vừa lấy bớt: số đang gõ vượt phần còn lại thì về đúng phần còn lại, còn hợp lệ thì để yên.
+  if (remainingForActive > 0 && currentQty > remainingForActive) setCurrentQty(remainingForActive)
   const canConfirmItem = Boolean(
     activeGroup &&
       canPickItems(activeGroup.fulfillmentStatus) &&
@@ -1638,7 +1641,7 @@ export function WarehousePage() {
       const updated = nextLines.find((line) => line.key === target.key)
       if (updated) {
         celebrate(updated, result.decrementedBy, match && match.kind !== 'sku' ? match.code : target.bin_code, nextLines, target.key === activeLine?.key)
-        if (updated.qtyPicked < updated.quantity) setCurrentQty(Math.max(1, updated.quantity - updated.qtyPicked))
+        if (!phone && updated.qtyPicked < updated.quantity) setCurrentQty(Math.max(1, updated.quantity - updated.qtyPicked))
         setScanInput('')
       }
       if (result.shortBy > 0) {
@@ -2118,9 +2121,10 @@ export function WarehousePage() {
             .map((step): PlaceStep => ({ binCode: step.bin_code, text: picksText(step.quantity), state: 'later' })),
         ]
   // Lượt vừa lấy cho hình kệ: ô nào, còn bao nhiêu, tới đâu tiếp.
-  // Dòng "Lấy lần lượt" giữ nguyên trong giờ giữ: ngắn đi một hàng là cả sơ đồ kệ nhích xuống.
+  // Dòng "Lấy lần lượt", tồn ô và số lô giữ nguyên của ô vừa lấy trong giờ giữ: ngắn đi một hàng là cả sơ đồ kệ nhích xuống.
   const planLine = (activeHeld && justPicked.before) || activeLine
   const heldBin = activeHeld ? justPicked.bin || activeLine.bin_code : ''
+  const stockLine = planLine && activeLine && heldBin ? heldBinLine(planLine, activeLine, heldBin) : planLine
   const sameBinLeft = activeHeld && activeLine.bin_code === heldBin ? (stepHere?.quantity ?? remainingForActive) : 0
   const pickedRun: PickedRun | null = activeHeld
     ? {
@@ -2751,15 +2755,15 @@ export function WarehousePage() {
                   <span>
                     {formatDimsCm(activeLine.length_cm, activeLine.width_cm, activeLine.height_cm)}, {formatKg(activeLine.weight_kg)}
                   </span>
-                  {activeLine.remainingStock != null && binStockChanges(activeLine).length === 0 ? (
+                  {stockLine?.remainingStock != null && binStockChanges(stockLine).length === 0 ? (
                     <span>
-                      {vi ? 'Tồn kệ còn' : 'Bin left'} {activeLine.remainingStock}
+                      {vi ? 'Tồn kệ còn' : 'Bin left'} {stockLine.remainingStock}
                     </span>
                   ) : null}
                 </p>
                 <div className="pk-item-stock">
-                  <BinStockLines line={activeLine} vi={vi} />
-                  {activeLine.oldest_lot ? (
+                  {stockLine ? <BinStockLines line={stockLine} plan={planLine ?? stockLine} vi={vi} /> : null}
+                  {stockLine?.oldest_lot ? (
                     <p>
                       <HelpLabel
                         help={{
@@ -2767,7 +2771,7 @@ export function WarehousePage() {
                           text: vi ? 'Lô nhập kho sớm nhất còn hàng trong ô, lấy lô này trước.' : 'The oldest lot still in this bin. Pick it first.',
                         }}
                       >
-                        {formatLotReceived(activeLine.oldest_lot.lot_code, activeLine.oldest_lot.received_at, vi)}
+                        {formatLotReceived(stockLine.oldest_lot.lot_code, stockLine.oldest_lot.received_at, vi)}
                       </HelpLabel>
                     </p>
                   ) : null}

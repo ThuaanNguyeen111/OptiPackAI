@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyPickToLine, binStockChanges, extraStockWhenShort, formatPickPlan, partialPickMessage, type PickPlanLine } from '../utils/pick-plan'
+import { applyPickToLine, binStockChanges, extraStockWhenShort, formatPickPlan, heldBinLine, lastPickedBin, partialPickMessage, type PickPlanLine } from '../utils/pick-plan'
 import { matchPickScan } from '../utils/pick-scan'
 
 // 21/12/2026 — cần 25, ô lấy hàng KA còn 20, ô dự trữ KR còn 200.
@@ -120,5 +120,33 @@ describe('tồn ô trước / sau khi lấy (23/12/2026)', () => {
   it('lấy dở 8 trong 20 → tồn trước vẫn là 20', () => {
     const { line: next } = applyPickToLine(line(), 'bin-ka', 8, 12)
     expect(binStockChanges(next)[0]).toMatchObject({ before: 20, after: 0 })
+  })
+})
+
+describe('ô vừa lấy trong giờ giữ dấu tích', () => {
+  const lot = (code: string) => ({ lot_code: code, received_at: '2026-12-18T03:00:00.000Z', quantity_remaining: 9 })
+  const before: PickPlanLine = {
+    bin_location_id: 'a', bin_code: 'KA-D1-T01-T01-1', zone_code: 'KA', oldest_lot: lot('LO-A'),
+    other_bins: [{ bin_location_id: 'b', bin_code: 'KA-D1-T02-T01-1', zone_type: 'pick', quantity_on_hand: 10, oldest_lot: lot('LO-B') }],
+    pick_plan: [{ bin_location_id: 'a', bin_code: 'KA-D1-T01-T01-1', zone_type: 'pick', quantity: 3, quantity_on_hand: 3 }],
+    pick_plan_shortfall: 0, picked_bins: [],
+  }
+  it('lấy hết ô chính: vẫn là tồn và lô của ô chính, dù dòng đã chuyển sang ô kế', () => {
+    const { line: now, movedTo } = applyPickToLine(before, 'a', 3, 0)
+    expect(movedTo?.bin_code).toBe('KA-D1-T02-T01-1')
+    expect(lastPickedBin(before, now)).toBe('KA-D1-T01-T01-1')
+    const held = heldBinLine(before, now, 'KA-D1-T01-T01-1')
+    expect(held.oldest_lot?.lot_code).toBe('LO-A')
+    expect(binStockChanges(held)).toMatchObject([{ before: 3, after: 0 }])
+  })
+  it('lấy ở ô phụ: tồn và lô của ô phụ', () => {
+    const now = applyPickToLine(before, 'b', 2, 8).line
+    expect(lastPickedBin(before, now)).toBe('KA-D1-T02-T01-1')
+    const held = heldBinLine(before, now, 'KA-D1-T02-T01-1')
+    expect(held.oldest_lot?.lot_code).toBe('LO-B')
+    expect(binStockChanges(held)).toMatchObject([{ before: 10, after: 8 }])
+  })
+  it('máy chủ không cho biết ô: coi là ô chính trước khi lấy', () => {
+    expect(lastPickedBin(before, { ...before, bin_code: 'KA-D1-T02-T01-1' })).toBe('KA-D1-T01-T01-1')
   })
 })

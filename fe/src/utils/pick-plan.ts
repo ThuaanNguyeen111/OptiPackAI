@@ -43,6 +43,32 @@ function addPickedBin(line: PickPlanLine, binId: string, taken: number, remainin
   ]
 }
 
+/** Ô mà lượt lấy vừa rồi đã trừ: ô có số đã lấy tăng thêm. Máy chủ không cho biết thì là ô chính trước khi lấy. */
+export function lastPickedBin(before: PickPlanLine, now: PickPlanLine): string {
+  const taken = (bin: PickedBin): number =>
+    bin.quantity - (before.picked_bins.find((row) => row.bin_location_id === bin.bin_location_id)?.quantity ?? 0)
+  return now.picked_bins.findLast((bin) => taken(bin) > 0)?.bin_code || before.bin_code
+}
+
+/**
+ * Trong giờ giữ dấu tích, dòng tồn và số lô phải cùng của ô vừa lấy, không phải ô kế. Thường là chính dòng trước khi
+ * lấy; lấy ở ô phụ thì đổi sang tồn và lô của ô phụ đó.
+ */
+export function heldBinLine<T extends PickPlanLine>(before: T, now: PickPlanLine, binCode: string): T {
+  if (binCode === before.bin_code) return before
+  const picked = now.picked_bins.find((bin) => bin.bin_code === binCode)
+  if (!picked) return before
+  const id = picked.bin_location_id
+  return {
+    ...before,
+    bin_location_id: id,
+    bin_code: binCode,
+    oldest_lot: before.other_bins.find((bin) => bin.bin_location_id === id)?.oldest_lot ?? null,
+    pick_plan: before.pick_plan.filter((step) => step.bin_location_id !== id),
+    picked_bins: [...before.picked_bins.filter((bin) => bin.bin_location_id !== id), picked],
+  }
+}
+
 export type BinStockChange = { key: string; binCode: string; before: number; after: number }
 
 /**

@@ -1787,6 +1787,7 @@
 .pk {
   --pk-out: cubic-bezier(0.16, 1, 0.3, 1);
   --pk-lower: cubic-bezier(0.35, 0, 0.3, 1);
+  --pk-travel: cubic-bezier(0.6, 0, 0.2, 1);
 }
 .pk-motion {
   pointer-events: none;
