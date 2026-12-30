@@ -186,6 +186,13 @@ Các response khác cũng trả mã nhóm để FE không phải cắt ID: đơn
 - Lịch sử: `GET /history` với tài khoản Warehouse luôn chỉ trả thao tác của chính mình (gửi `actor_id` người khác cũng không đổi); `GET /history/order-groups/:id/timeline` của nhóm giao cho người khác → `403 ORD_GROUP_NOT_ASSIGNED_TO_YOU`.
 - Làm (`start-pick`, `pick-item`, `pick`, `report-missing`, `report-damaged`, `resume-missing`): như trên, và nhóm chưa có người → `403 ORD_GROUP_CLAIM_REQUIRED` (nhận việc trước). Lượt quét gửi lại đã ghi trước khi đổi người vẫn trả kết quả cũ.
 
+🔄 ĐÃ ĐỔI (30/12/2026) — **Đóng gói: nhóm giao cho ai thì chỉ người đó và Admin làm được.** Nhóm đang giao cho người đóng khác → `403 ORD_GROUP_NOT_ASSIGNED_TO_YOU`:
+
+- Tài khoản Packaging: mọi route `/order-groups/:groupId/packing-plan…`, `GET /order-groups/:id`, `/linked`, `decide-partial`, phiếu đóng gói, tem mã nhóm, nhãn kiện, nhãn hãng, `GET /shipments/group/:groupId`, `GET /shipping/packaging-options/:groupId`. `GET /packing-plans/summary` bỏ các nhóm đó khỏi kết quả.
+- Tài khoản Warehouse: chỉ chặn thao tác ghi của `packing-plan`; vẫn đọc được kế hoạch để kiểm hàng trả.
+- Nhóm chưa có người đóng thì không chặn (hệ thống tự giao trong vòng một phút).
+- Lịch sử: tài khoản Packaging chỉ nhận thao tác của chính mình, như tài khoản Warehouse.
+
 🔄 ĐÃ ĐỔI (09/10/2026) — **`GET /order-groups`**: vẫn trả **mảng**, mới nhất trước. Query thêm:
 
 | Query | Kiểu | Ý nghĩa |
