@@ -397,6 +397,8 @@ export class OrderGroupsController {
       orderPriority: query.order_priority,
       // Trang Nhóm đơn của nhân viên kho: BE ép theo tài khoản, không tin tham số gửi lên.
       assignedStaffId: query.mine === 'true' && user.role === UserRole.WAREHOUSE_STAFF ? user.userId : query.assigned_staff_id,
+      // Nhân viên kho: chỉ nhóm của mình và nhóm chưa có người (để «Nhận việc»). BE ép theo tài khoản; chỉ Admin thấy hết.
+      pickerView: user.role === UserRole.WAREHOUSE_STAFF ? user.userId : undefined,
       assignedPackerId,
       stockShortage: query.stock_shortage === undefined ? undefined : query.stock_shortage === 'true',
       isOverdue: query.is_overdue === undefined ? undefined : query.is_overdue === 'true',
@@ -492,6 +494,7 @@ export class OrderGroupsController {
   ): Promise<OrderGroupResponse & { linkedGroupCount: number; orders: GroupOrderView[] }> {
     const group = await this.orderGroupsService.findOrderGroupById(id);
     if (query.mine === 'true') await this.assertAssignedTo(group, user);
+    else if (user.role === UserRole.WAREHOUSE_STAFF) this.orderGroupsService.assertPickerOwns(group, user.userId, 'view');
     const [linked, orders, detail] = await Promise.all([
       this.regroupService.findLinkedGroups(id),
       this.orderGroupsService.listOrdersInGroup(id),
@@ -517,7 +520,8 @@ export class OrderGroupsController {
     summary:
       'Các nhóm đơn KHÁC (có thể khác sàn) cùng người nhận với nhóm này, chưa giao xong. Dùng để hiển thị "Đi cùng: N kiện" và chuẩn bị giao chung chuyến.',
   })
-  async linked(@Param('id') id: string): Promise<{ linkedGroups: OrderGroupResponse[] }> {
+  async linked(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser): Promise<{ linkedGroups: OrderGroupResponse[] }> {
+    await this.orderGroupsService.assertPickerAccess(id, user, 'view');
     const groups = await this.regroupService.findLinkedGroups(id);
     return { linkedGroups: await buildOrderGroupResponses(this.orderGroupsService, groups) };
   }
@@ -606,7 +610,8 @@ export class OrderGroupsController {
     summary:
       'Danh sách sản phẩm cần lấy: số đặt + đã quét trong lượt hiện tại (picked_quantity). Số đo chỉ có khi hồ sơ đóng gói đã ready — KHÔNG bắt buộc để lấy hàng. Bản có vị trí kệ: GET /warehouse/:warehouseId/picking-list/:groupId.',
   })
-  async pickingList(@Param('id') id: string): Promise<OrderGroupForPicking> {
+  async pickingList(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser): Promise<OrderGroupForPicking> {
+    await this.orderGroupsService.assertPickerAccess(id, user, 'view');
     return this.orderGroupsService.getPickableItemsForGroup(id);
   }
 
@@ -620,7 +625,9 @@ export class OrderGroupsController {
   async pickingListItemDetail(
     @Param('id') id: string,
     @Param('sku') sku: string,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<PickableItem> {
+    await this.orderGroupsService.assertPickerAccess(id, user, 'view');
     return this.pickingService.getPickableItemDetail(id, sku);
   }
 
@@ -647,6 +654,7 @@ export class OrderGroupsController {
       body.bin_location_id, // K3
       user.userId, // K3 — sổ cái
       body.expected_pick_round,
+      user.role === UserRole.WAREHOUSE_STAFF ? user.userId : undefined,
     );
   }
 
@@ -662,6 +670,7 @@ export class OrderGroupsController {
     @Body() body: ReportMissingDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OrderGroupResponse> {
+    await this.orderGroupsService.assertPickerAccess(id, user, 'act');
     const group = await this.pickingService.reportMissing(
       id,
       user.userId,
@@ -686,6 +695,7 @@ export class OrderGroupsController {
     @Body() body: ReportDamagedDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OrderGroupResponse> {
+    await this.orderGroupsService.assertPickerAccess(id, user, 'act');
     const group = await this.pickingService.reportDamaged(id, user.userId, {
       items: body.items.map((item) => ({
         sku: item.sku,
@@ -713,6 +723,7 @@ export class OrderGroupsController {
     @Body() body: TransitionOrderGroupDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OrderGroupResponse> {
+    await this.orderGroupsService.assertPickerAccess(id, user, 'act');
     const group = await this.pickingService.startPicking(id, user.userId, body.expected_version);
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
@@ -729,6 +740,7 @@ export class OrderGroupsController {
     @Body() body: TransitionOrderGroupDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OrderGroupResponse> {
+    await this.orderGroupsService.assertPickerAccess(id, user, 'act');
     const group = await this.pickingService.resumeAfterMissing(id, user.userId, body.expected_version);
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }
@@ -796,6 +808,7 @@ export class OrderGroupsController {
     @Body() body: TransitionOrderGroupDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OrderGroupResponse> {
+    await this.orderGroupsService.assertPickerAccess(id, user, 'act');
     const group = await this.pickingService.confirmPicked(id, body.expected_version, user.userId);
     return buildOrderGroupResponse(this.orderGroupsService, group);
   }

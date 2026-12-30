@@ -26,6 +26,7 @@ import { UpdateZoneDto } from './dto/update-zone.dto';
 import { CreateRackDto, PurgeRackQueryDto } from './dto/create-rack.dto';
 import { UpdateBinDto } from './dto/update-bin.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { OrderGroupsService } from '../order-groups/order-groups.service';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -455,6 +456,7 @@ export class WarehouseController {
   constructor(
     private readonly warehouseService: WarehouseService,
     private readonly lotCosts: LotCostService,
+    private readonly orderGroups: OrderGroupsService,
   ) {}
 
   @Post('warehouses')
@@ -719,6 +721,7 @@ export class WarehouseController {
   async pickingListForGroups(
     @Param('warehouseId') warehouseId: string,
     @Query('group_ids') groupIdsCsv: string | undefined,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<PickingListItem[]> {
     const groupIds = (groupIdsCsv ?? '')
       .split(',')
@@ -732,6 +735,7 @@ export class WarehouseController {
         { groupIdsCsv },
       );
     }
+    for (const id of groupIds) await this.orderGroups.assertPickerAccess(id, user, 'view');
     return this.warehouseService.getEnrichedPickingListForGroups(warehouseId, groupIds);
   }
 
@@ -744,7 +748,9 @@ export class WarehouseController {
   async pickingList(
     @Param('warehouseId') warehouseId: string,
     @Param('groupId') groupId: string,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<PickingListItem[]> {
+    await this.orderGroups.assertPickerAccess(groupId, user, 'view');
     return this.warehouseService.getEnrichedPickingList(warehouseId, groupId);
   }
   // ===================================================================

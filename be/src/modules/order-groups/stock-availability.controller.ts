@@ -6,6 +6,8 @@ import { OrderGroupsService } from './order-groups.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { Features } from '../role-permissions/feature-scope';
 
@@ -33,8 +35,9 @@ export class StockAvailabilityController {
   @Get('order-groups/:id/stock-reservation')
   @Roles(UserRole.ADMIN, UserRole.STORE_OWNER, UserRole.WAREHOUSE_STAFF)
   @ApiOperation({ summary: 'Chi tiết giữ chỗ của nhóm đơn theo từng SKU.' })
-  async list(@Param('id') id: string): Promise<Record<string, unknown>[]> {
+  async list(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>[]> {
     await this.orderGroupsService.findOrderGroupById(id);
+    await this.orderGroupsService.assertPickerAccess(id, user, 'view');
     return (await this.reservations.listForGroup(id)).map((r) => ({
       sellerSku: r.seller_sku, masterSku: r.master_sku, stockKey: r.stock_key, status: r.status,
       quantityNeeded: r.quantity_needed, quantityPicked: r.quantity_picked, quantityReserved: r.quantity_reserved,

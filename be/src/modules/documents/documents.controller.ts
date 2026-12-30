@@ -4,6 +4,9 @@ import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
+import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { DocumentsService } from './documents.service';
 import { BinLabelsQueryDto, PackingSlipQueryDto, ShippingLabelsQueryDto, SkuLabelsQueryDto } from './dto/document-query.dto';
@@ -25,7 +28,10 @@ function sendPdf(res: Response, buffer: Buffer, filename: string): void {
 @Controller('documents')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class DocumentsController {
-  constructor(private readonly documentsService: DocumentsService) {}
+  constructor(
+    private readonly documentsService: DocumentsService,
+    private readonly orderGroups: OrderGroupsService,
+  ) {}
 
   @Get('packing-slip/:groupId')
   @Roles(
@@ -156,8 +162,10 @@ export class DocumentsController {
   async pickingList(
     @Param('warehouseId') warehouseId: string,
     @Param('groupId') groupId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Res() res: Response,
   ): Promise<void> {
+    await this.orderGroups.assertPickerAccess(groupId, user, 'view');
     sendPdf(res, await this.documentsService.buildPickingList(warehouseId, groupId), `picking-list-${groupId}.pdf`);
   }
 

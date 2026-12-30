@@ -83,7 +83,7 @@ import { groupIdSuffixFilters } from './utils/group-id-search.util';
 import { groupCodeLabel, parseGroupCode } from './utils/group-code.util';
 import { expressPackDueSoon, expressPackOverdue } from './utils/express-overdue.util';
 import { EXPRESS_PACK_OVERDUE_CANCEL_REASON, EXPRESS_TIMEOUT_CANCEL_REASON, applyShortAllowance } from './utils/express-shortage';
-import { StaffAssignmentService } from './staff-assignment.service';
+import { PICKING_WORKLOAD_STATUSES, StaffAssignmentService } from './staff-assignment.service';
 // Đọc TRỰC TIẾP schema PackingPlan (module packing/) — cùng pattern cross-module
 // đã dùng cho Order/ProductMaster/SkuBinAssignment ở trên, tránh vòng lặp import
 // PackingModule <-> OrderGroupsModule. Chỉ dùng để vô hiệu kế hoạch khi đơn bị hủy.
@@ -923,6 +923,8 @@ export class OrderGroupsService {
     platform?: MarketplacePlatform;
     orderPriority?: 'normal' | 'express';
     assignedStaffId?: string;
+    /** Nhân viên kho đang hỏi: chỉ thấy nhóm giao cho mình và nhóm chưa có người lấy. */
+    pickerView?: string;
     assignedPackerId?: string;
     stockShortage?: boolean;
     isOverdue?: boolean;
@@ -969,7 +971,16 @@ export class OrderGroupsService {
       { wanted: filter.isOverdue, match: expressPackOverdue(now) },
       { wanted: filter.isDueSoon, match: expressPackDueSoon(now) },
     ].flatMap(({ wanted, match }) => (wanted === undefined ? [] : [wanted ? match : { $nor: [match] }]));
-    if (deadline.length > 0) query.$and = deadline;
+    const conditions: Record<string, unknown>[] = [...deadline];
+    if (filter.pickerView) {
+      conditions.push({
+        $or: [
+          { assigned_staff_id: new Types.ObjectId(filter.pickerView) },
+          { assigned_staff_id: null, fulfillment_status: { $in: PICKING_WORKLOAD_STATUSES } },
+        ],
+      });
+    }
+    if (conditions.length > 0) query.$and = conditions;
     // Khoảng ngày tạo nhóm [from, to) — mobile lọc danh sách Hỏa Tốc ở Tổng quan.
     if (filter.from || filter.to) {
       query.created_at = { ...(filter.from && { $gte: filter.from }), ...(filter.to && { $lt: filter.to }) };
@@ -1624,6 +1635,39 @@ export class OrderGroupsService {
       );
     }
     return group;
+  }
+
+  // Chức năng: Nhân viên kho chỉ xem / làm nhóm giao cho mình; Admin và vai trò khác không bị chặn ở đây.
+  /**
+   * `view`: nhóm của mình, hoặc nhóm còn ở bước lấy hàng mà chưa có người (để «Nhận việc»).
+   * `act`: chỉ nhóm của mình; nhóm chưa có người thì phải nhận việc trước.
+   */
+  async assertPickerAccess(groupId: string, user: { userId: string; role: UserRole }, mode: 'view' | 'act'): Promise<void> {
+    if (user.role !== UserRole.WAREHOUSE_STAFF) return;
+    this.assertPickerOwns(await this.findOrderGroupById(groupId), user.userId, mode);
+  }
+
+  // Chức năng: Như assertPickerAccess, dùng khi đã đọc nhóm rồi.
+  assertPickerOwns(
+    group: Pick<OrderGroupDocument, '_id' | 'assigned_staff_id' | 'fulfillment_status'>,
+    pickerId: string,
+    mode: 'view' | 'act',
+  ): void {
+    const ownerId = group.assigned_staff_id?.toString();
+    if (ownerId === pickerId) return;
+    const groupId = group._id.toString();
+    if (!ownerId && PICKING_WORKLOAD_STATUSES.includes(group.fulfillment_status)) {
+      if (mode === 'view') return;
+      throw new AppException(
+        ORD_GROUP_ERROR_CODES.CLAIM_REQUIRED,
+        'Nhóm đơn này chưa có người lấy. Bấm «Nhận việc» trước khi lấy hàng.',
+        HttpStatus.FORBIDDEN,
+        { groupId },
+      );
+    }
+    throw new AppException(ORD_GROUP_ERROR_CODES.NOT_ASSIGNED_TO_YOU, 'Nhóm đơn này không giao cho bạn.', HttpStatus.FORBIDDEN, {
+      groupId,
+    });
   }
 
   // Chức năng: Đổi trạng thái nhóm: kiểm bảng chuyển trạng thái hợp lệ + version (409 nếu người khác vừa sửa), ghi lịch sử.
