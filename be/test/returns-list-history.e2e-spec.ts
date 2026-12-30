@@ -137,8 +137,19 @@ describe('Danh sách phiếu trả và lịch sử (e2e)', () => {
     expect(await count('rma-dong')).toBe(all);
     expect(await count('ng-261225-bbbbbbbbbb')).toBe(all);
     expect(await count('quan-2')).toBe(all); // không khớp mã nào nên tìm theo SKU
-    expect(await count('CP-2', kho)).toBe(all - 1); // không thấy dòng sửa tiền
-    const approved = (await history.list(kho, { q: 'CP-2', limit: 50 })).items.find((i) => i.action === 'return.awaiting_receipt');
+    const dieuPhoi = as(UserRole.SHIPPING_COORDINATOR);
+    expect(await count('CP-2', dieuPhoi)).toBe(all - 1); // không thấy dòng sửa tiền
+    const approved = (await history.list(dieuPhoi, { q: 'CP-2', limit: 50 })).items.find((i) => i.action === 'return.awaiting_receipt');
     expect(approved?.returnInfo).toMatchObject({ inspection: null, boxState: null });
+  });
+
+  it('lịch sử: nhân viên kho chỉ thấy việc mình làm, dù lọc theo người khác', async () => {
+    const vanKho = { ...kho, userId: String(nv) };
+    for (const q of [{ q: 'CP-2' }, { q: 'CP-2', actor_id: String(chu) }]) {
+      const res = await history.list(vanKho, { ...q, limit: 50 });
+      expect(res.items.map((i) => i.action)).toEqual(['return.closed', 'return.received']);
+      expect(res.total).toBe(2);
+    }
+    expect((await history.list(kho, { q: 'CP-2', limit: 50 })).total).toBe(0); // nhân viên kho khác
   });
 });
