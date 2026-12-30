@@ -179,6 +179,12 @@ Các response khác cũng trả mã nhóm để FE không phải cắt ID: đơn
 
 **Dữ liệu mẫu.** Đơn, nhóm đơn và sản phẩm mẫu có cờ nội bộ `is_demo` (không trả ra response). `GET /order-groups?hide_demo=true` ẩn nhóm mẫu (màn Nhóm đơn có ô "Ẩn dữ liệu mẫu" cho Admin). `GET /dashboard/summary` và `GET /packing/reports/summary` không tính nhóm mẫu.
 
+🔄 ĐÃ ĐỔI (30/12/2026) — **Nhân viên kho chỉ thấy và làm nhóm của mình; chỉ Admin thấy và làm hết.** BE ép theo tài khoản, không tin tham số gửi lên:
+
+- `GET /order-groups` với tài khoản Warehouse: nhóm giao cho mình, cộng nhóm **chưa có người** còn ở bước lấy hàng (để «Nhận việc»). `mine=true` vẫn chỉ trả nhóm của mình.
+- Xem (`GET /order-groups/:id`, `/linked`, `/picking-list`, `/picking-list/:sku`, `/stock-reservation`, `GET /warehouse/:warehouseId/picking-list…`, bản in `GET /documents/picking-list/…`): nhóm của người khác → `403 ORD_GROUP_NOT_ASSIGNED_TO_YOU`.
+- Làm (`start-pick`, `pick-item`, `pick`, `report-missing`, `report-damaged`, `resume-missing`): như trên, và nhóm chưa có người → `403 ORD_GROUP_CLAIM_REQUIRED` (nhận việc trước). Lượt quét gửi lại đã ghi trước khi đổi người vẫn trả kết quả cũ.
+
 🔄 ĐÃ ĐỔI (09/10/2026) — **`GET /order-groups`**: vẫn trả **mảng**, mới nhất trước. Query thêm:
 
 | Query | Kiểu | Ý nghĩa |
