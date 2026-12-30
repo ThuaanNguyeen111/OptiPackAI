@@ -1,9 +1,10 @@
-import { useMemo, useRef, type CSSProperties } from 'react'
+import { useCallback, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { CircleCheck } from 'lucide-react'
 import { useElementWidth } from '../../../hooks/useElementWidth'
 import { buildShelfFace, parseBinPlace, placeDetail, placeTitle, racksAround, sameFace, type BinPlace, type ShelfRack } from '../../../lib/shelf-map'
 import type { BinLocationRecord } from '../../../types/warehouse-admin'
 import { PLACE_REST } from '../../../hooks/usePickLayout'
+import type { PickedRun } from './PickMotion'
 import { rackSize, type RackLayout } from './rack-size'
 import { RackMap, ShelfMap, type ShelfLayout, type ShelfMark } from './ShelfMap'
 
@@ -25,6 +26,13 @@ function rowHeightFor(tiers: number, single: boolean): number {
   if (single) return tiers <= 4 ? 30 : 26
   if (tiers <= 4) return 26
   return tiers === 5 ? 23 : 19
+}
+
+function marksOn(steps: readonly PlaceStep[], place: BinPlace | null): ShelfMark[] {
+  return steps.flatMap((step): ShelfMark[] => {
+    const at = parseBinPlace(step.binCode)
+    return at && place && sameFace(at, place) ? [{ rack: at.rack, tier: at.tier, cell: at.cell, text: step.text, state: step.state }] : []
+  })
 }
 
 /** Lối đi nhìn từ trên: bên đậm là bên cần tới. */
@@ -54,7 +62,10 @@ export function PickPlace({
   next,
   faceHeight,
   done,
+  run = null,
 }: {
+  /** Lượt vừa lấy, chỉ có trong giờ giữ dấu tích. */
+  run?: PickedRun | null
   vi: boolean
   binCode: string
   /** Câu thay cho câu chỉ đường khi mã ô không đọc ra vị trí. */
@@ -71,6 +82,17 @@ export function PickPlace({
   done?: { title: string; text: string }
 }) {
   const box = useRef<HTMLElement>(null)
+  // Hết giờ giữ: nhớ lượt vừa xong để ô xanh mờ đi thay vì tắt phụt.
+  const [last, setLast] = useState<PickedRun | null>(null)
+  const [trail, setTrail] = useState<PickedRun | null>(null)
+  if (run?.id !== last?.id) {
+    setLast(run)
+    setTrail(run ? null : last)
+  }
+  /** Bề rộng cột nhãn lúc chưa lấy: trong giờ giữ vẫn rộng như cũ để kệ không xê ngang. */
+  const [restTag, setRestTag] = useState(0)
+  const onTrailEnd = useCallback(() => setTrail(null), [])
+  const motion = { run, trail: run || done ? null : trail, onTrailEnd }
   const rem = (typeof window === 'undefined' ? 16 : parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16
   const full = (useElementWidth(box) ?? 1126 * rem) / rem
   const width = full - (full < 639 ? 32 : 48)
@@ -78,11 +100,7 @@ export function PickPlace({
   const place = useMemo(() => parseBinPlace(binCode), [binCode])
   const face = useMemo(() => (place && !unassigned ? buildShelfFace(bins, place) : null), [bins, place, unassigned])
   const marks = useMemo(
-    () =>
-      steps.flatMap((step): ShelfMark[] => {
-        const at = parseBinPlace(step.binCode)
-        return at && place && sameFace(at, place) ? [{ rack: at.rack, tier: at.tier, cell: at.cell, text: step.text, state: step.state }] : []
-      }),
+    () => marksOn(steps, place),
     [steps, place],
   )
 
@@ -104,12 +122,18 @@ export function PickPlace({
     if (target && (roomFor(count) < need || rowHeight < (face.tiers <= 4 ? 19 : 20.5) || (phone && face.tiers * rowHeight > 126))) {
       const own = marks.filter((mark) => mark.rack === place.rack)
       const tagged = !done && !phone
-      const chrome = rackSize({ ...target, cells: 1 }, face.tiers, own, { cellWidth: 0, rowHeight: 0, tagged }, vi).width
+      const picked: ShelfMark = { rack: place.rack, tier: place.tier, cell: place.cell, text: vi ? 'Đã lấy' : 'Picked', state: 'done' }
+      const bare = { cellWidth: 0, rowHeight: 0, tagged }
+      // Luôn chừa chỗ cho chữ "Đã lấy", để đổi nhãn không đổi bề rộng.
+      const tagNow = Math.max(...[own, [picked]].map((row) => rackSize(target, face.tiers, row, bare, vi).tag))
+      const tag = run ? Math.max(restTag, tagNow) : tagNow
+      if (!run && tagNow !== restTag) setRestTag(tagNow)
+      const chrome = rackSize({ ...target, cells: 1 }, face.tiers, own, { ...bare, tag }, vi).width
       const count9 = Math.max(1, target.cells)
       const room = phone ? width - (done ? 0 : SPOT + 14) : width - 364
       const cellWidth = clamp((room - chrome) / count9, 14, Math.max(phone ? 36 : 46, (phone ? 120 : 150) / count9))
       const rows = faceHeight !== null ? ((faceHeight + PLACE_REST - 2.875) * 16 - 30) / face.tiers : phone ? (width < 340 ? 117 : 126) / face.tiers : 20
-      const layout = { cellWidth, rowHeight: clamp(rows, 13, phone ? 22 : 30), tagged }
+      const layout = { cellWidth, rowHeight: clamp(rows, 13, phone ? 22 : 30), tagged, tag }
       const size = rackSize(target, face.tiers, own, layout, vi)
       beside = {
         rack: target,
@@ -133,6 +157,11 @@ export function PickPlace({
     }
   }
   const shown = map ?? beside
+  // Ô kế có trên hình thì hình tự chỉ; không có thì câu "Tiếp theo" nhích vào chỗ.
+  const onMap = (row: PickedRun): boolean => {
+    const to = parseBinPlace(row.next)
+    return Boolean(to && place && sameFace(to, place) && (map ? map.racks.some((rack) => rack.rack === to.rack) : beside?.rack.rack === to.rack))
+  }
   const nextAfter = shown ? shown.center < width * 0.55 : true
   const label =
     face && place
@@ -170,8 +199,8 @@ export function PickPlace({
       </header>
       )}
       <div className="pk-shelf-box">
-        {map && face ? <ShelfMap racks={map.racks} tiers={face.tiers} marks={marks} width={width} scale={rem} layout={map.layout} vi={vi} label={label} /> : null}
-        {beside && face ? <RackMap rack={beside.rack} tiers={face.tiers} marks={beside.marks} layout={beside.layout} scale={rem} vi={vi} label={label} /> : null}
+        {map && face ? <ShelfMap racks={map.racks} tiers={face.tiers} marks={marks} width={width} scale={rem} layout={map.layout} vi={vi} label={label} {...motion} /> : null}
+        {beside && face ? <RackMap rack={beside.rack} tiers={face.tiers} marks={beside.marks} layout={beside.layout} scale={rem} vi={vi} label={label} {...motion} /> : null}
       </div>
       {beside && phone && place && step && !done ? (
         <p className="pk-spot" data-state={step.state}>
@@ -182,7 +211,14 @@ export function PickPlace({
           <span>
             {vi ? 'Ô' : 'Bin'} <b>{place.cell}</b>
           </span>
-          <strong>{step.text}</strong>
+          <strong>
+            {step.text}
+            {run && !run.chain && step.state === 'done' ? (
+              <i key={run.id} className="pk-spot-plate" aria-hidden>
+                <span>{run.text}</span>
+              </i>
+            ) : null}
+          </strong>
         </p>
       ) : null}
       {shown || (next && !done) ? (
@@ -195,7 +231,9 @@ export function PickPlace({
           ) : null}
           {next && !done ? (
             <span
+              key={run ? run.id : 'rest'}
               className="pk-aisle-next"
+              data-lead={run && !run.chain && run.next && run.next !== run.bin && !onMap(run) ? '' : undefined}
               title={next}
               style={
                 shown && !(beside && phone)

@@ -1,8 +1,18 @@
+import type { ReactNode } from 'react'
 import { LABEL, POST, rackSize, TAG, tagText, TOP, type RackLayout } from './rack-size'
-import type { ShelfRack } from '../../../lib/shelf-map'
+import { parseBinPlace, type BinPlace, type ShelfRack } from '../../../lib/shelf-map'
+import { Level, PickMotion, type PickedRun, type Rect } from './PickMotion'
 
 /** Ô có việc trên mặt kệ. `now`: ô đang tới; `later`: ô kế của cùng món; `done`: vừa lấy xong. */
 export type ShelfMark = { rack: number; tier: number; cell: number; text: string; state: 'now' | 'later' | 'done' }
+/** `run`: lượt vừa lấy, còn trong giờ giữ. `trail`: lượt vừa hết giờ giữ, ô xanh mờ đi rồi tự gỡ. */
+export type ShelfRun = { run: PickedRun | null; trail: PickedRun | null; onTrailEnd: () => void }
+
+const sameLine = (a: BinPlace, b: BinPlace): boolean => a.zone === b.zone && a.aisle === b.aisle && a.side === b.side
+const isAt = (code: string | undefined, rack: number, tier: number, cell: number): boolean => {
+  const at = code ? parseBinPlace(code) : null
+  return at !== null && at.rack === rack && at.tier === tier && at.cell === cell
+}
 
 const BOARD = 5
 const two = (value: number): string => String(value).padStart(2, '0')
@@ -19,7 +29,10 @@ export function ShelfMap({
   layout,
   label,
   vi,
-}: {
+  run,
+  trail,
+  onTrailEnd,
+}: ShelfRun & {
   racks: readonly ShelfRack[]
   tiers: number
   marks: readonly ShelfMark[]
@@ -33,6 +46,12 @@ export function ShelfMap({
   const { left, gap, foot, rackWidth, rowHeight, height } = layout
   const here = marks.find((mark) => mark.state !== 'later')
   const single = racks.length === 1
+  const cellRect = (at: BinPlace | null): Rect | null => {
+    const index = racks.findIndex((row) => row.rack === at?.rack)
+    if (!at || index < 0) return null
+    const cellWidth = (rackWidth - POST) / Math.max(1, racks[index]!.cells)
+    return { x: left + index * (rackWidth + gap) + POST + (at.cell - 1) * cellWidth, y: TOP + (tiers - at.tier) * rowHeight + 1, w: cellWidth - POST / 2, h: rowHeight - BOARD - 1 }
+  }
   return (
     <svg className="pk-shelf" data-single={single || undefined} width={width * scale} height={height * scale} viewBox={`0 0 ${String(width)} ${String(height)}`} role="img" aria-label={label}>
       {Array.from({ length: tiers }, (_, i) => i + 1).map((tier) => (
@@ -58,10 +77,10 @@ export function ShelfMap({
               if (mark) {
                 const pad = mark.state === 'later' ? 2 : 1
                 return (
-                  <g key={key} className="pk-mark" data-state={mark.state}>
+                  <g key={markKey(key, mark.state, run, isAt(run?.bin, rack.rack, bin.tier, bin.cell))} className="pk-mark" data-state={mark.state} data-fresh={freshOf(run, mark.state, rack.rack, bin.tier, bin.cell)}>
                     <rect x={cx - cellWidth / 2 + POST / 2 + pad - 1} y={y + pad} width={cellWidth - POST / 2 - pad + 1} height={inner - pad} rx={3} />
                     {mark.state === 'done' ? (
-                      <path d={`M${String(cx + (wide ? -34 : -5))} ${String(y + inner / 2 + 1)}l4 4 7-8`} />
+                      <path pathLength={1} d={`M${String(cx + (wide ? -34 : -5))} ${String(y + inner / 2 + 1)}l4 4 7-8`} />
                     ) : null}
                     {mark.state !== 'done' || wide ? (
                       <text x={cx + (mark.state === 'done' ? 9 : 1)} y={y + inner / 2 + 1} dominantBaseline="central" textAnchor="middle">
@@ -101,7 +120,34 @@ export function ShelfMap({
           </g>
         )
       })}
+      <ShelfMotion run={run} trail={trail} onTrailEnd={onTrailEnd} rectOf={cellRect} glyph={(at) => <DoneGlyph at={at} text={vi ? 'Đã lấy' : 'Picked'} />} text />
     </svg>
+  )
+}
+
+function markKey(key: string, state: ShelfMark['state'], run: PickedRun | null, here: boolean): string {
+  return state === 'done' && run && here ? `${key}-${String(run.id)}` : `${key}-${state}`
+}
+/** `picked`: ô vừa lấy; `chain`: lấy dồn, chỉ dấu tích nhấp nhẹ. */
+function freshOf(run: PickedRun | null, state: ShelfMark['state'], rack: number, tier: number, cell: number): 'picked' | 'chain' | undefined {
+  if (!run || state !== 'done' || !isAt(run.bin, rack, tier, cell)) return undefined
+  return run.chain ? 'chain' : 'picked'
+}
+
+function ShelfMotion({ run, trail, onTrailEnd, rectOf, glyph, text }: ShelfRun & { rectOf: (at: BinPlace | null) => Rect | null; glyph: (at: Rect) => ReactNode; text: boolean }) {
+  const from = run && !run.chain ? parseBinPlace(run.bin) : null
+  const next = run?.next && run.next !== run.bin ? parseBinPlace(run.next) : null
+  const at = rectOf(from)
+  const old = trail ? rectOf(parseBinPlace(trail.bin)) : null
+  return (
+    <>
+      {old && trail ? <rect key={`t${String(trail.id)}`} className="pk-motion-trail" x={old.x} y={old.y} width={old.w} height={old.h} rx={3} onAnimationEnd={onTrailEnd} /> : null}
+      {run && at && from ? (
+        <PickMotion key={run.id} run={run} at={at} to={next && sameLine(from, next) ? rectOf(next) : null} text={text}>
+          {glyph(at)}
+        </PickMotion>
+      ) : null}
+    </>
   )
 }
 
@@ -109,7 +155,7 @@ export function ShelfMap({
  * Một kệ lớn, ô quá nhỏ để chứa chữ. Ô có việc chỉ tô hình; hàng và cột của nó dẫn ra nhãn tầng, số ô,
  * còn số lượng nằm ở nhãn riêng cùng độ cao với tầng nên luôn đọc trọn.
  */
-export function RackMap({ rack, tiers, marks, layout, scale, label, vi }: { rack: ShelfRack; tiers: number; marks: readonly ShelfMark[]; layout: RackLayout; scale: number; label: string; vi: boolean }) {
+export function RackMap({ rack, tiers, marks, layout, scale, label, vi, run, trail, onTrailEnd }: ShelfRun & { rack: ShelfRack; tiers: number; marks: readonly ShelfMark[]; layout: RackLayout; scale: number; label: string; vi: boolean }) {
   const { cellWidth, rowHeight } = layout
   const { width, height, x, tag } = rackSize(rack, tiers, marks, layout, vi)
   const cells = Math.max(1, rack.cells)
@@ -130,8 +176,8 @@ export function RackMap({ rack, tiers, marks, layout, scale, label, vi }: { rack
   }
   return (
     <svg className="pk-shelf pk-rackmap" width={width * scale} height={height * scale} viewBox={`0 0 ${String(width)} ${String(height)}`} role="img" aria-label={label}>
-      {now && now.state === 'now' ? (
-        <g className="pk-beam">
+      {now && (now.state === 'now' || (run && !run.chain)) ? (
+        <g key={run ? run.id : 'beam'} className="pk-beam" data-leave={run ? '' : undefined}>
           <rect x={x - LABEL} y={rowTop(now.tier)} width={cellLeft(now.cell) - x + LABEL + 2} height={rowHeight - board} />
           <rect x={cellLeft(now.cell)} y={rowTop(now.tier) + rowHeight - board} width={cellWidth} height={bottom - rowTop(now.tier) - rowHeight + board} />
         </g>
@@ -167,10 +213,10 @@ export function RackMap({ rack, tiers, marks, layout, scale, label, vi }: { rack
         const y = rowTop(mark.tier)
         const inset = mark.state === 'later' ? 1 : 0
         return (
-          <g key={`${String(mark.tier)}-${String(mark.cell)}`} className="pk-mark" data-state={mark.state}>
+          <g key={markKey(`${String(rack.rack)}-${String(mark.tier)}-${String(mark.cell)}`, mark.state, run, isAt(run?.bin, rack.rack, mark.tier, mark.cell))} className="pk-mark" data-state={mark.state} data-fresh={freshOf(run, mark.state, rack.rack, mark.tier, mark.cell)}>
             {mark.state === 'later' && tag > 0 ? <path className="pk-lead" d={`M${String(x - LABEL)} ${String(y + rowHeight - board / 2)}H${String(left)}`} /> : null}
             <rect x={left + inset} y={y + inset} width={right - left - 2 * inset} height={inner - 2 * inset} rx={2.5} />
-            {mark.state === 'done' ? <path d={`M${String((left + right) / 2 - 5)} ${String(y + inner / 2)}l4 4 7-8`} /> : null}
+            {mark.state === 'done' ? <path pathLength={1} d={`M${String((left + right) / 2 - 5)} ${String(y + inner / 2)}l4 4 7-8`} /> : null}
           </g>
         )
       })}
@@ -189,6 +235,18 @@ export function RackMap({ rack, tiers, marks, layout, scale, label, vi }: { rack
       <text className="pk-shelf-text" x={x - 7} y={bottom + 14} dominantBaseline="central" textAnchor="end">
         {vi ? 'Ô' : 'Bin'}
       </text>
+      <ShelfMotion
+        run={run}
+        trail={trail}
+        onTrailEnd={onTrailEnd}
+        rectOf={(at) => {
+          if (!at || at.rack !== rack.rack) return null
+          const from = cellLeft(at.cell) + (at.cell === 1 ? POST / 2 : 0) + 1
+          return { x: from, y: rowTop(at.tier), w: cellLeft(at.cell) + cellWidth - (at.cell === cells ? POST / 2 : 0) - 1 - from, h: rowHeight - board }
+        }}
+        glyph={(at) => <DoneGlyph at={at} text="" />}
+        text={false}
+      />
       {tags.map(({ mark, y }) => {
         const text = tagText(mark, marks.length > 1, vi)
         const at = rowTop(mark.tier) + (rowHeight - board) / 2
@@ -200,9 +258,40 @@ export function RackMap({ rack, tiers, marks, layout, scale, label, vi }: { rack
             <text x={w / 2} y={y + TAG / 2 + 1} dominantBaseline="central" textAnchor="middle">
               {text}
             </text>
+            {run && !run.chain && isAt(run.bin, rack.rack, mark.tier, mark.cell) ? <TagMotion key={run.id} run={run} width={w - 0.75} y={y} /> : null}
           </g>
         )
       })}
     </svg>
+  )
+}
+
+/** Nhãn số lượng cạnh kệ đổi cùng nhịp với ô. */
+function TagMotion({ run, width, y }: { run: PickedRun; width: number; y: number }) {
+  return (
+    <g className="pk-motion pk-motion-tag" aria-hidden>
+      <Level rect={{ x: 0.75, y, w: width, h: TAG }} rx={4} left={0}>
+        <text x={0.75 + width / 2} y={y + TAG / 2 + 1} dominantBaseline="central" textAnchor="middle">
+          {run.text}
+        </text>
+      </Level>
+    </g>
+  )
+}
+
+/** Dấu tích và chữ của ô vừa lấy, vẽ đè lên phần hàng còn lại khi lấy một phần. */
+function DoneGlyph({ at, text }: { at: Rect; text: string }) {
+  const wide = text !== '' && at.w >= 73
+  const cx = at.x + at.w / 2 - (text ? 1.5 : 0)
+  const cy = at.y + at.h / 2 + (text ? 0.5 : 0)
+  return (
+    <g className="pk-motion-glyph">
+      <path pathLength={1} d={`M${String(cx + (wide ? -34 : -5))} ${String(cy)}l4 4 7-8`} />
+      {wide ? (
+        <text x={cx + 9} y={cy} dominantBaseline="central" textAnchor="middle">
+          {text}
+        </text>
+      ) : null}
+    </g>
   )
 }
