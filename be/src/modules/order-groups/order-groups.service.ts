@@ -1648,6 +1648,22 @@ export class OrderGroupsService {
     this.assertPickerOwns(await this.findOrderGroupById(groupId), user.userId, mode);
   }
 
+  // Chức năng: Nhân viên đóng gói không xem / làm nhóm đang giao cho người đóng khác; vai trò khác không bị chặn ở đây.
+  /** Nhóm chưa có người đóng thì không chặn: hệ thống tự giao trong vòng một phút, và quyết định thiếu hàng diễn ra trước khi có kế hoạch. */
+  async assertPackerAccess(groupId: string, user: { userId: string; role: UserRole }): Promise<void> {
+    if (user.role !== UserRole.PACKAGING_STAFF) return;
+    await this.assertNotOthersPacking(groupId, user.userId);
+  }
+
+  // Chức năng: Chặn khi kế hoạch đóng gói của nhóm đang giao cho người khác.
+  async assertNotOthersPacking(groupId: string, userId: string): Promise<void> {
+    if (!Types.ObjectId.isValid(groupId)) return; // để route báo mã không hợp lệ như cũ
+    const id = new Types.ObjectId(groupId);
+    const packer = (await this.getPackersForGroups([id])).get(id.toString());
+    if (!packer || packer.id === userId) return;
+    throw new AppException(ORD_GROUP_ERROR_CODES.NOT_ASSIGNED_TO_YOU, 'Nhóm đơn này không giao cho bạn.', HttpStatus.FORBIDDEN, { groupId });
+  }
+
   // Chức năng: Như assertPickerAccess, dùng khi đã đọc nhóm rồi.
   assertPickerOwns(
     group: Pick<OrderGroupDocument, '_id' | 'assigned_staff_id' | 'fulfillment_status'>,

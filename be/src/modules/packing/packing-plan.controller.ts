@@ -42,6 +42,7 @@ import { PackingReportService, type PackingReport } from './packing-report.servi
 import { PackingEstimateService, type PackingEstimate, type SkuCostPage } from './packing-estimate.service';
 import { PackingFeedbackService, type FeedbackReport } from './packing-feedback.service';
 import { PackerAssignmentService } from './packer-assignment.service';
+import { PackerAccessGuard } from './packer-access.guard';
 import { PackingGuideMemoryService, type GuideFeedbackView } from './packing-guide-memory.service';
 import { effectiveParcelStatus, packagingCostOf } from './utils/parcels.util';
 import { orderIdsOf } from './utils/shared-parcel.util';
@@ -984,7 +985,7 @@ export function toPlanResponse(
 @ApiBearerAuth('JWT-auth')
 @Features('packing', 'picking', 'shipping', 'order_groups')
 @Controller('order-groups/:groupId/packing-plan')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, PackerAccessGuard)
 // AOFP-874 — mọi thao tác ghi lên kế hoạch báo «nhóm vừa đổi» để màn Đóng gói đang mở ở máy khác tự tải lại.
 @UseInterceptors(NotifyGroupChangedInterceptor)
 export class PackingPlanController {
@@ -1719,6 +1720,7 @@ export class PackingPlansController {
   )
   @ApiOperation({ summary: 'Tóm tắt kế hoạch đang hoạt động của các nhóm (?group_ids=a,b,c — tối đa 200).' })
   async summary(
+    @CurrentUser() user: AuthenticatedUser,
     @Query('group_ids') groupIds = '',
   ): Promise<{ summaries: PackingPlanSummary[]; groups: GroupQueueInfo[] }> {
     const ids = groupIds
@@ -1726,10 +1728,18 @@ export class PackingPlansController {
       .map((s) => s.trim())
       .filter(Boolean)
       .slice(0, 200);
-    const [plans, groups] = await Promise.all([
+    const [allPlans, allGroups] = await Promise.all([
       this.planService.listActiveByGroupIds(ids),
       this.queueService.describeGroups(ids),
     ]);
+    // Nhân viên đóng gói: bỏ các nhóm đang giao cho người đóng khác.
+    const others = new Set(
+      user.role === UserRole.PACKAGING_STAFF
+        ? allPlans.filter((p) => p.assigned_packer_id && p.assigned_packer_id.toString() !== user.userId).map((p) => p.order_group_id.toString())
+        : [],
+    );
+    const plans = allPlans.filter((p) => !others.has(p.order_group_id.toString()));
+    const groups = allGroups.filter((g) => !others.has(g.orderGroupId));
     return {
       groups,
       summaries: plans.map((plan) => {

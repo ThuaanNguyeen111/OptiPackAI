@@ -495,6 +495,7 @@ export class OrderGroupsController {
     const group = await this.orderGroupsService.findOrderGroupById(id);
     if (query.mine === 'true') await this.assertAssignedTo(group, user);
     else if (user.role === UserRole.WAREHOUSE_STAFF) this.orderGroupsService.assertPickerOwns(group, user.userId, 'view');
+    else await this.orderGroupsService.assertPackerAccess(id, user);
     const [linked, orders, detail] = await Promise.all([
       this.regroupService.findLinkedGroups(id),
       this.orderGroupsService.listOrdersInGroup(id),
@@ -522,6 +523,7 @@ export class OrderGroupsController {
   })
   async linked(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser): Promise<{ linkedGroups: OrderGroupResponse[] }> {
     await this.orderGroupsService.assertPickerAccess(id, user, 'view');
+    await this.orderGroupsService.assertPackerAccess(id, user);
     const groups = await this.regroupService.findLinkedGroups(id);
     return { linkedGroups: await buildOrderGroupResponses(this.orderGroupsService, groups) };
   }
@@ -757,6 +759,7 @@ export class OrderGroupsController {
     @Body() body: DecidePartialDto,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<OrderGroupResponse> {
+    await this.orderGroupsService.assertPackerAccess(id, user);
     const group = await this.pickingService.decidePartial(
       id,
       body.approve,

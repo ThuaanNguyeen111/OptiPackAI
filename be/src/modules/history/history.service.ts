@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { ForbiddenException, HttpStatus, Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { UserRole } from '../../common/enums/user-role.enum';
@@ -18,6 +18,8 @@ import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { parseGroupCode } from '../order-groups/utils/group-code.util';
 import { assertPickerOwnsGroup } from '../order-groups/utils/picker-access.util';
+import { ORD_GROUP_ERROR_CODES } from '../order-groups/order-groups.errors';
+import { AppException } from '../../common/exceptions/app-exception';
 import { HistoryQueryDto } from './dto/history-query.dto';
 import {
   CATEGORY_LABELS, describeUserAgent, loginFailureLabel, MOVEMENT_CATEGORY, PACKAGING_MOVE_LABELS, PLAN_ACTIVITY_LABELS, RETURN_SOURCE_LABELS,
@@ -107,6 +109,8 @@ interface Ctx {
 }
 
 const DAY_MS = 86_400_000;
+/** Vai trò chỉ xem lịch sử của chính mình. */
+const OWN_HISTORY_ROLES: readonly UserRole[] = [UserRole.WAREHOUSE_STAFF, UserRole.PACKAGING_STAFF];
 const vnd = (amount: number | null): string => (amount === null ? 'chưa nhập' : `${amount.toLocaleString('vi-VN')} ₫`);
 const DEFAULT_WINDOW_DAYS = 30;
 const TIMELINE_CAP = 2000;
@@ -195,6 +199,12 @@ export class HistoryService {
       if (!owned) throw new NotFoundException('Không tìm thấy nhóm đơn');
       assertPickerOwnsGroup(owned, user.userId, 'view');
     }
+    if (user?.role === UserRole.PACKAGING_STAFF) {
+      const plan = await this.planModel.findOne({ order_group_id: gid, is_active: true }).select('assigned_packer_id').lean();
+      if (plan?.assigned_packer_id && plan.assigned_packer_id.toString() !== user.userId) {
+        throw new AppException(ORD_GROUP_ERROR_CODES.NOT_ASSIGNED_TO_YOU, 'Nhóm đơn này không giao cho bạn.', HttpStatus.FORBIDDEN, { groupId: gid.toHexString() });
+      }
+    }
     const returns = await this.returnModel.find({ order_group_id: gid }).select('_id replacement_group_id').lean();
     const groupIds = [gid, ...returns.flatMap((r) => (r.replacement_group_id ? [r.replacement_group_id] : []))];
     const ctx: Ctx = {
@@ -271,8 +281,8 @@ export class HistoryService {
       before,
       limit,
       categories,
-      // Nhân viên kho chỉ xem thao tác của chính mình: ép theo tài khoản, không tin tham số gửi lên.
-      actorId: query.mine === 'true' || user.role === UserRole.WAREHOUSE_STAFF ? user.userId : (query.actor_id ?? null),
+      // Nhân viên kho và nhân viên đóng gói chỉ xem thao tác của chính mình: ép theo tài khoản, không tin tham số gửi lên.
+      actorId: query.mine === 'true' || OWN_HISTORY_ROLES.includes(user.role) ? user.userId : (query.actor_id ?? null),
       sku: sku ? new RegExp(`^${escapeRegex(sku)}$`, 'i') : null,
       actions: query.action ? query.action.split(',') : null,
       groupIds,

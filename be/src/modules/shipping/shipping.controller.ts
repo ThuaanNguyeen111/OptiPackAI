@@ -19,6 +19,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { OrderGroupsService } from '../order-groups/order-groups.service';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { UserRole } from '../../common/enums/user-role.enum';
 import {
@@ -96,7 +97,10 @@ function toCarrierResponse(doc: ShippingCarrierDocument): CarrierResponse {
 @Controller('shipping')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class ShippingController {
-  constructor(private readonly shippingService: ShippingService) {}
+  constructor(
+    private readonly shippingService: ShippingService,
+    private readonly orderGroups: OrderGroupsService,
+  ) {}
 
   @Get('carriers')
   @Roles(
@@ -178,7 +182,9 @@ export class ShippingController {
   async packagingOptions(
     @Param('groupId') groupId: string,
     @Query() q: PackagingOptionsQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
   ): Promise<PackagingOptionsResult> {
+    await this.orderGroups.assertPackerAccess(groupId, user);
     return this.shippingService.packagingOptions(groupId, q.carrier_code, q.service_code, toLocationOf(q));
   }
 

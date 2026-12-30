@@ -120,6 +120,23 @@ describe('HistoryService (23/10/2026)', () => {
     expect((await service.list(user(UserRole.ADMIN), {})).items).toHaveLength(2);
   });
 
+  it('nhân viên đóng gói: chỉ thao tác của mình; không mở được dòng thời gian nhóm giao cho người đóng khác', async () => {
+    const me = user(UserRole.PACKAGING_STAFF);
+    const other = new Types.ObjectId();
+    const gid = new Types.ObjectId();
+    const rows = { activity: [{ _id: new Types.ObjectId(), occurred_at: new Date(), category: 'packing', action: 'x', summary: 's', actor_id: String(other), order_group_id: gid, skus: [] }] };
+    const listed = build(rows);
+    expect((await listed.service.list(me, { actor_id: String(other) })).items).toEqual([]);
+    const open = (packer: Types.ObjectId | null): Promise<unknown> => {
+      const { service, models } = build(rows);
+      Object.assign(models.plan, { findOne: () => ({ select: () => ({ lean: () => Promise.resolve({ assigned_packer_id: packer }) }) }) });
+      return service.timeline(gid.toHexString(), me);
+    };
+    await expect(open(other)).rejects.toMatchObject({ errorCode: 'ORD_GROUP_NOT_ASSIGNED_TO_YOU' });
+    await expect(open(new Types.ObjectId(me.userId))).resolves.toMatchObject({ orderGroupId: gid.toHexString() });
+    await expect(open(null)).resolves.toMatchObject({ orderGroupId: gid.toHexString() });
+  });
+
   it('dòng thời gian: nhân viên kho không mở được nhóm giao cho người khác', async () => {
     const gid = new Types.ObjectId();
     const me = user(UserRole.WAREHOUSE_STAFF);
