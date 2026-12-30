@@ -183,6 +183,7 @@ Các response khác cũng trả mã nhóm để FE không phải cắt ID: đơn
 
 - `GET /order-groups` với tài khoản Warehouse: nhóm giao cho mình, cộng nhóm **chưa có người** còn ở bước lấy hàng (để «Nhận việc»). `mine=true` vẫn chỉ trả nhóm của mình.
 - Xem (`GET /order-groups/:id`, `/linked`, `/picking-list`, `/picking-list/:sku`, `/stock-reservation`, `GET /warehouse/:warehouseId/picking-list…`, bản in `GET /documents/picking-list/…`): nhóm của người khác → `403 ORD_GROUP_NOT_ASSIGNED_TO_YOU`.
+- Lịch sử: `GET /history` với tài khoản Warehouse luôn chỉ trả thao tác của chính mình (gửi `actor_id` người khác cũng không đổi); `GET /history/order-groups/:id/timeline` của nhóm giao cho người khác → `403 ORD_GROUP_NOT_ASSIGNED_TO_YOU`.
 - Làm (`start-pick`, `pick-item`, `pick`, `report-missing`, `report-damaged`, `resume-missing`): như trên, và nhóm chưa có người → `403 ORD_GROUP_CLAIM_REQUIRED` (nhận việc trước). Lượt quét gửi lại đã ghi trước khi đổi người vẫn trả kết quả cũ.
 
 🔄 ĐÃ ĐỔI (09/10/2026) — **`GET /order-groups`**: vẫn trả **mảng**, mới nhất trước. Query thêm:
