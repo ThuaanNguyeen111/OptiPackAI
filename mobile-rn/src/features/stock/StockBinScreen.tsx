@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, View } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
@@ -8,7 +8,7 @@ import { Text } from '@/components/ui/Text';
 import { api } from '@/features/auth/auth-store';
 import { errorMessage } from '@/lib/errors';
 import { useTheme } from '@/theme/theme';
-import { StockItemFacts } from './StockScreen';
+import { STOCK_LIVE_MS, StockItemFacts } from './StockScreen';
 import { createStockRepository } from './stock-repository';
 
 const stock = createStockRepository(api);
@@ -19,15 +19,18 @@ export function StockBinScreen({ warehouseId, binCode }: { warehouseId: string; 
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const request = useRef(0);
-  const load = useCallback(async () => {
+  /** `quiet`: lần tự cập nhật ngầm — không hiện vòng tải, lỗi mạng thì giữ số cũ. */
+  const load = useCallback(async (quiet = false) => {
     const id = ++request.current;
-    setLoading(true);
-    setError('');
+    if (!quiet) {
+      setLoading(true);
+      setError('');
+    }
     try {
       const result = await stock.bin(warehouseId, binCode);
       if (request.current === id) setDetail(result);
     } catch (err) {
-      if (request.current === id) {
+      if (request.current === id && !quiet) {
         setDetail(null);
         setError(errorMessage(err));
       }
@@ -38,7 +41,9 @@ export function StockBinScreen({ warehouseId, binCode }: { warehouseId: string; 
 
   useFocusEffect(useCallback(() => {
     void load();
-    return () => { request.current++; };
+    // Tồn đổi theo lượt lấy/nhập trên web hay máy khác: tự hỏi lại khi đang mở màn.
+    const timer = setInterval(() => { if (AppState.currentState === 'active') void load(true); }, STOCK_LIVE_MS);
+    return () => { clearInterval(timer); request.current++; };
   }, [load]));
 
   if (!detail) return (
