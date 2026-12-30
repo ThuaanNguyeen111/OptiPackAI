@@ -1,4 +1,5 @@
 import { average, vnDayKey } from '../utils/dashboard-metrics.util';
+import { GroupFulfillmentStatus } from '../../order-groups/enums/group-fulfillment-status.enum';
 
 /**
  * 26/12/2026 — Phép tính của `GET /dashboard/operations` (Tổng quan và trang Báo cáo). Hàm thuần, không đụng DB.
@@ -336,6 +337,50 @@ export interface BacklogDay {
   toShip: number;
   /** Đã có vận đơn, chưa kết thúc. */
   delivering: number;
+}
+
+/** Đơn chưa đóng xong quá số ngày này là đơn kẹt; bình thường từ lúc đặt tới lúc đóng xong chưa tới một ngày. */
+export const STUCK_AFTER_DAYS = 3;
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Đơn chờ đóng đang vướng ở việc nào. */
+export type PackWaitStep = 'pick' | 'shortage' | 'approve' | 'pack';
+
+/** Cùng các đơn với `toPack` của ngày cuối. */
+export interface PackWait {
+  total: number;
+  stuckAfterDays: number;
+  stuck: number;
+  /** Đơn chờ lâu nhất, tròn số ngày; null khi không còn đơn nào chờ. */
+  oldestDays: number | null;
+  /** Nhóm đơn chỉ lưu trạng thái hiện tại, nên chỉ có khi khoảng ngày kéo tới lúc xem. */
+  steps: Record<PackWaitStep, number> | null;
+}
+
+function packWaitStepOf(group: GroupFulfillmentStatus | null): PackWaitStep {
+  switch (group) {
+    case GroupFulfillmentStatus.PARTIAL_NEEDS_REVIEW: return 'shortage';
+    case GroupFulfillmentStatus.PICKED:
+    case GroupFulfillmentStatus.PENDING_APPROVAL: return 'approve';
+    case GroupFulfillmentStatus.APPROVED_FOR_PACKING: return 'pack';
+    default: return 'pick';
+  }
+}
+
+/** Đơn nào còn chờ đóng lúc `until`: cùng luật với `backlogOf`. */
+export function packWaitOf(until: Date, stays: readonly (OrderStay & { group: GroupFulfillmentStatus | null })[], withSteps: boolean): PackWait {
+  const before = (at: Date | null): boolean => at !== null && at < until;
+  const waiting = stays.filter((s) => before(s.receivedAt) && !before(s.packedAt) && !before(s.shippedAt) && !before(s.closedAt));
+  const ages = waiting.map((s) => (until.getTime() - s.receivedAt.getTime()) / DAY_MS);
+  const steps: Record<PackWaitStep, number> = { pick: 0, shortage: 0, approve: 0, pack: 0 };
+  for (const s of waiting) steps[packWaitStepOf(s.group)] += 1;
+  return {
+    total: waiting.length,
+    stuckAfterDays: STUCK_AFTER_DAYS,
+    stuck: ages.filter((age) => age > STUCK_AFTER_DAYS).length,
+    oldestDays: ages.length > 0 ? Math.floor(Math.max(...ages)) : null,
+    steps: withSteps ? steps : null,
+  };
 }
 
 export function backlogOf(days: readonly string[], until: Date, stays: readonly OrderStay[]): BacklogDay[] {

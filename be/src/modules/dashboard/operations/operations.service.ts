@@ -4,6 +4,7 @@ import { Model, Types } from 'mongoose';
 import { ActivityLog, ActivityLogDocument } from '../../activity-log/schemas/activity-log.schema';
 import type { MarketplacePlatform } from '../../marketplace-integration/enums/platform.enum';
 import { isStorefrontPlatform } from '../../marketplace-integration/enums/platform.enum';
+import { GroupFulfillmentStatus } from '../../order-groups/enums/group-fulfillment-status.enum';
 import { OrderGroup, OrderGroupDocument } from '../../order-groups/schemas/order-group.schema';
 import { OrderStatus } from '../../orders/enums/order-status.enum';
 import { Order, OrderDocument } from '../../orders/schemas/order.schema';
@@ -23,8 +24,8 @@ import { MoneyService } from '../money/money.service';
 import { shippingCostOf, vnDayKey, vnDaysBetween } from '../utils/dashboard-metrics.util';
 import { ResultCache } from '../utils/result-cache.util';
 import {
-  backlogOf, completionOf, materialsOf, planOutcomes, shippingOf, staffOf, trendOf,
-  type BacklogDay, type Completion, type MaterialKind, type MaterialUsage, type OrderStay, type PackedDay, type ShippingReport, type StaffRow,
+  backlogOf, completionOf, materialsOf, packWaitOf, planOutcomes, shippingOf, staffOf, trendOf,
+  type BacklogDay, type Completion, type MaterialKind, type MaterialUsage, type OrderStay, type PackWait, type PackedDay, type ShippingReport, type StaffRow,
 } from './operations.util';
 
 export interface OperationsReport {
@@ -50,7 +51,7 @@ export interface OperationsReport {
    * 28/12/2026 — đơn đang nằm ở từng khâu lúc hết mỗi ngày, không tính đơn đã hủy (chưa lưu giờ hủy).
    * `ordersWithoutTime`: đơn đã qua một khâu mà hệ thống không có giờ của khâu đó, nên không xếp được vào ngày nào.
    */
-  backlog: { days: BacklogDay[]; ordersWithoutTime: number };
+  backlog: { days: BacklogDay[]; ordersWithoutTime: number; toPack: PackWait };
 }
 
 type PlanLean = Pick<PackingPlan, 'order_group_id' | 'packing_started_at' | 'packed_by' | 'orders'> & { _id: Types.ObjectId; packed_at: Date; parcels: PlanParcel[] };
@@ -141,7 +142,7 @@ export class OperationsService {
       this.packingFeedback.report(from, to, undefined, scope),
       this.shipping(range, scope, days),
       finished,
-      this.backlog(range, platform, days),
+      this.backlog(range, platform, days, now),
     ]);
     const [materials, { unitsByGroup, ...people }] = await Promise.all([this.materials(plans), this.staff(plans)]);
 
@@ -184,7 +185,7 @@ export class OperationsService {
 
   // ------------------------------------------------------------ đơn đang nằm ở khâu nào
 
-  private async backlog(range: { to: Date }, platform: MarketplacePlatform | null, days: readonly string[]): Promise<OperationsReport['backlog']> {
+  private async backlog(range: { to: Date }, platform: MarketplacePlatform | null, days: readonly string[], now: Date): Promise<OperationsReport['backlog']> {
     const orders = (await this.money.receivedUntil(range.to, platform)).filter((o) => o.place !== 'canceled' && o.place !== 'unpaid');
     const groupIds = [...new Set(orders.flatMap((o) => (o.groupId ? [o.groupId] : [])))].map((id) => new Types.ObjectId(id));
     const [plans, shipments] = await Promise.all([
@@ -199,7 +200,7 @@ export class OperationsService {
     ]);
     const packedAt = new Map(plans.map((p) => [String(p.order_group_id), p.packed_at]));
     const shipmentOf = new Map(shipments.map((s) => [String(s.order_group_id), s]));
-    const stays: OrderStay[] = [];
+    const stays: (OrderStay & { group: GroupFulfillmentStatus | null })[] = [];
     for (const o of orders) {
       const packed = packedAt.get(o.groupId ?? '') ?? null;
       const shipment = shipmentOf.get(o.groupId ?? '');
@@ -207,9 +208,9 @@ export class OperationsService {
       const closed = shipment ? closedAtOf(shipment) : null;
       const over = o.place === 'delivered' || (o.place === 'returned' && shipment?.status !== ShipmentStatus.RETURNING_TO_WAREHOUSE);
       if ((over && !closed) || (o.steps >= 2 && !shipped) || (o.steps === 1 && !packed)) continue;
-      stays.push({ receivedAt: o.receivedAt, packedAt: packed, shippedAt: shipped, closedAt: closed });
+      stays.push({ receivedAt: o.receivedAt, packedAt: packed, shippedAt: shipped, closedAt: closed, group: o.group });
     }
-    return { days: backlogOf(days, range.to, stays), ordersWithoutTime: orders.length - stays.length };
+    return { days: backlogOf(days, range.to, stays), ordersWithoutTime: orders.length - stays.length, toPack: packWaitOf(range.to, stays, now.getTime() - range.to.getTime() < HOUR_MS) };
   }
 
   // ------------------------------------------------------------ vận chuyển
