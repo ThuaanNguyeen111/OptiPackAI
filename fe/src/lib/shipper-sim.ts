@@ -4,6 +4,8 @@ const FAIL: ShipperAction[] = [
   { status: 'delivery_fail', label: 'Giao thất bại · khách không nghe máy', tone: 'secondary', reasonCode: 'GHN-DFC1A4' },
   { status: 'delivery_fail', label: 'Giao thất bại · khách hẹn ngày khác', tone: 'secondary', reasonCode: 'GHN-DFC1A0' },
   { status: 'delivery_fail', label: 'Giao thất bại · khách từ chối nhận', tone: 'secondary', reasonCode: 'GHN-DCD0A8' },
+  { status: 'delivery_fail', label: 'Giao thất bại · sai hoặc thiếu địa chỉ', tone: 'secondary', reasonCode: 'wrong_address' },
+  { status: 'delivery_fail', label: 'Giao thất bại · không vào được khu vực', tone: 'secondary', reasonCode: 'area_inaccessible' },
 ]
 
 /**

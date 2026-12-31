@@ -216,6 +216,12 @@ export function toShipmentResponse(doc: ShipmentDocument, recipient?: ShipmentRe
       carrierStatusLabel: p.carrier_status ? (GHN_STATUS_LABELS[p.carrier_status] ?? p.carrier_status) : null,
       bookingError: p.booking_error ?? null,
       codAmountVnd: p.cod_amount ?? 0,
+      // 31/12/2026 — giao lại nguyên kiện: lần thứ mấy, nhãn cũ phải dán đè, đang nằm kho hay không.
+      tripNo: p.trip_no ?? 1,
+      previousOrderCode: p.previous?.carrier_order_code ?? null,
+      extraFeeVnd: p.extra_fee_vnd ?? 0,
+      backState: p.back_state ?? null,
+      deliveryNote: p.delivery_note ?? null,
       handedOverAt: p.handed_over_at ?? null,
       canConfirmLost: canConfirmLost(p),
       lostConfirmedAt: p.lost_confirmed_at ?? null,
@@ -480,7 +486,7 @@ export class ShipmentsController {
 
   // Khai báo TRƯỚC `:id`, nếu không "pickup-shifts" bị hiểu là mã vận đơn.
   @Get('pickup-shifts')
-  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.ADMIN)
+  @Roles(UserRole.SHIPPING_COORDINATOR, UserRole.STORE_OWNER, UserRole.ADMIN) // Chủ cửa hàng chọn ca khi giao lại kiện đã về kho
   @ApiOperation({ summary: 'AOFP-771 — ca hãng tới lấy hàng còn nhận được; hãng không có ca trả mảng rỗng.' })
   async pickupShifts(@Query() q: PickupShiftQueryDto): Promise<{ id: number; title: string; from: Date; to: Date }[]> {
     return this.shipmentsService.listPickShifts(q.carrier_code);

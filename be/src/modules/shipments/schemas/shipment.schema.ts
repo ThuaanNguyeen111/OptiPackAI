@@ -2,6 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 import { ShipmentStatus } from '../enums/shipment-status.enum';
 import { DeliveryFailureReason } from '../enums/delivery-failure-reason.enum';
+import { PARCEL_BACK_STATES, type ParcelBackState } from '../redelivery.util';
 
 /** C4 (14/10/2026) — chi tiết phí hãng báo cho 1 kiện (VND). */
 @Schema({ _id: false })
@@ -37,6 +38,30 @@ export class ParcelLoss {
   @Prop({ type: SchemaTypes.ObjectId, default: null }) resend_group_id!: Types.ObjectId | null;
 }
 export const ParcelLossSchema = SchemaFactory.createForClass(ParcelLoss);
+
+/** C4 — địa chỉ ĐÃ GỬI hãng (sau khi Coordinator sửa / bổ sung cho đơn bị che). */
+@Schema({ _id: false })
+export class CarrierToLocation {
+  @Prop({ type: String, default: null }) street!: string | null; // '' = cố ý bỏ số nhà
+  @Prop({ type: String, default: null }) ward_name!: string | null;
+  @Prop({ type: String, default: null }) province_name!: string | null;
+  @Prop({ type: String, default: null }) phone!: string | null;
+}
+export const CarrierToLocationSchema = SchemaFactory.createForClass(CarrierToLocation);
+
+/** 31/12/2026 — chuyến giao trước của kiện, chụp lại lúc giao lại. */
+@Schema({ _id: false })
+export class PreviousTrip {
+  @Prop({ type: String, default: null }) carrier_order_code!: string | null;
+  @Prop({ type: String, default: null }) client_order_code!: string | null;
+  @Prop({ type: CarrierParcelFeeSchema, default: null }) fee!: CarrierParcelFee | null;
+  @Prop({ type: Number, default: 0 }) cod_amount!: number;
+  @Prop({ type: Number, default: 0 }) extra_fee_vnd!: number;
+  @Prop({ type: String, enum: [...Object.values(DeliveryFailureReason), null], default: null }) last_failure_reason!: DeliveryFailureReason | null;
+  @Prop({ type: Date, default: null }) last_failed_at!: Date | null;
+  @Prop({ type: CarrierToLocationSchema, default: null }) to_location!: CarrierToLocation | null;
+}
+export const PreviousTripSchema = SchemaFactory.createForClass(PreviousTrip);
 
 /**
  * C4 (14/10/2026) — 1 kiện = 1 vận đơn ở hãng (GHN chỉ nhận 1 bộ cân/kích thước mỗi đơn).
@@ -83,18 +108,29 @@ export class CarrierParcel {
     default: undefined,
   })
   compensation_history?: { from_vnd: number | null; to_vnd: number | null; note: string | null; by: string; at: Date }[];
+
+  // ---- 31/12/2026: giao lại nguyên kiện sau khi giao thất bại ----
+  /** Lần giao thứ mấy của kiện (vận đơn cũ không có = 1). */
+  @Prop({ type: Number, default: 1 }) trip_no?: number;
+  /** Kiện đã về kho: waiting = chờ chọn giao lại hay nhập kho, restock = nhập kho. null = còn trên đường. */
+  @Prop({ type: String, enum: [...PARCEL_BACK_STATES, null], default: null }) back_state?: ParcelBackState | null;
+  /** Phí giao lại khách phải trả, cộng dồn mọi lần. ĐÃ nằm trong `cod_amount`. */
+  @Prop({ type: Number, default: 0 }) extra_fee_vnd?: number;
+  /** Phí hãng đã thu cho các chuyến trước (`fee` chỉ là chuyến hiện tại). */
+  @Prop({ type: Number, default: 0 }) past_fee_vnd?: number;
+  /** Lý do lần giao thất bại gần nhất của RIÊNG kiện này. */
+  @Prop({ type: String, enum: [...Object.values(DeliveryFailureReason), null], default: null }) last_failure_reason?: DeliveryFailureReason | null;
+  @Prop({ type: Date, default: null }) last_failed_at?: Date | null;
+  /** Địa chỉ sửa lúc giao lại, chỉ cho kiện này. null = theo vận đơn. */
+  @Prop({ type: CarrierToLocationSchema, default: null }) to_location?: CarrierToLocation | null;
+  /** Khách hẹn nhận lúc nào, gửi kèm cho hãng. */
+  @Prop({ type: String, default: null }) delivery_note?: string | null;
+  /** Đã nhập kho rồi tạo đơn mới cho khách. */
+  @Prop({ type: Date, default: null }) renewed_at?: Date | null;
+  /** Chuyến trước, để dán đè nhãn cũ và để quay lại khi hủy lần giao lại. */
+  @Prop({ type: PreviousTripSchema, default: null }) previous?: PreviousTrip | null;
 }
 export const CarrierParcelSchema = SchemaFactory.createForClass(CarrierParcel);
-
-/** C4 — địa chỉ ĐÃ GỬI hãng (sau khi Coordinator sửa / bổ sung cho đơn bị che). */
-@Schema({ _id: false })
-export class CarrierToLocation {
-  @Prop({ type: String, default: null }) street!: string | null; // '' = cố ý bỏ số nhà
-  @Prop({ type: String, default: null }) ward_name!: string | null;
-  @Prop({ type: String, default: null }) province_name!: string | null;
-  @Prop({ type: String, default: null }) phone!: string | null;
-}
-export const CarrierToLocationSchema = SchemaFactory.createForClass(CarrierToLocation);
 
 /**
  * G1 (27/09/2026) — vận đơn (bản gọn: chỉ bấm nút đổi trạng thái).

@@ -319,6 +319,14 @@ export class Order {
   @Prop({ type: Number, default: 0, min: 0 })
   lost_amount?: number;
 
+  // 31/12/2026 — đơn mới tạo sau khi giao thất bại (GL-…): phần của `total_amount` là phí các lần giao
+  // hỏng do khách, không phải tiền hàng hay phí giao lúc đặt.
+  @Prop({ type: Number, default: 0, min: 0 })
+  redelivery_fee_amount?: number;
+  /** Đơn GL-… thay cho kiện số mấy của đơn gốc. */
+  @Prop({ type: Number })
+  redelivery_parcel_no?: number;
+
   // Chỉ website tự xây: khách trả lời có muốn gửi lại kiện mất không (đồng bộ từ Open API).
   @Prop({
     type: [{ _id: false, loss_id: { type: String, required: true }, decision: { type: String, enum: ['resend', 'decline'], required: true } }],

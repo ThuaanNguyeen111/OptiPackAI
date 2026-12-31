@@ -2,9 +2,10 @@ import { PackagingInspectionLineDto } from '../../packaging-materials/dto/packag
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsMongoId, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, ValidateNested,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsMongoId, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { InspectionResult, ReturnReason, ReturnType } from '../enums/return.enums';
+import { DeliveryFailureReason } from '../enums/delivery-failure-reason.enum';
 import { RETURN_BOX_STATES, type ReturnBoxState } from '../return-cost.util';
 import { IsProofPhotoUrls } from '../../proof-photos/is-proof-photo-urls.decorator';
 
@@ -79,6 +80,34 @@ export class InspectReturnDto {
   @ApiPropertyOptional({ type: [String], description: '10/11/2026 — ảnh hàng hoàn lúc kiểm (tối đa 3, URL từ POST /proof-photos). Không bắt buộc.' })
   @IsOptional() @IsProofPhotoUrls()
   photo_urls?: string[];
+}
+
+/** Địa chỉ giao vừa hỏi lại khách, chỉ dùng cho kiện này. */
+export class RedeliverAddressDto {
+  @ApiProperty({ example: '47/88 Nguyễn Văn Đậu' }) @IsString() @MinLength(3) @MaxLength(255) street!: string;
+  @ApiProperty({ example: 'Phường Gia Định' }) @IsString() @MinLength(2) @MaxLength(120) ward_name!: string;
+  @ApiProperty({ example: 'Thành phố Hồ Chí Minh' }) @IsString() @MinLength(2) @MaxLength(120) province_name!: string;
+  @ApiProperty({ example: '0377168254' }) @Matches(/^0\d{9}$/, { message: 'Số điện thoại phải có 10 số, bắt đầu bằng 0.' }) phone!: string;
+}
+
+/** 31/12/2026 — [Admin, Chủ cửa hàng] giao lại nguyên kiện đang chờ ở kho. */
+export class RedeliverDto {
+  @ApiProperty({ example: 0 }) @IsInt() @Min(0) expected_version!: number;
+  @ApiProperty({ enum: DeliveryFailureReason, description: 'Lý do giao chưa tới: khách không nghe máy, hẹn lại, từ chối, sai địa chỉ → khách trả phí; còn lại shop trả.' })
+  @IsEnum(DeliveryFailureReason) reason_code!: DeliveryFailureReason;
+  @ApiProperty({ description: 'Đã gọi khách và khách đồng ý số tiền mới. Bắt buộc true khi khách trả thêm phí.' }) @IsBoolean() customer_agreed!: boolean;
+  @ApiProperty({ example: 260000, description: 'Số tiền thu khách đang hiện trên màn; khác số máy chủ tính → 409 RMA_REDELIVER_TOTAL_CHANGED.' })
+  @IsInt() @Min(0) expected_total!: number;
+  @ApiPropertyOptional({ type: RedeliverAddressDto }) @IsOptional() @ValidateNested() @Type(() => RedeliverAddressDto) to_location?: RedeliverAddressDto;
+  @ApiPropertyOptional({ description: 'Ca hãng tới lấy (GET /shipments/pickup-shifts). Bỏ trống = ca sớm nhất.' }) @IsOptional() @IsInt() pickup_shift_id?: number;
+  @ApiPropertyOptional({ example: 'sau 17h', description: 'Khách hẹn nhận lúc nào, gửi kèm cho hãng.' }) @IsOptional() @IsString() @MaxLength(100) delivery_note?: string;
+}
+
+/** 31/12/2026 — [Admin, Chủ cửa hàng] tạo đơn mới cho khách từ kiện đã nhập kho xong. */
+export class RenewOrderDto {
+  @ApiProperty({ example: 2 }) @IsInt() @Min(0) expected_version!: number;
+  @ApiProperty() @IsBoolean() customer_agreed!: boolean;
+  @ApiProperty({ example: 260000 }) @IsInt() @Min(0) expected_total!: number;
 }
 
 /** 25/12/2026 — [Admin, Chủ cửa hàng] ghi phí ship chuyến về thật của 1 phiếu trả. */

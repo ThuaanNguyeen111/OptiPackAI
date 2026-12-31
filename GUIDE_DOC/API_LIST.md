@@ -1913,3 +1913,27 @@ Mỗi lần người đóng **Lưu cấu hình lại**, BE tự ghi các thay đ
 
 - Web: tab "đã đóng gói" ở Vận chuyển có nút "Gom chuyến hỏa tốc" khi có từ 2 nhóm hỏa tốc chờ; vận đơn trong chuyến hiện các khách cùng chuyến và nút "Huỷ cả chuyến".
 - App React Native: chưa có màn gom chuyến.
+
+## 75. 🆕 31/12/2026 — Kiện giao thất bại đã về kho: giao lại nguyên kiện hoặc nhập lại kho (issue #656)
+
+Kho nhận kiện (`POST /shipments/:id/receive-return`) → **mỗi kiện một phiếu** `failed_delivery` ở trạng thái mới `waiting_decision`. Kho giữ nguyên kiện, chưa mở. Chủ cửa hàng hoặc Admin chọn một trong hai:
+
+| | Route | Quyền | Ghi chú |
+|---|---|---|---|
+| 🆕 POST | `/returns/:id/redeliver` | Store Owner, Admin | Giao lại nguyên kiện. Body `{ expected_version, reason_code, customer_agreed, expected_total, to_location?, pickup_shift_id?, delivery_note? }`. Phiếu → `closed`, `outcome: redelivered`; kiện có vận đơn hãng mới. `bookingError` khác `null` = hãng chưa nhận, Điều phối tạo lại ở trang Giao hàng |
+| 🆕 POST | `/returns/:id/restock` | Store Owner, Admin | Không giao lại. Body `{ expected_version, note? }`. Phiếu → `received`, `outcome: restocked`, kho kiểm bằng `/returns/:id/inspect` như cũ |
+| 🆕 POST | `/returns/:id/new-order` | Store Owner, Admin | Đã nhập kho xong mà khách muốn mua lại: tạo đơn `GL-…` đúng các món của kiện, đi qua lấy hàng và đóng gói. Body `{ expected_version, customer_agreed, expected_total }` |
+| 🆕 POST | `/returns/:id/new-order/decline` | Store Owner, Admin | Kho không đủ hàng để gửi lại: khép phần này và báo khách |
+| 🔄 GET | `/returns`, `/returns/:id` | như cũ | Thêm trạng thái `waiting_decision`, `parcel` (kiện, người nhận, `goodsVnd`, `shipVnd`, `redeliverFeeVnd`, `trips[]`), `outcome`; chi tiết phiếu thêm `newOrder { code, inStock }` |
+| 🔄 GET | `/shipments/pickup-shifts` | thêm Store Owner | Để chọn ca lúc giao lại |
+
+**Ai trả phí giao lại:** `customer_unreachable`, `customer_rescheduled`, `customer_refused`, `wrong_address` → khách trả; `area_inaccessible`, `other` → shop trả. Phí mỗi lượt = đủ phí giao khách trả lúc đặt (đơn nhiều kiện mà giao lại một kiện vẫn tính một lượt; kiện chung nhiều đơn lấy mức cao nhất, không cộng), cộng dồn cho mỗi lần giao hỏng do khách. Phí chuyến về shop chịu, không thu khách. Khách trả thì `customer_agreed` phải là `true`.
+
+**Mã lỗi mới:** `RMA_PARCEL_NOT_WAITING`, `RMA_REDELIVER_TOTAL_CHANGED` (số tiền trên màn đã cũ), `RMA_CUSTOMER_NOT_AGREED`, `RMA_ADDRESS_REQUIRED` (sai địa chỉ mà chưa sửa), `RMA_RENEW_NOT_ALLOWED`, `RMA_RENEW_OUT_OF_STOCK`.
+
+- Vận đơn nhiều kiện: kiện khác giao tiếp bình thường; nhóm đơn chỉ kết thúc khi mọi kiện có kết quả. Hủy lần giao lại trước khi hãng lấy thì phiếu mở lại `waiting_decision`.
+- Nhãn in sau khi giao lại chỉ gồm kiện giao lại, đúng địa chỉ đã sửa. Nhãn thường cũng in địa chỉ Điều phối đã sửa (trước đây in địa chỉ gốc của đơn).
+- Website: `GET /storefront/orders/:id` thêm `redelivery { tripNo, extraFee, … } | null`; Open API nhận thêm `redelivery` trong báo trạng thái đơn.
+- Thông báo mới `parcel_waiting_decision` cho Admin và Chủ cửa hàng; link mở đúng phiếu (`?slip=<id>`).
+- Mô phỏng ở trang Giao hàng: Giao thất bại chọn được lý do, `reason_code` gửi kèm như hãng thật.
+- Vận đơn không có hãng (shop tự giao) và phiếu cũ giữ luồng cũ: kho nhận xong thì kiểm luôn.

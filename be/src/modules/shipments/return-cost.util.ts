@@ -69,6 +69,8 @@ export interface ReturnCostInput {
    * nên ở đây chỉ còn phí chuyến về.
    */
   exchangeOrder?: boolean;
+  /** Kiện về kho còn nguyên rồi giao lại: chỉ mất hai chuyến xe, thùng và vật tư vẫn dùng tiếp. */
+  redelivered?: boolean;
   /** Chỉ phiếu đổi hàng: kiện gửi hàng mới. null = chưa tạo đơn thay thế. */
   replacement: { feeVnd: number | null; packagingVnd: number | null } | null;
 }
@@ -178,12 +180,16 @@ export function computeReturnCost(input: ReturnCostInput): ReturnCost {
       materials.costVnd += m.costVnd - back;
     }
   }
-  if (input.exchangeOrder) {
+  if (input.redelivered) {
+    box.recoveredVnd = 0;
+    materials.recoveredVnd = 0;
+  }
+  if (input.exchangeOrder || input.redelivered) {
     box.costVnd = 0;
     materials.costVnd = 0;
   }
   const hasBox = input.parcels.some((p) => p.kind === 'box');
-  const boxState = !hasBox
+  const boxState = !hasBox || input.redelivered
     ? 'none'
     : !open.some((p) => p.kind === 'box')
       ? 'settled'

@@ -3,6 +3,7 @@ import { CheckCircle2, ChevronLeft, ChevronRight, Printer, XCircle } from 'lucid
 import {
   RETURN_REFUND_LABELS,
   RETURN_TYPE_LABELS,
+  type RedeliverInput,
   type ReturnRequest,
   type ReturnStep,
   type ReturnTimelineEntry,
@@ -17,14 +18,16 @@ import { Button } from '../ui/Button'
 import { Textarea } from '../ui/Input'
 import { Drawer } from '../ui/Modal'
 import { StatusBadge } from '../ui/StatusBadge'
+import { NewOrderSection } from './ParcelDecision'
 import { ReturnCostSection } from './ReturnCostSection'
+import { useParcelDecision } from './use-parcel-decision'
 
 export type ReturnDecision = 'approve' | 'reject' | 'cancel'
 
 const NOTE_MIN = 3
 const NOTE_MAX = 500
 
-const STEPS: Record<ReturnStep | 'refunded', { vi: string; en: string }> = {
+const STEPS: Record<ReturnStep | 'refunded' | 'decided', { vi: string; en: string }> = {
   created: { vi: 'Tạo phiếu', en: 'Created' },
   approved: { vi: 'Duyệt', en: 'Approved' },
   rejected: { vi: 'Từ chối', en: 'Rejected' },
@@ -33,9 +36,12 @@ const STEPS: Record<ReturnStep | 'refunded', { vi: string; en: string }> = {
   inspected: { vi: 'Kiểm hàng', en: 'Inspected' },
   refunded: { vi: 'Hoàn tiền', en: 'Refunded' },
   replacement_shipped: { vi: 'Gửi hàng đổi', en: 'Exchange sent' },
+  decided: { vi: 'Chọn giao lại hoặc nhập kho', en: 'Redeliver or restock' },
+  redelivered: { vi: 'Chọn giao lại', en: 'Redelivered' },
+  restock: { vi: 'Chọn nhập lại kho', en: 'Sent to restock' },
 }
 
-type Moment = { step: ReturnStep | 'refunded'; at: string | null; byName: string | null; done: boolean }
+type Moment = { step: keyof typeof STEPS; at: string | null; byName: string | null; done: boolean }
 
 /** Bước đã làm lấy từ `timeline`; hoàn tiền lấy từ `refundState`, `closedAt`; bước còn lại suy từ trạng thái phiếu. */
 function momentsOf(slip: ReturnRequest, timeline: ReturnTimelineEntry[]): Moment[] {
@@ -45,6 +51,7 @@ function momentsOf(slip: ReturnRequest, timeline: ReturnTimelineEntry[]): Moment
     moments.splice(after, 0, { step: 'refunded', at: slip.closedAt, byName: null, done: true })
   }
   const next: Array<Moment['step']> = []
+  if (slip.status === 'waiting_decision') next.push('decided')
   if (slip.status === 'requested') next.push('approved')
   if (slip.status === 'requested' || slip.status === 'awaiting_receipt') next.push('received')
   if (slip.status === 'requested' || slip.status === 'awaiting_receipt' || slip.status === 'received') next.push('inspected')
@@ -108,6 +115,10 @@ export function ReturnDrawer({
   onClose,
   onDecide,
   onRecreate,
+  onRedeliver,
+  onRestock,
+  onNewOrder,
+  onDeclineOrder,
   onOpenWarehouse,
   onPrint,
   onSaveFee,
@@ -130,6 +141,10 @@ export function ReturnDrawer({
   onClose: () => void
   onDecide: (decision: ReturnDecision) => void
   onRecreate: () => void
+  onRedeliver: (input: RedeliverInput) => void
+  onRestock: () => void
+  onNewOrder: (total: number) => void
+  onDeclineOrder: () => void
   onOpenWarehouse: () => void
   onPrint: (kind: 'slip' | 'label') => void
   onSaveFee: (amount: number | null, note: string) => Promise<void>
@@ -190,7 +205,8 @@ export function ReturnDrawer({
     />
   )
 
-  let footer: ReactNode = null
+  const parcel = useParcelDecision({ slip, canDecide, busy, vi, onRedeliver, onRestock })
+  let footer: ReactNode = parcel?.footer ?? null
   if (slip.status === 'requested') {
     footer = canDecide ? (
       <div className="ret-actions">
@@ -333,7 +349,7 @@ export function ReturnDrawer({
     <Drawer
       open
       onClose={onClose}
-      dirty={feeDirty}
+      dirty={feeDirty || (parcel?.dirty ?? false)}
       busy={busy}
       className="ret-drawer max-w-[40rem]"
       closeLabel={vi ? 'Đóng' : 'Close'}
@@ -361,6 +377,8 @@ export function ReturnDrawer({
             <Button size="sm" variant="secondary" onClick={onRetry}>{vi ? 'Thử lại' : 'Try again'}</Button>
           </div>
         ) : null}
+        {parcel?.body}
+        {canDecide ? <NewOrderSection key={slip.id} slip={slip} busy={busy} vi={vi} onCreate={onNewOrder} onDecline={onDeclineOrder} onRecheck={onRetry} /> : null}
         {costFirst ? <>{cost}{goods}</> : <>{goods}{cost}</>}
 
         <section>

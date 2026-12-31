@@ -1,5 +1,6 @@
 import { ShipmentStatus } from './enums/shipment-status.enum';
 import { aggregateCarrierStatus, carrierParcelHasOrder, mapGhnStatus } from './carrier-status.util';
+import { parcelIsBack, type ParcelBackState } from './redelivery.util';
 
 /**
  * Hãng làm mất / hỏng kiện: hàm thuần, không đụng DB.
@@ -16,6 +17,7 @@ interface ParcelLike {
   order_ids?: readonly unknown[] | null;
   carrier_status?: string | null;
   lost_confirmed_at?: Date | null;
+  back_state?: ParcelBackState | null;
 }
 
 /** Mã phần mất của một đơn trong một kiện; website và OptiPack dùng chung mã này. */
@@ -32,11 +34,18 @@ export function withoutLost<T extends ParcelLike>(parcels: readonly T[]): T[] {
   return parcels.filter((p) => !p.lost_confirmed_at);
 }
 
-/** Trạng thái vận đơn khi bỏ các kiện đã xác nhận mất; mất hết → `lost`. */
+/**
+ * Trạng thái vận đơn khi bỏ các kiện đã xác nhận mất; mất hết → `lost`. Kiện đã về kho không còn
+ * trên đường nên vận đơn đi theo các kiện còn lại; không còn kiện nào đang đi → `returned_to_warehouse`.
+ */
 export function shipmentStatusWithoutLost(parcels: readonly ParcelLike[]): ShipmentStatus | null {
   if (parcels.length === 0) return null;
   const rest = withoutLost(parcels);
-  return rest.length === 0 ? ShipmentStatus.LOST : aggregateCarrierStatus(rest.map((p) => p.carrier_status ?? null));
+  if (rest.length === 0) return ShipmentStatus.LOST;
+  const onTheWay = rest.filter((p) => !parcelIsBack(p));
+  if (onTheWay.length === 0) return ShipmentStatus.RETURNED_TO_WAREHOUSE;
+  const status = aggregateCarrierStatus(onTheWay.map((p) => p.carrier_status ?? null));
+  return status === ShipmentStatus.DELIVERED && onTheWay.length < rest.length ? ShipmentStatus.RETURNED_TO_WAREHOUSE : status;
 }
 
 /**
@@ -62,12 +71,14 @@ export interface OrderPart {
   items: SkuQuantity[];
   /** Tiền của đơn nằm ở phần này (đơn COD: hãng thu ở kiện này). */
   amount: number;
+  /** Phí các lần giao hỏng khách trả thêm ở phần này. */
+  extra?: number;
 }
 
 export interface OrderOutcome {
   status: 'delivered' | 'shipped_back' | 'returned' | 'lost_canceled';
   /** Chỉ có khi khách nhận được một phần: số nhận được theo SKU (kể cả 0) và số tiền đã trả. */
-  partial?: { received: SkuQuantity[]; collected: number; reason: string };
+  partial?: { received: SkuQuantity[]; collected: number; reason: string | null };
 }
 
 /**
@@ -76,6 +87,8 @@ export interface OrderOutcome {
  */
 export function settleOrder(sent: SkuQuantity[], parts: OrderPart[]): OrderOutcome | null {
   if (parts.length === 0 || parts.some((p) => p.state === 'open')) return null;
+  // Đã nhận một phần mà phần kia còn quay về: chưa kết luận được, về kho rồi còn có thể giao lại.
+  if (parts.some((p) => p.state === 'received') && parts.some((p) => p.state === 'returning')) return null;
   const received = new Map<string, number>();
   let collected = 0;
   for (const part of parts) {

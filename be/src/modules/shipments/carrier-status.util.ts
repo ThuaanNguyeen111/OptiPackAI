@@ -158,6 +158,8 @@ export function canCarrierMove(from: ShipmentStatus, to: ShipmentStatus): boolea
 
 /** Mã lý do giao thất bại của GHN (GHN-DFC… / GHN-DCD…) → lý do cố định của OptiPack (thống kê). */
 export function mapGhnFailureReason(reasonCode: string | null | undefined): DeliveryFailureReason {
+  const own = Object.values(DeliveryFailureReason).find((r) => (r as string) === reasonCode);
+  if (own) return own; // nút mô phỏng gửi thẳng lý do của OptiPack
   const code = (reasonCode ?? '').toUpperCase();
   if (code.startsWith('GHN-DCD')) return DeliveryFailureReason.CUSTOMER_REFUSED;
   if (code === 'GHN-DFC1A0') return DeliveryFailureReason.CUSTOMER_RESCHEDULED;

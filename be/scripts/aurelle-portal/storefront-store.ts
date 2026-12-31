@@ -36,7 +36,7 @@ import type {
 } from '../../src/modules/marketplace-integration/adapters/lazada-protocol.client';
 import {
   sendBackorderEmail, sendDeliveredEmail, sendDeliveryFailedEmail, sendExpressCancelledEmail, sendParcelLostEmail, sendReturnCompletedEmail,
-  sendSellerCancelledEmail, sendSharedDeliveryEmail, sendShortShippedEmail,
+  sendRedeliveryEmail, sendSellerCancelledEmail, sendSharedDeliveryEmail, sendShortShippedEmail,
 } from './short-shipped-mailer';
 import { EXPRESS_QC_CANCEL_REASON, EXPRESS_TIMEOUT_CANCEL_REASON } from '../../src/modules/order-groups/utils/express-shortage';
 import { storeDb, type StoreDb } from '../../src/modules/storefront/store-collections';
@@ -283,6 +283,10 @@ export async function applyStatusUpdate(input: StatusUpdateInput): Promise<Statu
   }
   if (result?.applied && input.status === 'shipped' && input.sharedDelivery) {
     void sendSharedDeliveryEmail(db(), input.publicOrderId, input.sharedDelivery);
+  }
+  // Giao lại nguyên kiện hoặc gửi đơn mới: khách cần biết phải trả bao nhiêu.
+  if (result?.applied && input.redelivery && (input.status === 'shipped' || input.status === 'processing')) {
+    void sendRedeliveryEmail(db(), input.publicOrderId, input.redelivery, input.trackingCode ?? null);
   }
   if (result?.applied && input.status === 'failed_delivery') {
     void sendDeliveryFailedEmail(db(), input.publicOrderId, input.eventTime, input.reason ?? null);

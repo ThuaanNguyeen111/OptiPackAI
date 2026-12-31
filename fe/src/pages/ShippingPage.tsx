@@ -88,6 +88,8 @@ import { isShipmentDeliveryOverdue } from '../types/shipments'
 import { formatCurrency, formatDateTime } from '../utils/format'
 import { displayRef } from '../utils/displayRef'
 import { displayOrderNumber } from '@optipack/ops-core/orders'
+import { FAILED_DELIVERY_REASONS, type FailedDeliveryReason } from '@optipack/ops-core/returns'
+import { vnd } from '../components/dashboard/overview-format'
 import { formatKg, formatKgNumber } from '../utils/units'
 import { uploadProofPhotos } from '../api/proof-photos.api'
 import { useDraft } from '../lib/draft-store'
@@ -519,6 +521,7 @@ export function ShippingPage() {
   const [nowMs, setNowMs] = useState(() => Date.now())
   const [ghnStatuses, setGhnStatuses] = useState<{ status: string; label: string }[]>([])
   /** Trạng thái mô phỏng người dùng chọn, gắn với một vận đơn; đổi vận đơn thì quay về bước kế tiếp. */
+  const [simReason, setSimReason] = useState<FailedDeliveryReason>('customer_unreachable')
   const [simulatePick, setSimulatePick] = useState<{ shipmentId: string; status: string } | null>(null)
   // Kiện được mô phỏng (mã hãng); rỗng = mọi kiện của vận đơn.
   const [simulateParcel, setSimulateParcel] = useState<{ shipmentId: string; code: string } | null>(null)
@@ -1288,6 +1291,13 @@ export function ShippingPage() {
     simulateTarget?.carrierStatus ?? (selected?.kind === 'shipment' ? (selected.shipment.carrierStatus ?? '') : '')
   // Chỉ các trạng thái ứng với tab (Đang giao, Đã giao, Giao thất bại, Đang hoàn về), không phải ~20 mã thô của hãng.
   const simulateOptions = simulationOptions(ghnStatuses, currentCarrierStatus, vi)
+  // Kiện giao lại chưa rời kho: nhãn của lần trước còn trên thùng.
+  const relabelParcels =
+    selected?.kind === 'shipment' && !CARRIER_TERMINAL_STATUSES.includes(selected.shipment.status)
+      ? (selected.shipment.carrierParcels ?? []).filter(
+          (parcel) => (parcel.tripNo ?? 1) > 1 && !parcel.handedOverAt && ['', 'ready_to_pick', 'picking'].includes(parcel.carrierStatus ?? ''),
+        )
+      : []
   const simulateStatus =
     simulatePick?.shipmentId === simulateShipmentId &&
     simulateOptions.some((row) => row.status === simulatePick.status)
@@ -1538,7 +1548,10 @@ export function ShippingPage() {
         focusShipment(next)
         showToast(vi ? 'Đã huỷ vận đơn ở hãng.' : 'Cancelled the carrier shipment.')
       } else if (simulateStatus) {
-        const next = await simulateCarrierStatus(id, simulateStatus, { orderCode: simulateTarget?.carrierOrderCode ?? undefined })
+        const next = await simulateCarrierStatus(id, simulateStatus, {
+          orderCode: simulateTarget?.carrierOrderCode ?? undefined,
+          ...(simulateStatus === 'delivery_fail' ? { reasonCode: simReason } : {}),
+        })
         focusShipment(next)
         const label = simulateOptions.find((row) => row.status === simulateStatus)?.label ?? simulateStatus
         showToast(vi ? `Đã mô phỏng hãng báo «${label}».` : `Simulated the carrier reporting “${label}”.`)
@@ -2378,6 +2391,15 @@ export function ShippingPage() {
 
                 {/* AOFP-358: nặng thật · kích thước thùng · tính phí ship theo.
                     Không hiện số "cân quy đổi" vì dễ hiểu nhầm là sức chứa của thùng. */}
+                {relabelParcels.map((parcel) => (
+                  <Alert key={parcel.parcelNo} tone="warning" title={vi ? `Giao lại lần ${String(parcel.tripNo)}, cần nhãn mới` : `Attempt ${String(parcel.tripNo)}, needs a new label`}>
+                    {vi ? 'In nhãn mới rồi dán đè nhãn cũ' : 'Print the new label and stick it over'}{' '}
+                    {parcel.previousOrderCode ? <s className="font-mono">{parcel.previousOrderCode}</s> : null}
+                    {vi ? '. Kiện đang ở kho, không lấy hàng và đóng gói lại.' : '. The parcel is in the warehouse; do not pick or pack again.'}
+                    <br />
+                    {vi ? 'Shipper thu của khách' : 'Collect on delivery'} <b className="text-ink">{vnd(parcel.codAmountVnd ?? 0)}</b>.
+                  </Alert>
+                ))}
                 {selected?.kind === 'shipment' ? (
                   <div className="border-t border-line pt-4">
                     <p className="text-sm font-semibold text-ink">{vi ? 'Giao tới' : 'Deliver to'}</p>
@@ -2787,14 +2809,24 @@ export function ShippingPage() {
                               {vi ? 'Áp dụng' : 'Apply'}
                             </Button>
                           </div>
+                          {simulateStatus === 'delivery_fail' ? (
+                            <Select
+                              label={vi ? 'Lý do giao thất bại' : 'Failure reason'}
+                              controlSize="sm"
+                              className="w-full text-xs"
+                              value={simReason}
+                              onChange={(next) => setSimReason(next as FailedDeliveryReason)}
+                              options={FAILED_DELIVERY_REASONS.map((r) => ({ value: r.code, label: vi ? r.vi : r.en }))}
+                            />
+                          ) : null}
                         </div>
                       ) : null}
                       {/* Đã hoàn về: hãng không đổi được trạng thái nữa, chỉ còn bước kho nhận hàng. Không để khung mô phỏng biến mất mà không giải thích. */}
                       {selected.shipment.status === 'returning_to_warehouse' ? (
                         <Alert tone="info" title={vi ? 'Hãng đã báo hoàn hàng' : 'The carrier is returning the parcels'}>
                           {vi
-                            ? 'Mô phỏng thêm không đổi gì nữa. Bước tiếp theo: khi kiện về tới kho, bấm «Nhận hàng hoàn» để tạo phiếu hoàn rồi kiểm hàng ở Kho → Hoàn hàng.'
-                            : 'Further simulation changes nothing. Next: when the parcels reach the warehouse, press “Receive return” to create the return slip, then inspect it under Warehouse → Returns.'}
+                            ? 'Mô phỏng thêm không đổi gì nữa. Bước tiếp theo: khi kiện về tới kho, bấm «Nhận hàng hoàn». Chủ cửa hàng chọn giao lại hoặc nhập kho ở trang Trả hàng.'
+                            : 'Further simulation changes nothing. Next: when the parcels reach the warehouse, press “Receive return”. The store owner then redelivers or restocks them on the Returns page.'}
                         </Alert>
                       ) : null}
                       <ConfirmDialog

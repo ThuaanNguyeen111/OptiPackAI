@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { ShipmentsService } from './shipments.service';
 import { LostParcelsService } from './lost-parcels.service';
+import { RedeliveryService } from './redelivery.service';
 
 /** Mỗi 15 phút: gắn cờ + gửi thông báo các vận đơn quá hạn giao. */
 @Injectable()
@@ -13,7 +14,19 @@ export class ShipmentSlaScheduler {
   constructor(
     private readonly shipmentsService: ShipmentsService,
     private readonly lostParcels: LostParcelsService,
+    @Optional() private readonly redelivery?: RedeliveryService,
   ) {}
+
+  /** Mỗi 15 phút: nhắc kiện nằm kho quá lâu chưa chọn cách xử lý, tạo nốt đơn mới còn dở. */
+  @Cron('7-59/15 * * * *')
+  async waitingParcels(): Promise<void> {
+    try {
+      const handled = await this.redelivery?.runPending();
+      if (handled) this.logger.log(`Kiện giao thất bại: xử lý ${String(handled)} việc còn treo.`);
+    } catch (error) {
+      this.logger.error('Quét kiện chờ quyết định thất bại.', error);
+    }
+  }
 
   /** Mỗi 30 giây: khách vừa trả lời về kiện mất trên website → tạo đơn gửi lại hoặc khép phần đó. */
   @Cron('*/30 * * * * *')

@@ -364,6 +364,24 @@ function parseSharedDelivery(raw: unknown): StatusUpdateInput['sharedDelivery'] 
   }
 }
 
+/** Giao lại: JSON { parcel_no, trip_no, extra_fee, reason, collect_amount }. */
+function parseRedelivery(raw: unknown): StatusUpdateInput['redelivery'] {
+  if (typeof raw !== 'string') return null;
+  try {
+    const v = JSON.parse(raw) as Record<string, unknown>;
+    if (![v.parcel_no, v.trip_no, v.extra_fee].every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0)) return null;
+    return {
+      parcel_no: v.parcel_no as number,
+      trip_no: v.trip_no as number,
+      extra_fee: v.extra_fee as number,
+      reason: typeof v.reason === 'string' ? v.reason : null,
+      collect_amount: typeof v.collect_amount === 'number' ? v.collect_amount : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 app.post('/rest/order/status/update', async (req: Request, res: Response) => {
   if (!requireValidSignature(req, res)) return;
   if (!requireValidAccessToken(req, res)) return;
@@ -403,6 +421,7 @@ app.post('/rest/order/status/update', async (req: Request, res: Response) => {
       collectedAmount: body.collected_amount === undefined || Number.isNaN(Number(body.collected_amount)) ? null : Number(body.collected_amount),
       lostParcel: parseLostParcel(body.lost_parcel),
       sharedDelivery: parseSharedDelivery(body.shared_delivery),
+      redelivery: parseRedelivery(body.redelivery),
     });
     if (!result) {
       res.status(404).json(errorEnvelope('ResourceNotFound', `Không có đơn "${String(orderId)}".`));

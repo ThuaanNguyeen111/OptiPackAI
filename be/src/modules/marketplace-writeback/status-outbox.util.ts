@@ -88,6 +88,17 @@ export interface LostParcelPush {
   decision?: 'resend' | 'decline';
 }
 
+/** Giao lại nguyên kiện: lần thứ mấy, khách trả thêm bao nhiêu, shipper thu bao nhiêu. */
+export interface RedeliveryPush {
+  /** 0 = chốt cuối: `extra_fee` là tổng phí khách thật sự đã trả. */
+  parcel_no: number;
+  /** Đơn mới thay cho kiện cũ: số kiện mà website đang ghi. Không có = `parcel_no`. */
+  shown_no?: number;
+  trip_no: number;
+  extra_fee: number;
+  collect_amount?: number;
+}
+
 export interface EnqueueStatusPushInput {
   orderGroupId: Types.ObjectId | string;
   shipmentId?: Types.ObjectId | string | null;
@@ -103,6 +114,8 @@ export interface EnqueueStatusPushInput {
   collectedAmount?: number;
   /** `parcel_lost` / `parcel_lost_resolved`: phần mất của đơn. */
   lostParcel?: LostParcelPush;
+  /** `shipped` / `shipped_back` của một lần giao lại. */
+  redelivery?: RedeliveryPush;
   /** Có giá trị = sự kiện của phiếu trả hàng (kind = return_status), nếu không là trạng thái đơn. */
   returnRequestId?: Types.ObjectId | string | null;
   /** Trạng thái đơn (AurelleWritebackStatus) hoặc trạng thái phiếu trả hàng (approved|rejected|received|closed|canceled). */
@@ -149,6 +162,7 @@ export async function enqueueStatusPush(
         ...(input.missingItems && { missing_items: input.missingItems }),
         ...(input.collectedAmount !== undefined && { collected_amount: input.collectedAmount }),
         ...(input.lostParcel && { lost_parcel: input.lostParcel }),
+        ...(input.redelivery && { redelivery: input.redelivery }),
         note: input.note ?? null,
         shipment_id: input.shipmentId ?? null,
         status: input.status,

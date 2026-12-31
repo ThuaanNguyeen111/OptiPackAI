@@ -148,6 +148,8 @@ export type StorefrontOrder = {
   partialDeliveryReason?: string | null
   /** Đơn đi chung kiện với đơn khác của cùng người nhận: số tiền shipper thu một lần (null = không thu / chưa rõ / hàng nằm ở nhiều kiện). */
   sharedDelivery?: { orders: { number: string; shop: string }[]; collectAmount: number | null } | null
+  /** 31/12/2026 — lần giao trước chưa tới, shop giao lại: lần thứ mấy, phí khách trả thêm, shipper thu bao nhiêu (null = chưa rõ). */
+  redelivery?: { tripNo: number; extraFee: number; collectAmount: number | null } | null
   /** 23/10/2026 — chặng giao chi tiết (processing, in_transit, out_for_delivery...), null với đơn cũ. */
   trackingStage?: string | null
   /** 23/10/2026 — nhãn trạng thái DUY NHẤT (dùng chung danh sách + chi tiết đơn). */

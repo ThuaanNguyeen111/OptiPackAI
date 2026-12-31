@@ -16,6 +16,7 @@ import { ResultDialog } from '../ui/ResultDialog'
 import { Tabs, TabsList, TabsTrigger } from '../ui/Tabs'
 import { cn } from '../../lib/cn'
 import { returnStatusTone } from '../../lib/stage-colors'
+import { WaitingParcels } from './WaitingParcels'
 import { displayRef } from '../../utils/displayRef'
 import {
   inspectReturn,
@@ -66,7 +67,8 @@ type InspectSummary = {
   packaging: { code: string; quantity: number; reused: boolean } | null
 }
 
-type QueueMode = 'awaiting_receipt' | 'received'
+/** `waiting_decision` chỉ để xem: kiện để riêng, shop chưa chọn giao lại hay nhập kho. */
+type QueueMode = 'awaiting_receipt' | 'waiting_decision' | 'received'
 
 function otherBinMessage(err: unknown, vi: boolean): string | null {
   if (getApiErrorCode(err) !== 'WH_SKU_IN_OTHER_BIN') return null
@@ -98,6 +100,7 @@ export function WarehouseReturnsPanel({
   const [mode, setMode] = useState<QueueMode>('awaiting_receipt')
   const [receiptSlips, setReceiptSlips] = useState<ReturnRequest[]>([])
   const [receivedSlips, setReceivedSlips] = useState<ReturnRequest[]>([])
+  const [waitingSlips, setWaitingSlips] = useState<ReturnRequest[]>([])
   const [returning, setReturning] = useState<Shipment[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [bins, setBins] = useState<BinLocationRecord[]>([])
@@ -132,7 +135,7 @@ export function WarehouseReturnsPanel({
     setLoading(true)
     setError(null)
     try {
-      const [receipt, received, inbound] = await Promise.all([
+      const [receipt, received, inbound, waiting] = await Promise.all([
         listReturns({ status: 'awaiting_receipt', limit: 100 }),
         listReturns({ status: 'received', limit: 100 }),
         listShipments({ status: 'returning_to_warehouse', limit: 50 }).catch(() => ({
@@ -141,8 +144,10 @@ export function WarehouseReturnsPanel({
           page: 1,
           limit: 50,
         })),
+        listReturns({ status: 'waiting_decision', limit: 100 }),
       ])
       void refreshToken
+      setWaitingSlips(waiting.items)
       setReceiptSlips(receipt.items)
       setReceivedSlips(received.items)
       setReturning(inbound.items)
@@ -350,6 +355,7 @@ export function WarehouseReturnsPanel({
       en: 'To receive',
       count: receiptSlips.length + returning.length,
     },
+    { id: 'waiting_decision', vi: 'Chờ quyết định', en: 'On hold', count: waitingSlips.length },
     {
       id: 'received',
       vi: 'Chờ kiểm',
@@ -372,9 +378,9 @@ export function WarehouseReturnsPanel({
           </p>
         </div>
         <Tabs value={mode} onValueChange={(next) => setMode(next as QueueMode)}>
-          <TabsList variant="segmented">
+          <TabsList variant="segmented" className="max-sm:gap-0">
             {modes.map((item) => (
-              <TabsTrigger key={item.id} value={item.id}>
+              <TabsTrigger key={item.id} value={item.id} className="max-sm:!px-2 max-sm:text-xs">
                 {vi ? item.vi : item.en}
                 {` (${String(item.count)})`}
               </TabsTrigger>
@@ -420,7 +426,7 @@ export function WarehouseReturnsPanel({
           ))}
         </ul>
       ) : null}
-      {loading ? null : slips.length === 0 ? (
+      {loading ? null : mode === 'waiting_decision' ? <WaitingParcels slips={waitingSlips} vi={vi} /> : slips.length === 0 ? (
         mode === 'awaiting_receipt' && returning.length > 0 ? null : (
           <p className="mt-4 text-sm text-ink-muted">
             {mode === 'awaiting_receipt'

@@ -480,3 +480,9 @@ API ở `API_LIST.md` mục 68–72.
 - **Màn Duyệt đề xuất đóng gói** (AOFP-846, chỉ Admin, Menu → Thiết lập, `/packing-review`): góp ý và đề xuất sửa bước đang chờ (`GET /packing/guide-feedback?unreviewed=true`); đề xuất sửa bước tick từng câu và thứ tự đặt rồi Duyệt (`approve_steps`, `approve_order`), Từ chối phải ghi lý do; cách sửa từ cấu hình lại: Thành luật / Bỏ / Tắt luật (`/packing/reconfigure-proposals`). Sửa câu trước khi duyệt vẫn làm trên web.
 - **Chưa có trên app:** tính lại kế hoạch (làm trên web).
 - **Phát hành:** bản `android-2026.12.27.2`. BE, web và app lên cùng đợt vì route Từ chối đã bị gỡ.
+
+## 🆕 31/12/2026 — Kiện giao thất bại chờ quyết định (issue #656) — ĐÃ LÀM phần xem trong app React Native
+
+- [x] Trả hàng có tab "Chờ quyết định"; kho có mục "Để riêng" ở Hoàn hàng, nhận kiện xong thì nhắc giữ nguyên kiện.
+- [x] Bấm thông báo `parcel_waiting_decision` mở trang Trả hàng.
+- [ ] Chọn giao lại hoặc nhập lại kho ngay trên app: chưa làm, dùng web.

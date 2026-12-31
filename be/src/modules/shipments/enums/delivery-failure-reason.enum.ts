@@ -13,10 +13,10 @@ export enum DeliveryFailureReason {
 }
 
 export const DELIVERY_FAILURE_REASON_LABELS: Record<DeliveryFailureReason, string> = {
-  [DeliveryFailureReason.CUSTOMER_UNREACHABLE]: 'Không liên lạc được khách',
-  [DeliveryFailureReason.CUSTOMER_RESCHEDULED]: 'Khách hẹn giao lại',
-  [DeliveryFailureReason.WRONG_ADDRESS]: 'Sai / không tìm thấy địa chỉ',
-  [DeliveryFailureReason.AREA_INACCESSIBLE]: 'Không vào được khu vực giao',
-  [DeliveryFailureReason.CUSTOMER_REFUSED]: 'Khách từ chối nhận hàng',
-  [DeliveryFailureReason.OTHER]: 'Lý do khác (ghi rõ trong ghi chú)',
+  [DeliveryFailureReason.CUSTOMER_UNREACHABLE]: 'Khách không nghe máy',
+  [DeliveryFailureReason.CUSTOMER_RESCHEDULED]: 'Khách hẹn ngày khác',
+  [DeliveryFailureReason.WRONG_ADDRESS]: 'Sai hoặc thiếu địa chỉ',
+  [DeliveryFailureReason.AREA_INACCESSIBLE]: 'Hãng không vào được khu vực',
+  [DeliveryFailureReason.CUSTOMER_REFUSED]: 'Khách từ chối nhận',
+  [DeliveryFailureReason.OTHER]: 'Lý do khác, lỗi của hãng',
 };

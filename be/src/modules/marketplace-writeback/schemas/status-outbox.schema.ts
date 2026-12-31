@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
-import type { LostParcelPush } from '../status-outbox.util';
+import type { LostParcelPush, RedeliveryPush } from '../status-outbox.util';
 
 /**
  * 20/10/2026 — Hàng đợi ghi ngược trạng thái đơn lên sàn (hiện chỉ AURELLE).
@@ -67,6 +67,19 @@ export class MarketplaceStatusOutbox {
     default: undefined,
   })
   lost_parcel?: LostParcelPush;
+
+  /** Giao lại nguyên kiện (kèm `shipped`), hoặc hủy lần giao lại (kèm `shipped_back`). */
+  @Prop({
+    type: {
+      _id: false,
+      parcel_no: { type: Number, required: true },
+      trip_no: { type: Number, required: true },
+      extra_fee: { type: Number, required: true },
+      collect_amount: { type: Number, default: undefined },
+    },
+    default: undefined,
+  })
+  redelivery?: RedeliveryPush;
 
   /** Phiếu trả hàng gây ra sự kiện (chỉ `kind = return_status`). */
   @Prop({ type: SchemaTypes.ObjectId, default: null })

@@ -3,6 +3,7 @@ import { asRecord, pickNumber, pickString, toIso } from './parse'
 /** Khớp response camelCase từ `returns.controller.ts` (G3). */
 
 export const RETURN_STATUSES = [
+  'waiting_decision',
   'requested',
   'rejected',
   'awaiting_receipt',
@@ -53,13 +54,80 @@ export type ReturnInspectionLine = {
 /** Nhóm việc của phiếu (BE tính): cần xử lý, kho đang xử lý, đã xong. */
 export type ReturnTab = 'need_action' | 'warehouse' | 'done'
 
-export type ReturnStep = 'created' | 'approved' | 'rejected' | 'canceled' | 'received' | 'inspected' | 'replacement_shipped'
+export type ReturnStep = 'redelivered' | 'restock' | 'created' | 'approved' | 'rejected' | 'canceled' | 'received' | 'inspected' | 'replacement_shipped'
 
 export type ReturnTimelineEntry = {
   step: ReturnStep
   /** null = phiếu cũ không ghi giờ. */
   at: string | null
   byName: string | null
+}
+
+export type FailedDeliveryReason =
+  | 'customer_unreachable'
+  | 'customer_rescheduled'
+  | 'customer_refused'
+  | 'wrong_address'
+  | 'area_inaccessible'
+  | 'other'
+
+/** Ai trả phí giao lại. */
+export type FeePayer = 'customer' | 'shop'
+
+/** Lý do giao chưa tới và ai trả phí giao lại (Việt chốt 31/12/2026); máy chủ tính theo cùng bảng này. */
+export const FAILED_DELIVERY_REASONS: readonly { code: FailedDeliveryReason; vi: string; en: string; payer: FeePayer }[] = [
+  { code: 'customer_unreachable', vi: 'Khách không nghe máy', en: 'Customer did not answer', payer: 'customer' },
+  { code: 'customer_rescheduled', vi: 'Khách hẹn ngày khác', en: 'Customer asked for another day', payer: 'customer' },
+  { code: 'customer_refused', vi: 'Khách từ chối nhận', en: 'Customer refused', payer: 'customer' },
+  { code: 'wrong_address', vi: 'Sai hoặc thiếu địa chỉ', en: 'Wrong or incomplete address', payer: 'customer' },
+  { code: 'area_inaccessible', vi: 'Hãng không vào được khu vực', en: 'Carrier could not reach the area', payer: 'shop' },
+  { code: 'other', vi: 'Lý do khác, lỗi của hãng', en: 'Other, carrier at fault', payer: 'shop' },
+]
+
+/** Một lần giao chưa tới khách. */
+export type FailedTrip = {
+  no: number
+  at: string | null
+  code: FailedDeliveryReason
+  shipCode: string | null
+  /** Phí lượt giao sau đó và ai trả; null = chưa quyết định. */
+  feeVnd: number | null
+  payer: FeePayer | null
+}
+
+/** Kiện giao thất bại đã về kho của một phiếu. */
+export type ReturnedParcel = {
+  code: string | null
+  parcelNo: number
+  parcelCount: number
+  receivedAt: string | null
+  waitingDays: number
+  recipient: string
+  phone: string
+  street: string
+  ward: string
+  province: string
+  goodsVnd: number
+  shipVnd: number
+  redeliverFeeVnd: number
+  trips: FailedTrip[]
+  carrierCode: string | null
+  /** Kiện khác của vận đơn còn chờ hãng lấy: đi chung ca, không chọn ca riêng. */
+  sharesPickup: boolean
+}
+
+/** Đơn mới tạo từ kiện đã nhập lại kho; `code` null = chưa tạo. */
+export type RenewedOrder = { code: string | null; inStock: boolean }
+
+export type RedeliverInput = {
+  expected_version: number
+  reason_code: FailedDeliveryReason
+  customer_agreed: boolean
+  /** Số tiền đang hiện trên màn; máy chủ tính khác thì từ chối. */
+  expected_total: number
+  to_location?: { street: string; ward_name: string; province_name: string; phone: string }
+  pickup_shift_id?: number
+  delivery_note?: string
 }
 
 export type ReturnBoxState = 'own_reusable' | 'own_damaged' | 'other_packaging'
@@ -129,6 +197,11 @@ export type ReturnRequest = {
   cost?: ReturnCost | null
   /** Chỉ có khi mở 1 phiếu; trong danh sách là mảng rỗng. */
   timeline?: ReturnTimelineEntry[]
+  /** Kiện giao thất bại đã về kho; phiếu loại khác và phiếu cũ thì null. */
+  parcel?: ReturnedParcel | null
+  outcome?: 'redelivered' | 'restocked' | null
+  /** Có khi tạo được đơn mới cho khách; chỉ gửi khi mở 1 phiếu. */
+  newOrder?: RenewedOrder | null
 }
 
 export type ReturnRefundState = 'expected' | 'refunded' | 'none'
@@ -167,6 +240,7 @@ export type ReturnActionInput = {
 }
 
 export const RETURN_STATUS_LABELS: Record<string, { vi: string; en: string }> = {
+  waiting_decision: { vi: 'Chờ quyết định', en: 'Needs a decision' },
   requested: { vi: 'Chờ duyệt', en: 'Pending approval' },
   rejected: { vi: 'Đã từ chối', en: 'Rejected' },
   awaiting_receipt: { vi: 'Chờ hàng về kho', en: 'Awaiting receipt' },
@@ -199,6 +273,12 @@ export const RETURNS_ERROR_MESSAGES: Record<string, string> = {
   RMA_INVALID_EXCHANGE_ITEMS: 'Hàng đổi sang không có trong danh mục sản phẩm của shop.',
   RMA_NOT_EXCHANGE: 'Chỉ tạo đơn thay thế cho phiếu đổi hàng đã kiểm xong.',
   RMA_REPLACEMENT_EXISTS: 'Phiếu này đã có đơn thay thế.',
+  RMA_PARCEL_NOT_WAITING: 'Kiện này đã được xử lý. Tải lại để xem kết quả.',
+  RMA_REDELIVER_TOTAL_CHANGED: 'Số tiền thu của khách vừa đổi. Xem lại số mới rồi báo khách.',
+  RMA_CUSTOMER_NOT_AGREED: 'Gọi khách báo số tiền mới trước khi giao lại.',
+  RMA_ADDRESS_REQUIRED: 'Địa chỉ này hãng đã giao không tới. Hỏi khách rồi sửa lại.',
+  RMA_RENEW_NOT_ALLOWED: 'Phiếu này không tạo đơn mới được. Tải lại để xem trạng thái mới.',
+  RMA_RENEW_OUT_OF_STOCK: 'Kho không còn đủ hàng nên chưa tạo được đơn mới.',
 }
 
 
@@ -298,6 +378,49 @@ function mapTimeline(raw: unknown): ReturnTimelineEntry[] {
   })
 }
 
+const failedReason = (value: unknown): FailedDeliveryReason => FAILED_DELIVERY_REASONS.find((r) => r.code === value)?.code ?? 'other'
+const feePayer = (value: unknown): FeePayer | null => (value === 'customer' || value === 'shop' ? value : null)
+
+function mapParcel(raw: unknown): ReturnedParcel | null {
+  const row = asRecord(raw)
+  if (!row) return null
+  return {
+    code: pickString(row.code) || null,
+    parcelNo: pickNumber(row.parcelNo) || 1,
+    parcelCount: pickNumber(row.parcelCount) || 1,
+    receivedAt: toIso(row.receivedAt),
+    waitingDays: pickNumber(row.waitingDays),
+    recipient: pickString(row.recipient),
+    phone: pickString(row.phone),
+    street: pickString(row.street),
+    ward: pickString(row.ward),
+    province: pickString(row.province),
+    goodsVnd: pickNumber(row.goodsVnd),
+    shipVnd: pickNumber(row.shipVnd),
+    redeliverFeeVnd: pickNumber(row.redeliverFeeVnd),
+    trips: (Array.isArray(row.trips) ? row.trips : []).flatMap((entry: unknown) => {
+      const trip = asRecord(entry)
+      return trip
+        ? [{
+            no: pickNumber(trip.no) || 1,
+            at: toIso(trip.at),
+            code: failedReason(trip.code),
+            shipCode: pickString(trip.shipCode) || null,
+            feeVnd: amountOrNull(trip.feeVnd),
+            payer: feePayer(trip.payer),
+          }]
+        : []
+    }),
+    carrierCode: pickString(row.carrierCode) || null,
+    sharesPickup: row.sharesPickup === true,
+  }
+}
+
+function mapNewOrder(raw: unknown): RenewedOrder | null {
+  const row = asRecord(raw)
+  return row ? { code: pickString(row.code) || null, inStock: row.inStock === true } : null
+}
+
 /** `counts` và `totals` của GET /returns. */
 export function mapReturnListExtras(raw: unknown): Pick<ReturnListResult, 'counts' | 'totals'> {
   const row = asRecord(raw)
@@ -380,7 +503,35 @@ export function mapReturnRequest(raw: unknown): ReturnRequest | null {
     boxState: BOX_STATES.includes(pickString(row.boxState)) ? (pickString(row.boxState) as ReturnBoxState) : null,
     cost: mapCost(row.cost),
     timeline: mapTimeline(row.timeline),
+    parcel: mapParcel(row.parcel),
+    outcome: row.outcome === 'redelivered' || row.outcome === 'restocked' ? row.outcome : null,
+    newOrder: mapNewOrder(row.newOrder),
   }
+}
+
+export type CollectLine = { kind: 'goods' | 'shipping' | 'redelivery'; tripNo: number | null; amount: number; payer: FeePayer }
+
+/**
+ * Tiền shipper thu của khách ở lần giao sắp tới, cùng cách tính với máy chủ. Mỗi lần giao hỏng do khách
+ * cộng một lượt phí; lần gần nhất tính theo lý do đang chọn, các lần trước theo điều đã chốt.
+ */
+export function redeliveryCollect(parcel: ReturnedParcel, lastReason: FailedDeliveryReason): { lines: CollectLine[]; before: number; total: number } {
+  const payerOf = (code: FailedDeliveryReason): FeePayer => FAILED_DELIVERY_REASONS.find((r) => r.code === code)?.payer ?? 'shop'
+  const lines: CollectLine[] = [
+    { kind: 'goods', tripNo: null, amount: parcel.goodsVnd, payer: 'customer' },
+    { kind: 'shipping', tripNo: null, amount: parcel.shipVnd, payer: 'customer' },
+    ...parcel.trips.map((trip, i): CollectLine => {
+      const last = i === parcel.trips.length - 1
+      return {
+        kind: 'redelivery',
+        tripNo: trip.no,
+        amount: last ? parcel.redeliverFeeVnd : (trip.feeVnd ?? parcel.redeliverFeeVnd),
+        payer: last ? payerOf(lastReason) : (trip.payer ?? payerOf(trip.code)),
+      }
+    }),
+  ]
+  const sum = (rows: CollectLine[]): number => rows.reduce((total, row) => total + (row.payer === 'customer' ? row.amount : 0), 0)
+  return { lines, before: sum(lines.slice(0, -1)), total: sum(lines) }
 }
 
 /** Ô tìm của danh sách phiếu trả: khớp mã RMA, id, nhóm đơn, SKU, lý do. */

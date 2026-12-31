@@ -112,6 +112,12 @@ export function resolveNotificationPath(
   if (type === 'group_ready_to_ship') {
     return entityId ? `/app/shipping?groupId=${encodeURIComponent(entityId)}` : '/app/shipping'
   }
+  // Kiện giao thất bại đã về kho: mở thẳng phiếu để chọn giao lại hay nhập kho.
+  if (type === 'parcel_waiting_decision') {
+    if (role !== UserRole.ADMIN && role !== UserRole.STORE_OWNER) return '/app'
+    const base = role === UserRole.ADMIN ? '/app/admin/returns' : '/app/returns'
+    return entityId ? `${base}?slip=${encodeURIComponent(entityId)}` : `${base}?status=waiting_decision`
+  }
   if (type === 'return_requested') {
     return role === UserRole.ADMIN ? '/app/admin/returns' : '/app/returns'
   }

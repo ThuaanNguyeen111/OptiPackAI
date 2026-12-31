@@ -9,7 +9,7 @@ import { ReturnStatus, ReturnType } from './enums/return.enums';
 import type { ReturnRequest, ReturnRequestDocument } from './schemas/return-request.schema';
 import { Shipment, ShipmentDocument } from './schemas/shipment.schema';
 
-export type ReturnStep = 'created' | 'approved' | 'rejected' | 'canceled' | 'received' | 'inspected' | 'replacement_shipped';
+export type ReturnStep = 'redelivered' | 'restock' | 'created' | 'approved' | 'rejected' | 'canceled' | 'received' | 'inspected' | 'replacement_shipped';
 
 export interface ReturnTimelineEntry {
   step: ReturnStep;
@@ -30,7 +30,10 @@ export interface ReturnDetail {
 const REMOVED_USER = 'Người dùng đã xoá';
 
 /** Bước tương ứng khi phiếu chuyển sang trạng thái `to`. */
-function stepOf(type: ReturnType, to: string | null): ReturnStep | null {
+function stepOf(type: ReturnType, to: string | null, from?: string | null): ReturnStep | null {
+  // Kiện giao thất bại đang chờ ở kho: chọn giao lại (phiếu đóng) hoặc nhập lại kho.
+  if (from === ReturnStatus.WAITING_DECISION) return to === ReturnStatus.CLOSED ? 'redelivered' : 'restock';
+  if (to === ReturnStatus.WAITING_DECISION) return null; // hủy lần giao lại, phiếu mở lại
   if (to === ReturnStatus.AWAITING_RECEIPT) return 'approved';
   if (to === ReturnStatus.RECEIVED) return 'received';
   if (to === ReturnStatus.REJECTED) return 'rejected';
@@ -100,7 +103,7 @@ export class ReturnDetailService {
       this.activityLogModel
         .find({ order_group_id: rma.order_group_id, entity_id: rma._id, category: 'returns', to_status: { $ne: null } })
         .sort({ occurred_at: 1 })
-        .select('occurred_at actor_id to_status')
+        .select('occurred_at actor_id from_status to_status')
         .lean(),
       rma.replacement_group_id
         ? this.shipmentModel.findOne({ order_group_id: rma.replacement_group_id, direction: 'forward', picked_up_at: { $ne: null } }).select('picked_up_at').lean()
@@ -110,19 +113,25 @@ export class ReturnDetailService {
     // Giao thất bại: hệ thống tạo phiếu đúng lúc kho nhận lại kiện.
     if (rma.type === ReturnType.FAILED_DELIVERY) out.push({ step: 'received', at: rma.created_at ?? null, by: rma.received_by });
     const logged = logs.flatMap((l) => {
-      const step = stepOf(rma.type, l.to_status);
+      const step = stepOf(rma.type, l.to_status, l.from_status);
       return step ? [{ step, at: l.occurred_at, by: l.actor_id }] : [];
     });
-    out.push(...logged);
+    // Giao lại rồi hủy rồi chọn lại: chỉ hiện lựa chọn cuối cùng.
+    const decided = logged.filter((s) => s.step === 'redelivered' || s.step === 'restock').at(-1);
+    out.push(...logged.filter((s) => (s.step !== 'redelivered' && s.step !== 'restock') || (s === decided && rma.outcome)));
     // Phiếu có trước sổ hoạt động (23/10/2026): lấy phần còn ghi trên phiếu, bước nào không có giờ thì để null.
     for (const old of this.stepsOnSlip(rma)) if (!out.some((s) => s.step === old.step)) out.push(old);
     if (shipment?.picked_up_at) out.push({ step: 'replacement_shipped', at: shipment.picked_up_at, by: null });
-    const order: ReturnStep[] = ['created', 'approved', 'rejected', 'received', 'canceled', 'inspected', 'replacement_shipped'];
+    const order: ReturnStep[] = ['created', 'approved', 'rejected', 'received', 'redelivered', 'restock', 'canceled', 'inspected', 'replacement_shipped'];
     return out.sort((a, b) => order.indexOf(a.step) - order.indexOf(b.step));
   }
 
   private stepsOnSlip(rma: ReturnRequest): Omit<ReturnTimelineEntry, 'byName'>[] {
     const out: Omit<ReturnTimelineEntry, 'byName'>[] = [];
+    if (rma.trip) {
+      if (rma.inspected_by) out.push({ step: 'inspected', at: rma.closed_at, by: rma.inspected_by });
+      return out;
+    }
     if (rma.status === ReturnStatus.REJECTED) out.push({ step: 'rejected', at: rma.closed_at, by: rma.decided_by });
     else if (rma.status === ReturnStatus.CANCELED) out.push({ step: 'canceled', at: rma.closed_at, by: rma.decided_by });
     else if (rma.decided_by) out.push({ step: 'approved', at: rma.type === ReturnType.REFUND_ONLY ? rma.closed_at : null, by: rma.decided_by });

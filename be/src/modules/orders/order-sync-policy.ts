@@ -1,4 +1,5 @@
 import {
+  IN_PARCEL_ORDER_STATUSES,
   NOT_PACKABLE_ORDER_STATUSES,
   OrderStatus,
   UNFULFILLED_ORDER_STATUSES,
@@ -135,6 +136,11 @@ export function orderSyncPolicy(): OrderSyncPolicy {
 /** Trạng thái đơn KHÔNG còn lấy hàng / đóng gói (hủy, thất lạc, hư hỏng...). */
 export function notPackableStatuses(): OrderStatus[] {
   return current.statuses.notPackable;
+}
+
+/** Đơn, món không nằm trong kiện nào. Giao thất bại, thất lạc xảy ra sau khi rời kho nên vẫn tính là có trong kiện. */
+export function notInParcelStatuses(): OrderStatus[] {
+  return current.statuses.notPackable.filter((s) => !IN_PARCEL_ORDER_STATUSES.includes(s));
 }
 
 // Chức năng: Thay bản tiêu chí đang hiệu lực (chỉ service tiêu chí gọi).

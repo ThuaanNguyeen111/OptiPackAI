@@ -22,6 +22,8 @@ import { ShipmentsController } from '../src/modules/shipments/shipments.controll
 import { HistoryService } from '../src/modules/history/history.service';
 import { LostParcelsService } from '../src/modules/shipments/lost-parcels.service';
 import { ReturnsMarketplaceSyncService } from '../src/modules/shipments/returns-marketplace-sync.service';
+import { RedeliveryService, type ReturnedParcelView } from '../src/modules/shipments/redelivery.service';
+import { DeliveryFailureReason } from '../src/modules/shipments/enums/delivery-failure-reason.enum';
 import { ReturnsService } from '../src/modules/shipments/returns.service';
 import type { ShipmentDocument } from '../src/modules/shipments/schemas/shipment.schema';
 import { ShipmentsService } from '../src/modules/shipments/shipments.service';
@@ -58,6 +60,7 @@ interface WebOrder {
   partialDeliveryReason: string | null;
   sharedDelivery: { orders: { number: string; shop: string }[]; collectAmount: number | null } | null;
   orderNumber: string;
+  redelivery: { tripNo: number; extraFee: number; collectAmount: number | null } | null;
   lostParcels: { id: string; items: { sku: string; quantity: number }[]; inStock: boolean; state: string }[];
 }
 
@@ -83,6 +86,7 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
   let variantId: Types.ObjectId;
   let teeId: Types.ObjectId;
   let cookie = '';
+  let indexed = false;
 
   const col = (name: string): Collection => db.collection(name);
   // eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- model động theo tên
@@ -128,8 +132,13 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
   });
 
   beforeEach(async () => {
-    await db.dropDatabase();
-    await db.syncIndexes();
+    // Tạo index một lần, các ca sau chỉ xóa dữ liệu: dựng lại hơn 200 index mỗi ca là phần chậm nhất.
+    if (indexed) await Promise.all((await db.db?.collections() ?? []).map((c) => c.deleteMany({})));
+    else {
+      await db.dropDatabase();
+      await db.syncIndexes();
+      indexed = true;
+    }
     await seed();
   });
 
@@ -236,10 +245,10 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
     return shipments.startDelivery(groupId, COORDINATOR, undefined, undefined, { carrierCode: 'GHN', serviceCode: 'LIGHT' });
   }
 
-  async function carrierSays(shipment: ShipmentDocument, parcelNo: number, status: string): Promise<ShipmentDocument> {
+  async function carrierSays(shipment: ShipmentDocument, parcelNo: number, status: string, reasonCode?: string): Promise<ShipmentDocument> {
     const parcel = must(shipment.carrier_parcels?.find((p) => p.parcel_no === parcelNo), `kiện ${String(parcelNo)}`);
     await shipments.processCarrierEvent(
-      { OrderCode: parcel.carrier_order_code ?? '', Status: status, Type: 'switch_status', Time: new Date().toISOString() }, 'carrier_webhook', COORDINATOR,
+      { OrderCode: parcel.carrier_order_code ?? '', Status: status, Type: 'switch_status', Time: new Date().toISOString(), ...(reasonCode ? { ReasonCode: reasonCode } : {}) }, 'carrier_webhook', COORDINATOR,
     );
     return shipments.getShipment(shipment._id.toString());
   }
@@ -252,6 +261,13 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
     }
     const stuck = await col('marketplace_status_outbox').find({ state: { $in: ['pending', 'failed'] } }).toArray();
     expect(stuck.map((r) => `${String(r.status)}: ${String(r.last_error)}`)).toEqual([]);
+  }
+
+  /** Chủ shop chọn không giao lại: mọi kiện đang chờ chuyển cho kho kiểm. */
+  async function restockWaiting(): Promise<void> {
+    for (const row of await col('return_requests').find({ status: 'waiting_decision' }).toArray()) {
+      await app.get(RedeliveryService).restock(String(row._id), Number(row.__v), COORDINATOR);
+    }
   }
 
   const codOf = (shipment: ShipmentDocument): number[] => (shipment.carrier_parcels ?? []).map((p) => p.cod_amount ?? 0);
@@ -435,6 +451,222 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
     await pushToWebsite();
     expect((await webOrder(web.id)).refundedAmount).toBe(refund);
     expect((await col('sku_bin_assignments').findOne({ seller_sku: SKU }))?.quantity_on_hand).toBe(9); // không nhập lại
+  });
+
+  // ---------------------------------------------------------------- 31/12/2026 — giao thất bại: giao lại nguyên kiện hoặc nhập kho
+
+  describe('kiện giao thất bại đã về kho', () => {
+    const OWNER = { userId: new Types.ObjectId().toString(), role: UserRole.STORE_OWNER };
+    const redelivery = (): RedeliveryService => app.get(RedeliveryService);
+    const feeOf = (shipment: ShipmentDocument, no = 1): number => must(shipment.carrier_parcels?.find((p) => p.parcel_no === no)?.fee?.total, 'phí hãng');
+    const parcelOf = (shipment: ShipmentDocument, no: number): NonNullable<ShipmentDocument['carrier_parcels']>[number] => must(shipment.carrier_parcels?.find((p) => p.parcel_no === no), 'kiện');
+    const money = async (): Promise<MoneySummary['current']> => (await app.get(MoneyService).summary(undefined, new Date(Date.now() + 60_000).toISOString())).current;
+    const groupStatus = async (id: string): Promise<string> => String((await col('order_groups').findOne({ _id: new Types.ObjectId(id) }))?.fulfillment_status);
+
+    /** Như ngoài đời: báo website rồi cron kéo trạng thái đơn về. Trạng thái sàn không được làm sai tiền, nhãn. */
+    async function syncBothWays(): Promise<void> {
+      await pushToWebsite();
+      await orders.syncShopOrders(PLATFORM, SHOP);
+    }
+
+    async function comesBack(shipment: ShipmentDocument, nos: number[], reasonCode = 'GHN-DFC1A4'): Promise<ShipmentDocument> {
+      let current = shipment;
+      for (const no of nos) {
+        current = await carrierSays(current, no, 'delivery_fail', reasonCode);
+        current = await carrierSays(current, no, 'returned');
+      }
+      await shipments.receiveReturn(current._id.toString(), current.__v, { userId: STAFF, role: UserRole.WAREHOUSE_STAFF });
+      await syncBothWays();
+      return shipments.getShipment(current._id.toString());
+    }
+
+    async function slipOf(no: number): Promise<{ id: string; version: number; parcel: ReturnedParcelView }> {
+      const row = must(await col('return_requests').findOne({ parcel_no: no, status: 'waiting_decision' }), `phiếu chờ của kiện ${String(no)}`);
+      const doc = await returns.get(String(row._id));
+      return { id: String(row._id), version: doc.__v, parcel: must((await redelivery().parcelsOf([doc])).get(String(row._id)), 'kiện của phiếu') };
+    }
+
+    /** Khách trả phí thì cộng thêm phí giao lại vào số đang thu. */
+    async function sendAgain(no: number, reason = DeliveryFailureReason.CUSTOMER_UNREACHABLE, before = 0): Promise<ShipmentDocument> {
+      const { id, version, parcel } = await slipOf(no);
+      const customer = [DeliveryFailureReason.CUSTOMER_UNREACHABLE, DeliveryFailureReason.CUSTOMER_RESCHEDULED, DeliveryFailureReason.CUSTOMER_REFUSED].includes(reason);
+      const { rma, bookingError } = await redelivery().redeliver(id, {
+        expectedVersion: version, reason, customerAgreed: true, expectedTotal: parcel.goodsVnd + parcel.shipVnd + before + (customer ? parcel.redeliverFeeVnd : 0),
+      }, OWNER);
+      expect(bookingError).toBeNull();
+      expect(rma).toMatchObject({ status: 'closed', outcome: 'redelivered' });
+      await syncBothWays();
+      return shipments.getShipment(String(rma.shipment_id));
+    }
+
+    async function inspectAll(no: number): Promise<string> {
+      await col('sku_bin_assignments').deleteMany({ seller_sku: TEE });
+      const row = must(await col('return_requests').findOne({ parcel_no: no, status: 'received' }), 'phiếu chờ kiểm');
+      await returns.inspect(String(row._id), {
+        expected_version: Number(row.__v),
+        lines: [{ seller_sku: SKU, quantity: 1, result: InspectionResult.RESTOCK, warehouse_id: warehouseId.toString(), bin_location_id: String((await col('bin_locations').findOne({}))?._id) }],
+        box_state: 'own_reusable',
+        packaging: [{ material_code: BOX, quantity: 1, grade: 'A', old_label_removed: true, warehouse_id: warehouseId.toString(), reuse_cycle_seen: 0 } as never],
+      }, STAFF);
+      return String(row._id);
+    }
+
+    it('khách không nghe máy: chờ quyết định, giao lại nguyên kiện, khách trả thêm một lượt phí', async () => {
+      const { web, groupId } = await placeOrder(1);
+      const ship0 = web.totalAmount - PRICE;
+      let shipment = await ship(groupId, 1);
+      const [fee1, code1] = [feeOf(shipment), parcelOf(shipment, 1).carrier_order_code];
+      shipment = await comesBack(shipment, [1]);
+      expect(shipment.status).toBe('returned_to_warehouse');
+      expect(await groupStatus(groupId)).toBe('shipped'); // chưa kết thúc
+      expect(await webOrder(web.id)).toMatchObject({ fulfillmentStatus: 'shipped_back', redelivery: null });
+      expect((await money()).totals.remaining).toBe(0);
+
+      const { id, version, parcel } = await slipOf(1);
+      expect(parcel).toMatchObject({ code: code1, goodsVnd: PRICE, shipVnd: ship0, redeliverFeeVnd: ship0, phone: ADDRESS.phone, trips: [{ no: 1, code: 'customer_unreachable' }] });
+      const base = { expectedVersion: version, reason: DeliveryFailureReason.CUSTOMER_UNREACHABLE, customerAgreed: false, expectedTotal: PRICE + 2 * ship0 };
+      await expect(redelivery().redeliver(id, { ...base, expectedTotal: PRICE }, OWNER)).rejects.toMatchObject({ errorCode: 'RMA_REDELIVER_TOTAL_CHANGED' });
+      await expect(redelivery().redeliver(id, base, OWNER)).rejects.toMatchObject({ errorCode: 'RMA_CUSTOMER_NOT_AGREED' });
+      await expect(redelivery().redeliver(id, { ...base, reason: DeliveryFailureReason.WRONG_ADDRESS, customerAgreed: true }, OWNER)).rejects.toMatchObject({ errorCode: 'RMA_ADDRESS_REQUIRED' });
+
+      shipment = await sendAgain(1);
+      const fee2 = feeOf(shipment);
+      expect(parcelOf(shipment, 1).carrier_order_code).not.toBe(code1);
+      expect(shipment.status).toBe('awaiting_pickup');
+      expect(codOf(shipment)).toEqual([PRICE + 2 * ship0]);
+      expect(await webOrder(web.id)).toMatchObject({ fulfillmentStatus: 'shipped', redelivery: { tripNo: 2, extraFee: ship0, collectAmount: PRICE + 2 * ship0 } });
+      expect((await col('sku_bin_assignments').findOne({ seller_sku: SKU }))?.quantity_on_hand).toBe(9); // không lấy hàng lần nữa
+
+      shipment = await carrierSays(shipment, 1, 'delivered');
+      await pushToWebsite();
+      expect([shipment.status, await groupStatus(groupId)]).toEqual(['delivered', 'delivered']);
+      expect(await webOrder(web.id)).toMatchObject({ status: 'completed', paymentStatus: 'paid', partialDeliveryReason: null, redelivery: { extraFee: ship0 } });
+      const { totals } = await money();
+      expect(totals).toMatchObject({ revenue: PRICE, shipping_difference: ship0 - fee2 + ship0 - fee1, return_shipping: -fee1, box_recovered: 0 });
+      expect(totals.packaging).toBeGreaterThan(-10_000); // bao bì một lần
+      expect((await app.get(MoneyService).group(groupId)).totals).toEqual(totals);
+    });
+
+    it('hỏng 2 lần do khách rồi nhập kho: cộng dồn 2 lượt phí, cuối cùng khách không trả gì, shop mất 4 chuyến xe', async () => {
+      const { web, groupId } = await placeOrder(1);
+      const ship0 = web.totalAmount - PRICE;
+      let shipment = await comesBack(await ship(groupId, 1), [1]);
+      const fee1 = feeOf(shipment);
+      shipment = await comesBack(await sendAgain(1), [1], 'GHN-DFC1A0');
+      expect((await slipOf(1)).parcel.trips).toHaveLength(2);
+      shipment = await comesBack(await sendAgain(1, DeliveryFailureReason.CUSTOMER_RESCHEDULED, ship0), [1]);
+      expect(codOf(shipment)).toEqual([PRICE + 3 * ship0]);
+      expect((await webOrder(web.id)).redelivery).toMatchObject({ tripNo: 3, extraFee: 2 * ship0 });
+
+      await restockWaiting();
+      await pushToWebsite();
+      expect(await groupStatus(groupId)).toBe('returned');
+      expect(await webOrder(web.id)).toMatchObject({ fulfillmentStatus: 'returned', redelivery: null });
+      await inspectAll(1);
+      expect((await col('sku_bin_assignments').findOne({ seller_sku: SKU }))?.quantity_on_hand).toBe(10);
+      const { totals } = await money();
+      expect(totals.revenue).toBe(0);
+      expect(totals.remaining).toBe(-6 * fee1); // 3 chuyến đi, 3 chuyến về, thùng dùng lại được
+    });
+
+    it('lỗi hãng: khách không trả thêm; hủy lần giao lại thì phiếu mở lại, website bỏ phí', async () => {
+      const { web, groupId } = await placeOrder(1);
+      const first = await comesBack(await ship(groupId, 1), [1], 'GHN-DFC2A0');
+      const code1 = parcelOf(first, 1).carrier_order_code;
+      const again = await sendAgain(1, DeliveryFailureReason.AREA_INACCESSIBLE);
+      expect(codOf(again)).toEqual([web.totalAmount]);
+      expect((await webOrder(web.id)).redelivery).toMatchObject({ tripNo: 2, extraFee: 0 });
+      const undone = await shipments.cancelCarrier(again._id.toString(), COORDINATOR);
+      await pushToWebsite();
+      expect(undone.status).toBe('returned_to_warehouse');
+      expect(parcelOf(undone, 1)).toMatchObject({ back_state: 'waiting', carrier_order_code: code1 });
+      expect(await webOrder(web.id)).toMatchObject({ fulfillmentStatus: 'shipped_back', redelivery: null });
+      expect((await slipOf(1)).parcel.trips).toHaveLength(1);
+    });
+
+    it.each([['nhập kho kiện 2 trước', true], ['giao lại kiện 1 trước', false]])('đơn 2 kiện đều về kho, một kiện giao lại, một kiện nhập kho (%s)', async (_name, restockFirst) => {
+      const { web, groupId } = await placeOrder(2);
+      await comesBack(await ship(groupId, 2), [1, 2]);
+      const share = (await slipOf(1)).parcel;
+      expect(share.goodsVnd).toBe(PRICE);
+      expect((await slipOf(2)).parcel.goodsVnd).toBe(PRICE);
+      const restock2 = async (): Promise<void> => {
+        const { id, version } = await slipOf(2);
+        await redelivery().restock(id, version, OWNER);
+        await pushToWebsite();
+      };
+      if (restockFirst) await restock2();
+      const shipment = await sendAgain(1);
+      if (!restockFirst) await restock2();
+      expect(await groupStatus(groupId)).toBe('shipped');
+      await carrierSays(await shipments.getShipment(shipment._id.toString()), 1, 'delivered');
+      await pushToWebsite();
+      expect(await groupStatus(groupId)).toBe('delivered');
+      const mine = await webOrder(web.id);
+      expect(mine).toMatchObject({ status: 'completed', redelivery: { extraFee: share.redeliverFeeVnd } });
+      expect(mine.partialDeliveryReason).toBeTruthy();
+      const stored = must(await col('chophien_orders').findOne({ _id: new Types.ObjectId(web.id) }), 'đơn website');
+      expect(stored.total_amount - (stored.short_refund_amount as number)).toBe(share.goodsVnd + share.shipVnd);
+      await inspectAll(2);
+      expect((await money()).totals.revenue).toBe(PRICE);
+      expect((await money()).deliveredOrders).toBe(1);
+    });
+
+    it('một kiện đã giao, một kiện giao lại thành công: khách nhận đủ, không còn ghi nhận một phần', async () => {
+      const { web, groupId } = await placeOrder(2);
+      let shipment = await ship(groupId, 2);
+      shipment = await carrierSays(shipment, 1, 'delivered');
+      shipment = await comesBack(shipment, [2]);
+      expect(await groupStatus(groupId)).toBe('shipped');
+      expect((await money()).totals.revenue).toBe(PRICE); // mới có một kiện tới tay khách
+      expect((await slipOf(2)).parcel.goodsVnd).toBe(PRICE);
+      shipment = await carrierSays(await sendAgain(2), 2, 'delivered');
+      await pushToWebsite();
+      expect(shipment.status).toBe('delivered');
+      expect(await webOrder(web.id)).toMatchObject({ status: 'completed', paymentStatus: 'paid', partialDeliveryReason: null });
+      expect((await money()).totals.revenue).toBe(PRICE * 2);
+    });
+
+    it('nhập kho rồi khách muốn mua lại: đơn GL đi qua kho, mọi mốc báo về đúng đơn khách đang xem', async () => {
+      const { web, orderId, groupId } = await placeOrder(1);
+      const ship0 = web.totalAmount - PRICE;
+      await comesBack(await ship(groupId, 1), [1]);
+      await restockWaiting();
+      const id = await inspectAll(1);
+      await pushToWebsite();
+      const slip = await returns.get(id);
+      expect(await redelivery().newOrderOf(slip)).toEqual({ code: null, inStock: true });
+      const input = { expectedVersion: slip.__v, customerAgreed: true, expectedTotal: PRICE + 2 * ship0 };
+      const both = await Promise.allSettled([redelivery().renew(id, input, OWNER), redelivery().renew(id, input, OWNER)]);
+      expect(both.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+      await pushToWebsite();
+      expect(await webOrder(web.id)).toMatchObject({ fulfillmentStatus: 'shipped', canCancel: false, redelivery: { tripNo: 2, extraFee: ship0 } });
+
+      const renewed = await col('orders').find({ resend_root_order_id: orderId }).toArray();
+      expect(renewed).toMatchObject([{ platform_order_id: `GL-${slip.rma_code}`, total_amount: PRICE + 2 * ship0 }]);
+      const shipment = await ship(String(renewed[0]?.consolidated_group_id), 1);
+      expect(codOf(shipment)).toEqual([PRICE + 2 * ship0]);
+      await carrierSays(shipment, 1, 'delivered');
+      await pushToWebsite();
+      expect(await webOrder(web.id)).toMatchObject({ status: 'completed', paymentStatus: 'paid', partialDeliveryReason: null, redelivery: { extraFee: ship0 } });
+      expect((await money()).totals.revenue).toBe(PRICE);
+      expect((await col('sku_bin_assignments').findOne({ seller_sku: SKU }))?.quantity_on_hand).toBe(9);
+    });
+
+    it('2 đơn chung một kiện: phí giao lại tính một chuyến, cả hai đơn hoàn tất', async () => {
+      const first = await placeOrder(1, teeId, 'Nguyễn Lan');
+      const second = await placeOrder(1, teeId, 'nguyen lan');
+      await comesBack(await ship(first.groupId, 2, TEE), [1]);
+      const { parcel } = await slipOf(1);
+      expect(parcel.redeliverFeeVnd).toBe(Math.max(first.web.totalAmount, second.web.totalAmount) - 100_000);
+      const shipment = await sendAgain(1);
+      expect(codOf(shipment)).toEqual([first.web.totalAmount + second.web.totalAmount + parcel.redeliverFeeVnd]);
+      await carrierSays(shipment, 1, 'delivered');
+      await pushToWebsite();
+      for (const o of [first, second]) expect(await webOrder(o.web.id)).toMatchObject({ status: 'completed', partialDeliveryReason: null });
+      const extra = [(await webOrder(first.web.id)).redelivery, (await webOrder(second.web.id)).redelivery].reduce((sum, r) => sum + (r?.extraFee ?? 0), 0);
+      expect(extra).toBe(parcel.redeliverFeeVnd);
+    });
   });
 
   // ---------------------------------------------------------------- 25/12/2026 — tiền của đơn
@@ -623,6 +855,7 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
       const fee = feeOf(shipment);
       shipment = await carrierSays(shipment, 1, 'returned');
       await shipments.receiveReturn(shipment._id.toString(), shipment.__v, { userId: STAFF, role: UserRole.WAREHOUSE_STAFF });
+      await restockWaiting();
       expect((await summary()).current.totals.remaining).toBe(0); // chưa kiểm: chưa tính
       expect((await summary()).notCounted.returnsNotInspected).toBe(1);
       const row = must(await col('return_requests').findOne({ type: 'failed_delivery' }), 'phiếu hoàn');
@@ -729,6 +962,7 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
         const slip = must(await col('return_requests').findOne({ _id: new Types.ObjectId(rmaId) }), 'phiếu');
         const again = await carrierSays(await ship(String(slip.replacement_group_id), 1), 1, 'returned');
         await shipments.receiveReturn(again._id.toString(), again.__v, { userId: STAFF, role: UserRole.WAREHOUSE_STAFF });
+        await restockWaiting();
         const row = must(await col('return_requests').findOne({ type: 'failed_delivery' }), 'phiếu hoàn');
         await returns.inspect(String(row._id), {
           expected_version: Number(row.__v),
@@ -844,6 +1078,7 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
       /** Kho nhận kiện giao thất bại rồi kiểm từng món. */
       async function inspectFailed(shipment: ShipmentDocument, result: InspectionResult): Promise<void> {
         await shipments.receiveReturn(shipment._id.toString(), shipment.__v, { userId: STAFF, role: UserRole.WAREHOUSE_STAFF });
+        await restockWaiting();
         const row = must(await col('return_requests').findOne({ type: 'failed_delivery' }), 'phiếu hoàn');
         expect((await profitNow()).goodsRestockedVnd).toBe(0); // chưa kiểm: chưa tính
         await returns.inspect(String(row._id), {
@@ -946,6 +1181,7 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
         await inspectFailed(await carrierSays(await ship(groupId, 1), 1, 'returned'), result);
         const back = new Date(Date.now() - 2 * 86_400_000);
         await col('shipments').updateOne({ order_group_id: new Types.ObjectId(groupId) }, { $set: { returned_at: back } });
+        await col('return_requests').updateOne({ order_group_id: new Types.ObjectId(groupId) }, { $set: { created_at: back } });
         const profit = await profitNow();
         expect([profit.goodsCostVnd, profit.goodsCostVnd + profit.goodsRestockedVnd]).toEqual([-COST, net]);
         expect((await money().entries('goods_cost', {})).items).toMatchObject([{ reason: 'failed_delivery', date: back }]);
@@ -974,6 +1210,7 @@ describe('Giao hàng, kiện mất và trả hàng của đơn website (e2e, Mon
         await inspectFailed(shipment, InspectionResult.RESTOCK);
         const [delivered, back] = [6, 2].map((n) => new Date(Date.now() - n * 86_400_000));
         await col('shipments').updateOne({ _id: shipment._id }, { $set: { returned_at: back, 'carrier_parcels.0.carrier_status_at': delivered } });
+        await col('return_requests').updateOne({ order_group_id: new Types.ObjectId(groupId) }, { $set: { created_at: back } });
         const cost = (await money().entries('goods_cost', {})).items;
         expect(cost.map((i) => [i.date, i.reason])).toEqual([[back, 'failed_delivery'], [delivered, 'delivered']]);
         const profit = await profitNow();

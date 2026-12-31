@@ -5,7 +5,7 @@ import type { StoreDb } from '../../src/modules/storefront/store-collections';
 import { buildBackorderEmail, buildShortShippedEmail } from '../../src/modules/storefront/aurelle-short-shipped-mail';
 import { buildExpressAskEmail, buildExpressCancelledEmail } from '../../src/modules/storefront/express-shortage-mail';
 import {
-  buildDeliveredEmail, buildDeliveryFailedEmail, buildOrderCancelledEmail, buildParcelLostEmail, buildReturnCompletedEmail, buildSharedDeliveryEmail, type ReturnType,
+  buildDeliveredEmail, buildDeliveryFailedEmail, buildOrderCancelledEmail, buildParcelLostEmail, buildRedeliveryEmail, buildReturnCompletedEmail, buildSharedDeliveryEmail, type ReturnType,
 } from '../../src/modules/storefront/storefront-customer-mail';
 import type { MailItemLine } from '../../src/modules/storefront/storefront-mail-blocks';
 import { STOREFRONT_RETURN_WINDOW_DAYS } from '../../src/modules/storefront/storefront-returns.constants';
@@ -273,6 +273,28 @@ export async function sendSharedDeliveryEmail(
     await send(ctx, buildSharedDeliveryEmail({ ...base(ctx, publicOrderId), others: shared.orders, collectAmount: shared.collect_amount }));
   } catch (error: unknown) {
     logFail('đơn đi chung kiện', publicOrderId, error);
+  }
+}
+
+/** 31/12/2026 — giao lại sau khi giao thất bại, hoặc gửi đơn mới vì hàng đã về shop. */
+export async function sendRedeliveryEmail(
+  conn: StoreDb,
+  publicOrderId: number,
+  redelivery: { trip_no: number; extra_fee: number; collect_amount?: number | null },
+  trackingCode: string | null,
+): Promise<void> {
+  try {
+    const ctx = await loadContext(conn, publicOrderId);
+    if (!ctx) return;
+    await send(ctx, buildRedeliveryEmail({
+      ...base(ctx, publicOrderId),
+      tripNo: redelivery.trip_no,
+      extraFee: redelivery.extra_fee,
+      collectAmount: redelivery.collect_amount ?? null,
+      trackingCode,
+    }));
+  } catch (error: unknown) {
+    logFail('giao lại', publicOrderId, error);
   }
 }
 

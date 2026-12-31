@@ -80,7 +80,7 @@ export class ReturnCostService {
     for (const r of rows) {
       const id = String(r._id);
       const parcels = parcelsOf(r);
-      const settled = new Set(
+      const settled = r.outcome === 'redelivered' ? new Set<number>() : new Set(
         parcels.map((p) => p.parcelNo).filter((no) => {
           const owner = settledBy.get(`${String(r.order_group_id)}:${String(no)}`);
           return owner !== undefined && owner !== id;
@@ -99,6 +99,7 @@ export class ReturnCostService {
           parcels,
           settledParcelNos: settled,
           exchangeOrder: isExchange.has(String(r.order_group_id)),
+          redelivered: r.outcome === 'redelivered',
           replacement: r.replacement_group_id
             ? this.replacementOf(planOf.get(String(r.replacement_group_id)), shipmentOf.get(String(r.replacement_group_id)))
             : null,
@@ -113,7 +114,7 @@ export class ReturnCostService {
     const owner = new Map<string, { id: string; recovered: boolean }>();
     const sorted = [...closed].sort((a, b) => (a.closed_at?.getTime() ?? 0) - (b.closed_at?.getTime() ?? 0));
     for (const r of sorted) {
-      if (r.type === ReturnType.REFUND_ONLY) continue;
+      if (r.type === ReturnType.REFUND_ONLY || r.outcome === 'redelivered') continue;
       const codes = new Set((r.packaging_inspection ?? []).filter((l) => l.recovered_to_reuse).map((l) => l.material_code));
       for (const p of parcelsOf(r)) {
         const key = `${String(r.order_group_id)}:${String(p.parcelNo)}`;
@@ -132,6 +133,12 @@ export class ReturnCostService {
     return live.flatMap((p) => {
       if (r.source_order_id && !orderIdsOf(p).some((id) => id.equals(r.source_order_id))) return [];
       const cp = shipment?.carrier_parcels?.find((c) => c.parcel_no === p.parcel_no);
+      // Phiếu của đúng một kiện và một chuyến: phí ghi lúc đó, kiện có thể đã đi chuyến khác rồi.
+      if (r.trip) {
+        if (p.parcel_no !== r.parcel_no) return [];
+        const parcel = this.toReturned(p, cp, shipment, live.length);
+        return [{ ...parcel, feeTotalVnd: r.trip.outbound_fee_vnd ?? parcel.feeTotalVnd }];
+      }
       if (cp?.lost_confirmed_at) return [];
       const state = cp?.carrier_status ? mapGhnStatus(cp.carrier_status) : null;
       if (failed && state === ShipmentStatus.DELIVERED) return [];
@@ -205,7 +212,7 @@ export class ReturnCostService {
     if (rma.type !== ReturnType.FAILED_DELIVERY || rma.return_shipping_fee?.source === 'manual') return rma;
     const shipment = await this.shipmentModel.findOne({ order_group_id: rma.order_group_id, direction: 'forward' }).lean<Shipment>();
     if (shipment?.carrier_kind !== 'live') return rma;
-    const parcels = (shipment.carrier_parcels ?? []).filter(
+    const parcels = rma.trip ? [{ carrier_order_code: rma.trip.carrier_order_code }] : (shipment.carrier_parcels ?? []).filter(
       (p) => p.carrier_order_code && !p.lost_confirmed_at && p.carrier_status && mapGhnStatus(p.carrier_status) === ShipmentStatus.RETURNING_TO_WAREHOUSE
         && (!rma.source_order_id || [p.order_id, ...(p.order_ids ?? [])].some((o) => o.equals(rma.source_order_id))),
     );

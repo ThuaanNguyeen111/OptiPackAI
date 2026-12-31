@@ -34,6 +34,7 @@ import { PickupScheduleService } from './pickup-schedule.service';
 import { LostParcelsService } from './lost-parcels.service';
 import { ReturnCostService } from './return-cost.service';
 import { ReturnDetailService } from './return-detail.service';
+import { RedeliveryService } from './redelivery.service';
 import { BinLocation, BinLocationSchema } from '../warehouse/schemas/bin-location.schema';
 
 // G1 (27/09/2026). Phụ thuộc 1 chiều: shipments -> order-groups. OrderGroupsModule
@@ -64,7 +65,7 @@ import { BinLocation, BinLocationSchema } from '../warehouse/schemas/bin-locatio
     MarketplaceIntegrationModule, // 20/10/2026 — kéo yêu cầu trả hàng của khách từ sàn (AURELLE)
   ],
   controllers: [ShipmentsController, LegacyFulfillmentController, ReturnsController, CarrierWebhookController],
-  providers: [ShipmentsService, LostParcelsService, PickupScheduleService, ReturnsService, ReturnCostService, ReturnDetailService, ReturnsMarketplaceSyncService, ShipmentSlaScheduler],
+  providers: [ShipmentsService, LostParcelsService, PickupScheduleService, ReturnsService, ReturnCostService, ReturnDetailService, RedeliveryService, ReturnsMarketplaceSyncService, ShipmentSlaScheduler],
   exports: [ShipmentsService, ReturnsMarketplaceSyncService, ReturnCostService],
 })
 export class ShipmentsModule {}

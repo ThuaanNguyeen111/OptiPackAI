@@ -3,10 +3,12 @@ import { Body, Controller, ForbiddenException, Get, HttpStatus, Param, Post, Put
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ReturnsService } from './returns.service';
 import { ReturnDetailService, type ReturnDetail } from './return-detail.service';
+import { RedeliveryService, type ReturnedParcelView } from './redelivery.service';
 import { countReturns, returnMatches, returnTabOf, sortReturns, type ReturnCounts } from './return-list.util';
 import { ReturnRequestDocument } from './schemas/return-request.schema';
 import { InspectionResult, isShopFaultReason, RETURN_REASON_LABELS, ReturnReason, ReturnStatus, ReturnType } from './enums/return.enums';
-import { InspectReturnDto, ReturnActionDto, SetReturnFeeDto } from './dto/return.dto';
+import { InspectReturnDto, RedeliverDto, RenewOrderDto, ReturnActionDto, SetReturnFeeDto } from './dto/return.dto';
+import { DELIVERY_FAILURE_REASON_LABELS } from './enums/delivery-failure-reason.enum';
 import { ReturnCostService } from './return-cost.service';
 import type { ReturnCost } from './return-cost.util';
 import { canSeeMoney } from '../../common/utils/money-visibility.util';
@@ -49,7 +51,7 @@ function toCostResponse(d: ReturnRequestDocument, cost: ReturnCost, nameOf: (id:
   };
 }
 
-function toReturnResponse(d: ReturnRequestDocument, codes?: ReadonlyMap<string, string>, refund?: ReturnRefundQuote, cost?: ReturnCost, orderCodes?: string[], detail?: ReturnDetail): Record<string, unknown> {
+function toReturnResponse(d: ReturnRequestDocument, codes?: ReadonlyMap<string, string>, refund?: ReturnRefundQuote, cost?: ReturnCost, orderCodes?: string[], detail?: ReturnDetail, parcel?: ReturnedParcelView): Record<string, unknown> {
   const nameOf = (id: string | null | undefined): string | null => (id ? (detail?.names[id] ?? null) : null);
   return {
     id: d._id.toString(),
@@ -67,7 +69,7 @@ function toReturnResponse(d: ReturnRequestDocument, codes?: ReadonlyMap<string, 
     tab: returnTabOf(d),
     status: d.status,
     items: d.items.map((i, index) => ({
-      sellerSku: i.seller_sku, quantity: i.quantity, reasonCode: i.reason_code, reasonLabel: RETURN_REASON_LABELS[i.reason_code],
+      sellerSku: i.seller_sku, quantity: i.quantity, reasonCode: i.reason_code, reasonLabel: d.trip && i.reason_code === ReturnReason.FAILED_DELIVERY ? DELIVERY_FAILURE_REASON_LABELS[d.trip.reason_code] : RETURN_REASON_LABELS[i.reason_code],
       shopFault: isShopFaultReason(i.reason_code), // lỗi của shop: hoàn đủ dù kho kiểm hàng hỏng
       // 23/12/2026 — tên, phân loại, đơn giá, tiền hoàn của món (theo đơn gốc của khách).
       name: refund?.lines[index]?.name ?? null, variation: refund?.lines[index]?.variation ?? null,
@@ -89,6 +91,9 @@ function toReturnResponse(d: ReturnRequestDocument, codes?: ReadonlyMap<string, 
     replacementGroupId: d.replacement_group_id?.toString() ?? null,
     replacementGroupCode: codes?.get(String(d.replacement_group_id)) ?? null,
     replacementError: d.replacement_error,
+    // 31/12/2026 — phiếu của kiện giao thất bại: kiện nào, giao hỏng mấy lần, tiền thu của khách. null = phiếu loại khác.
+    parcel: parcel ?? null,
+    outcome: d.outcome ?? null,
     packagingInspection: d.packaging_inspection.map((p) => ({
       materialCode: p.material_code, quantity: p.quantity, grade: p.grade, reuseCycleSeen: p.reuse_cycle_seen,
       oldLabelRemoved: p.old_label_removed, recoveredToReuse: p.recovered_to_reuse, outcome: p.outcome,
@@ -139,20 +144,24 @@ export class ReturnsController {
     private readonly groups: OrderGroupsService,
     private readonly costs: ReturnCostService,
     private readonly details: ReturnDetailService,
+    private readonly redelivery: RedeliveryService,
   ) {}
 
   private async response(doc: ReturnRequestDocument, user: AuthenticatedUser): Promise<Record<string, unknown>> {
     // Thông tin phụ: tra lỗi thì để trống, không làm hỏng kết quả của thao tác đã ghi xong.
     const money = canSeeMoney(user.role);
-    const [codes, refunds, costs, orderCodes, detail] = await Promise.all([
+    const [codes, refunds, costs, orderCodes, detail, parcels, newOrder] = await Promise.all([
       this.groups.getGroupCodes([doc.order_group_id, doc.replacement_group_id]).catch(() => new Map<string, string>()),
       this.returnsService.refundQuotes([doc]).catch(() => new Map<string, ReturnRefundQuote>()),
       money ? this.costs.costsFor([doc]) : new Map<string, ReturnCost>(),
       this.details.orderCodes([doc]).catch(() => new Map<string, string[]>()),
       this.details.detailOf(doc, money).catch(() => undefined),
+      this.redelivery.parcelsOf([doc]).catch(() => new Map<string, ReturnedParcelView>()),
+      // Tạo đơn mới sau khi nhập kho: chỉ người được quyết định mới cần.
+      money ? this.redelivery.newOrderOf(doc).catch(() => null) : null,
     ]);
     const id = doc._id.toString();
-    return toReturnResponse(doc, codes, refunds.get(id), costs.get(id), orderCodes.get(id), detail);
+    return { ...toReturnResponse(doc, codes, refunds.get(id), costs.get(id), orderCodes.get(id), detail, parcels.get(id)), newOrder };
   }
 
   @Get('reason-codes')
@@ -204,7 +213,8 @@ export class ReturnsController {
       });
     }
     const rows = all.slice((page - 1) * limit, page * limit);
-    const [refunds, codes, orderCodes] = await Promise.all([
+    const [parcels, refunds, codes, orderCodes] = await Promise.all([
+      this.redelivery.parcelsOf(rows).catch(() => new Map<string, ReturnedParcelView>()),
       this.returnsService.refundQuotes(money ? all : rows),
       this.groups.getGroupCodes(rows.flatMap((row) => [row.order_group_id, row.replacement_group_id])),
       this.details.orderCodes(rows),
@@ -213,7 +223,7 @@ export class ReturnsController {
     return {
       items: rows.map((row) => {
         const id = row._id.toString();
-        return toReturnResponse(row, codes, refunds.get(id), costs.get(id), orderCodes.get(id));
+        return toReturnResponse(row, codes, refunds.get(id), costs.get(id), orderCodes.get(id), undefined, parcels.get(id));
       }),
       total: all.length,
       page,
@@ -311,6 +321,48 @@ export class ReturnsController {
   @ApiOperation({ summary: '[Kho] Nhận kiện: phiếu awaiting_receipt → received; nhóm trả đủ giữ returned, chưa nhập tồn/chưa canceled. Phiếu cũ tiếp tục xử lý được.' })
   async receive(@Param('id') id: string, @Body() dto: ReturnActionDto, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
     return this.response(await this.returnsService.receive(id, dto.expected_version, user.userId), user);
+  }
+
+  @Post(':id/redeliver')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: '[Admin, Chủ cửa hàng] Giao lại nguyên kiện đang chờ ở kho: phiếu waiting_decision → closed, kiện có chuyến mới ở hãng. `bookingError` khác null = hãng chưa nhận, Điều phối tạo lại ở trang Giao hàng.' })
+  async redeliver(@Param('id') id: string, @Body() dto: RedeliverDto, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
+    const { rma, bookingError } = await this.redelivery.redeliver(id, {
+      expectedVersion: dto.expected_version,
+      reason: dto.reason_code,
+      customerAgreed: dto.customer_agreed,
+      expectedTotal: dto.expected_total,
+      ...(dto.to_location
+        ? { toLocation: { street: dto.to_location.street.trim(), wardName: dto.to_location.ward_name.trim(), provinceName: dto.to_location.province_name.trim(), phone: dto.to_location.phone } }
+        : {}),
+      ...(dto.pickup_shift_id !== undefined ? { pickupShiftId: dto.pickup_shift_id } : {}),
+      ...(dto.delivery_note?.trim() ? { deliveryNote: dto.delivery_note.trim() } : {}),
+    }, { userId: user.userId, role: user.role });
+    this.costs.refreshCarrierFeeSoon(id); // phí chở kiện về, hãng tính xong thì ghi vào phiếu
+    return { ...(await this.response(rma, user)), bookingError };
+  }
+
+  @Post(':id/restock')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: '[Admin, Chủ cửa hàng] Không giao lại: phiếu waiting_decision → received, kho mở kiện và kiểm từng món.' })
+  async restock(@Param('id') id: string, @Body() dto: ReturnActionDto, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
+    return this.response(await this.redelivery.restock(id, dto.expected_version, { userId: user.userId, role: user.role }, dto.note), user);
+  }
+
+  @Post(':id/new-order')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: '[Admin, Chủ cửa hàng] Khách đổi ý sau khi hàng đã nhập kho: tạo đơn GL-… đúng các món của kiện, đi qua lấy hàng và đóng gói như đơn thường.' })
+  async newOrder(@Param('id') id: string, @Body() dto: RenewOrderDto, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
+    return this.response(await this.redelivery.renew(id, {
+      expectedVersion: dto.expected_version, customerAgreed: dto.customer_agreed, expectedTotal: dto.expected_total,
+    }, { userId: user.userId, role: user.role }), user);
+  }
+
+  @Post(':id/new-order/decline')
+  @Roles(UserRole.STORE_OWNER, UserRole.ADMIN)
+  @ApiOperation({ summary: '[Admin, Chủ cửa hàng] Kho không còn hàng để gửi lại: khép phần này và báo khách.' })
+  async declineNewOrder(@Param('id') id: string, @Body() dto: ReturnActionDto, @CurrentUser() user: AuthenticatedUser): Promise<Record<string, unknown>> {
+    return this.response(await this.redelivery.declineRenew(id, dto.expected_version, { userId: user.userId, role: user.role }), user);
   }
 
   @Post(':id/inspect')

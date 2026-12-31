@@ -182,7 +182,7 @@ export function buildOrderProgress(input: ProgressInput): OrderProgress {
     hint = 'Lần giao vừa rồi không thành công — đơn vị vận chuyển sẽ liên hệ để giao lại hoặc hoàn hàng về người bán.';
     displayStatus = { label: branch.label, tone: 'warning', isFinal: false };
   } else if (branch?.key === 'shipped_back') {
-    hint = 'Đơn đang được hoàn trả về người bán sau khi giao không thành công.';
+    hint = 'Hàng giao chưa tới nên đang quay về shop. Shop sẽ gọi cho bạn để giao lại hoặc kết thúc đơn.';
     displayStatus = { label: branch.label, tone: 'warning', isFinal: false };
   } else if (branch?.key === 'returned') {
     hint = 'Người bán đã nhận lại hàng hoàn. Nếu bạn đã thanh toán, tiền sẽ được hoàn theo phương thức ban đầu.';

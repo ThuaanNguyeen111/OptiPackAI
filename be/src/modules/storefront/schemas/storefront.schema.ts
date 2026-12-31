@@ -265,6 +265,15 @@ export class StorefrontOrder {
     default: null,
   })
   shared_delivery?: { orders: { number: string; shop: string }[]; collect_amount: number | null } | null;
+  /** 31/12/2026 — giao lại sau khi giao thất bại, mỗi kiện một dòng: lần thứ mấy, phí khách trả thêm, shipper thu bao nhiêu. */
+  @Prop({
+    type: [{
+      _id: false, parcel_no: { type: Number, required: true }, trip_no: { type: Number, required: true }, extra_fee: { type: Number, required: true },
+      reason: { type: String, default: null }, collect_amount: { type: Number, default: null }, at: { type: Date, required: true },
+    }],
+    default: undefined,
+  })
+  redeliveries?: { parcel_no: number; trip_no: number; extra_fee: number; reason: string | null; collect_amount: number | null; at: Date }[];
   /** Khách chỉ nhận được một phần đơn (kiện kia mất hoặc quay về): lý do phần còn lại không tới. */
   @Prop({ type: String, default: null }) partial_delivery_reason?: string | null;
   @Prop({ type: String, enum: ['awaiting_packaging', 'packed', 'shipped', 'delivered', 'failed_delivery', 'shipped_back', 'returned'], default: 'awaiting_packaging' }) fulfillment_status!: string;

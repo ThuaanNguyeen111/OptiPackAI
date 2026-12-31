@@ -4,7 +4,7 @@ import { Model, Types } from 'mongoose';
 import { mapWithConcurrency } from '../../common/utils/concurrency.util';
 import { AppException } from '../../common/exceptions/app-exception';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
-import { notPackableStatuses } from '../orders/order-sync-policy';
+import { notInParcelStatuses } from '../orders/order-sync-policy';
 import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { PackingPlan, PackingPlanDocument } from '../packing/schemas/packing-plan.schema';
 import { parcelsOfPlan, type ParcelView } from '../packing/utils/parcels.util';
@@ -80,6 +80,16 @@ const addressOf = (r: RecipientLike): string => {
  * lại từ dữ liệu, không lưu DB) thì in đúng địa chỉ + SĐT đã gửi hãng, để nhãn khớp vận đơn GHN;
  * tên giữ nguyên tên của sàn.
  */
+/** Thay phần đã sửa tay, phần để trống giữ theo đơn. */
+const editedRecipient = (
+  base: ShippingLabelData['recipient'],
+  to: { street?: string | null; ward_name?: string | null; province_name?: string | null; phone?: string | null },
+): ShippingLabelData['recipient'] => ({
+  ...base,
+  phone: to.phone ?? base.phone,
+  address: to.ward_name && to.province_name ? addressOf({ full_name: '', phone: '', address_line1: [to.street, to.ward_name].filter(Boolean).join(', '), city: to.province_name }) : base.address,
+});
+
 const printRecipientOf = (
   order: Pick<OrderDocument, 'recipient'>,
   demo: DemoRecipientValue | null,
@@ -297,7 +307,7 @@ export class DocumentsService {
     return this.orderModel
       .find({
         consolidated_group_id: groupId,
-        status: { $nin: notPackableStatuses() },
+        status: { $nin: notInParcelStatuses() },
       })
       .sort({ _id: 1 });
   }
@@ -364,7 +374,7 @@ export class DocumentsService {
           }
         >();
         for (const item of order.items) {
-          if (notPackableStatuses().includes(item.status)) continue;
+          if (notInParcelStatuses().includes(item.status)) continue;
           const key = `${item.sku}|${item.variation ?? ''}`;
           const cur = merged.get(key);
           if (cur) cur.quantity += item.quantity;
@@ -461,7 +471,10 @@ export class DocumentsService {
       : { fullName: '—', phone: '—', address: '—' };
 
     const { trackingCode, carrierByParcel } = this.shipmentLabelReference(shipment);
-    const parcels: ShippingLabelData['parcels'] = [];
+    // Giao lại: chỉ in nhãn mới của kiện đang đi lại, kiện đã giao xong hay còn chờ quyết định thì không.
+    const editedTo = new Map((shipment.carrier_parcels ?? []).map((p) => [p.parcel_no, p.to_location])); // kể cả kiện hãng chưa nhận
+    const again = new Set((shipment.carrier_parcels ?? []).filter((p) => (p.trip_no ?? 1) > 1 && !p.back_state && p.carrier_status !== 'delivered').map((p) => p.parcel_no));
+    const parcels: (ShippingLabelData['parcels'][number] & { parcelNo: number })[] = [];
     for (const order of orders) {
       const own = parcelsByOrder.get(String(order._id)) ?? [];
       // 28/10/2026 (G3) — mỗi kiện in người nhận của CHÍNH đơn đó (khớp đơn GHN của kiện),
@@ -471,13 +484,16 @@ export class DocumentsService {
         : recipient;
       for (const p of own) {
         const cp = carrierByParcel.get(p.parcelNo);
+        // Địa chỉ Điều phối hoặc Chủ cửa hàng đã sửa là địa chỉ gửi cho hãng, nhãn phải in đúng địa chỉ đó.
+        const to = editedTo.get(p.parcelNo) ?? shipment.to_location;
         // AOFP-224 — kiện gộp nhiều đơn: in đủ mã các đơn có hàng trong kiện.
         const platformIds = p.orderIds
           .map((id) => orders.find((o) => String(o._id) === id)?.platform_order_id)
           .filter((v): v is string => typeof v === 'string');
         parcels.push({
           orderId: platformIds.length > 1 ? platformIds.join(' + ') : order.platform_order_id,
-          recipient: orderRecipient,
+          recipient: to ? editedRecipient(orderRecipient, to) : orderRecipient,
+          parcelNo: p.parcelNo,
           index: 0,
           total: 0,
           boxCode: p.boxCode,
@@ -502,7 +518,7 @@ export class DocumentsService {
       trackingCode,
       tripCode: shipment.trip_code ?? '—',
       recipient,
-      parcels,
+      parcels: again.size > 0 ? parcels.filter((p) => again.has(p.parcelNo)) : parcels,
       etaTo: shipment.eta_to,
     };
   }

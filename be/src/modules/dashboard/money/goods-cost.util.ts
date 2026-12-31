@@ -1,4 +1,4 @@
-import type { MoneyReason, ParcelOutcome } from './order-money.util';
+import { returnedParcelAt, type MoneyReason, type ParcelOutcome } from './order-money.util';
 
 /**
  * GIÁ VỐN VÀ TIỀN LỜI của AURELLE, Chợ Phiên. Hàm thuần, không đụng DB.
@@ -52,6 +52,7 @@ export interface ProfitEntry {
 }
 
 export interface GoodsParcel {
+  parcelNo?: number;
   orderIds: string[];
   contents: { orderId: string; sku: string; quantity: number }[];
   outcome: ParcelOutcome;
@@ -62,6 +63,9 @@ export interface GoodsReturn {
   id: string;
   failedDelivery: boolean;
   exchange: boolean;
+  /** Phiếu của riêng một kiện, và ngày kho nhận kiện đó. */
+  parcelNo?: number | null;
+  at?: Date | null;
   /** Kho đã kiểm xong. */
   closed: boolean;
   /** Cùng điều kiện với phí ship và bao bì hàng đổi / hàng giao thất bại, để các khoản hiện cùng lúc. */
@@ -214,12 +218,14 @@ export function groupGoodsCost(input: GroupGoodsInput): GroupGoodsCost {
   const pools = new Map([...skus].map((sku) => [sku, new CostPool(input.picked.get(sku), packed.get(sku) ?? 0)]));
   let notComputed = parcels.length === 0 && (input.deliveredAt ?? input.returnedAt) !== null;
 
-  const failed = input.returns.filter((r) => r.failedDelivery);
-  const failedReady = failed.length > 0 && failed.every((r) => r.ready);
+  // Phiếu cũ chung cho cả vận đơn: phải đủ mọi phiếu. Phiếu theo kiện thì xét từng kiện.
+  const failed = input.returns.filter((r) => r.failedDelivery && !r.parcelNo);
+  const sharedReady = failed.length > 0 && failed.every((r) => r.ready);
+  const backAtOf = (r: GoodsReturn): Date | null => (r.parcelNo ? (r.ready ? (r.at ?? input.returnedAt) : null) : sharedReady ? input.returnedAt : null);
 
   // ---- hàng rời kho. Kiện còn trên đường vẫn lấy phần của nó để các kiện khác không bị chia sai.
   for (const parcel of parcels) {
-    const when = settledAt(parcel, input, failedReady);
+    const when = settledAt(parcel, input);
     for (const item of parcel.contents) {
       const pool = pools.get(item.sku);
       if (!pool) continue;
@@ -234,7 +240,7 @@ export function groupGoodsCost(input: GroupGoodsInput): GroupGoodsCost {
   for (const r of input.returns) {
     const orderIds = r.sourceOrderId ? [r.sourceOrderId] : allOrders;
     const reason = r.failedDelivery ? ('failed_delivery' as const) : r.exchange ? ('exchange' as const) : ('return' as const);
-    const restockedAt = r.failedDelivery ? (failedReady ? input.returnedAt : null) : input.deliveredAt;
+    const restockedAt = r.failedDelivery ? backAtOf(r) : input.deliveredAt;
     if (r.closed && restockedAt) {
       for (const [sku, quantity] of sumBySku(r.restocked)) {
         const pool = pools.get(sku);
@@ -255,7 +261,7 @@ export function groupGoodsCost(input: GroupGoodsInput): GroupGoodsCost {
   }
   // ---- món phải bỏ, xét sau cùng để phần cộng lại ở trên không đổi
   for (const r of input.returns) {
-    const at = r.failedDelivery ? (failedReady ? input.returnedAt : null) : input.deliveredAt;
+    const at = r.failedDelivery ? backAtOf(r) : input.deliveredAt;
     if (!r.closed || !at || !r.gone?.length) continue;
     const row: DiscardedGoods = {
       returnId: r.id, at, reason: r.failedDelivery ? 'failed_delivery' : r.exchange ? 'exchange' : 'return',
@@ -326,9 +332,12 @@ export function profitOf(remaining: number, entries: readonly ProfitEntry[], gro
 const signed = (sign: 1 | -1, value: number): number => (value === 0 ? 0 : sign * value);
 
 /** Kiện này kết thúc lúc nào; null = chưa tính (còn trên đường, hoặc quay về mà kho chưa kiểm). */
-function settledAt(parcel: GoodsParcel, input: GroupGoodsInput, failedReady: boolean): { at: Date; reason: ProfitReason } | null {
+function settledAt(parcel: GoodsParcel, input: GroupGoodsInput): { at: Date; reason: ProfitReason } | null {
   if (parcel.outcome === 'delivered') return input.deliveredAt ? { at: input.deliveredAt, reason: 'delivered' } : null;
-  if (parcel.outcome === 'returned') return failedReady && input.returnedAt ? { at: input.returnedAt, reason: 'failed_delivery' } : null;
+  if (parcel.outcome === 'returned') {
+    const at = returnedParcelAt(parcel.parcelNo ?? 0, input.returns, input.returnedAt);
+    return at ? { at, reason: 'failed_delivery' } : null;
+  }
   if (parcel.outcome === 'lost') return parcel.lostAt ? { at: parcel.lostAt, reason: 'lost' } : null;
   return null;
 }

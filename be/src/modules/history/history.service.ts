@@ -636,6 +636,9 @@ export class HistoryService {
         handed_over: e.note ?? 'Bàn giao kiện cho hãng',
         parcel_lost: e.note ?? 'Xác nhận hãng làm mất kiện',
         lost_answered: e.note ?? 'Khách đã trả lời về kiện mất',
+        redelivery_created: e.note ?? 'Giao lại nguyên kiện',
+        redelivery_cancelled: e.note ?? 'Hủy lần giao lại, kiện vẫn ở kho',
+        restock_chosen: e.note ?? 'Chuyển kiện sang kho kiểm để nhập lại',
       };
       return {
         id: `se:${String(e._id)}`,

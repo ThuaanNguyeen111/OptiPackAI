@@ -44,6 +44,7 @@ export const NOTIFICATION_TYPE_LABEL: Record<string, string> = {
   packaging_plan_invalidated: 'Phương án hết hiệu lực',
   delivery_failed: 'Giao hàng thất bại',
   delivery_returning: 'Đang hoàn hàng',
+  parcel_waiting_decision: 'Kiện chờ quyết định',
   carrier_incident: 'Sự cố vận chuyển',
   delivery_overdue: 'Giao hàng quá hạn',
   pickup_shift_missed: 'Quá ca lấy hàng',

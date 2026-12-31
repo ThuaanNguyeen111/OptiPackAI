@@ -73,6 +73,7 @@ const SHIPMENT_TONES: Record<string, StatusTone> = {
 }
 
 const RETURN_TONES: Record<string, StatusTone> = {
+  waiting_decision: 'warning',
   requested: 'return',
   awaiting_receipt: 'return',
   received: 'return',

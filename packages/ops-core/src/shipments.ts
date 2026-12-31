@@ -114,6 +114,14 @@ export type Shipment = {
     orderId?: string | null
     /** Mọi đơn có hàng trong kiện (kiện gộp nhiều đơn); thiếu thì chỉ `orderId`. */
     orderIds?: string[]
+    /** Shipper thu của khách ở kiện này. */
+    codAmountVnd?: number
+    /** Lần giao thứ mấy của chính kiện này; từ 2 là giao lại nguyên kiện. */
+    tripNo?: number
+    /** Mã hãng của lần giao trước, còn dán trên kiện. */
+    previousOrderCode?: string | null
+    /** 'waiting' = kiện ở kho chờ quyết định, 'restock' = đã chọn nhập lại kho. */
+    backState?: 'waiting' | 'restock' | null
     /** AOFP-771 — giờ kho bàn giao kiện cho hãng. */
     handedOverAt?: string | null
     /** Hãng đã báo mất / hỏng, Điều phối chưa xác nhận. */
@@ -331,6 +339,10 @@ function mapCarrierParcels(raw: unknown): Shipment['carrierParcels'] {
         recipientName: pickString(row.recipientName, row.recipient_name) || null,
         orderId: pickString(row.orderId, row.order_id) || null,
         orderIds: stringList(row.orderIds ?? row.order_ids),
+        codAmountVnd: pickNumber(row.codAmountVnd),
+        tripNo: pickNumber(row.tripNo) || 1,
+        previousOrderCode: pickString(row.previousOrderCode) || null,
+        backState: row.backState === 'waiting' || row.backState === 'restock' ? row.backState : null,
         handedOverAt: pickString(row.handedOverAt, row.handed_over_at) || null,
         canConfirmLost: row.canConfirmLost === true,
         lostConfirmedAt: toIso(row.lostConfirmedAt),
@@ -425,6 +437,9 @@ export function tabOfShipmentStatus(status: string): QueueTab {
 /** Sự kiện vận đơn (BE `ShipmentEventType`) → câu cho người đọc, không hiện mã máy. */
 export const SHIPMENT_EVENT_LABELS: Record<string, { vi: string; en: string }> = {
   start_delivery: { vi: 'Bắt đầu giao', en: 'Delivery started' },
+  redelivery_created: { vi: 'Giao lại nguyên kiện', en: 'Redelivery created' },
+  redelivery_cancelled: { vi: 'Hủy lần giao lại', en: 'Redelivery cancelled' },
+  restock_chosen: { vi: 'Chuyển kho kiểm để nhập lại', en: 'Sent to inspection' },
   delivered: { vi: 'Giao thành công', en: 'Delivered' },
   delivery_failed: { vi: 'Giao thất bại', en: 'Delivery failed' },
   retry: { vi: 'Giao lại', en: 'Retry delivery' },

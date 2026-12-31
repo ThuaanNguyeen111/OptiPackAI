@@ -25,6 +25,7 @@ import { packagingCostOf } from '../packing/utils/parcels.util';
 import { LiveCarrierService } from '../shipping/live-carrier.service';
 import { ShippingService } from '../shipping/shipping.service';
 import { codAmountOf } from '../shipping/utils/cod.util';
+import { groupOutcomeOf, shareOfCod } from './redelivery.util';
 import { canCarrierMove, carrierParcelHasOrder, carrierParcelOrderIds, GHN_STATUS_LABELS, mapGhnStatus } from './carrier-status.util';
 import { ShipmentEventType } from './enums/shipment-event-type.enum';
 import { ShipmentStatus, TERMINAL_SHIPMENT_STATUSES } from './enums/shipment-status.enum';
@@ -115,11 +116,14 @@ export class LostParcelsService {
       carrier_status: p.carrier_status,
       carrier_status_at: p.carrier_status_at,
       lost_confirmed_at: p.parcel_no === parcelNo ? now : (p.lost_confirmed_at ?? null),
+      back_state: p.back_state ?? null,
     }));
     const from = shipment.status;
     const computed = shipmentStatusWithoutLost(next);
     const moves = computed !== null
-      && (computed === ShipmentStatus.LOST ? !TERMINAL_SHIPMENT_STATUSES.includes(from) : canCarrierMove(from, computed));
+      && (computed === ShipmentStatus.LOST || computed === ShipmentStatus.RETURNED_TO_WAREHOUSE
+        ? !TERMINAL_SHIPMENT_STATUSES.includes(from)
+        : canCarrierMove(from, computed));
     const target = moves ? computed : from;
     const set: Record<string, unknown> = {
       status: target,
@@ -143,7 +147,7 @@ export class LostParcelsService {
       );
       if (!doc) this.conflict(shipmentId);
       await this.writeEvent(doc, from, target, ShipmentEventType.PARCEL_LOST, actor, `Xác nhận mất kiện ${String(parcelNo)}: ${note}`, session);
-      if (moves) await this.moveGroup(doc, target, session);
+      if (moves || target === ShipmentStatus.RETURNED_TO_WAREHOUSE) await this.moveGroup(doc, target, session);
       for (const loss of losses) {
         const root = await this.rootOf(loss.order_id, session);
         if (!root || !isStorefrontPlatform(root.platform)) continue;
@@ -483,6 +487,15 @@ export class LostParcelsService {
     if (!all) return false;
     const outcome = settleOrder(all.sent, all.parts);
     if (!outcome) return true;
+    // Từng báo "nhận một phần" rồi gửi đơn mới và khách đã nhận đủ: gửi lại số nhận được để website sửa số cũ.
+    if (all.renewed > 0 && outcome.status === 'delivered' && !outcome.partial) {
+      outcome.partial = {
+        received: all.sent,
+        collected: all.parts.reduce((sum, p) => sum + (p.state === 'received' ? p.amount : 0), 0),
+        reason: null,
+      };
+    }
+    const trips = (shipment.carrier_parcels ?? []).reduce((sum, p) => sum + ((p.trip_no ?? 1) - 1), 0);
     await enqueueStatusPush(this.statusOutboxModel, {
       orderGroupId: shipment.order_group_id,
       // Hủy vì mất hết không gắn vận đơn nào; các kết cục khác kèm mã vận đơn vừa đổi.
@@ -492,7 +505,12 @@ export class LostParcelsService {
       reason: outcome.partial?.reason
         ?? (outcome.status === 'lost_canceled' ? 'Hãng vận chuyển làm mất hàng và bạn không nhận gửi lại.' : null),
       eventTime: at,
-      discriminator: 'outcome',
+      // Giao lại, hoặc tạo đơn mới cho khách sau khi đã báo: kết cục sau là một lần báo khác.
+      // Website thay phí tạm tính của các lần giao lại bằng phí khách thật sự đã trả.
+      ...(trips > 0 || all.renewed > 0 || all.parts.some((p) => p.extra)
+        ? { redelivery: { parcel_no: 0, trip_no: 0, extra_fee: all.parts.reduce((sum, p) => sum + (p.state === 'received' ? (p.extra ?? 0) : 0), 0) } }
+        : {}),
+      discriminator: ['outcome', ...(trips > 0 ? [`trip${String(trips)}`] : []), ...(all.renewed > 0 ? [`renew${String(all.renewed)}`] : [])].join('.'),
       ...(outcome.partial
         ? {
             shippedItems: outcome.partial.received.map((i) => ({ sku: i.sku, shipped_quantity: i.quantity })),
@@ -523,29 +541,33 @@ export class LostParcelsService {
   }
 
   /** Mọi phần của đơn gốc và các đơn gửi lại; null = có kiện không biết chứa món nào. */
-  private async collectParts(root: OrderDocument, resends: OrderDocument[], session: ClientSession | null): Promise<{ sent: SkuQuantity[]; parts: OrderPart[] } | null> {
+  private async collectParts(root: OrderDocument, resends: OrderDocument[], session: ClientSession | null): Promise<{ sent: SkuQuantity[]; parts: OrderPart[]; renewed: number } | null> {
     const parts: OrderPart[] = [];
     let sent: SkuQuantity[] = [];
+    let renewed = 0;
     for (const order of [root, ...resends]) {
       const own = await this.stateOf(order, session);
       if (!own) return null;
       parts.push(...own.parts);
+      renewed += own.renewed;
       if (order === root) sent = own.sent;
     }
-    return { sent, parts };
+    // Đã chọn tạo đơn mới mà đơn chưa ghi xong: chưa kết luận.
+    if (renewed > 0 && !resends.some((o) => o.redelivery_parcel_no)) parts.push({ state: 'open', items: [], amount: 0 });
+    return { sent, parts, renewed };
   }
 
   /** Từng phần của một đơn (theo kiện) và hàng đã gửi; null = kế hoạch cũ không ghi món theo kiện. */
-  private async stateOf(order: OrderDocument, session: ClientSession | null): Promise<{ sent: SkuQuantity[]; parts: OrderPart[] } | null> {
+  private async stateOf(order: OrderDocument, session: ClientSession | null): Promise<{ sent: SkuQuantity[]; parts: OrderPart[]; renewed: number } | null> {
     const all = this.orderedItems(order);
     if (order.status === OrderStatus.CANCELED && order.resend_root_order_id) {
-      return { sent: all, parts: [{ state: 'refused', items: all, amount: 0 }] };
+      return { sent: all, parts: [{ state: 'refused', items: all, amount: 0 }], renewed: 0 };
     }
     const shipment = await this.shipmentModel
       .findOne({ order_group_id: order.consolidated_group_id, direction: 'forward' })
       .session(session);
     const own = (shipment?.carrier_parcels ?? []).filter((p) => carrierParcelHasOrder(p, order._id));
-    if (!shipment || own.length === 0) return { sent: all, parts: [{ state: 'open', items: all, amount: 0 }] };
+    if (!shipment || own.length === 0) return { sent: all, parts: [{ state: 'open', items: all, amount: 0 }], renewed: 0 };
     const content = await this.partsOf(shipment, order);
     const sent: SkuQuantity[] = [];
     const parts: OrderPart[] = [];
@@ -559,13 +581,22 @@ export class LostParcelsService {
         if (!loss.resend_group_id) parts.push({ state: 'open', ...known });
         continue;
       }
-      parts.push({ state: this.partState(shipment.status, p, loss), ...known });
+      if (p.renewed_at) continue; // đã nhập kho rồi tạo đơn mới cho khách: kết quả nằm ở đơn mới
+      parts.push({ state: this.partState(shipment.status, p, loss), ...known, extra: p.extra_fee_vnd ?? 0 });
     }
-    return { sent, parts };
+    // Phí các lần giao hỏng nằm trong tổng của đơn mới, không phải tiền của đơn khách đặt.
+    const [first] = parts;
+    if (first && order.redelivery_fee_amount) {
+      first.amount = Math.max(0, first.amount - order.redelivery_fee_amount);
+      first.extra = (first.extra ?? 0) + order.redelivery_fee_amount;
+    }
+    return { sent, parts, renewed: own.filter((p) => p.renewed_at).length };
   }
 
   private partState(shipmentStatus: ShipmentStatus, p: CarrierParcel, loss: ParcelLoss | undefined): OrderPart['state'] {
     if (p.lost_confirmed_at) return loss?.state === 'waiting' ? 'open' : 'refused';
+    if (p.back_state === 'waiting') return 'open'; // còn có thể giao lại
+    if (p.back_state === 'restock') return 'returned';
     const mapped = mapGhnStatus(p.carrier_status ?? '');
     if (mapped === ShipmentStatus.DELIVERED) return 'received';
     if (mapped === ShipmentStatus.RETURNING_TO_WAREHOUSE) {
@@ -587,7 +618,7 @@ export class LostParcelsService {
         parcelNo: p.parcel_no,
         contents: inputs.get(p.parcel_no)?.contents,
       })),
-      parcels.map((p) => p.cod_amount ?? null),
+      parcels.map((p) => (p.cod_amount === undefined ? null : shareOfCod(p))),
     );
     const isCod = codAmountOf(order) > 0;
     const out = new Map<number, { items: SkuQuantity[]; amount: number }>();
@@ -628,7 +659,9 @@ export class LostParcelsService {
     const groupTarget =
       target === ShipmentStatus.DELIVERED ? GroupFulfillmentStatus.DELIVERED
         : target === ShipmentStatus.LOST ? GroupFulfillmentStatus.CANCELED
-          : null;
+          // Kiện còn lại đã về kho: nhóm kết thúc khi không còn kiện chờ quyết định.
+          : target === ShipmentStatus.RETURNED_TO_WAREHOUSE ? groupOutcomeOf(shipment.carrier_parcels ?? [])
+            : null;
     if (!groupTarget) return;
     const group = await this.orderGroupsService.findOrderGroupById(shipment.order_group_id.toString(), session);
     if (group.fulfillment_status !== GroupFulfillmentStatus.SHIPPED) return;

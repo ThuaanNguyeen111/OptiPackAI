@@ -1,7 +1,8 @@
-import { apiRequest } from '../lib/api'
+import { apiRequest, CARRIER_REQUEST_TIMEOUT_MS } from '../lib/api'
 import { listShipments } from './shipments.api'
 import type {
   InspectReturnLineInput,
+  RedeliverInput,
   ReturnActionInput,
   ReturnBoxState,
   ReturnListResult,
@@ -83,15 +84,16 @@ export async function getPendingReturnCount(): Promise<number> {
 }
 
 /**
- * Số việc hoàn hàng cần theo dõi (số đếm menu Trả hàng): phiếu khách xin trả đang chờ duyệt
- * cộng vận đơn hãng đang hoàn về kho.
+ * Số việc hoàn hàng cần theo dõi (số đếm menu Trả hàng): phiếu khách xin trả đang chờ duyệt, kiện giao thất bại
+ * chờ quyết định, cộng vận đơn hãng đang hoàn về kho.
  */
 export async function getReturnWorkCount(): Promise<number> {
-  const [pending, carrier] = await Promise.all([
+  const [pending, waiting, carrier] = await Promise.all([
     getPendingReturnCount(),
+    listReturns({ status: 'waiting_decision', limit: 1 }).then((res) => res.total),
     listShipments({ status: 'returning_to_warehouse', limit: 1 }).then((res) => res.total),
   ])
-  return pending + carrier
+  return pending + waiting + carrier
 }
 
 export type ReturnReasonOption = { code: string; label: string }
@@ -124,6 +126,31 @@ export async function getReturn(id: string): Promise<ReturnRequest> {
     await apiRequest<unknown>(`/returns/${encodeURIComponent(id)}`, {
       auth: true,
     }),
+  )
+}
+
+/** Giao lại nguyên kiện. `bookingError` có chữ = đã lưu nhưng hãng chưa nhận vận đơn, Điều phối tạo lại ở Giao hàng. */
+export async function redeliverReturn(id: string, input: RedeliverInput): Promise<{ slip: ReturnRequest; bookingError: string | null }> {
+  // Máy chủ gọi hãng trong lúc lưu nên có thể lâu.
+  const res = await apiRequest<unknown>(`/returns/${encodeURIComponent(id)}/redeliver`, { method: 'POST', body: input, auth: true, timeoutMs: CARRIER_REQUEST_TIMEOUT_MS })
+  return { slip: requireReturn(res), bookingError: pickString(asRecord(res)?.bookingError) || null }
+}
+
+/** Nhập lại kho: phiếu sang Kho đã nhận, kho mở kiện kiểm hàng. */
+export async function restockReturn(id: string, expectedVersion: number): Promise<ReturnRequest> {
+  return requireReturn(
+    await apiRequest<unknown>(`/returns/${encodeURIComponent(id)}/restock`, { method: 'POST', body: { expected_version: expectedVersion }, auth: true }),
+  )
+}
+
+/** Khách đổi ý sau khi đã nhập kho: tạo đơn mới đúng các món của kiện. */
+export async function renewReturnOrder(id: string, input: { expected_version: number; customer_agreed: boolean; expected_total: number }): Promise<ReturnRequest> {
+  return requireReturn(await apiRequest<unknown>(`/returns/${encodeURIComponent(id)}/new-order`, { method: 'POST', body: input, auth: true }))
+}
+
+export async function declineReturnOrder(id: string, expectedVersion: number): Promise<ReturnRequest> {
+  return requireReturn(
+    await apiRequest<unknown>(`/returns/${encodeURIComponent(id)}/new-order/decline`, { method: 'POST', body: { expected_version: expectedVersion }, auth: true }),
   )
 }
 

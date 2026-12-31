@@ -90,6 +90,7 @@ export const OBJECT_ID_FIELDS: ObjectIdFieldEntry[] = [
       'replacement_order_id',
       'replacement_group_id',
       'source_order_id', // 20/10/2026 — đơn gốc của khách (phiếu nguồn marketplace)
+      'renew_group_id', // 31/12/2026 — nhóm của đơn mới tạo sau khi giao thất bại
     ],
     arrayPath: {
       array: 'inspection',

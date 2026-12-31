@@ -19,12 +19,14 @@ export function AddressAreaSelects({
   province,
   ward,
   vi,
+  labelled = false,
   onProvince,
   onWard,
 }: {
   province: string
   ward: string
   vi: boolean
+  labelled?: boolean
   onProvince: (name: string) => void
   onWard: (name: string) => void
 }) {
@@ -64,21 +66,20 @@ export function AddressAreaSelects({
     }
   }, [provinceId])
 
+  /** Form cỡ thường có nhãn nhìn thấy; trang Giao hàng dùng cỡ nhỏ, nhãn chỉ cho trình đọc màn hình. */
+  const look = (name: string) => (labelled ? { label: name } : { controlSize: 'sm' as const, className: 'text-xs', 'aria-label': name })
+
   if (failed) {
     return (
       <>
         <Input
-          controlSize="sm"
-          className="text-xs"
-          aria-label={vi ? 'Tỉnh / thành' : 'Province'}
+          {...look(vi ? 'Tỉnh / thành' : 'Province')}
           value={province}
           onChange={(e) => onProvince(e.target.value)}
           placeholder={vi ? 'Tỉnh / thành (nếu địa chỉ bị che)' : 'Province if masked'}
         />
         <Input
-          controlSize="sm"
-          className="text-xs"
-          aria-label={vi ? 'Phường' : 'Ward'}
+          {...look(vi ? 'Phường' : 'Ward')}
           value={ward}
           onChange={(e) => onWard(e.target.value)}
           placeholder={vi ? 'Phường' : 'Ward'}
@@ -102,9 +103,7 @@ export function AddressAreaSelects({
   return (
     <>
       <Select
-        controlSize="sm"
-        className="text-xs"
-        aria-label={vi ? 'Tỉnh / thành' : 'Province'}
+        {...look(vi ? 'Tỉnh / thành' : 'Province')}
         value={provinceValue}
         options={provinceOptions}
         searchable
@@ -114,9 +113,7 @@ export function AddressAreaSelects({
         onChange={onProvince}
       />
       <Select
-        controlSize="sm"
-        className="text-xs"
-        aria-label={vi ? 'Phường' : 'Ward'}
+        {...look(vi ? 'Phường' : 'Ward')}
         value={wardValue}
         options={wardOptions}
         searchable

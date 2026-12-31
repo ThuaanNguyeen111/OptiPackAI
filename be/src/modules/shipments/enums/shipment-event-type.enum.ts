@@ -16,4 +16,7 @@ export enum ShipmentEventType {
   HANDED_OVER = 'handed_over', // AOFP-771 — kho bàn giao kiện cho tài xế (ghi ở nhà mình)
   PARCEL_LOST = 'parcel_lost', // Điều phối xác nhận hãng đã làm mất / hỏng kiện
   LOST_ANSWERED = 'lost_answered', // khách chọn gửi lại hay không nhận nữa
+  REDELIVERY_CREATED = 'redelivery_created', // giao lại nguyên kiện đã quay về kho
+  REDELIVERY_CANCELLED = 'redelivery_cancelled', // hủy lần giao lại, kiện vẫn ở kho chờ quyết định
+  RESTOCK_CHOSEN = 'restock_chosen', // kiện về kho chuyển sang kiểm hàng, nhập lại kho
 }

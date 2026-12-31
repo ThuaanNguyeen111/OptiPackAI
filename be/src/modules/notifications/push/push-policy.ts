@@ -28,6 +28,7 @@ export const PUSH_TYPES: ReadonlySet<NotificationType> = new Set([
   NotificationType.MARKETPLACE_CONFIRM_REQUIRED,
   NotificationType.CONNECTION_LOST,
   NotificationType.RETURN_REQUESTED,
+  NotificationType.PARCEL_WAITING_DECISION,
   NotificationType.GROUP_AUTO_CANCELED,
   NotificationType.MFA_DISABLED,
 ]);

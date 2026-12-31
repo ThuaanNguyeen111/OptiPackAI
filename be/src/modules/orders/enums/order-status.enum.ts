@@ -62,6 +62,16 @@ export const NOT_PACKABLE_ORDER_STATUSES: OrderStatus[] = [
   OrderStatus.PACKAGE_SCRAPPED,
 ];
 
+/** Chuyện xảy ra SAU khi hàng đã rời kho: món vẫn nằm trong kiện, vẫn có giá trị. */
+export const IN_PARCEL_ORDER_STATUSES: readonly OrderStatus[] = [
+  OrderStatus.LOST,
+  OrderStatus.LOST_BY_3PL,
+  OrderStatus.DAMAGED_BY_3PL,
+  OrderStatus.FAILED_DELIVERY,
+  OrderStatus.SHIPPED_BACK_FAILED,
+  OrderStatus.PACKAGE_SCRAPPED,
+];
+
 // Lưu ý: OrderStatus là STRING enum, KHÔNG cần mảng lọc kiểu Rule #11
 // (rule đó chỉ áp dụng cho enum SỐ — reverse-mapping chỉ xảy ra với
 // numeric enum, string enum không bị vấn đề này). order.schema.ts đã

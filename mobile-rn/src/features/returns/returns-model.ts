@@ -5,6 +5,7 @@ import { mapReturnRequest, type ReturnRequest } from '@optipack/ops-core/returns
 /** Tab của danh sách phiếu trả (như web). `all` = không lọc. */
 export const RETURN_TABS = [
   { value: 'requested', label: 'Chờ duyệt' },
+  { value: 'waiting_decision', label: 'Chờ quyết định' },
   // Vận đơn giao thất bại hãng đang hoàn về (không phải phiếu RMA, không cần duyệt) — khớp web AOFP-674.
   { value: 'carrier_returning', label: 'Hãng đang hoàn về' },
   { value: 'awaiting_receipt', label: 'Chờ hàng về' },
