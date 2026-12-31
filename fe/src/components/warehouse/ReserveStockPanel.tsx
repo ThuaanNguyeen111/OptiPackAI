@@ -4,6 +4,9 @@ import { listReserveStock } from '../../api/warehouse.api'
 import { usePagedTable } from '../../hooks/useLocalQueuePagination'
 import { formatApiError } from '../../lib/api'
 import { binDisplayCode } from '../../lib/bin-occupancy'
+import { listenGroupEvents } from '../../lib/group-events'
+import { PICK_LIVE_MS } from '../../lib/pick-list-display'
+import { setVisibleInterval } from '../../utils/visible-interval'
 import type { ReserveStockRow, ReserveStockStatus } from '../../types/warehouse-admin'
 import { Alert } from '../ui/Alert'
 import { Badge } from '../ui/Badge'
@@ -29,15 +32,32 @@ export function ReserveStockPanel({ vi, warehouseId }: { vi: boolean; warehouseI
 
   useEffect(() => {
     let alive = true
-    listReserveStock(warehouseId)
-      .then((next) => {
-        if (alive) setRows(next)
-      })
-      .catch((err: unknown) => {
-        if (alive) setError(formatApiError(err))
-      })
+    let soon: number | undefined
+    // `quiet`: lần tự cập nhật — lỗi mạng thì giữ bảng cũ, không thay bằng thông báo lỗi.
+    const load = (quiet: boolean): void => {
+      listReserveStock(warehouseId)
+        .then((next) => {
+          if (!alive) return
+          setRows(next)
+          setError(null)
+        })
+        .catch((err: unknown) => {
+          if (alive && !quiet) setError(formatApiError(err))
+        })
+    }
+    load(false)
+    // Lấy hàng (web hay app) có thể rút từ khu lưu trữ: nhóm đơn vừa đổi thì tải lại, gộp các tin dồn dập.
+    const stopEvents = listenGroupEvents(() => {
+      window.clearTimeout(soon)
+      soon = window.setTimeout(() => load(true), 500)
+    })
+    // Dự phòng khi mất kênh đẩy tin.
+    const stopPoll = setVisibleInterval(() => load(true), PICK_LIVE_MS)
     return () => {
       alive = false
+      window.clearTimeout(soon)
+      stopEvents()
+      stopPoll()
     }
   }, [warehouseId])
 
