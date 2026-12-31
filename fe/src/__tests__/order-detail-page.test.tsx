@@ -35,6 +35,8 @@ const pair = (second: Row): void => {
 }
 
 beforeEach(() => {
+  // Trang ghi thêm năm khi đơn thuộc năm khác: giữ ngày cố định để bài test không đỏ khi sang năm mới.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-28T03:00:00.000Z') })
   timeline = []; shipment = null; returns = []; samePhone = []; failing = () => false; calls = []
   writeSession({ accessToken: 'test', refreshToken: 'test', role: UserRole.ADMIN, mustChangePassword: false })
   window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
@@ -57,6 +59,7 @@ beforeEach(() => {
   })
 })
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   vi.unstubAllGlobals()
   localStorage.clear()

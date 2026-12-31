@@ -110,6 +110,19 @@ export interface WritebackRunResult {
  * (quyết định đã chốt: OptiPack không đổi trạng thái đơn trên Lazada).
  * Không bao giờ ném lỗi ra ngoài — lỗi chỉ tăng `attempts` và hẹn thử lại.
  */
+/** Phần giao lại gửi kèm cho website. */
+function redeliveryOf(row: Pick<MarketplaceStatusOutbox, 'redelivery' | 'reason'>): { parcel_no: number; trip_no: number; extra_fee: number; reason: string | null; collect_amount?: number } | undefined {
+  const r = row.redelivery;
+  if (!r) return undefined;
+  return {
+    parcel_no: r.shown_no ?? r.parcel_no,
+    trip_no: r.trip_no,
+    extra_fee: r.extra_fee,
+    reason: row.reason,
+    ...(r.collect_amount !== undefined ? { collect_amount: r.collect_amount } : {}),
+  };
+}
+
 @Injectable()
 export class MarketplaceWritebackService {
   private readonly logger = new Logger(MarketplaceWritebackService.name);
@@ -460,6 +473,12 @@ export class MarketplaceWritebackService {
       .findById(row.shipment_id)
       .select('tracking_code trip_code carrier_name carrier_kind carrier_parcels carrier_booking_error shipper_name shipper_phone')
       .lean();
+    // Giao lại: hãng được đặt ngay SAU khi ghi dòng này. Chờ có mã mới để khách không thấy mã cũ.
+    const again = row.redelivery && row.status === 'shipped'
+      ? (shipment?.carrier_parcels ?? []).find((p) => p.parcel_no === row.redelivery?.parcel_no)
+      : undefined;
+    if (again && !again.carrier_order_code && !again.booking_error) throw new WaitingForCarrierCodeError();
+    const redelivery = redeliveryOf(row);
     if (order.origin === 'replacement') {
       const sent = await this.sendExchange(row, tokens, shipment, order);
       await this.markDone(row, sent ? 'sent' : 'skipped', sent ? null : 'Đơn thay thế không có yêu cầu đổi hàng của sàn để báo.');
@@ -475,7 +494,7 @@ export class MarketplaceWritebackService {
       orderId: order.platform_order_id,
       status: row.status,
       eventTime: row.event_time,
-      trackingCode: shipment ? trackingCodeForOrder(shipment, order._id) : undefined,
+      trackingCode: again?.carrier_order_code ?? (shipment ? trackingCodeForOrder(shipment, order._id) : undefined),
       tripCode: shipment?.trip_code ?? undefined,
       carrier: shipment?.carrier_name ?? undefined,
       shipperName: shipment?.shipper_name ?? undefined,
@@ -483,6 +502,7 @@ export class MarketplaceWritebackService {
       reason: row.status === 'failed_delivery' ? (row.reason ?? 'Giao không thành công') : row.shipped_items?.length ? (row.reason ?? undefined) : undefined,
       idempotencyKey: `${row.idempotency_key}:${order.platform_order_id}`,
       sharedDelivery: row.status === 'shipped' ? await this.sharedDeliveryOf(shipment, String(order._id)) : undefined,
+      ...(redelivery ? { redelivery } : {}),
       // Khách chỉ nhận được một phần đơn: số nhận được và số tiền đã trả.
       ...(row.shipped_items?.length
         ? {
@@ -519,6 +539,7 @@ export class MarketplaceWritebackService {
       eventTime: row.event_time,
       reason: row.reason ?? undefined,
       idempotencyKey: `${row.idempotency_key}:${order.platform_order_id}`,
+      ...(redeliveryOf(row) ? { redelivery: redeliveryOf(row) } : {}),
       items: row.shipped_items?.length ? row.shipped_items.map((i) => ({ sku: i.sku, shipped_quantity: i.shipped_quantity })) : undefined,
       confirmDeadline: row.confirm_deadline_at ?? undefined,
       missingItems: row.missing_items?.length ? row.missing_items.map((i) => ({ sku: i.sku, missing_quantity: i.missing_quantity })) : undefined,

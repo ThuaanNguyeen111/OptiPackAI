@@ -7,7 +7,7 @@ import { vnDayStart, vnNextDayStart } from './vn-day'
 export const RETURNS_TABS = ['all', 'need_action', 'warehouse', 'done', 'lost'] as const
 export type ReturnsTab = (typeof RETURNS_TABS)[number]
 
-export const SLIP_STATUSES = ['requested', 'awaiting_receipt', 'received', 'closed', 'rejected', 'canceled'] as const
+export const SLIP_STATUSES = ['waiting_decision', 'requested', 'awaiting_receipt', 'received', 'closed', 'rejected', 'canceled'] as const
 type SlipStatus = (typeof SLIP_STATUSES)[number]
 /** `carrier_returning` là vận đơn hãng đang hoàn, chưa phải phiếu: chỉ hiện bảng vận đơn. */
 export type StatusChoice = SlipStatus | 'carrier_returning' | ''
@@ -86,6 +86,7 @@ export function returnsQuery(view: ReturnsView, limit: number, now: Date): ListR
 
 /** Phiếu ở trạng thái này nằm ở những tab nào. Đã đóng vẫn có thể cần xử lý khi chưa tạo được đơn thay thế. */
 const STATUS_TABS: Record<SlipStatus, readonly ReturnTab[]> = {
+  waiting_decision: ['need_action'],
   requested: ['need_action'],
   awaiting_receipt: ['warehouse'],
   received: ['warehouse'],

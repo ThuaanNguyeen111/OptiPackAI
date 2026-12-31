@@ -23,7 +23,7 @@ import { DemoRecipientService } from '../carriers/demo-recipient.service';
 import { CarrierRegistry } from '../carriers/carrier-registry';
 import { isStorefrontPlatform } from '../marketplace-integration/enums/platform.enum';
 import { isMaskedValue } from '../orders/utils/vn-administrative-area.util';
-import { notPackableStatuses } from '../orders/order-sync-policy';
+import { notInParcelStatuses } from '../orders/order-sync-policy';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
 import type { ParcelInput, ParcelQuote, ServiceQuote } from './utils/shipping-cost.util';
 import { volumetricWeightG } from './utils/shipping-cost.util';
@@ -331,7 +331,7 @@ export class LiveCarrierService {
   /** 28/10/2026 — các đơn còn giao được của nhóm (bỏ đơn đã hủy/không đóng được), cũ trước. */
   async previewRecipientsForGroup(groupId: Types.ObjectId): Promise<RecipientPreview[]> {
     const orders = await this.orderModel
-      .find({ consolidated_group_id: groupId, status: { $nin: notPackableStatuses() } })
+      .find({ consolidated_group_id: groupId, status: { $nin: notInParcelStatuses() } })
       .sort({ created_at: 1 });
     return this.previewRecipients(orders);
   }
@@ -417,7 +417,8 @@ export class LiveCarrierService {
     return chargesPerParcel(
       lines,
       new Map([...orders].map(([id, o]) => {
-        const packable = o.items.filter((i) => !notPackableStatuses().includes(i.status));
+        // Món của kiện từng giao thất bại, thất lạc vẫn tính tiền: kiện đó có thể đang được giao lại.
+        const packable = o.items.filter((i) => !notInParcelStatuses().includes(i.status));
         return [id, { ...pickMoney(o), items: packable }];
       })),
       bookedCod,

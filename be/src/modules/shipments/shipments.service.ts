@@ -18,10 +18,13 @@ import {
 } from '../marketplace-writeback/schemas/status-outbox.schema';
 import { type AurelleWritebackStatus, enqueueStatusPush, writebackStatusForShipment } from '../marketplace-writeback/status-outbox.util';
 import { ShipmentEventType } from './enums/shipment-event-type.enum';
-import { DeliveryFailureReason } from './enums/delivery-failure-reason.enum';
+import { DELIVERY_FAILURE_REASON_LABELS, DeliveryFailureReason } from './enums/delivery-failure-reason.enum';
 import { MAX_DELIVERY_ATTEMPTS, isValidShipmentTransition } from './shipment-transitions';
 import { SHIPMENT_ERROR_CODES } from './shipments.errors';
 import { ReturnsService } from './returns.service';
+import type { ReturnRequestDocument } from './schemas/return-request.schema';
+import { groupOutcomeOf, parcelIsBack, shareOfCod } from './redelivery.util';
+import { isStorefrontPlatform } from '../marketplace-integration/enums/platform.enum';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationType } from '../notifications/enums/notification-type.enum';
 import { UserRole } from '../../common/enums/user-role.enum';
@@ -35,7 +38,7 @@ import { LiveCarrierService, type ToLocationInput } from '../shipping/live-carri
 import { CarrierWebhookEvent, CarrierWebhookEventDocument } from './schemas/carrier-webhook-event.schema';
 import { RawPayload, RawPayloadDocument } from './schemas/raw-payload.schema';
 import { Order, OrderDocument } from '../orders/schemas/order.schema';
-import { notPackableStatuses } from '../orders/order-sync-policy';
+import { notInParcelStatuses } from '../orders/order-sync-policy';
 import type { CarrierParcel, PickupShift } from './schemas/shipment.schema';
 import type { CarrierPickShift } from '../carriers/carrier.types';
 import { pickShiftTitle } from '../carriers/utils/pick-shift.util';
@@ -321,7 +324,7 @@ export class ShipmentsService {
     const ids = [...new Set(groupIds)].filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
     if (!this.orderModel || ids.length === 0) return out;
     const orders = await this.orderModel
-      .find({ consolidated_group_id: { $in: ids }, status: { $nin: notPackableStatuses() } })
+      .find({ consolidated_group_id: { $in: ids }, status: { $nin: notInParcelStatuses() } })
       .select('consolidated_group_id platform payment_method total_amount short_shipped_amount recipient items')
       .sort({ created_at: 1 })
       .lean<(Pick<Order, 'platform' | 'total_amount' | 'short_shipped_amount' | 'recipient' | 'items'> & { consolidated_group_id?: Types.ObjectId | null; payment_method?: string | null })[]>();
@@ -698,7 +701,7 @@ export class ShipmentsService {
     // AOFP-326 — vận đơn hãng nhiều kiện: chỉ đơn của kiện ĐANG HOÀN về kho; kiện đã giao thì đơn đó
     // vẫn "đã giao" (nhóm giữ delivered, Q7). Vận đơn không có kiện hãng → cả nhóm như cũ.
     const parcels = shipment.carrier_parcels ?? [];
-    const returning = parcels.filter((p) => mapGhnStatus(p.carrier_status ?? '') === ShipmentStatus.RETURNING_TO_WAREHOUSE);
+    const returning = parcels.filter((p) => !parcelIsBack(p) && !p.lost_confirmed_at && mapGhnStatus(p.carrier_status ?? '') === ShipmentStatus.RETURNING_TO_WAREHOUSE);
     const returnedOrderIds = [...new Map(returning.flatMap((p) => carrierParcelOrderIds(p)).map((id) => [String(id), id])).values()];
     const perOrder = returnedOrderIds.length > 0;
     const partlyDelivered = perOrder && parcels.some((p) => mapGhnStatus(p.carrier_status ?? '') === ShipmentStatus.DELIVERED);
@@ -707,6 +710,9 @@ export class ShipmentsService {
       ? await this.shippingService.itemsOfParcels(shipment.order_group_id.toString(), returning.map((p) => p.parcel_no))
       : null;
     const at = new Date();
+    if (await this.canHoldForDecision(shipment, returning)) {
+      return this.holdForDecision(shipment, expectedVersion, returning, actor, at, note);
+    }
     return this.applyTransition(shipment, expectedVersion, [
       { to: ShipmentStatus.RETURNED_TO_WAREHOUSE, eventType: ShipmentEventType.RETURN_RECEIVED, actor, note, skipWriteback: perOrder },
     ], { returned_at: at }, { target: partlyDelivered ? GroupFulfillmentStatus.DELIVERED : GroupFulfillmentStatus.RETURNED, expectedVersion: groupExpectedVersion }, false,
@@ -715,6 +721,72 @@ export class ShipmentsService {
       await this.returnsService.createFromFailedDelivery(updated.order_group_id.toString(), updated._id.toString(), actor.userId, session, perOrder ? returnedOrderIds : undefined, returnedItems);
       for (const orderId of returnedOrderIds) await this.enqueueOrderPush(updated, { orderId, status: 'returned' }, at, note ?? null, session);
     });
+  }
+
+  /**
+   * 31/12/2026 — kiện về kho còn nguyên thì hỏi trước: giao lại nguyên kiện hay nhập lại kho. Chỉ áp
+   * cho đơn website đi hãng có API: đơn Lazada, Tiki do sàn quyết nên vào thẳng kiểm hàng như cũ.
+   */
+  private async canHoldForDecision(shipment: ShipmentDocument, returning: CarrierParcel[]): Promise<boolean> {
+    if (returning.length === 0 || !this.orderModel || !this.isCarrierManaged(shipment)) return false;
+    const ids = [...new Set(returning.flatMap((p) => carrierParcelOrderIds(p)).map(String))].map((id) => new Types.ObjectId(id));
+    const orders = await this.orderModel.find({ _id: { $in: ids } }).select('platform').lean();
+    return orders.length === ids.length && orders.every((o) => isStorefrontPlatform(o.platform));
+  }
+
+  /** Kiện nằm chờ ở kho, mỗi kiện một phiếu. Nhóm đơn giữ "đã giao vận" tới khi chọn xong cách xử lý. */
+  private async holdForDecision(
+    shipment: ShipmentDocument,
+    expectedVersion: number,
+    returning: CarrierParcel[],
+    actor: ShipmentActor,
+    at: Date,
+    note?: string,
+  ): Promise<ShipmentDocument> {
+    const groupId = shipment.order_group_id.toString();
+    const contents = await Promise.all(returning.map((p) => this.shippingService.itemsOfParcels(groupId, [p.parcel_no])));
+    const nos = returning.map((p) => p.parcel_no);
+    const status = shipmentStatusWithoutLost(
+      (shipment.carrier_parcels ?? []).map((p) => ({
+        carrier_status: p.carrier_status,
+        lost_confirmed_at: p.lost_confirmed_at,
+        back_state: nos.includes(p.parcel_no) ? ('waiting' as const) : (p.back_state ?? null),
+      })),
+    ) ?? ShipmentStatus.RETURNED_TO_WAREHOUSE;
+    const { doc, slips } = await this.runInTransaction(async (session) => {
+      const updated = await this.shipmentModel.findOneAndUpdate(
+        { _id: shipment._id, __v: expectedVersion },
+        { $set: { status, returned_at: at, 'carrier_parcels.$[p].back_state': 'waiting' }, $inc: { __v: 1 } },
+        { returnDocument: 'after', arrayFilters: [{ 'p.parcel_no': { $in: nos } }], session },
+      );
+      if (!updated) this.throwConflict(shipment._id.toString(), expectedVersion);
+      await this.writeEvent(updated, shipment.status, {
+        to: status,
+        eventType: ShipmentEventType.RETURN_RECEIVED,
+        actor,
+        note: `Kho đã nhận lại kiện ${nos.join(', ')}, còn nguyên — chờ chọn giao lại hay nhập kho${note ? `. ${note}` : ''}`,
+      }, session, { skipWriteback: true });
+      const created: ReturnRequestDocument[] = [];
+      for (const [i, p] of returning.entries()) {
+        created.push(await this.returnsService.createWaitingDecision(updated, p, contents[i] ?? null, actor.userId, session));
+      }
+      return { doc: updated, slips: created };
+    });
+    for (const slip of slips) {
+      for (const role of [UserRole.STORE_OWNER, UserRole.ADMIN]) {
+        try {
+          await this.notificationsService.notify({
+            recipientRole: role, type: NotificationType.PARCEL_WAITING_DECISION, severity: 'warning',
+            title: `Kiện ${slip.trip?.carrier_order_code ?? doc.shipment_code} đã về kho — giao lại hay nhập kho?`,
+            message: `${slip.trip ? DELIVERY_FAILURE_REASON_LABELS[slip.trip.reason_code] : 'Giao thất bại'}. Kho giữ nguyên kiện, chưa mở. Gọi khách rồi chọn cách xử lý ở phiếu ${slip.rma_code}.`,
+            relatedEntityType: 'return_request', relatedEntityId: slip._id.toString(),
+          });
+        } catch (error) {
+          this.logger.warn('Gửi thông báo kiện chờ quyết định thất bại (không ảnh hưởng phiếu).', error);
+        }
+      }
+    }
+    return doc;
   }
 
   // ------------------------------------------ route cũ (giữ tương thích FE)
@@ -894,7 +966,7 @@ export class ShipmentsService {
     });
   }
 
-  private async writeEvent(
+  async writeEvent(
     shipment: ShipmentDocument,
     from: ShipmentStatus | null,
     step: TransitionStep,
@@ -940,7 +1012,7 @@ export class ShipmentsService {
     }
   }
 
-  private throwConflict(shipmentId: string, expectedVersion: number): never {
+  throwConflict(shipmentId: string, expectedVersion: number): never {
     throw new AppException(
       SHIPMENT_ERROR_CODES.STATE_CONFLICT,
       'Vận đơn vừa được người khác thay đổi — tải lại rồi thử lại.',
@@ -949,7 +1021,7 @@ export class ShipmentsService {
     );
   }
 
-  private async runInTransaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
+  async runInTransaction<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
     const session = await this.connection.startSession();
     try {
       let result: T | undefined;
@@ -1202,7 +1274,7 @@ export class ShipmentsService {
     }
   }
 
-  private assertCarrierShipment(shipment: ShipmentDocument): void {
+  assertCarrierShipment(shipment: ShipmentDocument): void {
     if (!this.isCarrierManaged(shipment)) {
       throw new AppException(
         SHIPMENT_ERROR_CODES.NOT_CARRIER_SHIPMENT,
@@ -1295,7 +1367,8 @@ export class ShipmentsService {
   ): Promise<ShipmentDocument> {
     const shipment = await this.getShipment(shipmentId);
     this.assertCarrierShipment(shipment);
-    if (!REBOOKABLE_SHIPMENT_STATUSES.includes(shipment.status)) return shipment;
+    const again = (shipment.carrier_parcels ?? []).some((p) => (p.trip_no ?? 1) > 1 && !p.carrier_order_code); // kiện giao lại đi được cả khi kiện khác đang quay về
+    if (!REBOOKABLE_SHIPMENT_STATUSES.includes(shipment.status) && !again) return shipment;
     const needsBooking = (p: CarrierParcel): boolean => !p.carrier_order_code || p.carrier_status === 'cancel';
     const pending = (shipment.carrier_parcels ?? []).filter(needsBooking);
     if (pending.length === 0) return shipment;
@@ -1306,14 +1379,11 @@ export class ShipmentsService {
     const parcelsByNo = new Map(
       (await this.shippingService.parcelsOfGroup(shipment.order_group_id.toString())).map((p) => [p.parcelNo ?? -1, p]),
     );
-    const toLocation: ToLocationInput | null = shipment.to_location
-      ? {
-          street: shipment.to_location.street,
-          ward_name: shipment.to_location.ward_name,
-          province_name: shipment.to_location.province_name,
-          phone: shipment.to_location.phone,
-        }
-      : null;
+    // Kiện giao lại có thể mang địa chỉ riêng, vừa hỏi lại khách.
+    const toLocationOf = (p: CarrierParcel): ToLocationInput | null => {
+      const to = p.to_location ?? shipment.to_location;
+      return to ? { street: to.street, ward_name: to.ward_name, province_name: to.province_name, phone: to.phone } : null;
+    };
     const now = new Date();
     const errors: string[] = [];
     const humanErrors: string[] = []; // AOFP-325 — câu cho người đọc (không kèm mã máy)
@@ -1327,7 +1397,7 @@ export class ShipmentsService {
         parcelNo: cp.parcel_no,
         contents: parcelsByNo.get(cp.parcel_no)?.contents,
       })),
-      all.map((cp) => (needsBooking(cp) ? null : (cp.cod_amount ?? 0))),
+      all.map((cp) => (needsBooking(cp) ? null : shareOfCod(cp))), // phí giao lại không phải tiền đơn
     );
     for (const [idx, cp] of (shipment.carrier_parcels ?? []).entries()) {
       const plain: CarrierParcel = {
@@ -1355,6 +1425,21 @@ export class ShipmentsService {
         lost_confirmed_by: cp.lost_confirmed_by ?? null,
         lost_note: cp.lost_note ?? null,
         losses: cp.losses ?? [],
+        compensation_vnd: cp.compensation_vnd ?? null,
+        compensation_note: cp.compensation_note ?? null,
+        compensation_by: cp.compensation_by ?? null,
+        compensation_at: cp.compensation_at ?? null,
+        compensation_history: cp.compensation_history ?? [],
+        trip_no: cp.trip_no ?? 1,
+        back_state: cp.back_state ?? null,
+        extra_fee_vnd: cp.extra_fee_vnd ?? 0,
+        past_fee_vnd: cp.past_fee_vnd ?? 0,
+        last_failure_reason: cp.last_failure_reason ?? null,
+        last_failed_at: cp.last_failed_at ?? null,
+        to_location: cp.to_location ?? null,
+        delivery_note: cp.delivery_note ?? null,
+        renewed_at: cp.renewed_at ?? null,
+        previous: cp.previous ?? null,
       };
       if (!needsBooking(plain)) {
         next.push(plain);
@@ -1376,9 +1461,10 @@ export class ShipmentsService {
           clientOrderCode: plain.client_order_code,
           parcel,
           service,
-          toLocation,
-          note: shipment.note,
-          charge,
+          toLocation: toLocationOf(plain),
+          note: [shipment.note, plain.delivery_note ? `Khách hẹn nhận: ${plain.delivery_note}` : null].filter(Boolean).join('. ') || null,
+          // Phí giao lại khách phải trả: shipper thu cùng tiền đơn.
+          charge: { ...charge, codAmount: charge.codAmount + (plain.extra_fee_vnd ?? 0) },
           ...(shift ? { pickShiftId: shift.shift_id } : {}),
         });
         Object.assign(plain, {
@@ -1393,7 +1479,7 @@ export class ShipmentsService {
           carrier_status: 'ready_to_pick',
           carrier_status_at: now,
           booking_error: null,
-          cod_amount: charge.codAmount,
+          cod_amount: charge.codAmount + (plain.extra_fee_vnd ?? 0),
         });
       } catch (error: unknown) {
         const code = error instanceof AppException ? error.errorCode : 'CARRIER_UNAVAILABLE';
@@ -1405,7 +1491,8 @@ export class ShipmentsService {
       next.push(plain);
     }
     const booked = next.filter((p) => p.carrier_order_code);
-    const totalFee = booked.reduce((sum, p) => sum + (p.fee?.total ?? 0), 0);
+    // Gồm cả phí các chuyến trước của kiện giao lại.
+    const totalFee = booked.reduce((sum, p) => sum + (p.fee?.total ?? 0) + (p.past_fee_vnd ?? 0), 0);
     const latest = booked.reduce<Date | null>(
       (max, p) => (p.expected_delivery_at && (!max || p.expected_delivery_at > max) ? p.expected_delivery_at : max),
       null,
@@ -1442,7 +1529,12 @@ export class ShipmentsService {
           eventType: ShipmentEventType.CARRIER_BOOKED,
           actor: SYSTEM_ACTOR,
           note: `Đã tạo vận đơn ${doc.carrier_name ?? ''} (${this.liveCarrier?.adapterCodeFor(doc.carrier_code) ?? ''}): ${booked.map((p) => `kiện ${String(p.parcel_no)} = ${p.carrier_order_code ?? ''}`).join(', ')} — tổng phí ${String(totalFee)}đ`,
-        }, session, { source: 'manual', carrierStatus: 'ready_to_pick', skipWriteback: !awaiting });
+        }, session, {
+          source: 'manual',
+          carrierStatus: 'ready_to_pick',
+          // Giao lại đã báo riêng cho đơn của kiện đó, không báo lại cả nhóm.
+          skipWriteback: !awaiting || pending.some((p) => (p.trip_no ?? 1) > 1),
+        });
       }
       return doc;
     });
@@ -1471,7 +1563,9 @@ export class ShipmentsService {
     const shipment = await this.getShipment(shipmentId);
     this.assertCarrierShipment(shipment);
     const hasUnbooked = (shipment.carrier_parcels ?? []).some((p) => !p.carrier_order_code);
-    if (shipment.status !== ShipmentStatus.AWAITING_PICKUP || !hasUnbooked) {
+    // Kiện giao lại chưa đặt được thì sửa địa chỉ của riêng kiện đó, kể cả khi kiện khác đang chạy.
+    const again = (shipment.carrier_parcels ?? []).filter((p) => !p.carrier_order_code && (p.trip_no ?? 1) > 1);
+    if ((shipment.status !== ShipmentStatus.AWAITING_PICKUP && again.length === 0) || !hasUnbooked) {
       throw new AppException(
         SHIPMENT_ERROR_CODES.TO_LOCATION_LOCKED,
         'Mọi kiện đã có mã vận đơn ở hãng — muốn đổi địa chỉ phải huỷ vận đơn ở hãng rồi tạo lại.',
@@ -1479,7 +1573,7 @@ export class ShipmentsService {
         { shipmentId },
       );
     }
-    const prev = shipment.to_location;
+    const prev = again[0]?.to_location ?? shipment.to_location;
     const merged = {
       street: toLocation.street !== undefined ? toLocation.street : (prev?.street ?? null),
       ward_name: toLocation.ward_name ?? prev?.ward_name ?? null,
@@ -1488,8 +1582,10 @@ export class ShipmentsService {
     };
     const updated = await this.shipmentModel.findOneAndUpdate(
       { _id: shipment._id, __v: shipment.__v },
-      { $set: { to_location: merged }, $inc: { __v: 1 } },
-      { returnDocument: 'after' },
+      again.length > 0
+        ? { $set: { 'carrier_parcels.$[p].to_location': merged }, $inc: { __v: 1 } }
+        : { $set: { to_location: merged }, $inc: { __v: 1 } },
+      { returnDocument: 'after', ...(again.length > 0 ? { arrayFilters: [{ 'p.parcel_no': { $in: again.map((p) => p.parcel_no) } }] } : {}) },
     );
     if (!updated) this.throwConflict(shipmentId, shipment.__v);
     return this.bookCarrierParcels(shipmentId, pickupShiftId);
@@ -1500,7 +1596,7 @@ export class ShipmentsService {
    * hạn (ghi đúng ca đã gửi). Không lấy được danh sách mà người dùng không chọn ca → vẫn đặt, để
    * hãng tự xếp; đã chọn ca mà không kiểm được thì báo lỗi, không lặng lẽ đổi ca.
    */
-  private async resolvePickShift(carrierCode: string, pickupShiftId?: number): Promise<PickupShift | null> {
+  async resolvePickShift(carrierCode: string, pickupShiftId?: number): Promise<PickupShift | null> {
     if (!this.liveCarrier) return null;
     let shifts: CarrierPickShift[];
     try {
@@ -1524,7 +1620,7 @@ export class ShipmentsService {
    * GIỜ BẮT ĐẦU, không bằng mã đã lưu. Ca đã hẹn đã qua thì bắt chọn ca mới (không tự dời). Còn ca
    * đang hẹn mà đã có kiện mang mã hãng thì không đổi sang giờ khác: mọi kiện chung một ca.
    */
-  private async shiftForBooking(shipment: ShipmentDocument, pickupShiftId?: number): Promise<PickupShift | null> {
+  async shiftForBooking(shipment: ShipmentDocument, pickupShiftId?: number): Promise<PickupShift | null> {
     const current = shipment.pickup_shift ?? null;
     if (pickupShiftId === undefined && !current) return null;
     const currentOpen = current !== null && current.to.getTime() > Date.now();
@@ -1596,6 +1692,9 @@ export class ShipmentsService {
   async cancelCarrier(shipmentId: string, actor: ShipmentActor, reasonCode?: string, note?: string): Promise<ShipmentDocument> {
     const shipment = await this.getShipment(shipmentId);
     this.assertCarrierShipment(shipment);
+    // Lần giao lại chưa rời kho: chỉ hủy lần đó, kiện quay về chờ quyết định.
+    const again = (shipment.carrier_parcels ?? []).filter((p) => (p.trip_no ?? 1) > 1 && !parcelIsBack(p) && (!p.carrier_order_code || parcelAtShop(p)));
+    if (again.length > 0) return this.cancelRedelivery(shipment, again, actor, reasonCode, note);
     if (shipment.status !== ShipmentStatus.AWAITING_PICKUP) {
       throw new AppException(
         SHIPMENT_ERROR_CODES.CARRIER_CANCEL_NOT_ALLOWED,
@@ -1641,6 +1740,124 @@ export class ShipmentsService {
         note: note ?? 'Huỷ vận đơn ở hãng trước khi lấy hàng — nhóm đơn quay về "đã đóng gói" để tạo lại',
       }),
     );
+  }
+
+  private async cancelRedelivery(shipment: ShipmentDocument, parcels: CarrierParcel[], actor: ShipmentActor, reasonCode?: string, note?: string): Promise<ShipmentDocument> {
+    const adapter = this.requireLiveCarrier().adapterFor(shipment.carrier_code);
+    let current = shipment;
+    for (const p of parcels) {
+      if (p.carrier_order_code) {
+        const r = await adapter.cancelShipment(p.carrier_order_code, reasonCode);
+        if (!r.cancelled) {
+          throw new AppException(
+            SHIPMENT_ERROR_CODES.CARRIER_CANCEL_REJECTED,
+            `Hãng từ chối huỷ: ${p.carrier_order_code}: ${r.message ?? 'hãng không cho huỷ'}`,
+            HttpStatus.CONFLICT,
+            { shipmentId: shipment._id.toString(), rejected: [p.carrier_order_code] },
+          );
+        }
+      }
+      current = await this.runInTransaction((session) => this.undoRedelivery(current, p.parcel_no, actor, note ?? 'Hủy lần giao lại', new Date(), session));
+    }
+    return current;
+  }
+
+  /** Lần giao lại không đi nữa: kiện trở lại như lúc vừa về kho, phiếu mở lại để chọn cách khác. */
+  private async undoRedelivery(
+    shipment: ShipmentDocument,
+    parcelNo: number,
+    actor: ShipmentActor,
+    note: string,
+    at: Date,
+    session: ClientSession,
+  ): Promise<ShipmentDocument> {
+    const parcel = (shipment.carrier_parcels ?? []).find((p) => p.parcel_no === parcelNo);
+    if (!parcel) this.throwConflict(shipment._id.toString(), shipment.__v);
+    const before = parcel.previous;
+    const status = shipmentStatusWithoutLost(
+      (shipment.carrier_parcels ?? []).map((p) => ({
+        carrier_status: p.carrier_status,
+        lost_confirmed_at: p.lost_confirmed_at,
+        back_state: p.parcel_no === parcelNo ? ('waiting' as const) : (p.back_state ?? null),
+      })),
+    ) ?? shipment.status;
+    const restored: Partial<CarrierParcel> = {
+      back_state: 'waiting',
+      trip_no: Math.max(1, (parcel.trip_no ?? 1) - 1),
+      carrier_order_code: before?.carrier_order_code ?? null,
+      client_order_code: before?.client_order_code ?? parcel.client_order_code,
+      carrier_status: 'returned',
+      carrier_status_at: at,
+      sort_code: null,
+      booking_error: null,
+      expected_delivery_at: null,
+      fee: before?.fee ?? null,
+      cod_amount: before?.cod_amount ?? 0,
+      extra_fee_vnd: before?.extra_fee_vnd ?? 0,
+      past_fee_vnd: Math.max(0, (parcel.past_fee_vnd ?? 0) - (before?.fee?.total ?? 0)),
+      last_failure_reason: before?.last_failure_reason ?? null,
+      last_failed_at: before?.last_failed_at ?? null,
+      to_location: before?.to_location ?? null,
+      delivery_note: null,
+      handed_over_at: null,
+      handed_over_by: null,
+      previous: null,
+    };
+    const single = (shipment.carrier_parcels ?? []).length === 1;
+    const doc = await this.shipmentModel.findOneAndUpdate(
+      { _id: shipment._id, __v: shipment.__v },
+      {
+        $set: {
+          status,
+          returned_at: at,
+          carrier_booking_error: null,
+          ...(single ? { tracking_code: before?.carrier_order_code ?? shipment.shipment_code, carrier_status: 'returned' } : {}),
+          ...Object.fromEntries(Object.entries(restored).map(([k, v]) => [`carrier_parcels.$[p].${k}`, v])),
+        },
+        $inc: { __v: 1 },
+      },
+      { returnDocument: 'after', arrayFilters: [{ 'p.parcel_no': parcelNo }], session },
+    );
+    if (!doc) this.throwConflict(shipment._id.toString(), shipment.__v);
+    await this.writeEvent(doc, shipment.status, {
+      to: status,
+      eventType: ShipmentEventType.REDELIVERY_CANCELLED,
+      actor,
+      note: `${note} — kiện ${String(parcelNo)} vẫn ở kho, chờ quyết định`,
+    }, session, { skipWriteback: true });
+    await this.returnsService.reopenWaitingDecision(doc._id, parcelNo, actor.userId, session);
+    await this.pushRedelivery(doc, parcelNo, 'shipped_back', at, session);
+    return doc;
+  }
+
+  /**
+   * Báo từng đơn của kiện: vừa tạo lần giao lại (`shipped`), hoặc lần giao lại bị hủy (`shipped_back`).
+   * Kèm phí khách phải trả thêm để website hiện đúng số tiền shipper thu.
+   */
+  async pushRedelivery(shipment: ShipmentDocument, parcelNo: number, status: 'shipped' | 'shipped_back', at: Date, session: ClientSession, collectVnd?: number): Promise<void> {
+    const parcel = (shipment.carrier_parcels ?? []).find((p) => p.parcel_no === parcelNo);
+    if (!parcel || !this.orderModel) return;
+    // Kiện chung nhiều đơn là một chuyến: phí chỉ ghi vào một đơn, đơn kia vẫn thấy shipper thu bao nhiêu.
+    const feeOrderId = String(carrierParcelOrderIds(parcel)[0]);
+    const orders = await this.orderModel.find({ _id: { $in: carrierParcelOrderIds(parcel) } }).select('resend_root_order_id redelivery_fee_amount redelivery_parcel_no').session(session).lean();
+    for (const order of orders) {
+      await enqueueStatusPush(this.statusOutboxModel, {
+        orderGroupId: shipment.order_group_id,
+        shipmentId: shipment._id,
+        orderId: order.resend_root_order_id ?? order._id,
+        status,
+        reason: parcel.last_failure_reason ? DELIVERY_FAILURE_REASON_LABELS[parcel.last_failure_reason] : null,
+        eventTime: at,
+        discriminator: `redelivery.${String(shipment.booking_round ?? 1)}.${String(parcelNo)}`,
+        redelivery: {
+          parcel_no: parcelNo,
+          ...(order.redelivery_parcel_no ? { shown_no: order.redelivery_parcel_no } : {}),
+          trip_no: parcel.trip_no ?? 1,
+          extra_fee: (String(order._id) === feeOrderId ? (parcel.extra_fee_vnd ?? 0) : 0) + (order.redelivery_fee_amount ?? 0),
+          ...(collectVnd !== undefined ? { collect_amount: collectVnd } : {}),
+        },
+      }, session);
+    }
   }
 
   /** Vận đơn "chờ lấy hàng" → `cancelled`, nhóm đơn quay về `packed` để tạo lại. */
@@ -1979,6 +2196,7 @@ export class ShipmentsService {
         p.carrier_order_code &&
         p.carrier_status !== 'cancel' &&
         !p.lost_confirmed_at &&
+        !parcelIsBack(p) &&
         (!orderCode || p.carrier_order_code.toUpperCase() === orderCode.trim().toUpperCase()),
     );
     if (booked.length === 0) {
@@ -2444,8 +2662,25 @@ export class ShipmentsService {
       const parcelSet = {
         'carrier_parcels.$[p].carrier_status': status,
         'carrier_parcels.$[p].carrier_status_at': at,
+        // Lý do của RIÊNG kiện này: quyết định ai trả phí nếu sau đó giao lại.
+        ...(mapGhnStatus(status) === ShipmentStatus.DELIVERY_FAILED
+          ? { 'carrier_parcels.$[p].last_failure_reason': mapGhnFailureReason(reasonCode), 'carrier_parcels.$[p].last_failed_at': at }
+          : {}),
       };
       const arrayFilters = [{ 'p.carrier_order_code': orderCode }];
+
+      const moved = (shipment.carrier_parcels ?? []).find((p) => p.carrier_order_code === orderCode);
+      // Kiện đã nằm trong kho: hãng báo thêm (thường là "đã hoàn") thì chỉ lưu lại.
+      if (moved && parcelIsBack(moved)) {
+        await this.shipmentModel.updateOne({ _id: shipment._id }, { $set: parcelSet }, { arrayFilters });
+        return { result: 'recorded:parcel_back', shipmentId: shipment._id };
+      }
+      // Hãng hủy lần giao lại trước khi lấy hàng: kiện vẫn ở kho, mở lại phiếu để chọn cách khác.
+      if (moved && status === 'cancel' && (moved.trip_no ?? 1) > 1) {
+        const undone = await this.runInTransaction((session) =>
+          this.undoRedelivery(shipment, moved.parcel_no, actor, `${shipment.carrier_name ?? 'Hãng'} hủy lần giao lại`, at, session));
+        return { result: `redelivery_cancelled:${undone.status}`, shipmentId: shipment._id };
+      }
 
       if (GHN_INCIDENT_STATUSES.includes(status)) {
         await this.runInTransaction(async (session) => {
@@ -2477,7 +2712,9 @@ export class ShipmentsService {
       }
 
       const statuses = (shipment.carrier_parcels ?? []).map((p) => (p.carrier_order_code === orderCode ? status : (p.carrier_status ?? null)));
-      const target = shipmentStatusWithoutLost((shipment.carrier_parcels ?? []).map((p, i) => ({ carrier_status: statuses[i] ?? null, lost_confirmed_at: p.lost_confirmed_at })));
+      const target = shipmentStatusWithoutLost((shipment.carrier_parcels ?? []).map((p, i) => ({ carrier_status: statuses[i] ?? null, lost_confirmed_at: p.lost_confirmed_at, back_state: p.back_state })));
+      // Có kiện nằm trong kho: các kiện còn lại đi tiếp được, và xong hết thì vận đơn dừng ở "đã về kho".
+      const someBack = (shipment.carrier_parcels ?? []).some(parcelIsBack);
       const from = shipment.status;
       const extraSet: Record<string, unknown> = { carrier_status: status };
       // AOFP-326 — kiện huỷ lẻ: gắn sự cố để Coordinator đặt lại kiện đó (vận đơn không thành "đã giao").
@@ -2488,7 +2725,9 @@ export class ShipmentsService {
       const orderPushes = orderWritebackChange(shipment.carrier_parcels ?? [], orderCode, status);
       const pushReason = reasonCode ?? reasonText;
 
-      if (!target || !canCarrierMove(from, target)) {
+      const allowed = target !== null && (canCarrierMove(from, target)
+        || (someBack && from !== target && (from === ShipmentStatus.RETURNED_TO_WAREHOUSE || target === ShipmentStatus.RETURNED_TO_WAREHOUSE)));
+      if (!target || !allowed) {
         // Không đổi trạng thái vận đơn (đến lệch thứ tự / trùng / đã kết thúc) — vẫn lưu trạng thái kiện.
         if (orderPushes.length === 0) {
           await this.shipmentModel.updateOne({ _id: shipment._id }, { $set: { ...parcelSet, ...extraSet } }, { arrayFilters });
@@ -2503,7 +2742,7 @@ export class ShipmentsService {
       }
 
       if (from === ShipmentStatus.AWAITING_PICKUP && target !== ShipmentStatus.CANCELLED && !shipment.picked_up_at) extraSet.picked_up_at = at;
-      if (target === ShipmentStatus.DELIVERED) extraSet.delivered_at = at;
+      if (target === ShipmentStatus.DELIVERED || (someBack && status === 'delivered')) extraSet.delivered_at = at;
       if (target === ShipmentStatus.CANCELLED) extraSet.cancelled_at = at;
       if (target === ShipmentStatus.DELIVERY_FAILED) {
         extraSet.last_failure_reason = mapGhnFailureReason(reasonCode);
@@ -2581,7 +2820,7 @@ export class ShipmentsService {
    * dòng riêng (giao lại sau thất bại vẫn báo được), sự kiện hãng gửi lại không tạo dòng mới vì
    * `orderWritebackChange` chỉ trả kết quả khi trạng thái của đơn thật sự đổi.
    */
-  private async enqueueOrderPush(
+  async enqueueOrderPush(
     shipment: ShipmentDocument,
     push: { orderId: Types.ObjectId; status: AurelleWritebackStatus },
     at: Date,
@@ -2609,11 +2848,13 @@ export class ShipmentsService {
    * (tạo lại vận đơn được). Hoàn hàng: nhóm đơn chỉ thành `returned` khi kho quét nhận (G1/G3).
    * Nhóm đơn không ở `shipped` (dữ liệu lạ) thì bỏ qua, không làm hỏng sự kiện của hãng.
    */
-  private async moveGroupForCarrier(shipment: ShipmentDocument, target: ShipmentStatus, session: ClientSession): Promise<void> {
+  async moveGroupForCarrier(shipment: ShipmentDocument, target: ShipmentStatus, session: ClientSession): Promise<void> {
     const groupTarget =
       target === ShipmentStatus.DELIVERED ? GroupFulfillmentStatus.DELIVERED
         : target === ShipmentStatus.CANCELLED ? GroupFulfillmentStatus.PACKED
-          : null;
+          // Kiện cuối cùng xong mà có kiện đã nhập kho: kết thúc khi không còn kiện nào chờ quyết định.
+          : target === ShipmentStatus.RETURNED_TO_WAREHOUSE ? groupOutcomeOf(shipment.carrier_parcels ?? [])
+            : null;
     if (!groupTarget) return;
     const g = await this.orderGroupsService.findOrderGroupById(shipment.order_group_id.toString());
     if (g.fulfillment_status !== GroupFulfillmentStatus.SHIPPED) {

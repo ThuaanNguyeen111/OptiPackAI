@@ -64,7 +64,7 @@ export function PickupShiftPicker({
             ? 'Không lấy được ca lấy hàng. Vẫn tạo được vận đơn, hãng tự xếp ca.'
             : 'Could not load pickup shifts. You can still create the shipment; the carrier picks the shift.'}
         </p>
-        <Button onClick={() => setAttempt((n) => n + 1)} variant="ghost" size="sm" className="text-xs">
+        <Button onClick={() => setAttempt((n) => n + 1)} variant="ghost" size="sm" className="whitespace-nowrap text-xs">
           {vi ? 'Thử lại' : 'Retry'}
         </Button>
       </div>

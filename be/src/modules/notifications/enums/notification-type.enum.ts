@@ -41,6 +41,7 @@ export enum NotificationType {
   PICKUP_SHIFT_MISSED = 'pickup_shift_missed', // AOFP-771 — qua ca mà hãng chưa lấy hàng
   PICKUP_UNCONFIRMED = 'pickup_unconfirmed', // AOFP-771 — đã bàn giao quá 2 giờ, hãng chưa báo đã lấy
   RETURN_REQUESTED = 'return_requested',
+  PARCEL_WAITING_DECISION = 'parcel_waiting_decision', // 31/12/2026 — kiện giao thất bại đã về kho, chờ chọn giao lại hay nhập kho
   STOCK_SHORTAGE = 'stock_shortage',
   // 22/10/2026 — nhóm đã lấy xong nhưng không tính được kế hoạch đóng gói vì SKU chưa đo.
   PACKING_BLOCKED = 'packing_blocked',

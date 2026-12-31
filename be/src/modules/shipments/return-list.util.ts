@@ -14,10 +14,10 @@ export interface ReturnCounts {
 
 type Row = Pick<ReturnRequest, 'status' | 'type' | 'replacement_status'>;
 
-/** Cần xử lý = chờ duyệt, hoặc đổi hàng mà chưa tạo được đơn thay thế. */
+/** Cần xử lý = chờ quyết định, chờ duyệt, hoặc đổi hàng mà chưa tạo được đơn thay thế. */
 export function returnTabOf(row: Row): ReturnTab {
   const replacementFailed = row.type === ReturnType.EXCHANGE && row.status === ReturnStatus.CLOSED && row.replacement_status === 'failed';
-  if (row.status === ReturnStatus.REQUESTED || replacementFailed) return 'need_action';
+  if (row.status === ReturnStatus.WAITING_DECISION || row.status === ReturnStatus.REQUESTED || replacementFailed) return 'need_action';
   return row.status === ReturnStatus.AWAITING_RECEIPT || row.status === ReturnStatus.RECEIVED ? 'warehouse' : 'done';
 }
 

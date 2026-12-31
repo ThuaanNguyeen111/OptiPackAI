@@ -28,7 +28,7 @@ describe('Danh sách phiếu trả và lịch sử (e2e)', () => {
   const returns = new ReturnsService(m.rma as never, m.shipment as never, groups as never, x, conn, x, x, m.order as never, m.group as never, x);
   const details = new ReturnDetailService(m.order as never, m.activity as never, m.shipment as never, m.bin as never, groups as never);
   const costs = { costsFor: () => Promise.resolve(new Map()) };
-  const controller = new ReturnsController(returns, groups as never, costs as never, details);
+  const controller = new ReturnsController(returns, groups as never, costs as never, details, { parcelsOf: () => Promise.resolve(new Map()), newOrderOf: () => Promise.resolve(null) } as never);
   const empty = { find: () => { const q = { sort: () => q, limit: () => q, select: () => q, lean: () => Promise.resolve([]) }; return q; }, countDocuments: () => ({ exec: () => Promise.resolve(0) }), aggregate: () => ({ exec: () => Promise.resolve([]) }) } as never;
   const history = new HistoryService(m.activity as never, empty, empty, m.bin as never, empty, m.shipment as never, m.rma as never, empty, empty, empty, m.user as never, m.order as never, m.group as never);
 

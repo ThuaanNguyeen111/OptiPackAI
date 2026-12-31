@@ -157,6 +157,8 @@ export interface MarketplaceAdapter {
       lostParcel?: { id: string; items?: { sku: string; quantity: number }[]; in_stock?: boolean; decision?: 'resend' | 'decline' };
       /** Chỉ `shipped`: đơn đi chung kiện với các đơn khác của cùng người nhận; tiền thu một lần cho cả kiện (null = không thu / chưa rõ / hàng nằm ở nhiều kiện). */
       sharedDelivery?: { orders: { number: string; shop: string }[]; collect_amount: number | null };
+      /** Giao lại nguyên kiện hoặc gửi đơn mới sau khi giao thất bại: khách trả thêm bao nhiêu. */
+      redelivery?: { parcel_no: number; trip_no: number; extra_fee: number; reason?: string | null; collect_amount?: number };
     },
   ): Promise<void>;
   updateSellableQuantity?(

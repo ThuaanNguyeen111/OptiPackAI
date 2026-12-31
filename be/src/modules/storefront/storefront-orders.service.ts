@@ -511,6 +511,8 @@ export class StorefrontOrdersService {
             collectAmount: order.shared_delivery.collect_amount,
           }
         : null,
+      // Giao lại sau khi giao thất bại: phí khách trả thêm và số tiền shipper thu ở lần giao gần nhất.
+      redelivery: redeliveryView(order.redeliveries),
       // 23/10/2026 — chặng chi tiết + nhãn trạng thái DUY NHẤT cho cả danh sách lẫn chi tiết đơn.
       trackingStage: (order.tracking_stage as string | null | undefined) ?? null,
       displayStatus: orderDisplayStatus({ ...this.progressInput(order), customerReturn }),
@@ -542,4 +544,15 @@ export class StorefrontOrdersService {
   private isDuplicateKeyError(error: unknown): boolean {
     return typeof error === 'object' && error !== null && 'code' in error && error.code === 11000;
   }
+}
+
+/** Phí giao lại của mọi kiện, và số tiền shipper thu ở lần giao gần nhất. null = đơn chưa phải giao lại lần nào. */
+function redeliveryView(rows: StorefrontOrder['redeliveries']): { tripNo: number; extraFee: number; collectAmount: number | null } | null {
+  const latest = [...(rows ?? [])].sort((a, b) => a.at.getTime() - b.at.getTime()).at(-1);
+  if (!rows || !latest) return null;
+  return {
+    tripNo: Math.max(...rows.map((r) => r.trip_no)),
+    extraFee: rows.reduce((sum, r) => sum + r.extra_fee, 0),
+    collectAmount: latest.collect_amount,
+  };
 }

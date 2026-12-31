@@ -73,10 +73,12 @@ export function vnDaysBetween(from: Date, to: Date): string[] {
  */
 export function shippingCostOf(shipment: {
   estimated_cost_vnd?: number | null;
-  carrier_parcels?: readonly { carrier_order_code?: string | null; carrier_status?: string | null; fee?: { total?: number | null } | null }[] | null;
+  carrier_parcels?: readonly { carrier_order_code?: string | null; carrier_status?: string | null; fee?: { total?: number | null } | null; past_fee_vnd?: number }[] | null;
 }): number {
+  // Các chuyến giao hỏng trước đó hãng vẫn thu tiền.
+  const past = (shipment.carrier_parcels ?? []).reduce((sum, p) => sum + (p.past_fee_vnd ?? 0), 0);
   const billed = (shipment.carrier_parcels ?? []).filter((p) => p.carrier_order_code && p.carrier_status !== 'cancel' && p.fee);
-  if (billed.length > 0) return billed.reduce((sum, p) => sum + (p.fee?.total ?? 0), 0);
+  if (billed.length > 0 || past > 0) return billed.reduce((sum, p) => sum + (p.fee?.total ?? 0), past);
   return shipment.estimated_cost_vnd ?? 0;
 }
 

@@ -3,6 +3,8 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, SchemaTypes, Types } from 'mongoose';
 import { InspectionResult, ReturnReason, ReturnStatus, ReturnType } from '../enums/return.enums';
 import { RETURN_BOX_STATES, type ReturnBoxState } from '../return-cost.util';
+import { DeliveryFailureReason } from '../enums/delivery-failure-reason.enum';
+import type { FeePayer } from '../redelivery.util';
 
 @Schema({ _id: false })
 export class ReturnItem {
@@ -75,6 +77,24 @@ export class ReturnShippingFeeChange {
 }
 const ReturnShippingFeeChangeSchema = SchemaFactory.createForClass(ReturnShippingFeeChange);
 
+/** 31/12/2026 — lần giao hỏng sinh ra phiếu này, chụp lại vì kiện đổi mã hãng khi giao lại. */
+@Schema({ _id: false })
+export class ReturnTrip {
+  @Prop({ type: Number, required: true }) no!: number;
+  @Prop({ type: String, default: null }) carrier_order_code!: string | null;
+  /** Lý do dùng để tính ai trả phí: theo hãng báo, người xử lý chọn lại được sau khi gọi khách. */
+  @Prop({ type: String, enum: DeliveryFailureReason, required: true }) reason_code!: DeliveryFailureReason;
+  /** Lý do hãng báo, không sửa. */
+  @Prop({ type: String, enum: DeliveryFailureReason, required: true }) carrier_reason_code!: DeliveryFailureReason;
+  @Prop({ type: Date, default: null }) failed_at!: Date | null;
+  /** Hãng thu cho chuyến này; null = không có số. */
+  @Prop({ type: Number, default: null }) outbound_fee_vnd!: number | null;
+  /** Phí của lượt giao kế tiếp và ai trả, chốt lúc giao lại. null = chưa / không giao lại. */
+  @Prop({ type: Number, default: null }) fee_vnd!: number | null;
+  @Prop({ type: String, enum: ['customer', 'shop', null], default: null }) payer!: FeePayer | null;
+}
+const ReturnTripSchema = SchemaFactory.createForClass(ReturnTrip);
+
 @Schema({ collection: 'return_requests', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class ReturnRequest {
   @Prop({ required: true, unique: true }) rma_code!: string;
@@ -113,6 +133,19 @@ export class ReturnRequest {
   /** 10/11/2026 — ảnh hàng hoàn lúc kiểm (URL Cloudinary, POST /proof-photos). */
   @Prop({ type: [String], default: [] }) inspection_photo_urls?: string[];
   @Prop({ type: Date, default: null }) closed_at!: Date | null;
+  // ---- 31/12/2026: kiện giao thất bại đã về kho (mỗi kiện một phiếu; phiếu cũ không có) ----
+  @Prop({ type: Number, default: null }) parcel_no?: number | null;
+  @Prop({ type: ReturnTripSchema, default: null }) trip?: ReturnTrip | null;
+  /** redelivered = giao lại nguyên kiện, restocked = nhập lại kho. null = chưa chọn, hoặc phiếu loại khác. */
+  @Prop({ type: String, enum: ['redelivered', 'restocked', null], default: null }) outcome?: 'redelivered' | 'restocked' | null;
+  /** Lúc chọn cách xử lý kiện. */
+  @Prop({ type: Date, default: null }) decided_at?: Date | null;
+  /** Đã nhắc phiếu chờ quá lâu (nhắc một lần). */
+  @Prop({ type: Date, default: null }) waiting_reminded_at?: Date | null;
+  /** Sau khi nhập kho: created = đã tạo đơn mới cho khách, declined = khép lại vì không có hàng. */
+  @Prop({ type: String, enum: ['created', 'declined', null], default: null }) renew_status?: 'created' | 'declined' | null;
+  @Prop({ type: [String], default: undefined }) renew_order_codes?: string[];
+  @Prop({ type: SchemaTypes.ObjectId, default: null }) renew_group_id?: Types.ObjectId | null;
   // Giữ hạn trả hàng theo ngày giao gốc dù tiến độ hoàn làm đổi updated_at của nhóm.
   @Prop({ type: Date, default: null }) delivered_at_snapshot!: Date | null;
   created_at?: Date;
@@ -145,6 +178,12 @@ ReturnRequestSchema.index(
 ReturnRequestSchema.index(
   { platform: 1, external_ref: 1 },
   { unique: true, partialFilterExpression: { external_ref: { $type: 'string' } } },
+);
+
+// Mỗi kiện chỉ có 1 phiếu chờ quyết định (2 người cùng bấm nhận kiện).
+ReturnRequestSchema.index(
+  { shipment_id: 1, parcel_no: 1 },
+  { unique: true, name: 'uniq_waiting_parcel', partialFilterExpression: { status: 'waiting_decision' } },
 );
 
 // 13/11/2026 — GET /history: phiếu tạo trong cửa sổ + dòng hàng cách ly xử lý trong cửa sổ (lấy + đếm).

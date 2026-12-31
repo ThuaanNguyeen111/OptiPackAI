@@ -7,6 +7,7 @@ export enum ReturnType {
 }
 
 export enum ReturnStatus {
+  WAITING_DECISION = 'waiting_decision', // kiện giao thất bại đã về kho còn nguyên, chờ chọn giao lại hay nhập kho
   REQUESTED = 'requested', // chờ Store Owner duyệt
   REJECTED = 'rejected', // KẾT THÚC
   AWAITING_RECEIPT = 'awaiting_receipt', // đã duyệt, chờ hàng về kho
@@ -15,7 +16,9 @@ export enum ReturnStatus {
   CANCELED = 'canceled', // (09/10/2026) KẾT THÚC — đã duyệt nhưng hàng không bao giờ về (khách không gửi)
 }
 
-export const OPEN_RETURN_STATUSES: readonly ReturnStatus[] = [ReturnStatus.REQUESTED, ReturnStatus.AWAITING_RECEIPT, ReturnStatus.RECEIVED];
+export const OPEN_RETURN_STATUSES: readonly ReturnStatus[] = [
+  ReturnStatus.WAITING_DECISION, ReturnStatus.REQUESTED, ReturnStatus.AWAITING_RECEIPT, ReturnStatus.RECEIVED,
+];
 
 export enum ReturnReason {
   DEFECTIVE = 'defective',

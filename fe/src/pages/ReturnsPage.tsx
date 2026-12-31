@@ -1,15 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { RefreshCw, Search } from 'lucide-react'
-import { RETURN_STATUS_LABELS, type ReturnRequest, type ReturnTab } from '@optipack/ops-core/returns'
+import { RETURN_STATUS_LABELS, type RedeliverInput, type ReturnRequest, type ReturnTab } from '@optipack/ops-core/returns'
 import {
   approveReturn,
   cancelReturn,
   createReplacementReturn,
+  declineReturnOrder,
   getReturn,
   listReturnReasons,
   listReturns,
+  redeliverReturn,
   rejectReturn,
+  renewReturnOrder,
+  restockReturn,
   setReturnShippingFee,
 } from '../api/returns.api'
 import { listFailureReasonCodes, listShipments } from '../api/shipments.api'
@@ -282,6 +286,51 @@ export function ReturnsPage({
     }
   }
 
+  /** Việc trên kiện giao thất bại: xong thì đóng ngăn, phiếu đã sang tab khác. `run` trả câu báo. */
+  async function handleParcel(run: (current: ReturnRequest) => Promise<{ message: string; tone?: NoticeTone }>): Promise<void> {
+    if (!slip) return
+    setBusy(true)
+    try {
+      const { message, tone } = await run(slip)
+      showToast(message, tone)
+      closeSlip()
+    } catch (err: unknown) {
+      showToast(formatApiError(err), 'danger')
+    } finally {
+      setBusy(false)
+      refresh()
+    }
+  }
+
+  const redeliver = (input: RedeliverInput) =>
+    handleParcel(async (current) => {
+      const { bookingError } = await redeliverReturn(current.id, input)
+      return bookingError
+        ? {
+            message: vi
+              ? `Đã lưu giao lại nhưng hãng chưa nhận vận đơn: ${bookingError}. Điều phối tạo lại ở trang Giao hàng.`
+              : `Saved, but the carrier has not accepted the shipment: ${bookingError}. Create it again on the Shipping page.`,
+            tone: 'warning',
+          }
+        : { message: vi ? 'Đã tạo vận đơn giao lại.' : 'Redelivery shipment created.' }
+    })
+  const restock = () =>
+    handleParcel(async (current) => {
+      await restockReturn(current.id, current.version)
+      return { message: vi ? 'Đã chuyển kho kiểm hàng.' : 'Sent to the warehouse for inspection.' }
+    })
+  const createOrder = (total: number) =>
+    handleParcel(async (current) => {
+      const updated = await renewReturnOrder(current.id, { expected_version: current.version, customer_agreed: true, expected_total: total })
+      const code = updated.newOrder?.code
+      return { message: vi ? `Đã tạo đơn mới${code ? ` ${code}` : ''}.` : `New order${code ? ` ${code}` : ''} created.` }
+    })
+  const declineOrder = () =>
+    handleParcel(async (current) => {
+      await declineReturnOrder(current.id, current.version)
+      return { message: vi ? 'Đã hủy phần hàng này.' : 'These items were canceled.' }
+    })
+
   async function saveFee(amount: number | null, note: string): Promise<void> {
     if (!slip) return
     setSaved(await setReturnShippingFee(slip.id, { amount_vnd: amount, note: note || undefined }))
@@ -374,7 +423,7 @@ export function ReturnsPage({
             title={vi ? 'Phiếu trả hàng' : 'Return requests'}
             description={
               vi
-                ? 'Duyệt phiếu khách gửi và theo dõi hàng hãng đang hoàn về. Kho nhận và kiểm hàng ở màn Kho.'
+                ? 'Duyệt phiếu khách gửi, chọn cách xử lý kiện giao chưa tới khách. Kho nhận và kiểm hàng ở màn Kho.'
                 : 'Review customer slips and follow parcels the carrier is returning. Warehouse staff receive and inspect on Warehouse.'
             }
             actions={
@@ -549,6 +598,10 @@ export function ReturnsPage({
           onClose={closeSlip}
           onDecide={(decision) => void decide(decision)}
           onRecreate={() => void recreate()}
+          onRedeliver={(input) => void redeliver(input)}
+          onRestock={() => void restock()}
+          onNewOrder={(total) => void createOrder(total)}
+          onDeclineOrder={() => void declineOrder()}
           onOpenWarehouse={() => navigate('/app/warehouse?tab=returns')}
           onPrint={(kind) => {
             if (!printReturnSlip(slip, kind, vi)) {

@@ -11,8 +11,9 @@ import { OrderGroupsService } from '../order-groups/order-groups.service';
 import { GroupFulfillmentStatus } from '../order-groups/enums/group-fulfillment-status.enum';
 import { WarehouseService } from '../warehouse/warehouse.service';
 import type { PickedLots } from '../warehouse/schemas/stock-lot.schema';
-import { ReturnRequest, ReturnRequestDocument } from './schemas/return-request.schema';
-import { Shipment, ShipmentDocument } from './schemas/shipment.schema';
+import { ReturnRequest, ReturnRequestDocument, type ReturnTrip } from './schemas/return-request.schema';
+import { Shipment, ShipmentDocument, type CarrierParcel } from './schemas/shipment.schema';
+import { DeliveryFailureReason } from './enums/delivery-failure-reason.enum';
 import {
   InspectionResult, OPEN_RETURN_STATUSES, RETURN_WINDOW_DAYS, ReturnReason, ReturnStatus, ReturnType,
 } from './enums/return.enums';
@@ -22,7 +23,7 @@ import { OrderStatus } from '../orders/enums/order-status.enum';
 import { OrderGroup, OrderGroupDocument } from '../order-groups/schemas/order-group.schema';
 import { ProductMaster, ProductMasterDocument } from '../product-master/schemas/product-master.schema';
 import { RETURN_ERROR_CODES } from './returns.errors';
-import { carrierParcelHasOrder, carrierStatusOfOrder } from './carrier-status.util';
+import { carrierParcelHasOrder, carrierParcelOrderIds, carrierStatusOfOrder } from './carrier-status.util';
 import { LostParcelsService } from './lost-parcels.service';
 import { ShipmentStatus } from './enums/shipment-status.enum';
 import { isStorefrontPlatform, MarketplacePlatform, PLATFORM_LABELS } from '../marketplace-integration/enums/platform.enum';
@@ -200,6 +201,79 @@ export class ReturnsService {
       created_by: actorId,
       received_by: actorId,
     }], { session });
+  }
+
+  /**
+   * 31/12/2026 — kiện giao thất bại đã về kho, còn nguyên: phiếu chờ chọn giao lại hay nhập kho. Mỗi
+   * kiện một phiếu, chụp lại lần giao vừa hỏng vì kiện đổi mã hãng khi giao lại. Gọi TRONG transaction.
+   */
+  async createWaitingDecision(
+    shipment: ShipmentDocument,
+    parcel: CarrierParcel,
+    contents: { sku: string; quantity: number }[] | null,
+    actorId: string,
+    session: ClientSession,
+  ): Promise<ReturnRequestDocument> {
+    const orderIds = carrierParcelOrderIds(parcel);
+    const orders = await this.orderModel.find({ _id: { $in: orderIds } }).select('platform shop_id').session(session).lean();
+    const owner = orders[0];
+    if (!owner) this.fail(RETURN_ERROR_CODES.NOT_FOUND, `Không tìm thấy đơn của kiện ${String(parcel.parcel_no)}.`, HttpStatus.NOT_FOUND);
+    const items = contents && contents.length > 0
+      ? contents.map(({ sku, quantity }) => ({ seller_sku: sku, quantity, reason_code: ReturnReason.FAILED_DELIVERY }))
+      : await this.orderedItemsOf(orderIds);
+    const reason = parcel.last_failure_reason ?? shipment.last_failure_reason ?? DeliveryFailureReason.OTHER;
+    const [created] = await this.returnModel.create([{
+      rma_code: this.newCode(),
+      order_group_id: shipment.order_group_id,
+      shipment_id: shipment._id,
+      parcel_no: parcel.parcel_no,
+      type: ReturnType.FAILED_DELIVERY,
+      source: 'failed_delivery',
+      status: ReturnStatus.WAITING_DECISION,
+      platform: owner.platform,
+      shop_id: owner.shop_id,
+      items,
+      source_order_id: orderIds.length === 1 ? orderIds[0] : null,
+      created_by: actorId,
+      received_by: actorId,
+      trip: {
+        no: parcel.trip_no ?? 1,
+        carrier_order_code: parcel.carrier_order_code,
+        reason_code: reason,
+        carrier_reason_code: reason,
+        failed_at: parcel.last_failed_at ?? null,
+        outbound_fee_vnd: parcel.fee?.total ?? null,
+      },
+    }], { session });
+    if (!created) throw new Error('Tạo phiếu chờ quyết định không trả về document');
+    return created;
+  }
+
+  /** Chọn xong cách xử lý kiện đang chờ. Gọi TRONG transaction đổi vận đơn. */
+  async settleWaitingDecision(
+    rma: ReturnRequestDocument,
+    expectedVersion: number,
+    outcome: 'redelivered' | 'restocked',
+    set: { decided_by: string; decision_note: string | null; trip?: ReturnTrip },
+    session: ClientSession,
+  ): Promise<ReturnRequestDocument> {
+    const at = new Date();
+    return outcome === 'redelivered'
+      ? this.move(rma, expectedVersion, ReturnStatus.WAITING_DECISION, ReturnStatus.CLOSED, { ...set, outcome, decided_at: at, closed_at: at }, session)
+      : this.move(rma, expectedVersion, ReturnStatus.WAITING_DECISION, ReturnStatus.RECEIVED, { ...set, outcome, decided_at: at }, session);
+  }
+
+  /** Lần giao lại bị hủy trước khi hãng lấy hàng: phiếu của kiện mở lại. */
+  async reopenWaitingDecision(shipmentId: Types.ObjectId, parcelNo: number, actorId: string, session: ClientSession): Promise<void> {
+    const rma = await this.returnModel
+      .findOne({ shipment_id: shipmentId, parcel_no: parcelNo, outcome: 'redelivered' })
+      .sort({ 'trip.no': -1 })
+      .session(session);
+    if (!rma?.trip) return;
+    await this.move(rma, rma.__v, ReturnStatus.CLOSED, ReturnStatus.WAITING_DECISION, {
+      outcome: null, closed_at: null, decided_by: actorId, decided_at: null, waiting_reminded_at: null,
+      'trip.reason_code': rma.trip.carrier_reason_code, 'trip.fee_vnd': null, 'trip.payer': null,
+    }, session);
   }
 
   private async pickedItemsOfGroup(orderGroupId: string): Promise<{ seller_sku: string; quantity: number; reason_code: ReturnReason }[]> {

@@ -2,6 +2,7 @@ import type { KeyboardEvent } from 'react'
 import { ArrowDown, ArrowUp } from 'lucide-react'
 import { RETURN_REFUND_LABELS, RETURN_TYPE_LABELS, type ReturnListResult, type ReturnRequest, type ReturnTab } from '@optipack/ops-core/returns'
 import { missingLossText } from '../../lib/return-cost'
+import { waitingText } from '../../lib/parcel-decision'
 import { slipTitle } from '../../lib/returns-view'
 import { vnDateTime } from '../../lib/vn-day'
 import { displayRef } from '../../utils/displayRef'
@@ -77,7 +78,10 @@ export function ReturnsTable({
           {failed ? <b className="block text-xs text-danger">{vi ? 'Chưa tạo được đơn thay thế' : 'Replacement not created'}</b> : null}
         </TableCell>
         <TableCell className="text-ink-muted">{RETURN_TYPE_LABELS[slip.type]?.[lang] ?? slip.type}</TableCell>
-        <TableCell><StatusBadge domain="return" status={slip.status} locale={lang} /></TableCell>
+        <TableCell>
+          <StatusBadge domain="return" status={slip.status} locale={lang} />
+          {slip.status === 'waiting_decision' && slip.parcel ? <span className="gl-days" data-late={slip.parcel.waitingDays >= 3 || undefined}>{waitingText(slip.parcel.waitingDays, vi)}</span> : null}
+        </TableCell>
         <TableCell numeric>
           {typeof slip.refundAmount === 'number' ? <b className="block">{money(slip.refundAmount)}</b> : null}
           <span className="block text-xs text-ink-subtle">

@@ -219,6 +219,8 @@ export class AurelleAdapter implements MarketplaceAdapter {
       lostParcel?: { id: string; items?: { sku: string; quantity: number }[]; in_stock?: boolean; decision?: 'resend' | 'decline' };
       /** Chỉ `shipped`: đi chung kiện với các đơn khác của cùng người nhận. */
       sharedDelivery?: { orders: { number: string; shop: string }[]; collect_amount: number | null };
+      /** Giao lại nguyên kiện hoặc gửi đơn mới sau khi giao thất bại. */
+      redelivery?: { parcel_no: number; trip_no: number; extra_fee: number; reason?: string | null; collect_amount?: number };
     },
   ): Promise<void> {
     const params: Record<string, string | number> = {
@@ -240,6 +242,7 @@ export class AurelleAdapter implements MarketplaceAdapter {
     if (input.collectedAmount !== undefined) params.collected_amount = input.collectedAmount;
     if (input.lostParcel) params.lost_parcel = JSON.stringify(input.lostParcel);
     if (input.sharedDelivery) params.shared_delivery = JSON.stringify(input.sharedDelivery);
+    if (input.redelivery) params.redelivery = JSON.stringify(input.redelivery);
 
     const data = await this.client.callSignedApiPost<AurelleEnvelope<{ order_id: number; status: string }>>(
       '/order/status/update',

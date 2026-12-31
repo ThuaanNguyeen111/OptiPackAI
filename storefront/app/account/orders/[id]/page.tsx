@@ -101,6 +101,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
   const shippingFee = order?.shippingFee ?? 0
   const shortUnits = order?.items.reduce((sum, item) => sum + (item.short_quantity ?? 0), 0) ?? 0
   const shortRefund = order?.shortRefundAmount ?? 0
+  // Phí giao lại nằm ngoài tổng tiền lúc đặt.
+  const redeliveryFee = order?.redelivery?.extraFee ?? 0
   // 11/12/2026 — hỏa tốc thiếu hàng: tên món thiếu + giờ hết hạn (quá hạn đơn tự hủy).
   const shortNames = order?.items
     .filter((item) => (item.short_quantity ?? 0) > 0)
@@ -176,6 +178,11 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             {order.sharedDelivery.collectAmount !== null && <p>Shipper thu một lần cho cả kiện: <strong>{formatVnd(order.sharedDelivery.collectAmount)}</strong>, đã gồm đơn này.</p>}
             <p>Muốn trả một đơn, bạn nhận hàng rồi gửi yêu cầu trả. Từ chối nhận thì cả kiện quay về.</p>
           </div>}
+          {order.redelivery && ['shipped', 'failed_delivery'].includes(order.fulfillmentStatus) && <div className="order-seller-notice order-shared-notice" role="status">
+            <strong>Shop đang giao lại cho bạn (lần {order.redelivery.tripNo})</strong>
+            {redeliveryFee > 0 && <p>Lần giao trước chưa tới nơi nên đơn có thêm phí giao lại {formatVnd(redeliveryFee)}, như shop đã báo bạn.</p>}
+            {order.redelivery.collectAmount !== null && !order.sharedDelivery && <p>Shipper thu khi giao: <strong>{formatVnd(order.redelivery.collectAmount)}</strong>.</p>}
+          </div>}
           <LostParcelNotice order={order} onAnswered={async () => setOrder(await getOrder(order.id))} />
           {partialReason && <div className="order-seller-notice" role="status">
             <strong>Bạn đã nhận được một phần đơn hàng</strong>
@@ -233,7 +240,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
               <div className="order-cost-total"><span>Tổng thanh toán</span><strong>{formatVnd(order.totalAmount)}</strong></div>
               {shortRefund > 0 && <div className="order-cost-line"><span>{partialReason ? 'Trừ phần không nhận được' : 'Giảm trừ do giao thiếu'}</span><strong>− {formatVnd(shortRefund)}</strong></div>}
               {/* 26/11/2026 — giao thiếu: số khách thật sự trả khi nhận (COD), phí ship giữ nguyên */}
-              {shortRefund > 0 && order.status !== 'cancelled' && <div className="order-cost-total"><span>{order.paymentStatus === 'paid' ? 'Đã thanh toán' : 'Cần trả khi nhận hàng'}</span><strong>{formatVnd(Math.max(0, order.totalAmount - shortRefund))}</strong></div>}
+              {redeliveryFee > 0 && <div className="order-cost-line"><span>Phí giao lại</span><strong>{formatVnd(redeliveryFee)}</strong></div>}
+              {shortRefund + redeliveryFee > 0 && order.status !== 'cancelled' && <div className="order-cost-total"><span>{order.paymentStatus === 'paid' ? 'Đã thanh toán' : 'Cần trả khi nhận hàng'}</span><strong>{formatVnd(Math.max(0, order.totalAmount - shortRefund) + redeliveryFee)}</strong></div>}
               {/* 23/12/2026 — đang có yêu cầu trả hàng: số tiền dự kiến hoàn */}
               {openReturn?.expectedRefundAmount ? <div className="order-cost-line"><span>Dự kiến hoàn (trả hàng)</span><strong>{formatVnd(openReturn.expectedRefundAmount)}</strong></div> : null}
               {refunded > 0 && <div className="order-cost-line"><span>Đã hoàn tiền</span><strong>{formatVnd(refunded)}</strong></div>}

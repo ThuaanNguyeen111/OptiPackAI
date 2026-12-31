@@ -32,7 +32,7 @@ export const warehouseReturns = {
   async returning(): Promise<Shipment[]> {
     return readShipmentList(await api.get('/shipments', { query: { status: 'returning_to_warehouse', limit: 100 } }));
   },
-  async slips(status: 'awaiting_receipt' | 'received'): Promise<ReturnRequest[]> {
+  async slips(status: 'awaiting_receipt' | 'waiting_decision' | 'received'): Promise<ReturnRequest[]> {
     return readReturnList(await api.get('/returns', { query: { status, limit: 100 } })).items;
   },
   async get(id: string): Promise<ReturnRequest> {

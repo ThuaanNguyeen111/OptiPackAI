@@ -109,6 +109,11 @@ export interface StatusUpdateInput {
   lostParcel?: { id: string; items?: { sku: string; quantity: number }[]; in_stock?: boolean; decision?: 'resend' | 'decline' } | null;
   /** Chỉ `shipped`: các đơn khác đi chung kiện và số tiền shipper thu một lần (null = không thu / chưa rõ). */
   sharedDelivery?: { orders: { number: string; shop: string }[]; collect_amount: number | null } | null;
+  /**
+   * Giao lại sau khi giao thất bại: `shipped` (giao lại nguyên kiện), `processing` (đơn mới sau khi hàng về shop),
+   * `shipped_back` (hủy lần giao lại). `extra_fee` = tổng phí khách trả thêm ở kiện đó; `parcel_no` 0 = chốt cuối.
+   */
+  redelivery?: { parcel_no: number; trip_no: number; extra_fee: number; reason?: string | null; collect_amount?: number | null } | null;
 }
 
 export interface StatusUpdateResult {
@@ -254,7 +259,8 @@ export async function applyPartnerStatusUpdate(
   }
 
   // 3) Cập nhật đơn. Giao thành công = COD đã thu tiền → hoàn tất đơn.
-  const fulfillment = fulfillmentStatusFor(input.status);
+  // Giao lại bằng đơn mới: hàng cũ đã về shop nhưng đơn chưa kết thúc, khách không tự hủy được nữa.
+  const fulfillment = input.redelivery && input.status === 'processing' ? 'shipped' : fulfillmentStatusFor(input.status);
   const set: Doc = {
     ...(fulfillment ? { fulfillment_status: fulfillment } : {}),
     // 23/10/2026 — chặng mới nhất cho thanh tiến trình (storefront-order-progress.ts).
@@ -264,12 +270,18 @@ export async function applyPartnerStatusUpdate(
   };
   // Tạo lại vận đơn thì ghi theo lần mới nhất: không còn chung kiện thì bỏ thông báo cũ.
   if (input.status === 'shipped') set.shared_delivery = input.sharedDelivery ?? null;
+  if (input.redelivery) {
+    set.redeliveries = nextRedeliveries(order.redeliveries as RedeliveryDoc[] | undefined, input.redelivery, input.status, input.eventTime);
+  } else if (input.status === 'returned') {
+    set.redeliveries = []; // không nhận được gì thì khách không phải trả phí nào
+  }
   if (input.status === 'delivered') {
     set.status = 'completed';
     set.payment_status = 'paid';
     if (input.items?.length) {
       await markNotReceived(cols, order, input.items);
-      set.partial_delivery_reason = input.reason ?? 'Phần còn lại không giao được.';
+      const all = await receivedAll(cols, order, input.items);
+      set.partial_delivery_reason = all ? null : (input.reason ?? 'Phần còn lại không giao được.');
       if (typeof input.collectedAmount === 'number') {
         set.short_refund_amount = Math.max(0, Number(order.total_amount ?? 0) - input.collectedAmount);
       }
@@ -336,8 +348,38 @@ export async function applyPartnerStatusUpdate(
   };
 }
 
+interface RedeliveryDoc {
+  parcel_no: number;
+  trip_no: number;
+  extra_fee: number;
+  reason: string | null;
+  collect_amount: number | null;
+  at: Date;
+}
+
+function nextRedeliveries(
+  current: RedeliveryDoc[] | undefined, r: NonNullable<StatusUpdateInput['redelivery']>, status: PartnerStatus, at: Date,
+): RedeliveryDoc[] {
+  const entry = { parcel_no: r.parcel_no, trip_no: r.trip_no, extra_fee: r.extra_fee, reason: r.reason ?? null, collect_amount: r.collect_amount ?? null, at };
+  if (r.parcel_no === 0) return r.extra_fee > 0 ? [entry] : [];
+  const others = (current ?? []).filter((x) => x.parcel_no !== r.parcel_no);
+  // Hủy lần giao lại đầu tiên: khách không còn phải trả thêm gì.
+  return status === 'shipped_back' && r.trip_no <= 1 && r.extra_fee === 0 ? others : [...others, entry];
+}
+
+/** Khách nhận đủ cả đơn (kiện hỏng trước đó đã được gửi lại bằng đơn mới). */
+async function receivedAll(cols: StatusUpdateCollections, order: Doc, received: { sku: string; shipped_quantity: number }[]): Promise<boolean> {
+  if (!cols.orderItems) return false;
+  const lines = (await cols.orderItems.find({ order_id: order._id }).toArray()) as OrderLine[];
+  return received.every(({ sku, shipped_quantity }) =>
+    lines.filter((l) => sameSku(l.sku_snapshot, sku)).reduce((sum, l) => sum + l.quantity, 0) <= shipped_quantity);
+}
+
 function labelOf(input: StatusUpdateInput): string {
-  if (input.status === 'delivered' && input.items?.length) return 'Đã giao một phần đơn hàng';
+  if (input.redelivery && input.status === 'shipped') return `Đã tạo vận đơn giao lại lần ${String(input.redelivery.trip_no)}`;
+  if (input.redelivery && input.status === 'processing') return 'Shop đang chuẩn bị gửi lại hàng cho bạn';
+  if (input.redelivery && input.status === 'shipped_back') return 'Lần giao lại đã hủy, hàng còn ở cửa hàng';
+  if (input.status === 'delivered' && input.items?.length && input.reason) return 'Đã giao một phần đơn hàng';
   if (input.status === 'parcel_lost_resolved') {
     return input.lostParcel?.decision === 'resend' ? 'Shop đang chuẩn bị gửi lại phần hàng bị mất' : 'Phần hàng bị mất sẽ không gửi lại';
   }
@@ -423,7 +465,8 @@ const CANCELLABLE_FULFILLMENT = ['awaiting_packaging', 'packed', null, undefined
  * rời kho. Nhả giữ chỗ tồn, ghi nguồn + lý do để khách thấy; đã thanh toán thì đánh dấu hoàn tiền.
  */
 async function applySellerCancel(cols: StatusUpdateCollections, order: Doc, input: StatusUpdateInput): Promise<boolean> {
-  if (order.status === 'cancelled' || !CANCELLABLE_FULFILLMENT.includes(order.fulfillment_status as string)) return false;
+  // Hàng giao không tới đã về shop, shop hết hàng để gửi lại: đơn kết thúc ở đây.
+  if (order.status === 'cancelled' || ![...CANCELLABLE_FULFILLMENT, 'returned'].includes(order.fulfillment_status as string)) return false;
   const set: Doc = {
     status: 'cancelled',
     cancel_source: 'seller',

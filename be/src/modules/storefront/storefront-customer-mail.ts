@@ -185,6 +185,34 @@ export function buildSharedDeliveryEmail(input: SharedDeliveryMailInput): MailRe
   return { subject: `Đơn ${label} được giao chung kiện với đơn khác của bạn`, html: render(input, 'Các đơn cùng người nhận được đóng chung kiện.', body) };
 }
 
+// ---------------------------------------------------------------- Giao lại sau khi giao thất bại
+
+export interface RedeliveryMailInput extends CustomerMailBase {
+  tripNo: number;
+  /** Tổng phí khách trả thêm vì các lần giao chưa tới; 0 = shop trả. */
+  extraFee: number;
+  collectAmount: number | null;
+  trackingCode: string | null;
+}
+
+export function buildRedeliveryEmail(input: RedeliveryMailInput): MailResult {
+  const b = mailBlocks(mailBrandFor(input.storeCode, input.storeName));
+  const label = orderLabel(input.orderNumber);
+  const body = [
+    b.heading(`Đơn hàng ${label}`, 'Đơn hàng được giao lại'),
+    b.greeting(input.customerName),
+    b.paragraph(`Lần giao trước chưa tới được bạn. Shop đang gửi lại đơn ${label}, đây là lần giao thứ ${String(input.tripNo)}.`),
+    b.facts([
+      ['Mã đơn hàng', label],
+      ...(input.trackingCode ? ([['Mã vận đơn', input.trackingCode]] as [string, string][]) : []),
+      ['Phí giao lại', input.extraFee > 0 ? formatVnd(input.extraFee) : 'Shop trả, bạn không phải trả thêm'],
+    ]),
+    ...(input.collectAmount ? [b.notice(`Bạn trả shipper ${formatVnd(input.collectAmount)} khi nhận hàng.`)] : []),
+    b.button(input.url, 'Xem đơn hàng'),
+  ].join('\n');
+  return { subject: `Đơn ${label} được giao lại`, html: render(input, 'Shop đang gửi lại đơn hàng của bạn.', body) };
+}
+
 // ---------------------------------------------------------------- #5 Đơn hàng đã bị hủy
 
 export interface OrderCancelledMailInput extends CustomerMailBase {

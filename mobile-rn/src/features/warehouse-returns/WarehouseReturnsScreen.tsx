@@ -18,19 +18,23 @@ import type { ReceiveWrite } from './warehouse-returns-model';
 import { warehouseReturns, warehouseReturnsOwner } from './warehouse-returns-repository';
 import { SealPhotos } from './SealPhotos';
 
-type Mode = 'awaiting' | 'received';
+type Mode = 'awaiting' | 'waiting' | 'received';
 const MODES: { value: Mode; label: string }[] = [
   { value: 'awaiting', label: 'Chờ nhận' },
+  { value: 'waiting', label: 'Để riêng' },
   { value: 'received', label: 'Chờ kiểm' },
 ];
 const EMPTY: Record<Mode, string> = {
   awaiting: 'Không có kiện hoặc phiếu chờ nhận.',
+  waiting: 'Không có kiện nào chờ shop quyết định.',
   received: 'Không có phiếu nào chờ kiểm.',
 };
 
 type Data = {
   returning: Shipment[];
   awaiting: ReturnRequest[];
+  /** Kiện giao thất bại, chưa mở, chờ shop chọn giao lại hay nhập kho. */
+  waiting: ReturnRequest[];
   received: ReturnRequest[];
 };
 
@@ -63,13 +67,14 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
       const saved = await warehouseReturns.entries(owner);
       if (request !== loadId.current) return;
       setEntries(saved);
-      const [returning, awaiting, received] = await Promise.all([
+      const [returning, awaiting, waiting, received] = await Promise.all([
         warehouseReturns.returning().catch(() => []),
         warehouseReturns.slips('awaiting_receipt'),
+        warehouseReturns.slips('waiting_decision'),
         warehouseReturns.slips('received'),
       ]);
       if (request !== loadId.current) return;
-      setData({ returning, awaiting, received });
+      setData({ returning, awaiting, waiting, received });
       setSelectedReceipt((current) => awaiting.some((slip) => slip.id === current) ? current : awaiting[0]?.id ?? null);
     } catch (err) {
       if (request === loadId.current) setError(errorMessage(err));
@@ -99,8 +104,10 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
       if (failed) setError(failed.error ?? '');
       else if (saved.some((entry) => entry.groupId === write.groupId)) setNotice(`Mất mạng: đã ghi nhận ${write.label}, sẽ tự gửi khi có mạng.`);
       else {
-        setNotice(`Đã nhận ${write.label}.`);
-        setMode('received');
+        // Kiện giao thất bại giữ nguyên, chưa mở; phiếu khách trả thì sang bước kiểm.
+        const parcel = write.kind === 'shipment';
+        setNotice(parcel ? `Đã nhận ${write.label}. Để riêng, chưa mở kiện.` : `Đã nhận ${write.label}.`);
+        setMode(parcel ? 'waiting' : 'received');
         void load();
       }
     } catch (err) {
@@ -116,6 +123,7 @@ function WarehouseReturns({ owner }: { owner: string }): React.JSX.Element {
   const rows = data ? (mode === 'awaiting' ? [...data.returning, ...data.awaiting] : data[mode]) : [];
   const counts: Record<Mode, number> = {
     awaiting: (data?.awaiting.length ?? 0) + (data?.returning.length ?? 0),
+    waiting: data?.waiting.length ?? 0,
     received: data?.received.length ?? 0,
   };
 

@@ -1,4 +1,5 @@
 export type ReturnsStatusFilter =
+  | 'waiting_decision'
   | 'requested'
   | 'carrier_returning'
   | 'awaiting_receipt'
@@ -14,6 +15,7 @@ const FILTER_TITLE: Record<
   Exclude<ReturnsStatusFilter, 'all'>,
   { vi: string; en: string }
 > = {
+  waiting_decision: { vi: 'Không có kiện nào chờ quyết định', en: 'No parcel is waiting for a decision' },
   requested: { vi: 'Không có phiếu chờ duyệt', en: 'No slips pending approval' },
   carrier_returning: {
     vi: 'Không có vận đơn nào đang hoàn về',

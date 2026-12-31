@@ -12,8 +12,10 @@ describe('Nút shipper giả lập theo trạng thái GHN của kiện', () => {
     expect(statuses('delivery_fail')).toEqual(['delivering', 'returning'])
   })
 
-  it('giao thất bại kèm mã lý do GHN', () => {
-    expect(shipperActions('delivering').filter((a) => a.status === 'delivery_fail').every((a) => a.reasonCode?.startsWith('GHN-'))).toBe(true)
+  it('giao thất bại luôn kèm mã lý do: máy chủ dựa vào đó để biết ai trả phí giao lại', () => {
+    const fails = shipperActions('delivering').filter((a) => a.status === 'delivery_fail')
+    expect(fails.map((a) => a.reasonCode)).toEqual(expect.arrayContaining(['wrong_address', 'area_inaccessible']))
+    expect(fails.every((a) => a.reasonCode)).toBe(true)
   })
 
   it('đã giao / đang hoàn / đã huỷ: shipper không còn nút', () => {

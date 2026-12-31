@@ -83,6 +83,11 @@ export function resolveNotificationEmailPath(n: NotificationLinkInput, role: Use
   }
   if (type === 'pickup_shift_missed' || type === 'pickup_unconfirmed') return '/app/shipping/schedule';
   if (type === 'group_ready_to_ship') return entityId ? `/app/shipping?groupId=${encodeURIComponent(entityId)}` : '/app/shipping';
+  if (type === 'parcel_waiting_decision') {
+    if (role !== UserRole.ADMIN && role !== UserRole.STORE_OWNER) return '/app';
+    const base = role === UserRole.ADMIN ? '/app/admin/returns' : '/app/returns';
+    return entityId ? `${base}?slip=${encodeURIComponent(entityId)}` : `${base}?status=waiting_decision`;
+  }
   if (type === 'return_requested') return role === UserRole.ADMIN ? '/app/admin/returns' : '/app/returns';
   if (type === 'packing_blocked') {
     if (role === UserRole.ADMIN) return '/app/admin/warehouse';

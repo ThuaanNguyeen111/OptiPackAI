@@ -102,6 +102,11 @@ export function resolveNotificationPath(
   if (type === 'group_ready_to_ship') {
     return entityId ? `/app/shipping?groupId=${encodeURIComponent(entityId)}` : '/app/shipping'
   }
+  if (type === 'parcel_waiting_decision') {
+    if (role !== UserRole.ADMIN && role !== UserRole.STORE_OWNER) return '/app'
+    const base = role === UserRole.ADMIN ? '/app/admin/returns' : '/app/returns'
+    return entityId ? `${base}?slip=${encodeURIComponent(entityId)}` : `${base}?status=waiting_decision`
+  }
   if (type === 'return_requested') {
     return role === UserRole.ADMIN ? '/app/admin/returns' : '/app/returns'
   }

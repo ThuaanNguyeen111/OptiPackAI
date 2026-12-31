@@ -11,6 +11,7 @@ import { NOT_DEMO } from '../../packing/packing-report.service';
 import { PackingPlan, PackingPlanDocument, type PlanParcel } from '../../packing/schemas/packing-plan.schema';
 import { packagingCostOf, parcelsOfPlan, PLAN_MONEY_FIELDS } from '../../packing/utils/parcels.util';
 import { carrierParcelOrderIds, mapGhnStatus } from '../../shipments/carrier-status.util';
+import { PARCEL_BACK_STATES, parcelIsBack } from '../../shipments/redelivery.util';
 import { InspectionResult, RETURN_REASON_LABELS, ReturnReason, ReturnStatus, ReturnType } from '../../shipments/enums/return.enums';
 import { ShipmentStatus } from '../../shipments/enums/shipment-status.enum';
 import { isQuotedFee, parcelFeeOf, ReturnCostService, type RmaLean } from '../../shipments/return-cost.service';
@@ -420,6 +421,9 @@ export class MoneyService {
           { status: ShipmentStatus.DELIVERED, delivered_at: since },
           { status: ShipmentStatus.RETURNED_TO_WAREHOUSE, returned_at: since },
           { 'carrier_parcels.lost_confirmed_at': since },
+          // Có kiện từng giao thất bại: các phần xong ở những ngày khác nhau.
+          { 'carrier_parcels.trip_no': { $gt: 1 }, updated_at: since },
+          { 'carrier_parcels.back_state': { $in: PARCEL_BACK_STATES }, updated_at: since },
         ],
       })
       .select('order_group_id status delivered_at returned_at updated_at estimated_cost_vnd carrier_parcels')
@@ -494,7 +498,7 @@ export class MoneyService {
           parcels,
           picked: picked.get(groupId) ?? new Map<string, PickedGoods>(),
           ordered: own.filter((o) => o.status !== OrderStatus.CANCELED).flatMap((o) => itemsBought(o).map((i) => ({ sku: i.sku, quantity: i.quantity }))),
-          returns: rmas.map((r) => toGoodsReturn(r, costs.get(String(r._id)), picked, own)),
+          returns: rmas.filter((r) => r.outcome !== 'redelivered').map((r) => toGoodsReturn(r, costs.get(String(r._id)), picked, own)),
         });
         out.profitEntries.push(...goods.entries);
         out.lossEntries.push(...groupLoss({
@@ -504,7 +508,7 @@ export class MoneyService {
           discarded: goods.discarded,
           returns: rmas.flatMap((r) => {
             const failedDelivery = r.type === ReturnType.FAILED_DELIVERY;
-            const at = failedDelivery ? s.returned_at : deliveredAt;
+            const at = failedDelivery ? failedAtOf(r, s) : deliveredAt;
             const cost = costs.get(String(r._id));
             if (!at || cost?.status !== 'ready') return [];
             const orderIds = r.source_order_id ? [String(r.source_order_id)] : own.map((o) => String(o._id));
@@ -516,7 +520,7 @@ export class MoneyService {
       }
       for (const p of parcels) if (p.outcome === 'lost' && p.lostAt && p.compensationVnd === null) out.lostWithoutCompensation.push(p.lostAt);
       for (const r of rmas) {
-        const at = r.type === ReturnType.FAILED_DELIVERY ? s.returned_at : deliveredAt;
+        const at = r.type === ReturnType.FAILED_DELIVERY ? failedAtOf(r, s) : deliveredAt;
         const cost = costs.get(String(r._id));
         if (r.status !== ReturnStatus.CLOSED || !at) continue;
         const units = (r.inspection ?? []).filter((l) => l.result === InspectionResult.DISCARD).reduce((total, l) => total + l.quantity, 0);
@@ -610,10 +614,11 @@ export class MoneyService {
       const cp = carrier.find((c) => c.parcel_no === p.parcelNo);
       return {
         ...p,
-        outcome: outcomeOf(s.status, cp),
+        outcome: outcomeOf(s.status, cp, hasTrips(s)),
         feeVnd: parcelFeeOf(cp, s, views.length),
         feeEstimated: isQuotedFee(cp),
         packagingVnd: cost.get(p.parcelNo) ?? 0,
+        extraFeeVnd: cp?.extra_fee_vnd ?? 0,
         lostAt: cp?.lost_confirmed_at ?? null,
         compensationVnd: cp?.compensation_vnd ?? null,
       };
@@ -881,10 +886,21 @@ function sharedFrom(range: DashboardRange, now: Date): Date {
   return new Date(`${vnDayKey(earliest)}T00:00:00+07:00`);
 }
 
+/** Có kiện từng giao thất bại rồi chờ quyết định, giao lại hoặc nhập kho. */
+function hasTrips(s: Pick<ShipmentLean, 'carrier_parcels'>): boolean {
+  return arr(s.carrier_parcels).some((p) => parcelIsBack(p) || (p.trip_no ?? 1) > 1);
+}
+
+/** Phiếu giao thất bại tính vào ngày kho nhận kiện đó về; phiếu cũ thì theo vận đơn. */
+function failedAtOf(r: RmaLean, s: Pick<ShipmentLean, 'returned_at'>): Date | null {
+  return (r.trip ? r.created_at : null) ?? s.returned_at ?? null;
+}
+
 /** Cùng điều kiện với truy vấn vận đơn ở `load`. */
 function settledSince(s: ShipmentLean, from: Date): boolean {
   if (s.status === ShipmentStatus.DELIVERED && s.delivered_at && s.delivered_at >= from) return true;
   if (s.status === ShipmentStatus.RETURNED_TO_WAREHOUSE && s.returned_at && s.returned_at >= from) return true;
+  if (hasTrips(s) && s.updated_at && s.updated_at >= from) return true;
   return arr(s.carrier_parcels).some((p) => p.lost_confirmed_at && p.lost_confirmed_at >= from);
 }
 
@@ -943,6 +959,9 @@ function toMoneyReturn(r: RmaLean, cost: ReturnCost | undefined, orders: readonl
     exchangePackagingVnd: cost?.exchangePackagingVnd ?? 0,
     recoveredVnd: (cost?.box.recoveredVnd ?? 0) + (cost?.materials.recoveredVnd ?? 0),
     estimated: cost?.estimated ?? false,
+    ...(r.trip
+      ? { parcelNo: r.parcel_no ?? null, at: r.created_at ?? null, redelivered: r.outcome === 'redelivered', outboundShippingVnd: cost?.outboundShipping.amountVnd ?? 0 }
+      : {}),
   };
 }
 
@@ -974,6 +993,7 @@ function toGoodsReturn(r: RmaLean, cost: ReturnCost | undefined, picked: Readonl
     id: String(r._id),
     failedDelivery: r.type === ReturnType.FAILED_DELIVERY,
     exchange,
+    ...(r.trip ? { parcelNo: r.parcel_no ?? null, at: r.created_at ?? null } : {}),
     closed: r.status === ReturnStatus.CLOSED,
     ready: cost?.status === 'ready',
     sourceOrderId: r.source_order_id ? String(r.source_order_id) : null,
@@ -1005,8 +1025,10 @@ function paged<T, V>(rows: readonly T[], query: { page?: number; limit?: number 
   };
 }
 
-function outcomeOf(shipmentStatus: ShipmentStatus, cp: CarrierParcel | undefined): ParcelOutcome {
+function outcomeOf(shipmentStatus: ShipmentStatus, cp: CarrierParcel | undefined, trips: boolean): ParcelOutcome {
   if (cp?.lost_confirmed_at) return 'lost';
+  // Từng có kiện giao thất bại: kiện khác đã giao thì vẫn tính, dù kiện này đang chờ hoặc đang giao lại.
+  if (trips && cp) return !parcelIsBack(cp) && mapGhnStatus(cp.carrier_status ?? '') === ShipmentStatus.DELIVERED ? 'delivered' : 'returned';
   if (cp?.carrier_status === 'cancel') return 'ignored';
   const own = cp?.carrier_status ? mapGhnStatus(cp.carrier_status) : null;
   if (shipmentStatus === ShipmentStatus.DELIVERED) return 'delivered';
@@ -1017,9 +1039,9 @@ function outcomeOf(shipmentStatus: ShipmentStatus, cp: CarrierParcel | undefined
 /** Vận đơn nhiều kiện, một phần quay về: ngày giao là lúc kiện cuối cùng tới khách. */
 function deliveredAtOf(s: ShipmentLean): Date | null {
   if (s.status === ShipmentStatus.DELIVERED) return s.delivered_at ?? null;
-  if (s.status !== ShipmentStatus.RETURNED_TO_WAREHOUSE) return null;
+  if (s.status !== ShipmentStatus.RETURNED_TO_WAREHOUSE && !hasTrips(s)) return null;
   const times = (s.carrier_parcels ?? [])
-    .filter((p) => !p.lost_confirmed_at && p.carrier_status && mapGhnStatus(p.carrier_status) === ShipmentStatus.DELIVERED)
+    .filter((p) => !p.lost_confirmed_at && !parcelIsBack(p) && p.carrier_status && mapGhnStatus(p.carrier_status) === ShipmentStatus.DELIVERED)
     .map((p) => (p.carrier_status_at ?? s.returned_at)?.getTime() ?? 0);
   const latest = Math.max(0, ...times);
   return latest > 0 ? new Date(latest) : null;
@@ -1031,6 +1053,8 @@ function placeOf(o: Pick<OrderLean, 'status'>, group: GroupFulfillmentStatus | u
   if (status === ShipmentStatus.LOST || status === ShipmentStatus.DELIVERY_FAILED || (shipment?.carrier_incident && status !== ShipmentStatus.DELIVERED && status !== ShipmentStatus.CANCELLED && status !== ShipmentStatus.RETURNED_TO_WAREHOUSE)) {
     return 'incident';
   }
+  // Hàng đã về kho mà nhóm chưa kết thúc: đang chờ chọn giao lại hay nhập kho.
+  if (status === ShipmentStatus.RETURNED_TO_WAREHOUSE && group === GroupFulfillmentStatus.SHIPPED) return 'incident';
   if (group === GroupFulfillmentStatus.RETURNED || status === ShipmentStatus.RETURNED_TO_WAREHOUSE || status === ShipmentStatus.RETURNING_TO_WAREHOUSE) return 'returned';
   // Nhóm đã giao rồi trả đủ hàng: phiếu cũ để trạng thái "đã hủy".
   if (status === ShipmentStatus.DELIVERED) return o.status === OrderStatus.CANCELED || group === GroupFulfillmentStatus.CANCELED ? 'returned' : 'delivered';

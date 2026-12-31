@@ -82,6 +82,7 @@ export const GROUP_STATUS_LABELS: Record<string, string> = {
 
 /** Nhãn tiếng Việt của trạng thái phiếu trả hàng. */
 export const RETURN_STATUS_LABELS: Record<string, string> = {
+  waiting_decision: 'Chờ quyết định',
   requested: 'Chờ duyệt',
   rejected: 'Đã từ chối',
   awaiting_receipt: 'Chờ hàng về kho',

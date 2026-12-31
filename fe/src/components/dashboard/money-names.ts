@@ -30,6 +30,7 @@ const REASONS: Record<string, Name> = {
   merged: { vi: 'Gộp nhiều đơn', en: 'Orders merged' },
   quote_mismatch: { vi: 'Hãng tính khác giá báo lúc đặt', en: 'Carrier fee differs from quote' },
   free_shipping: { vi: 'Đơn cũ được miễn phí vận chuyển', en: 'Older order with free shipping' },
+  redelivery: { vi: 'Khách trả thêm phí giao lại', en: 'Redelivery fee paid by the customer' },
   resend: { vi: 'Gửi lại hàng bị mất', en: 'Lost goods sent again' },
   failed_delivery: { vi: 'Giao thất bại', en: 'Delivery failed' },
   return: { vi: 'Khách trả hàng', en: 'Customer return' },
