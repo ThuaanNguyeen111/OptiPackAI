@@ -23,6 +23,7 @@ import { ReturnCostService } from '../src/modules/shipments/return-cost.service'
 import { ReturnRequest, ReturnRequestSchema } from '../src/modules/shipments/schemas/return-request.schema';
 import { Shipment, ShipmentSchema } from '../src/modules/shipments/schemas/shipment.schema';
 import { StorefrontOrder, StorefrontOrderSchema } from '../src/modules/storefront/schemas/storefront.schema';
+import { UserRole } from '../src/common/enums/user-role.enum';
 import { User, UserSchema } from '../src/modules/users/schemas/user.schema';
 import { InventoryMovement, InventoryMovementSchema } from '../src/modules/warehouse/schemas/inventory-movement.schema';
 import { SkuBinAssignment, SkuBinAssignmentSchema } from '../src/modules/warehouse/schemas/sku-bin-assignment.schema';
@@ -120,7 +121,7 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
 
   describe('có đơn', () => {
     beforeAll(async () => {
-      await conn.collection('users').insertMany([{ _id: an, name: 'An', email: 'an@test.vn' }, { _id: binh, name: 'Bình', email: 'binh@test.vn' }]);
+      await conn.collection('users').insertMany([{ _id: an, name: 'An', email: 'an@test.vn', role: UserRole.ADMIN }, { _id: binh, name: 'Bình', email: 'binh@test.vn', role: UserRole.PACKAGING_STAFF }]);
       await conn.collection('packaging_materials').insertMany([{ code: 'BOX-M', name: 'Thùng M', kind: 'box' }, { code: 'GIAY', name: 'Giấy chèn', kind: 'cushioning' }]);
       await conn.collection('packaging_bags').insertOne({ code: 'ZIP-S', name: 'Túi zip S' });
       // Đơn mẫu và đơn đổi hàng cũ hơn đơn thật
@@ -275,10 +276,11 @@ describe('GET /dashboard/operations và /dashboard/bounds (e2e)', () => {
 
     it('năng suất: lượt bị hủy đếm một lần, thời gian từ lúc bấm bắt đầu, tổng kiện khớp', async () => {
       const r = await ops.report(FROM, TO, undefined, NOW);
-      expect(r.staff.find((s) => s.name === 'An')).toMatchObject({ units: 5, pickGroups: 2, pickMinutes: 5, pickDays: 2, parcels: 0 });
-      expect(r.staff.find((s) => s.name === 'Bình')).toMatchObject({ units: 1, pickGroups: 1, pickMinutes: 15, parcels: 3, packGroups: 3, packMinutes: 10, packDays: 3 });
+      expect(r.staff.find((s) => s.name === 'An')).toMatchObject({ role: UserRole.ADMIN, units: 5, pickGroups: 2, pickMinutes: 5, pickDays: 2, parcels: 0 });
+      expect(r.staff.find((s) => s.name === 'Bình')).toMatchObject({ role: UserRole.PACKAGING_STAFF, units: 1, pickGroups: 1, pickMinutes: 15, parcels: 3, packGroups: 3, packMinutes: 10, packDays: 3 });
       expect(r.pickMinutes).toBe(10);
       expect(r.staff.reduce((sum, s) => sum + s.parcels, 0)).toBe(r.packing.parcels);
+      expect(r.packing.suggestionItems).toHaveLength(r.packing.suggestions.length);
       expect(r.packing).toMatchObject({ parcels: 3, groups: 3, orders: 3, plans: 3, followed: 2, adjusted: 0, rejected: 1 });
     });
 
