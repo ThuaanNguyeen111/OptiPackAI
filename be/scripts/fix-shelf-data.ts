@@ -1,4 +1,5 @@
-import { type ClientSession, type Connection, type Types } from 'mongoose';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { type ClientSession, type Connection, mongo, type Types } from 'mongoose';
 import { CategoriesService } from '../src/modules/categories/categories.service';
 import { Category, CategorySchema } from '../src/modules/categories/schemas/category.schema';
 import { MarketplaceSkuMapping, MarketplaceSkuMappingSchema } from '../src/modules/master-skus/schemas/marketplace-sku-mapping.schema';
@@ -23,7 +24,9 @@ import { dealPrice, type Doc, fail, inTransaction, profileOf, runScript, shopIdO
  *  1. Túi TUIXACH-009 nằm trong 2 ô Áo → đưa về khu Túi xách, phần dư vào Khu lưu trữ (qua Chuyển ô, giữ lô + sổ kho).
  *  2. Quần thun 014, 015: web bán màu Vàng, kho ghi Xanh dương → đổi nhãn kho sang Vàng.
  *  3. Quần đi biển SHORT-017-XANHDUONG-L: giá bán 30.000 → 80.000, giá nhập 15.000 → 40.000.
+ *     Ô KB-D2-P02-T02-2 chứa mã này nhưng ghi màu Xanh lá → ghi lại Xanh dương.
  *  4. Chợ Phiên thiếu sản phẩm / biến thể AURELLE đang bán → bổ sung, giá 85%, chung ảnh.
+ * Trước khi ghi, bản gốc của mọi dòng sẽ sửa được lưu vào be/backups (không lên git).
  * Chạy lại an toàn: phần đã đúng thì bỏ qua.
  *   npx ts-node --transpile-only -r tsconfig-paths/register -r dotenv/config scripts/fix-shelf-data.ts [--apply]
  * ===================================================================
@@ -36,6 +39,7 @@ const RECOLOR = [
   { from: 'QUANTHUN-015-XANHDUONG-L', to: 'QUANTHUN-015-VANG-L' },
 ];
 const PRICE = { sku: 'SHORT-017-XANHDUONG-L', wrongSale: 30000, sale: 80000, wrongCost: 15000, cost: 40000 };
+const BIN_COLOR = { code: 'KB-D2-P02-T02-2', wrong: 'XANHLA', right: 'XANHDUONG' };
 
 function warehouseService(c: Connection): WarehouseService {
   const bins = c.model(BinLocation.name, BinLocationSchema);
@@ -162,6 +166,34 @@ async function fixPrice(c: Connection, apply: boolean): Promise<void> {
   });
 }
 
+async function fixBinColor(c: Connection, apply: boolean): Promise<void> {
+  const bins = storeTable(c, 'aurelle')('bin_locations');
+  const filter = { warehouse_id: WAREHOUSE_ID, bin_code: BIN_COLOR.code, 'designated.color_code': BIN_COLOR.wrong };
+  if (!(await bins.findOne(filter))) return;
+  console.log(`   Ô ${BIN_COLOR.code}: màu ghi trên ô Xanh lá → Xanh dương`);
+  if (apply) await bins.updateOne(filter, { $set: { 'designated.color_code': BIN_COLOR.right, updated_at: new Date() } });
+}
+
+/** Lưu bản gốc các dòng sắp bị sửa; không lưu được thì dừng, chưa ghi gì. */
+async function backup(c: Connection): Promise<void> {
+  const table = storeTable(c, 'aurelle');
+  const skus = [BAG, PRICE.sku, ...RECOLOR.flatMap((r) => [r.from, r.to])];
+  const bySku = { $or: [{ master_sku: { $in: skus } }, { seller_sku: { $in: skus } }] };
+  const filters: Record<string, Record<string, unknown>> = {
+    master_skus: bySku, marketplace_sku_mappings: bySku, product_master: bySku, sku_bin_assignments: bySku, stock_lots: bySku, stock_reservations: bySku,
+    stock_reservation_totals: { stock_key: { $in: skus.map((x) => `M:${x}`) } },
+    stock_receipts: { $or: [{ 'lines.master_sku': { $in: skus } }, { 'lines.seller_sku': { $in: skus } }] },
+    bin_locations: { warehouse_id: WAREHOUSE_ID },
+    storefront_product_variants: { sku: { $in: skus } },
+  };
+  const saved: Record<string, Doc[]> = {};
+  for (const [name, filter] of Object.entries(filters)) saved[name] = await table(name).find(filter).toArray();
+  mkdirSync('backups', { recursive: true });
+  const file = `backups/truoc-khi-sua-ke-${String(Date.now())}.json`;
+  writeFileSync(file, mongo.BSON.EJSON.stringify(saved, { relaxed: false }));
+  console.log(`Đã lưu bản gốc: be/${file}`);
+}
+
 const bare = ({ _id, created_at, updated_at, __v, ...rest }: Doc): Record<string, unknown> => {
   void _id; void created_at; void updated_at; void __v;
   return rest;
@@ -226,9 +258,11 @@ async function syncChoPhien(c: Connection, apply: boolean): Promise<void> {
 }
 
 start(runScript(async (c, apply) => {
+  if (apply) await backup(c);
   await moveBags(c, apply);
   await recolor(c, apply);
   await fixPrice(c, apply);
+  await fixBinColor(c, apply);
   await syncChoPhien(c, apply);
   console.log(apply ? '\nXong.' : '\nChạy thử xong, chưa ghi gì.');
 }));
