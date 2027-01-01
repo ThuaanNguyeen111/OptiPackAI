@@ -58,6 +58,13 @@ export class CategoriesService {
     return !hard;
   }
 
+  /** Tên và danh mục cha của các mã (mã không còn thì bỏ qua). */
+  async describe(codes: string[]): Promise<Map<string, { name: string; parentCode: string | null }>> {
+    if (codes.length === 0) return new Map();
+    const rows = await this.categoryModel.find({ code: { $in: codes } }).select('code name parent_code').lean();
+    return new Map(rows.map((c) => [c.code, { name: c.name, parentCode: c.parent_code ?? null }]));
+  }
+
   async create(dto: CreateCategoryDto): Promise<CategoryDocument> {
     const sizes = dto.size_scale ?? [];
     let level: 1 | 2 = 1;

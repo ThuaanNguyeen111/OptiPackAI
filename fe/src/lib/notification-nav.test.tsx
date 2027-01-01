@@ -8,6 +8,7 @@ const notif = (type: string, relatedEntityId: string | null = null) =>
 
 describe('thông báo kho mới', () => {
   it('mở đúng tab ở trang tồn kho', () => {
+    expect(resolveNotificationPath(notif('rack_needed', 'z1'), UserRole.ADMIN)).toBe('/app/admin/warehouse?area=warehouse&warehouse=layout&zone=z1')
     expect(resolveNotificationPath(notif('replenishment_needed', 'w1'), UserRole.WAREHOUSE_STAFF)).toBe('/app/inventory?view=replenish')
     expect(resolveNotificationPath(notif('receipt_review_summary'), UserRole.ADMIN)).toBe('/app/inventory?view=receipts&flagged=true')
     expect(resolveNotificationPath(notif('stock_count_increased', 'a1'), UserRole.ADMIN)).toBe('/app/inventory?assignment=a1')

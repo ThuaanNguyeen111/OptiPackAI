@@ -12,6 +12,7 @@ import {
   Post,
   Query,
   UseGuards,
+  HttpCode,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Types } from 'mongoose';
@@ -23,6 +24,7 @@ import { AssignSkuBinDto } from './dto/assign-sku-bin.dto';
 import { RestockSkuDto } from './dto/restock-sku.dto';
 import { UpdateWarehouseDto } from './dto/update-warehouse.dto';
 import { UpdateZoneDto } from './dto/update-zone.dto';
+import { AddRackCellsDto, RackRequestDto } from './dto/add-rack-cells.dto';
 import { CreateRackDto, PurgeRackQueryDto } from './dto/create-rack.dto';
 import { UpdateBinDto } from './dto/update-bin.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -920,6 +922,32 @@ export class WarehouseController {
   ): Promise<BinLocationResponse[]> {
     const docs = await this.warehouseService.createRack(zoneId, dto);
     return docs.map(toBinLocationResponse);
+  }
+
+  @Post('zones/:zoneId/racks/cells')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Thêm ô vào 1 tầng của kệ đã có (tầng cũ hoặc tầng mới).',
+    description: 'Ô mới nối tiếp sau ô cuối của tầng, ô cũ không đổi. 404 WH_RACK_NOT_FOUND, 409 WH_TIER_FULL, 409 WH_BIN_WRONG_CATEGORY. Trả các ô vừa tạo.',
+  })
+  async addRackCells(@Param('zoneId') zoneId: string, @Body() dto: AddRackCellsDto): Promise<BinLocationResponse[]> {
+    return (await this.warehouseService.addRackCells(zoneId, dto)).map(toBinLocationResponse);
+  }
+
+  @Post('warehouses/:warehouseId/rack-requests')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.ADMIN, UserRole.WAREHOUSE_STAFF)
+  @ApiOperation({
+    summary: 'Báo Admin: khu hết ô cho 1 loại hàng, cần thêm ô hoặc thêm kệ.',
+    description: 'Cùng khu + cùng loại chỉ gửi 1 lần trong 30 phút; trong lúc đó trả sent = false.',
+  })
+  async requestRack(
+    @Param('warehouseId') warehouseId: string,
+    @Body() dto: RackRequestDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<{ sent: boolean }> {
+    this.assertObjectId(warehouseId, 'warehouseId');
+    return this.warehouseService.requestRack(warehouseId, dto, user.email);
   }
 
   @Delete('zones/:zoneId/racks/permanent')
