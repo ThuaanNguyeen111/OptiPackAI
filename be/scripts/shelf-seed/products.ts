@@ -1,10 +1,10 @@
 /**
- * 34 sản phẩm mẫu lấp kệ (Thuận duyệt 02/01/2027). `rack` = khu, dãy, bên + số kệ; `tiers` = 2 tầng liền nhau.
+ * Sản phẩm mẫu lấp kệ (Thuận duyệt 02/01/2027). `rack` = khu, dãy, bên + số kệ; `tiers` = các tầng liền nhau.
  * `price` = giá bán AURELLE (nghìn đồng). Chợ Phiên = 85% làm tròn xuống nghìn, giá nhập gốc = 50%.
  */
 export interface ShelfProduct {
   rack: string;
-  tiers: [number, number];
+  tiers: number[];
   category: string;
   model: number;
   name: string;
@@ -15,7 +15,7 @@ export interface ShelfProduct {
 
 const ALL = ['DEN', 'BE', 'XANHDUONG', 'XANHLA', 'TRANG', 'VANG', 'DO'];
 const p = (
-  rack: string, tiers: [number, number], category: string, model: number, name: string, colors: string[], price: number, description: string,
+  rack: string, tiers: number[], category: string, model: number, name: string, colors: string[], price: number, description: string,
 ): ShelfProduct => ({ rack, tiers, category, model, name, colors, price, description });
 
 export const SHELF_PRODUCTS: ShelfProduct[] = [
@@ -56,4 +56,31 @@ export const SHELF_PRODUCTS: ShelfProduct[] = [
   // Khu Giày dép
   p('KC-D1-T2', [1, 2], 'DEP', 63, 'Dép quai ngang đế êm chống trượt', ['DEN', 'BE', 'VANG', 'DO'], 90, 'Dép quai ngang, đế êm có rãnh chống trượt.'),
   p('KC-D1-T2', [3, 4], 'DEP', 64, 'Dép sục clog đế dày thoáng khí', ['DEN', 'BE', 'TRANG', 'XANHDUONG'], 100, 'Dép sục clog đế dày, thân có lỗ thoáng khí.'),
+];
+
+/** Đợt 2: 18 kệ mới cho liền số, mỗi kệ 1 sản phẩm đủ 7 màu. */
+const full = (rack: string, category: string, model: number, name: string, price: number, description: string): ShelfProduct =>
+  p(rack, [1, 2, 3, 4], category, model, name, ALL, price, description);
+
+export const EVEN_RACK_PRODUCTS: ShelfProduct[] = [
+  // Khu Áo
+  full('KA-D1-T2', 'AOTHUN', 65, 'Áo thun cổ tim tay ngắn', 90, 'Áo thun cổ tim, tay ngắn, mặc hằng ngày.'),
+  full('KA-D1-P1', 'SOMI', 66, 'Áo sơ mi trơn dài tay công sở', 150, 'Áo sơ mi trơn dài tay, cổ bẻ, mặc đi làm.'),
+  full('KA-D1-P4', 'DAM', 67, 'Đầm suông cổ polo', 160, 'Đầm dáng suông, cổ polo cài nút.'),
+  full('KA-D2-T1', 'KHOAC', 68, 'Áo blazer một cúc form rộng', 180, 'Áo blazer một cúc, form rộng, mặc đi làm và đi chơi.'),
+  full('KA-D2-T2', 'SOMI', 69, 'Áo sơ mi tay phồng cổ nơ', 150, 'Áo sơ mi tay phồng, cổ thắt nơ.'),
+  full('KA-D2-P1', 'AOTHUN', 70, 'Áo thun dài tay cổ tròn trơn', 110, 'Áo thun trơn dài tay, cổ tròn.'),
+  full('KA-D2-P3', 'KHOAC', 71, 'Áo khoác bomber dù khóa kéo', 180, 'Áo khoác bomber vải dù, khóa kéo, bo tay và bo gấu.'),
+  full('KA-D3-T2', 'DAM', 72, 'Đầm body gân tay dài', 150, 'Đầm body vải gân, tay dài, ôm dáng.'),
+  full('KA-D3-T3', 'KHOAC', 73, 'Áo khoác phao mỏng cổ đứng', 200, 'Áo khoác phao mỏng nhẹ, cổ đứng, khóa kéo.'),
+  full('KA-D3-P1', 'AOTHUN', 74, 'Áo thun raglan phối màu tay', 110, 'Áo thun raglan, tay phối màu khác thân áo.'),
+  full('KA-D3-P2', 'SOMI', 75, 'Áo sơ mi croptop dáng ngắn', 130, 'Áo sơ mi croptop dáng ngắn, hợp quần và váy lưng cao.'),
+  full('KA-D3-P3', 'DAM', 76, 'Đầm babydoll tay ngắn', 160, 'Đầm babydoll dáng xòe, tay ngắn.'),
+  // Khu Quần
+  full('KB-D1-T1', 'QUANDAI', 77, 'Quần baggy cạp cao trơn màu', 160, 'Quần baggy cạp cao, trơn màu, dễ phối áo.'),
+  full('KB-D1-T3', 'VAY', 78, 'Chân váy tennis xếp ly', 140, 'Chân váy tennis ngắn, xếp ly đều.'),
+  full('KB-D2-T2', 'SHORT', 79, 'Quần short kaki túi hộp', 130, 'Quần short kaki, hai túi hộp bên hông.'),
+  full('KB-D2-T3', 'QUANDAI', 80, 'Quần ống loe lưng cao', 170, 'Quần dài ống loe, lưng cao.'),
+  full('KB-D2-P1', 'VAY', 81, 'Chân váy xếp tầng dáng dài', 170, 'Chân váy dài nhiều tầng, cạp chun.'),
+  full('KB-D2-P3', 'SHORT', 82, 'Quần short giả váy lưng cao', 120, 'Quần short giả váy, lưng cao, dễ vận động.'),
 ];

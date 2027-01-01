@@ -4,28 +4,49 @@ import { buildMasterSkuCode } from '../src/modules/master-skus/master-skus.servi
 import { supplierDocumentKey } from '../src/modules/warehouse/supplier-document.util';
 import { buildBinCodeV2, computePickSequence, type SideLabel } from '../src/modules/warehouse/warehouse-layout';
 import { dealPrice, type Doc, fail, inTransaction, profileOf, runScript, shopIdOf, start, STORES, type Store, storeTable, WAREHOUSE_ID } from './shelf-seed/common';
-import { SHELF_PRODUCTS, type ShelfProduct } from './shelf-seed/products';
+import { EVEN_RACK_PRODUCTS, SHELF_PRODUCTS, type ShelfProduct } from './shelf-seed/products';
 
 /**
  * ===================================================================
- * 02/01/2027 — tạo 34 sản phẩm mẫu, lấp đầy kệ, lên 2 web ở trạng thái Nháp.
+ * 02/01/2027 — tạo sản phẩm mẫu, lấp đầy kệ, lên 2 web ở trạng thái Nháp.
  * ===================================================================
- * Mỗi mã: 20 cái trên kệ + 50–150 cái ở Khu lưu trữ, 2 lô (28/11 và 15/12/2026) với giá nhập lệch ≤ 10%.
+ * Đợt 1 (mặc định): 34 sản phẩm trên các kệ đang có, lô 28/11 và 15/12. Đợt 2 (`--dot-2`): 18 kệ mới cho liền số,
+ * lô 23/11 và 20/12, đổi kệ Quần D1 Phải 05 thành 03.
+ * Mỗi mã: 20 cái trên kệ + 50–150 cái ở Khu lưu trữ, 2 lô với giá nhập lệch ≤ 10%.
  * 2 phiếu nhập có nhà cung cấp, số phiếu và ghi chú "Dữ liệu mẫu" (không có ảnh phiếu).
  * Ô cũ và hàng cũ giữ nguyên, ô mới nối tiếp sau ô cũ. Chạy `fix-shelf-data.ts --apply` trước.
  * Ghi trong 1 transaction: lỗi giữa chừng thì không ghi gì. Chạy lần 2 thì dừng, không tạo trùng.
- *   npx ts-node --transpile-only -r tsconfig-paths/register -r dotenv/config scripts/seed-shelf-products.ts [--apply]
+ *   npx ts-node --transpile-only -r tsconfig-paths/register -r dotenv/config scripts/seed-shelf-products.ts [--dot-2] [--apply]
  * ===================================================================
  */
 const ACTOR = 'system:du-lieu-mau';
 const NOTE = 'Dữ liệu mẫu';
 const SHELF_QUANTITY = 20;
 const MAX_CELL = 8;
-const LIST_FILE = 'backups/danh-sach-sku-moi.csv'; // be/backups không lên git
-const RECEIPTS = [
-  { code: 'PN-261128-MAU1', supplier: 'An Phú Đông', documentNo: 'APD-281126', at: new Date('2026-11-28T09:15:00+07:00') },
-  { code: 'PN-261215-MAU2', supplier: 'An Xuân', documentNo: 'AX-151226', at: new Date('2026-12-15T14:30:00+07:00') },
-];
+interface Receipt { code: string; supplier: string; documentNo: string; at: Date }
+interface Batch { products: ShelfProduct[]; receipts: Receipt[]; file: string; renumber?: Renumber }
+/** Đổi số kệ: giữ nguyên document ô nên đơn, lô, lịch sử (lưu theo id ô) tự theo mã mới. */
+interface Renumber { zoneCode: string; aisle: string; side: SideLabel; from: number; to: number }
+
+const FIRST: Batch = {
+  products: SHELF_PRODUCTS,
+  receipts: [
+    { code: 'PN-261128-MAU1', supplier: 'An Phú Đông', documentNo: 'APD-281126', at: new Date('2026-11-28T09:15:00+07:00') },
+    { code: 'PN-261215-MAU2', supplier: 'An Xuân', documentNo: 'AX-151226', at: new Date('2026-12-15T14:30:00+07:00') },
+  ],
+  file: 'backups/danh-sach-sku-moi.csv', // be/backups không lên git
+};
+const SECOND: Batch = {
+  products: EVEN_RACK_PRODUCTS,
+  receipts: [
+    { code: 'PN-261123-MAU3', supplier: 'An Phú Đông', documentNo: 'APD-231126', at: new Date('2026-11-23T09:15:00+07:00') },
+    { code: 'PN-261220-MAU4', supplier: 'An Xuân', documentNo: 'AX-201226', at: new Date('2026-12-20T14:30:00+07:00') },
+  ],
+  file: 'backups/danh-sach-sku-moi-dot-2.csv',
+  renumber: { zoneCode: 'KB', aisle: 'D1', side: 'P', from: 5, to: 3 },
+};
+const BATCH = process.argv.includes('--dot-2') ? SECOND : FIRST;
+const RECEIPTS = BATCH.receipts;
 
 interface Sku { code: string; product: ShelfProduct; color: string; size: string; bin: PlannedBin; storage: [number, number]; costs: [number, number] }
 interface PlannedBin { id: Types.ObjectId; code: string; isNew: boolean; zoneId: Types.ObjectId; aisle: string; side: SideLabel; bay: number; tier: number; cell: number }
@@ -48,6 +69,8 @@ function lotCosts(product: ShelfProduct): [number, number] {
   return [base + first * 500, base + second * 500];
 }
 
+const dayOf = (at: Date): string => `${String(at.getDate()).padStart(2, '0')}/${String(at.getMonth() + 1)}`;
+
 const slugOf = (name: string): string =>
   name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -63,11 +86,11 @@ async function plan(c: Connection): Promise<{ skus: Sku[]; names: Map<string, st
   const names = new Map([...colors, ...[...categories].map(([k, v]): [string, string] => [k, String(v.name)])]);
   const occupied = new Set(rows.map((r) => String(r.bin_location_id)));
 
-  const made = await table('master_skus').findOne({ $or: SHELF_PRODUCTS.map((x) => ({ category_code: x.category, model_no: x.model })) });
+  const made = await table('master_skus').findOne({ $or: BATCH.products.map((x) => ({ category_code: x.category, model_no: x.model })) });
   if (made) fail(`Đã có mã ${String(made.master_sku)}: lệnh này đã chạy rồi, không tạo thêm.`);
 
   const skus: Sku[] = [];
-  for (const product of SHELF_PRODUCTS) {
+  for (const product of BATCH.products) {
     const sizes = ((categories.get(product.category) ?? fail(`Danh mục ${product.category} không có hoặc đang tắt.`)).size_scale as string[]);
     const [zoneCode = '', aisle = '', rack = ''] = product.rack.split('-');
     const side = rack.slice(0, 1) as SideLabel;
@@ -232,7 +255,7 @@ async function writeStore(
   const products: Record<string, unknown>[] = [];
   const variants: Record<string, unknown>[] = [];
   const stocks: Record<string, unknown>[] = [];
-  for (const product of SHELF_PRODUCTS) {
+  for (const product of BATCH.products) {
     // Danh mục web, bảng size theo sản phẩm cùng loại đang bán.
     const sample = samples.find((x) => x.sku_category_code === product.category && categories.some((k) => k._id.equals(x.category_id as Types.ObjectId)))
       ?? fail(`Web ${store} chưa có sản phẩm ${product.category} nào để biết danh mục. Đã chạy fix-shelf-data.ts --apply chưa?`);
@@ -260,9 +283,41 @@ async function writeStore(
   await table('storefront_inventory_stocks').insertMany(stocks as never, s);
 }
 
+/** Các ô của kệ cần đổi số, kèm mã mới. Kệ đích phải chưa có ô nào. */
+async function renumberPlan(c: Connection): Promise<{ id: Types.ObjectId; oldCode: string; newCode: string; rack: number; sequence: number }[]> {
+  const r = BATCH.renumber;
+  if (!r) return [];
+  const bins = storeTable(c, 'aurelle')('bin_locations');
+  const zone = (await storeTable(c, 'aurelle')('warehouse_zones').findOne({ warehouse_id: WAREHOUSE_ID, zone_code: r.zoneCode })) ?? fail(`Không thấy khu ${r.zoneCode}.`);
+  const rack = { zone_id: zone._id, aisle: r.aisle, side: r.side };
+  if (await bins.findOne({ ...rack, rack: r.to })) fail(`Kệ ${r.zoneCode}-${r.aisle}-${r.side}0${String(r.to)} đã có ô, không đổi số được.`);
+  const rows = await bins.find({ ...rack, rack: r.from }).toArray();
+  if (rows.length === 0) fail(`Không thấy kệ ${r.zoneCode}-${r.aisle}-${r.side}0${String(r.from)} để đổi số.`);
+  return rows.map((b) => {
+    const at = { zoneCode: r.zoneCode, aisle: r.aisle, side: r.side, bay: r.to, tier: Number(b.level), cell: Number(b.cell) };
+    return { id: b._id, oldCode: String(b.bin_code), newCode: buildBinCodeV2(at), rack: r.to, sequence: computePickSequence(at) };
+  });
+}
+
+async function renumber(c: Connection, session: ClientSession, rows: Awaited<ReturnType<typeof renumberPlan>>): Promise<void> {
+  const table = storeTable(c, 'aurelle');
+  const s = { session };
+  const now = new Date();
+  for (const x of rows) {
+    await table('bin_locations').updateOne({ _id: x.id }, { $set: { bin_code: x.newCode, rack: x.rack, pick_sequence: x.sequence, updated_at: now } }, s);
+    // Hai chỗ chép sẵn chữ mã ô: cảnh báo trên phiếu nhập và nội dung thông báo.
+    await table('stock_receipts').updateMany({ over_capacity_bins: x.oldCode }, { $set: { 'over_capacity_bins.$[b]': x.newCode } }, { ...s, arrayFilters: [{ b: x.oldCode }] });
+    const text = { $regex: `${x.oldCode}(?![0-9])` };
+    for (const n of await table('notifications').find({ $or: [{ title: text }, { message: text }] }, s).toArray()) {
+      const swap = (value: unknown): string => String(value).replace(new RegExp(text.$regex, 'g'), x.newCode);
+      await table('notifications').updateOne({ _id: n._id }, { $set: { title: swap(n.title), message: swap(n.message) } }, s);
+    }
+  }
+}
+
 function report(skus: Sku[], names: Map<string, string>): void {
   const vnd = (n: number): string => n.toLocaleString('vi-VN');
-  for (const product of SHELF_PRODUCTS) {
+  for (const product of BATCH.products) {
     const own = skus.filter((x) => x.product === product);
     const first = own[0] ?? fail('Thiếu mã.');
     console.log(`\n${product.name} (${String(own.length)} mã) · bán ${vnd(product.price * 1000)} / ${vnd(dealPrice(product.price * 1000))} · nhập ${first.costs.map(vnd).join(' và ')}`);
@@ -274,20 +329,26 @@ function report(skus: Sku[], names: Map<string, string>): void {
     }
   }
   const storage = skus.reduce((n, x) => n + x.storage[0] + x.storage[1], 0);
-  console.log(`\nTổng: ${String(SHELF_PRODUCTS.length)} sản phẩm, ${String(skus.length)} mã, ${String(skus.filter((x) => x.bin.isNew).length)} ô mới, ${vnd(skus.length * SHELF_QUANTITY)} cái trên kệ, ${vnd(storage)} cái ở Khu lưu trữ.`);
+  console.log(`\nTổng: ${String(BATCH.products.length)} sản phẩm, ${String(skus.length)} mã, ${String(skus.filter((x) => x.bin.isNew).length)} ô mới, ${vnd(skus.length * SHELF_QUANTITY)} cái trên kệ, ${vnd(storage)} cái ở Khu lưu trữ.`);
   const csv = [
-    ['Mã SKU', 'Tên sản phẩm', 'Màu', 'Size', 'Ô kệ', 'Trên kệ', 'Khu lưu trữ', 'Giá AURELLE', 'Giá Chợ Phiên', 'Giá nhập lô 28/11', 'Giá nhập lô 15/12'],
+    ['Mã SKU', 'Tên sản phẩm', 'Màu', 'Size', 'Ô kệ', 'Trên kệ', 'Khu lưu trữ', 'Giá AURELLE', 'Giá Chợ Phiên', ...RECEIPTS.map((x) => `Giá nhập lô ${dayOf(x.at)}`)],
     ...skus.map((x) => [x.code, x.product.name, names.get(x.color), x.size, x.bin.code, SHELF_QUANTITY, x.storage[0] + x.storage[1], x.product.price * 1000, dealPrice(x.product.price * 1000), ...x.costs]),
   ].map((row) => row.map((v) => String(v)).join(',')).join('\r\n');
   mkdirSync('backups', { recursive: true });
-  writeFileSync(LIST_FILE, `\uFEFF${csv}\r\n`);
-  console.log(`Danh sách đủ ${String(skus.length)} mã: be/${LIST_FILE} (mở bằng WPS hoặc Excel).`);
+  writeFileSync(BATCH.file, `\uFEFF${csv}\r\n`);
+  console.log(`Danh sách đủ ${String(skus.length)} mã: be/${BATCH.file} (mở bằng WPS hoặc Excel).`);
 }
 
 start(runScript(async (c, apply) => {
   const { skus, names } = await plan(c);
+  const moved = await renumberPlan(c);
   report(skus, names);
+  const first = moved[0];
+  if (first) console.log(`\nĐổi số kệ (${String(moved.length)} ô): ${first.oldCode} → ${first.newCode}, hàng và đơn cũ giữ nguyên.`);
   if (!apply) { console.log('\nChạy thử xong, chưa ghi gì.'); return; }
-  await inTransaction(c, (session) => write(c, session, skus, names));
+  await inTransaction(c, async (session) => {
+    await renumber(c, session, moved);
+    await write(c, session, skus, names);
+  });
   console.log('\nĐã ghi xong.');
-}));
+}, ['--dot-2']));
