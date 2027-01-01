@@ -155,6 +155,15 @@ interface ReceiptEntry {
   unitCostVnd?: number;
 }
 
+/** Phần của ô cần để biết ô có nhận một mã hàng hay không. */
+interface BinForSku {
+  _id: Types.ObjectId;
+  bin_code: string;
+  zone_id?: Types.ObjectId;
+  is_system?: boolean | null;
+  designated?: { category_code?: string };
+}
+
 /** Giá vừa gõ của một mã và các dòng phiếu mang giá đó. */
 interface TypedCost {
   sku: LotSku;
@@ -1713,7 +1722,7 @@ export class WarehouseService {
    * (ô coi như trống). Cùng SKU nội bộ trên nhiều sàn = 1 mã.
    */
   private async assertBinHoldsOnlySku(
-    bin: { _id: Types.ObjectId; bin_code: string; is_system?: boolean | null },
+    bin: BinForSku,
     master: string | null | undefined,
     platform: string,
     shopId: string,
@@ -1721,6 +1730,7 @@ export class WarehouseService {
     session?: ClientSession,
   ): Promise<void> {
     if (bin.is_system === true) return; // 10/12/2026 — Khu lưu trữ chứa nhiều mã, mỗi mã 1 dòng
+    await this.assertBinAcceptsCategory(bin, master);
     const rows = await this.assignmentModel
       .find({ bin_location_id: bin._id, quantity_on_hand: { $gt: 0 } })
       .select('master_sku platform shop_id seller_sku')
@@ -1735,6 +1745,40 @@ export class WarehouseService {
       `Ô "${bin.bin_code}" đang chứa mã ${currentSkus.join(', ')} — mỗi ô chỉ chứa 1 mã SKU. Chọn ô trống hoặc ô đang chứa đúng mã "${incomingSku}".`,
       HttpStatus.CONFLICT,
       { binCode: bin.bin_code, currentSkus, incomingSku },
+    );
+  }
+
+  /**
+   * 02/01/2027 (Thuận chốt) — không để hàng vào ô sai loại, không có nút bỏ qua.
+   *  - Ô đã khai loại: chỉ nhận đúng loại đó. VD ô khai Áo thun không nhận Túi xách.
+   *  - Ô chưa khai loại: chỉ nhận loại cùng nhóm cha với các ô khác trong khu. VD khu toàn Áo thun, Sơ mi, Đầm
+   *    (nhóm Áo) không nhận Quần short.
+   *  - Khu lưu trữ / khu dự trữ nhận mọi loại. SKU chưa nối SKU nội bộ thì không biết loại → cho qua như trước.
+   */
+  private async assertBinAcceptsCategory(bin: BinForSku, master: string | null | undefined): Promise<void> {
+    if (!master || !this.masterSkuModel) return;
+    const [sku] = await this.masterSkuModel.find({ master_sku: { $in: [master] } }).select('category_code').lean();
+    const incoming = sku?.category_code;
+    const designated = bin.designated?.category_code ?? null;
+    if (!incoming || incoming === designated) return;
+    if (!designated && !bin.zone_id) return;
+    if (await this.isReserveBin(bin)) return;
+    const inZone = designated
+      ? [designated]
+      : (await this.binModel.distinct('designated.category_code', { zone_id: bin.zone_id, ...ACTIVE_ONLY })).filter((c): c is string => typeof c === 'string');
+    if (inZone.length === 0 || inZone.includes(incoming)) return; // khu chưa khai loại nào → chưa có gì để so
+    const info = await this.categoriesService.describe([incoming, ...inZone]);
+    const nameOf = (code: string): string => info.get(code)?.name ?? code;
+    const groupOf = (code: string): string => info.get(code)?.parentCode ?? code;
+    if (!designated && inZone.some((c) => groupOf(c) === groupOf(incoming))) return;
+    const allowed = inZone.map(nameOf).join(', ');
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.BIN_WRONG_CATEGORY,
+      designated
+        ? `Không cho phép: ô "${bin.bin_code}" chỉ để ${allowed}, không để được ${nameOf(incoming)} (mã "${master}"). Chọn ô dành cho ${nameOf(incoming)}.`
+        : `Không cho phép: khu của ô "${bin.bin_code}" chỉ để ${allowed}, không để được ${nameOf(incoming)} (mã "${master}"). Chọn khu dành cho ${nameOf(incoming)}.`,
+      HttpStatus.CONFLICT,
+      { binCode: bin.bin_code, allowedCategories: inZone, incomingCategory: incoming, incomingSku: master },
     );
   }
 

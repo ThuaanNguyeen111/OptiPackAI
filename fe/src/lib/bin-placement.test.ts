@@ -34,6 +34,15 @@ describe('describeBinPlacementBlock', () => {
     expect(message).not.toMatch(/force|vẫn xếp/i)
   })
 
+  it('ô sai loại hàng: báo không cho phép, nêu ô và loại', () => {
+    const message = describeBinPlacementBlock(
+      new ApiError(409, ['Không cho phép: ô "KA-01" chỉ để Áo thun, không để được Túi xách.'], 'WH_BIN_WRONG_CATEGORY', { binCode: 'KA-01' }),
+      true,
+    )
+    expect(message).toContain('Không cho phép')
+    expect(message).toContain('Túi xách')
+  })
+
   it('bỏ qua lỗi sức chứa mềm', () => {
     expect(
       describeBinPlacementBlock(new ApiError(409, ['soft'], 'WH_BIN_OVER_CAPACITY'), true),

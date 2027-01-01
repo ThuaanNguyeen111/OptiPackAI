@@ -43,18 +43,22 @@ describe('WarehouseService — AOFP-368 1 ô 1 mã + sức chứa cứng', () =>
   const HARD = new Set(['GIAY']);
 
   let rows: Row[];
-  interface Bin { _id: Types.ObjectId; warehouse_id: Types.ObjectId; bin_code: string; capacity: number | null; is_active: boolean }
+  interface Bin { _id: Types.ObjectId; warehouse_id: Types.ObjectId; bin_code: string; capacity: number | null; is_active: boolean; is_system?: boolean; zone_id?: Types.ObjectId; designated?: { category_code: string } }
   let bins: Record<string, Bin>;
   const setCapacity = (bin: Types.ObjectId, capacity: number): void => {
     const b = bins[bin.toString()];
     if (b) b.capacity = capacity;
   };
   let assignmentModel: Record<'find' | 'findOne' | 'create' | 'findOneAndUpdate' | 'exists' | 'deleteOne' | 'aggregate', jest.Mock>;
-  let categoriesService: { allowsOverCapacity: jest.Mock };
+  let categoriesService: { allowsOverCapacity: jest.Mock; describe: jest.Mock };
+  let zoneType: string | null;
+  let zoneCategories: string[];
   let service: WarehouseService;
 
   beforeEach(() => {
     rows = [];
+    zoneType = null;
+    zoneCategories = [];
     bins = {
       [binA.toString()]: { _id: binA, warehouse_id: warehouseId, bin_code: 'KA-D1-P01-T01-1', capacity: null, is_active: true },
       [binB.toString()]: { _id: binB, warehouse_id: warehouseId, bin_code: 'KA-D1-P01-T01-2', capacity: null, is_active: true },
@@ -75,7 +79,11 @@ describe('WarehouseService — AOFP-368 1 ô 1 mã + sức chứa cứng', () =>
         return Promise.resolve(total > 0 ? [{ total }] : []);
       }),
     };
-    categoriesService = { allowsOverCapacity: jest.fn((codes: string[]) => Promise.resolve(!codes.some((c) => HARD.has(c)))) };
+    categoriesService = { allowsOverCapacity: jest.fn((codes: string[]) => Promise.resolve(!codes.some((c) => HARD.has(c)))),
+      describe: jest.fn(() => Promise.resolve(new Map([
+        ['GIAY', { name: 'Giày', parentCode: 'GIAYDEP' }], ['ATHUN', { name: 'Áo thun', parentCode: 'AO' }], ['SOMI', { name: 'Áo sơ mi', parentCode: 'AO' }],
+      ]))),
+    };
     const masterSkuModel = {
       // masterByExactCode: mã sàn trùng đúng SKU nội bộ → coi là SKU nội bộ đó.
       findOne: jest.fn((f: { master_sku: string }) => ({ select: () => ({ lean: () => Promise.resolve(categoryOf[f.master_sku] ? { master_sku: f.master_sku } : null) }) })),
@@ -83,11 +91,11 @@ describe('WarehouseService — AOFP-368 1 ô 1 mã + sức chứa cứng', () =>
         select: () => ({ lean: () => Promise.resolve(f.master_sku.$in.filter((m) => categoryOf[m]).map((m) => ({ master_sku: m, category_code: categoryOf[m] }))) }),
       })),
     };
-    const binModel = { findById: jest.fn((id: unknown) => chain(bins[String(id)] ?? null)) };
+    const binModel = { findById: jest.fn((id: unknown) => chain(bins[String(id)] ?? null)), distinct: jest.fn(() => Promise.resolve(zoneCategories)) };
     const session = { withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()), endSession: jest.fn() };
     service = new WarehouseService(
       { findById: jest.fn().mockResolvedValue({ _id: warehouseId, warehouse_code: 'WH', is_active: true }) } as never,
-      { find: () => ({ select: () => ({ lean: () => Promise.resolve([]) }) }) } as never /* 06/12/2026 — chưa có khu dự trữ */,
+      { find: () => ({ select: () => ({ lean: () => Promise.resolve([]) }) }), findById: () => ({ select: () => ({ lean: () => Promise.resolve({ zone_type: zoneType }) }) }) } as never /* 06/12/2026 — chưa có khu dự trữ */,
       binModel as never,
       assignmentModel as never,
       {} as never,
@@ -104,6 +112,55 @@ describe('WarehouseService — AOFP-368 1 ô 1 mã + sức chứa cứng', () =>
 
   const assign = (sku: string, bin: Types.ObjectId, extra: Record<string, unknown> = {}): ReturnType<WarehouseService['assignSkuToBin']> =>
     service.assignSkuToBin(warehouseId.toString(), { platform: 'lazada', shop_id: 's1', seller_sku: sku, bin_location_id: bin.toString(), ...extra } as never, 'u1');
+
+  describe('ô chỉ nhận đúng loại hàng', () => {
+    const WRONG = { errorCode: WAREHOUSE_ERROR_CODES.BIN_WRONG_CATEGORY };
+    const designate = (category: string | null): void => {
+      const b = bins[binA.toString()];
+      if (!b) return;
+      b.zone_id = new Types.ObjectId();
+      if (category) b.designated = { category_code: category };
+    };
+
+    it('ô khai Áo thun không nhận Giày, kể cả gửi force; thông báo nêu tên loại', async () => {
+      designate('ATHUN');
+      await expect(assign('GIAY-001-DEN-42', binA, { force: true })).rejects.toMatchObject({ ...WRONG, message: expect.stringContaining('chỉ để Áo thun, không để được Giày') as string });
+      expect(assignmentModel.create).not.toHaveBeenCalled();
+    });
+
+    it('ô khai Áo thun nhận Áo thun', async () => {
+      designate('ATHUN');
+      await assign('ATHUN-005-DEN-M', binA);
+      expect(assignmentModel.create).toHaveBeenCalled();
+    });
+
+    it('ô chưa khai loại: theo khu — khu Áo nhận Áo thun, không nhận Giày', async () => {
+      designate(null);
+      zoneCategories = ['SOMI'];
+      await assign('ATHUN-005-DEN-M', binA);
+      await expect(assign('GIAY-001-DEN-42', binA)).rejects.toMatchObject(WRONG);
+    });
+
+    it('khu dự trữ và Khu lưu trữ nhận mọi loại', async () => {
+      designate('ATHUN');
+      zoneType = 'reserve';
+      await assign('GIAY-001-DEN-42', binA);
+      zoneType = null;
+      const b = bins[binA.toString()];
+      if (b) b.is_system = true;
+      await assign('GIAY-001-DEN-42', binA);
+      expect(assignmentModel.create).toHaveBeenCalledTimes(2);
+    });
+
+    it('chuyển ô và nhập thêm vào ô sai loại đều bị chặn', async () => {
+      designate('ATHUN');
+      const shoes = row(binB, 'GIAY-001-DEN-42', 5);
+      const wrong = row(binA, 'GIAY-002-TRANG-40', 0);
+      rows.push(shoes, wrong);
+      await expect(service.transferStock(warehouseId.toString(), shoes._id.toString(), { to_bin_location_id: binA.toString(), quantity: 1 }, 'u1')).rejects.toMatchObject(WRONG);
+      await expect(service.restockSku(warehouseId.toString(), wrong._id.toString(), 1, true, 'u1', ADMIN_NO_PHOTO)).rejects.toMatchObject(WRONG);
+    });
+  });
 
   describe('1 ô chỉ chứa 1 mã SKU', () => {
     it('gán mã mới vào ô đang có hàng của mã khác → 409 WH_BIN_HAS_OTHER_SKU kèm mã đang nằm trong ô, không tạo dòng', async () => {
