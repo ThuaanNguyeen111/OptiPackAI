@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef } from 'react'
 import { Check, GlassWater, Layers2, TriangleAlert } from 'lucide-react'
 import { isLineDone, pickLineName, traySentence, type PickLine, type PickTray } from '../../../lib/pick-line'
 import { pickProgressLabel } from '../../../lib/pick-list-display'
@@ -16,7 +16,6 @@ export function PickList({
   trays,
   onSelect,
   complete,
-  footer,
 }: {
   vi: boolean
   rows: readonly PickListRow[]
@@ -25,7 +24,6 @@ export function PickList({
   onSelect: (line: PickLine) => void
   /** Nút Hoàn tất ở đầu danh sách; bỏ trống khi không ở bước lấy hàng hoặc nút lớn đang hiện. */
   complete?: { disabled: boolean; onClick: () => void }
-  footer?: ReactNode
 }) {
   const list = useRef<HTMLOListElement>(null)
   const lines = rows.map((row) => row.line)
@@ -53,7 +51,7 @@ export function PickList({
   }, [activeKey])
 
   return (
-    <section className="pk-list" aria-label={vi ? 'Danh sách lấy hàng' : 'Picking list'} data-footer={footer ? '' : undefined}>
+    <section className="pk-list" aria-label={vi ? 'Danh sách lấy hàng' : 'Picking list'}>
       <header>
         <p>
           <b>
@@ -99,8 +97,6 @@ export function PickList({
                     {done ? <Check className="pk-row-check" aria-label={vi ? 'Đã xong' : 'Done'} /> : null}
                     <b data-code={line.name ? undefined : ''}>{name}</b>
                     {line.variation ? <small>{line.variation}</small> : null}
-                    {manyBins ? <Layers2 className="pk-row-flag" role="img" aria-label={vi ? `Lấy ở ${String(line.pick_plan.length)} ô` : `${String(line.pick_plan.length)} bins`} /> : null}
-                    {line.is_fragile ? <GlassWater className="pk-row-flag" role="img" aria-label={vi ? 'Hàng dễ vỡ' : 'Fragile'} /> : null}
                   </span>
                   <span className="pk-row-count">
                     {line.qtyPicked}/{line.quantity}
@@ -108,6 +104,8 @@ export function PickList({
                 </span>
                 <span className="pk-row">
                   <span className="pk-row-bin">{line.bin_code}</span>
+                    {manyBins ? <Layers2 className="pk-row-flag" role="img" aria-label={vi ? `Lấy ở ${String(line.pick_plan.length)} ô` : `${String(line.pick_plan.length)} bins`} /> : null}
+                    {line.is_fragile ? <GlassWater className="pk-row-flag" role="img" aria-label={vi ? 'Hàng dễ vỡ' : 'Fragile'} /> : null}
                   <span className="pk-row-trays">{traySentence(line, trays, vi)}</span>
                 </span>
               </button>
@@ -128,7 +126,6 @@ export function PickList({
           )
         })}
       </ol>
-      {footer}
     </section>
   )
 }
