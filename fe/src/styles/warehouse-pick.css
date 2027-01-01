@@ -1061,6 +1061,14 @@
 .pk-strip li > button {
   transition: background-color 150ms ease-out;
 }
+/* Nhóm đang mở: cùng màu với nút đang chọn ở hàng trên. Chỉ đổi màu, không đổi cỡ chữ nên dòng không nhích. */
+.pk-queue li > button[aria-current],
+.pk-queue li > button[aria-current]:hover {
+  background: var(--ui-primary);
+}
+.pk-queue li > button[aria-current] :is(b, span, em) {
+  color: var(--ui-on-primary);
+}
 .pk-rail .pk-queue {
   flex: none;
   width: 248px;

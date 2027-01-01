@@ -5,22 +5,33 @@ import { Button } from '../../ui/Button'
 
 export type QueueRow = { id: string; code: string; platform: string; orders: number; express: boolean }
 
-/** Các nhóm còn lại của ô chọn nhóm, cùng thứ tự. */
-export function PickQueue({ vi, rows, onOpen }: { vi: boolean; rows: readonly QueueRow[]; onOpen: (id: string) => void }) {
+/** Mọi nhóm của tab, cùng thứ tự với ô chọn nhóm. Nhóm đang mở nằm yên tại chỗ và sáng lên, nên bấm qua lại các dòng không dồn. */
+export function PickQueue({ vi, rows, selectedId, onOpen }: { vi: boolean; rows: readonly QueueRow[]; selectedId: string; onOpen: (id: string) => void }) {
   const title = vi ? 'Nhóm chờ lấy' : 'Groups waiting'
+  const list = useRef<HTMLUListElement>(null)
+  // Nhóm mở từ ô tìm kiếm có thể nằm khuất: cuộn riêng danh sách cho thấy, không cuộn trang.
+  useLayoutEffect(() => {
+    const box = list.current
+    const row = box?.querySelector<HTMLElement>('[aria-current]')
+    if (!box || !row) return
+    const at = row.getBoundingClientRect()
+    const view = box.getBoundingClientRect()
+    if (at.top < view.top) box.scrollTop -= view.top - at.top
+    else if (at.bottom > view.bottom) box.scrollTop += at.bottom - view.bottom
+  }, [selectedId])
   return (
     <section className="pk-queue" aria-label={title}>
       <h2>
         {title} <span>{rows.length}</span>
       </h2>
       {rows.length === 0 ? (
-        <p>{vi ? 'Không còn nhóm nào khác trong tab này' : 'No other groups in this tab'}</p>
+        <p>{vi ? 'Không có nhóm nào trong tab này' : 'No groups in this tab'}</p>
       ) : (
-        <ul>
+        <ul ref={list}>
           {rows.map((row) => (
             <li key={row.id}>
               {/* eslint-disable-next-line no-restricted-syntax -- cả dòng nhóm là một nút hai dòng chữ, Button chung ép cao 36px và chữ đậm */}
-              <button type="button" onClick={() => onOpen(row.id)}>
+              <button type="button" aria-current={row.id === selectedId || undefined} onClick={() => onOpen(row.id)}>
                 <b>{row.code}</b>
                 <span>
                   {platformName(row.platform)}, {row.orders} {vi ? 'đơn' : row.orders === 1 ? 'order' : 'orders'}
