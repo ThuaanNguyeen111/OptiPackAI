@@ -87,7 +87,7 @@ export default function AdminPage() {
       setDraft({
         name: current.name, description: current.description, categoryId: current.categoryId ?? null,
         thumbnailUrl: current.thumbnailUrl,
-        galleryImages: [...new Set([current.thumbnailUrl, ...current.galleryImages])],
+        galleryImages: [...new Set([current.thumbnailUrl, ...current.galleryImages])].filter(Boolean),
         status: current.status, isFeatured: current.isFeatured,
         skuCategoryCode: current.skuCategoryCode ?? undefined, skuModelNo: current.skuModelNo ?? undefined,
         variants: current.variants.map((variant) => ({
@@ -300,7 +300,7 @@ export default function AdminPage() {
         {!loading && <SalePriceManager markupPercent={sharedMarkup} disabled={locked} onSaved={setSharedMarkup} onUnauthorized={() => router.replace('/admin/login')} />}
         {loading ? <p role="status">Đang tải sản phẩm…</p> : <div className="admin-table-wrap"><table className="admin-products"><thead><tr><th>Sản phẩm</th><th>Mã SKU</th><th>Giá từ</th><th>Tồn bán được</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
           {visible.map((product) => <tr key={product.id}>
-            <td><div className="admin-product-cell"><img src={product.thumbnailUrl} alt="" width={56} height={70} /><div><strong>{product.name}</strong><span>{product.categoryName ?? 'Chưa phân loại'} · {product.variants.length} biến thể</span></div></div></td>
+            <td><div className="admin-product-cell">{product.thumbnailUrl && <img src={product.thumbnailUrl} alt="" width={56} height={70} />}<div><strong>{product.name}</strong><span>{product.categoryName ?? 'Chưa phân loại'} · {product.variants.length} biến thể</span></div></div></td>
             <td><SkuList skus={product.variants.map((variant) => variant.sku)} /></td>
             <td>{product.variants.length ? `${Math.min(...product.variants.map((variant) => variant.price)).toLocaleString('en-US')}₫` : '—'}
               {(() => {
