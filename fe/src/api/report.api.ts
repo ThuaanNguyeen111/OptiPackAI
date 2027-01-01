@@ -1,7 +1,7 @@
 import { apiRequestBlob } from '../lib/api'
 import type { DashboardPlatform } from './dashboard.api'
 
-export type ReportSectionId = 'channels' | 'handling' | 'shipping' | 'packaging' | 'warehouse'
+export type ReportSectionId = 'handling' | 'shipping' | 'packaging' | 'warehouse'
 export type ReportFormat = 'xlsx' | 'pdf' | 'csv'
 
 /** Tên file trong `Content-Disposition`; máy chủ mới biết CSV ra một file hay một gói zip. */
@@ -10,10 +10,12 @@ export function filenameOf(disposition: string | null): string | null {
 }
 
 /** Tải file báo cáo về máy và trả về tên file đã lưu. */
-export async function downloadReport({ from, to, platform, sections, format, charts }: {
+export async function downloadReport({ from, to, platform, sections, format, charts, compare }: {
   from: string; to: string; platform: DashboardPlatform | ''; sections: ReportSectionId[]; format: ReportFormat; charts: boolean
+  /** Kèm cột khoảng ngày trước; xem "Tất cả" thì không có gì để so. */
+  compare: boolean
 }): Promise<string> {
-  const qs = new URLSearchParams({ from, to, format, sections: sections.join(','), charts: String(charts) })
+  const qs = new URLSearchParams({ from, to, format, sections: sections.join(','), charts: String(charts), compare: String(compare) })
   if (platform) qs.set('platform', platform)
   let name: string | null = null
   const blob = await apiRequestBlob(`/dashboard/report/export?${qs}`, {

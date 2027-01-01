@@ -53,8 +53,8 @@ export function ExportDialog({
   const [state, setState] = useState<State>({ kind: 'choose' })
 
   const withCharts = charts && format !== 'csv'
-  const zipped = format === 'csv' && chosen.length > 1
-  // Một mục CSV có thể gồm vài bảng, khi đó máy chủ cũng nén zip; tên cuối cùng lấy theo máy chủ.
+  // File luôn có trang Tóm tắt, nên CSV luôn gồm nhiều bảng và được nén thành một file zip.
+  const zipped = format === 'csv'
   const file = `bao-cao_${fileScope}.${zipped ? 'zip' : format}`
   const make = async (): Promise<void> => {
     setState({ kind: 'working' })
@@ -115,7 +115,7 @@ export function ExportDialog({
         <fieldset disabled={working}>
           <legend>{t('Mục cần xuất', 'Sections')}</legend>
           <Button variant="ghost" className="ov-link" onClick={() => setChosen(chosen.length === sections.length ? [] : sections.map((section) => section.id))}>
-            {chosen.length === sections.length ? t('Bỏ chọn hết', 'Clear all') : t('Chọn cả 5', 'Select all')}
+            {chosen.length === sections.length ? t('Bỏ chọn hết', 'Clear all') : t(`Chọn cả ${sections.length}`, 'Select all')}
           </Button>
           <ul>
             {sections.map((section) => (
@@ -147,7 +147,7 @@ export function ExportDialog({
             <Checkbox checked={withCharts} disabled={working || format === 'csv'} onChange={() => setCharts(!charts)} aria-describedby="xuat-bieu-do" label={<b>{t('Kèm biểu đồ', 'Include charts')}</b>} />
             <p id="xuat-bieu-do">{format === 'csv'
               ? t('File CSV chỉ chứa chữ và số nên không có biểu đồ. Chọn Excel hoặc PDF để kèm biểu đồ.', 'CSV files hold text and numbers only. Pick Excel or PDF to include charts.')
-              : t('Biểu đồ đứng trước bảng số của từng mục.', 'Charts come before the tables of each section.')}</p>
+              : t('Cột tiền theo ngày và thanh so sánh ngay trong bảng.', 'Columns by day, and bars inside the tables.')}</p>
           </div>
         </fieldset>
         <div className="ov-export-file" aria-live="polite">

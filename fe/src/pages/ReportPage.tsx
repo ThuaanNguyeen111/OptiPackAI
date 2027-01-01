@@ -9,7 +9,7 @@ import { ExportDialog } from '../components/dashboard/ExportDialog'
 import { LoadBlock } from '../components/dashboard/LoadBlock'
 import { reportHelp } from '../components/dashboard/report-help'
 import { ReportWaiting } from '../components/dashboard/ReportParts'
-import { CostSection, HandlingSection, WarehouseSection, type ReportProps } from '../components/dashboard/ReportSections'
+import { CostSection, HandlingSection, KeyFigures, WarehouseSection, type ReportProps } from '../components/dashboard/ReportSections'
 import { REPORT_VIEWS, sectionId, type ReportView } from '../components/dashboard/report-views'
 import { ScopeBar } from '../components/dashboard/ScopeBar'
 import { UpdatedAt } from '../components/dashboard/UpdatedAt'
@@ -22,8 +22,10 @@ import { useCachedLoad } from '../hooks/useCachedLoad'
 import { SCOPE_PLATFORMS, useScope } from '../hooks/useScope'
 import { fullRange, plotDayName } from '../lib/dashboard-dates'
 import { plotStep, stepWords } from '../lib/dashboard-group'
+import { spanDays } from '../lib/dashboard-range'
 import { platformName } from '../lib/platforms'
 import { canAccessPath } from '../lib/rbac'
+import { beforeName } from '../lib/report-change'
 import { reportModel } from '../lib/report-model'
 import { backlogPoints, flowBars } from '../lib/report-operations'
 import { reportSections } from '../lib/report-sections'
@@ -35,7 +37,7 @@ function scrollToView(view: ReportView): void {
   document.getElementById(sectionId(view))?.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'start' })
 }
 
-/** Báo cáo vận hành: một trang, 3 khung theo đường đi của đơn. Địa chỉ: `?muc=warehouse&range=30`. Doanh thu nằm ở Tổng quan. */
+/** Báo cáo vận hành: một trang: 4 chỉ số chính, đơn đang xử lý, chi phí giao hàng, kho. Địa chỉ: `?muc=warehouse&range=30`. Doanh thu nằm ở Tổng quan. */
 export function ReportPage() {
   const { locale } = usePortal()
   const vi = locale === 'vi'
@@ -81,6 +83,11 @@ export function ReportPage() {
     if (asked && asked !== 'handling') scrollToView(asked)
   }, [shown, asked])
 
+  // "7 ngày trước (13/12 đến 19/12)": khoảng so sánh chỉ ghi ở đây, từng số bên dưới không nhắc lại.
+  const span = range ? beforeName(spanDays(range.firstDay, range.lastDay), range.firstDay === range.lastDay && range.lastDay === today, vi) : ''
+  const compared = beforeQuery && orders.data ? comparedDays(orders.data.range, vi) : null
+  const beside = compared === null ? null : compared === span ? span : `${span} (${compared.replace(' – ', t(' đến ', ' to '))})`
+
   let props: ReportProps | null = null
   if (ready) {
     const model = reportModel({ ...ready, before }, t('Không ghi hãng', 'No carrier'))
@@ -89,7 +96,7 @@ export function ReportPage() {
     props = {
       vi, model, canOpen, ...ready, today, scope: `${range?.from} ${range?.to} ${platform}`,
       backlog: ready.ops.backlog ? backlogPoints(ready.ops.backlog.days, step) : null,
-      help: reportHelp(model, ready.ops, ready.summary, vi),
+      help: reportHelp(model, ready.ops, ready.summary, vi, before && { ...before, name: span }),
       bars: flowBars(days, ready.ops, step),
       barName: (bar) => plotDayName(bar, step, today, vi),
       step: stepWords(step, vi).one,
@@ -102,12 +109,12 @@ export function ReportPage() {
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent">
       <PortalTopBar breadcrumbs={[{ label: 'OptiPackAI', to: '/app' }, { label: t('Báo cáo vận hành', 'Operations report') }]} />
       <main className="flex-1 overflow-y-auto portal-gutter py-5">
-        <div className="ov rp mx-auto max-w-7xl">
+        <div className="ov rp mx-auto">
           <PageHeader
             title={t('Báo cáo vận hành', 'Operations report')}
             description={
               <>
-                {t('Đơn chậm ở khâu nào, phí và bao bì thay đổi vì đâu, kho làm được bao nhiêu', 'Where orders slow down, what moves fees and packaging, how much the warehouse gets done')}.{' '}
+                {t('Tiến độ xử lý đơn, chi phí giao hàng và năng suất kho', 'Order progress, delivery costs and warehouse output')}.{' '}
                 <UpdatedAt vi={vi} stamped={[orders, summary]} others={[operations, ...olds]} />
               </>
             }
@@ -119,7 +126,7 @@ export function ReportPage() {
             customFrom={scope.customFrom}
             customTo={scope.customTo}
             platforms={SCOPE_PLATFORMS}
-            before={beforeQuery && orders.data ? comparedDays(orders.data.range, vi) : null}
+            before={beside}
             onPreset={scope.pickPreset}
             onCustom={scope.pickCustom}
             onPlatform={scope.setPlatform}
@@ -141,9 +148,8 @@ export function ReportPage() {
                   <Button variant="secondary" size="sm" onClick={() => olds.filter((load) => load.error).forEach((load) => load.retry())}>{t('Thử lại', 'Try again')}</Button>
                 </div>
               ) : null}
-              <HandlingSection {...props} />
-              <CostSection {...props} />
-              <WarehouseSection {...props} />
+              <div className="rp-top"><KeyFigures {...props} /><HandlingSection {...props} /></div>
+              <div className="rp-duo"><CostSection {...props} /><WarehouseSection {...props} /></div>
             </div>
           ) : (
             busy ? <ReportWaiting vi={vi} /> : <section className="ov-card">
@@ -161,10 +167,10 @@ export function ReportPage() {
           sections={reportSections(vi)}
           scope={`${fullRange(range.firstDay, range.lastDay, vi, true)}, ${store}`}
           fileScope={`${range.firstDay}_${range.lastDay}${platform ? `_${platform}` : ''}`}
-          initial={reportSections(vi).map((item) => item.id).filter((id) => id !== 'channels')}
+          initial={reportSections(vi).map((item) => item.id)}
           empty={ready !== null
             && ready.orders.total.ordersReceived + ready.orders.total.ordersDelivered + ready.ops.packing.parcels + ready.summary.delivery.shipmentsCreated === 0}
-          onExport={(chosen, format, charts) => downloadReport({ from: range.from, to: range.to, platform, sections: chosen, format, charts })}
+          onExport={(chosen, format, charts) => downloadReport({ from: range.from, to: range.to, platform, sections: chosen, format, charts, compare: preset !== 'all' })}
           onClose={() => {
             setExporting(false)
             // Hộp gỡ khỏi trang ngay khi đóng nên phải tự trả con trỏ bàn phím về nút đã mở nó.
