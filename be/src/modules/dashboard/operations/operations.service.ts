@@ -19,6 +19,7 @@ import { ShipmentStatus } from '../../shipments/enums/shipment-status.enum';
 import { Shipment, ShipmentDocument } from '../../shipments/schemas/shipment.schema';
 import { StorefrontOrder, StorefrontOrderDocument } from '../../storefront/schemas/storefront.schema';
 import { User, UserDocument } from '../../users/schemas/user.schema';
+import { UserRole } from '../../../common/enums/user-role.enum';
 import { InventoryMovement, InventoryMovementDocument } from '../../warehouse/schemas/inventory-movement.schema';
 import { MoneyService } from '../money/money.service';
 import { shippingCostOf, vnDayKey, vnDaysBetween } from '../utils/dashboard-metrics.util';
@@ -32,7 +33,8 @@ export interface OperationsReport {
   range: { from: Date; to: Date; platform: MarketplacePlatform | null; generatedAt: Date };
   completion: Completion | null;
   materials: MaterialUsage[];
-  staff: (StaffRow & { name: string | null })[];
+  /** `role` để trang Báo cáo tách tài khoản quản trị khỏi nhân viên kho; null khi tài khoản không còn. */
+  staff: (StaffRow & { name: string | null; role: UserRole | null })[];
   /** Trung bình trên mọi nhóm đơn, không phải trung bình của các trung bình. */
   pickMinutes: number | null;
   packMinutes: number | null;
@@ -40,6 +42,8 @@ export interface OperationsReport {
     plans: number; followed: number; adjusted: number; rejected: number;
     /** Tối đa 5 câu. */
     suggestions: string[];
+    /** Cùng các câu trên, tách thành mã, lý do, số lần báo để web gom nhóm và tự viết lời. */
+    suggestionItems: { type: 'sku' | 'box' | 'settings'; code: string | null; reason: string; count: number }[];
   };
   issues: PackingReport['issues'];
   /** Tiền bao bì theo loại hàng, đã lọc theo sàn; cộng `packagingCostVnd` = `packagingCostVnd` của Tổng quan (lệch tối đa phần làm tròn). */
@@ -146,6 +150,8 @@ export class OperationsService {
     ]);
     const [materials, { unitsByGroup, ...people }] = await Promise.all([this.materials(plans), this.staff(plans)]);
 
+    const suggestions = feedback.suggestions.slice(0, SUGGESTION_LIMIT);
+
     // Món của một nhóm ghi vào lần đóng xong gần nhất, để cộng các ngày không đếm hai lần.
     const lastPlan = new Map([...plans].sort((a, b) => a.packed_at.getTime() - b.packed_at.getTime()).map((p) => [String(p.order_group_id), String(p._id)]));
     return {
@@ -164,7 +170,8 @@ export class OperationsService {
           // `back_to_picking` là cách xử lý một lần từ chối, không phải chỉnh tay.
           adjusted: arr(p.adjustments).some((a) => a.kind !== 'back_to_picking'),
         }))),
-        suggestions: feedback.suggestions.slice(0, SUGGESTION_LIMIT).map((s) => s.message),
+        suggestions: suggestions.map((s) => s.message),
+        suggestionItems: suggestions.map((s) => ({ ...s.target, reason: s.reason, count: s.count })),
       },
       issues: packing.issues,
       byCategory: packing.byCategory,
@@ -361,9 +368,9 @@ export class OperationsService {
     );
     const users = await this.userModel
       .find({ _id: { $in: staff.flatMap((s) => (s.id ? [new Types.ObjectId(s.id)] : [])) } })
-      .select('name')
-      .lean<{ _id: Types.ObjectId; name: string }[]>();
-    const names = new Map(users.map((u) => [String(u._id), u.name]));
-    return { staff: staff.map((s) => ({ ...s, name: names.get(s.id) ?? null })), ...minutes };
+      .select('name role')
+      .lean<{ _id: Types.ObjectId; name: string; role: UserRole }[]>();
+    const known = new Map(users.map((u) => [String(u._id), u]));
+    return { staff: staff.map((s) => ({ ...s, name: known.get(s.id)?.name ?? null, role: known.get(s.id)?.role ?? null })), ...minutes };
   }
 }

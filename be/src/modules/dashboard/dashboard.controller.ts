@@ -3,6 +3,8 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-request.interface';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { UserRole } from '../../common/enums/user-role.enum';
 import { MoneyEntriesQueryDto, MoneyLossesQueryDto } from './money/money-query.dto';
@@ -54,18 +56,20 @@ export class DashboardController {
   @Features('analytics', 'dashboard')
   @ApiOperation({
     summary:
-      'Tải trang Báo cáo. ?format=xlsx|pdf|csv (bắt buộc); ?sections=channels,handling,shipping,packaging,warehouse (bỏ trống = cả 5); ?from&to&platform như summary. ?charts=true|false (bỏ trống = có biểu đồ; CSV không có). CSV: mỗi bảng một file, nhiều bảng thì nén zip. Khoảng không có đơn → 409 DASH_REPORT_EMPTY.',
+      'Tải trang Báo cáo. ?format=xlsx|pdf|csv (bắt buộc); ?sections=handling,shipping,packaging,warehouse (bỏ trống = cả 4, mục Tóm tắt luôn có); ?from&to&platform như summary. ?charts=true|false (bỏ trống = có biểu đồ; CSV không có). ?compare=true|false (bỏ trống = có cột khoảng ngày trước và chênh lệch). CSV: mỗi bảng một file, nhiều bảng thì nén zip. Khoảng không có đơn → 409 DASH_REPORT_EMPTY.',
   })
   async exportReport(
     @Res() res: Response,
+    @CurrentUser() user: AuthenticatedUser,
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('platform') platform?: string,
     @Query('sections') sections?: string,
     @Query('format') format?: string,
     @Query('charts') charts?: string,
+    @Query('compare') compare?: string,
   ): Promise<void> {
-    const file = await this.reportExport.export({ from, to, platform, sections, format, charts });
+    const file = await this.reportExport.export({ from, to, platform, sections, format, charts, compare }, user.userId);
     res.set({
       'Content-Type': file.contentType,
       'Content-Disposition': `attachment; filename="${file.filename}"`,

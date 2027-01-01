@@ -1,4 +1,5 @@
 import { apiRequest } from '../lib/api'
+import type { UserRole } from '../types/auth'
 import type { PackingReport } from '../types/packing-plan'
 import type { DashboardPlatform } from './dashboard.api'
 
@@ -20,6 +21,8 @@ export type MaterialUse = {
 export type StaffWork = {
   id: string
   name: string | null
+  /** Máy chủ cũ chưa trả. */
+  role?: UserRole | null
   units: number
   pickGroups: number
   pickMinutes: number | null
@@ -75,6 +78,8 @@ export type Operations = {
     adjusted: number
     rejected: number
     suggestions: string[]
+    /** Cùng thứ tự với `suggestions`; máy chủ cũ chưa trả. */
+    suggestionItems?: { type: 'sku' | 'box' | 'settings'; code: string | null; reason: string; count: number }[]
   }
   issues: { damaged: number; missing: number; wrongItem: number }
   /** Theo ngày đóng xong. `parcels`, `units` và `shipping`: máy chủ cũ chưa trả. */

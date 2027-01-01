@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from 'react'
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Table2 } from 'lucide-react'
 import type { Figure } from '../../lib/report-model'
-import { changeOf } from '../../lib/report-operations'
+import { changeText, type ChangeStyle } from '../../lib/report-change'
 import { Button } from '../ui/Button'
 import { HelpLabel, type HelpContent } from '../ui/HelpTip'
 import { Drawer } from '../ui/Modal'
@@ -13,24 +13,15 @@ import { num } from './overview-format'
 export type Show = (value: number) => string
 
 /**
- * So với khoảng ngày trước. `good`: tăng là tốt (1), giảm là tốt (-1), chỉ ghi mức thay đổi (0). Không có gì để so thì không hiện.
+ * So với khoảng ngày trước, ghi chênh lệch thật. `good`: tăng là tốt (1), giảm là tốt (-1), chỉ ghi mức chênh lệch (0). Không có gì để so thì không hiện.
  * `enough`: số còn dưới mức này thì có tăng cũng không tô xanh, kẻo tưởng là đã ổn.
  */
-export function Delta({ vi, figure, show, good = 1, points = false, beside = false, enough }: { vi: boolean; figure: Figure; show: Show; good?: 1 | -1 | 0; points?: boolean; /** Số trước đã đứng ngay bên cạnh, không nhắc lại. */ beside?: boolean; enough?: number }) {
-  if (figure.now === null || figure.before === null) return null
-  const change = changeOf(figure.now, figure.before, points)
-  const huge = !change || change.amount >= 1000
-  const mood = good === 0 || figure.now === figure.before ? undefined : (figure.now > figure.before) === (good > 0) ? (enough !== undefined && figure.now < enough ? undefined : 'good') : 'bad'
-  if (huge && !beside) return <span className="rp-delta" data-was={mood ?? ''}>{vi ? 'trước' : 'was'} {show(figure.before)}</span>
-  const way = huge ? (figure.now === figure.before ? null : figure.now > figure.before ? 'up' : 'down') : change.way
-  if (!way) return <span className="rp-delta">{vi ? 'không đổi' : 'no change'}</span>
-  const Arrow = way === 'up' ? ArrowUp : ArrowDown
-  const word = way === 'up' ? (vi ? 'tăng' : 'up') : vi ? 'giảm' : 'down'
-  return (
-    <span className="rp-delta" data-mood={mood}>
-      <Arrow aria-hidden />{word} {huge ? show(Math.abs(figure.now - figure.before)) : `${num(change.amount, 1)}${points ? (vi ? ' điểm %' : ' pts') : '%'}`}
-    </span>
-  )
+export function Delta({ vi, figure, good = 1, enough, ...style }: { vi: boolean; figure: Figure; good?: 1 | -1 | 0; enough?: number } & ChangeStyle) {
+  const change = changeText(figure, style, vi)
+  if (!change) return null
+  const better = change.way === null || good === 0 ? null : (change.way === 'up') === (good > 0)
+  const mood = better === null ? undefined : !better ? 'bad' : enough !== undefined && (figure.now ?? 0) < enough ? undefined : 'good'
+  return <span className="rp-delta" data-mood={mood}>{change.text}</span>
 }
 
 /** Tên kèm "?" nếu có lời giải thích. */
@@ -66,11 +57,12 @@ export function Split({ parts }: { parts: [tone: string, name: string, value: nu
 /** Nút ở đầu khung, mở khung lớn bên phải: tab So sánh rồi các tab chi tiết. Trang phía dưới không bị đẩy dài. */
 export function FullTables({ vi, section, dates, compare, details }: { vi: boolean; section: string; dates: { now: string; before: string | null }; compare: ReactNode; details: readonly (readonly [name: string, content: ReactNode])[] }) {
   const [open, setOpen] = useState(false)
+  const opener = useId()
   const name = vi ? 'Bảng số đầy đủ' : 'Full tables'
   return (
     <>
-      <Button variant="secondary" size="sm" className="rp-open" icon={<Table2 />} onClick={() => setOpen(true)} aria-label={`${name}: ${section}`}>{name}</Button>
-      <Drawer open={open} onClose={() => setOpen(false)} title={`${section}: ${vi ? 'bảng số đầy đủ' : 'full tables'}`} description={dates.before ? `${dates.now}, ${vi ? 'so với' : 'against'} ${dates.before}` : dates.now} closeLabel={vi ? 'Đóng' : 'Close'} className="max-w-[72rem]">
+      <Button id={opener} variant="secondary" size="sm" className="rp-open" icon={<Table2 />} onClick={() => setOpen(true)} aria-label={`${name}: ${section}`}>{name}</Button>
+      <Drawer open={open} onClose={() => setOpen(false)} returnFocusTo={opener} title={`${section}: ${vi ? 'bảng số đầy đủ' : 'full tables'}`} description={dates.before ? `${dates.now}, ${vi ? 'so với' : 'against'} ${dates.before}` : dates.now} closeLabel={vi ? 'Đóng' : 'Close'} className="max-w-[72rem]">
         <Tabs defaultValue="compare" className="ov rp rp-full">
           <TabsList>
             <TabsTrigger value="compare">{vi ? 'So sánh' : 'Compare'}</TabsTrigger>
@@ -139,7 +131,7 @@ export function Paged<T>({ vi, rows, size, name, item, head, foot, className }: 
   )
 }
 
-export type CompareRow = { name: string; help?: HelpContent; figure: Figure; show: Show; good?: 1 | -1 | 0; points?: boolean; enough?: number }
+export type CompareRow = { name: string; help?: HelpContent; figure: Figure; good?: 1 | -1 | 0; enough?: number } & ChangeStyle
 
 /** Khoảng trước, hiện tại, thay đổi. Xem "Tất cả" thì chỉ còn cột hiện tại. */
 export function CompareTable({ vi, caption, rows, before, now }: { vi: boolean; caption?: string; rows: CompareRow[]; before: string | null; now: string }) {
@@ -158,12 +150,12 @@ export function CompareTable({ vi, caption, rows, before, now }: { vi: boolean; 
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map(({ name, help, figure, show, good, points, enough }) => (
+          {rows.map(({ name, help, ...row }) => (
             <TableRow key={name}>
               <TableCell><Name vi={vi} help={help}>{name}</Name></TableCell>
-              {before ? <TableCell numeric>{cell(figure.before, show)}</TableCell> : null}
-              <TableCell numeric><b>{cell(figure.now, show)}</b></TableCell>
-              {before ? <TableCell numeric>{figure.now === null || figure.before === null ? missing : <Delta {...{ vi, figure, show, good, points, enough }} beside />}</TableCell> : null}
+              {before ? <TableCell numeric>{cell(row.figure.before, row.show)}</TableCell> : null}
+              <TableCell numeric><b>{cell(row.figure.now, row.show)}</b></TableCell>
+              {before ? <TableCell numeric>{row.figure.now === null || row.figure.before === null ? missing : <Delta vi={vi} {...row} />}</TableCell> : null}
             </TableRow>
           ))}
         </TableBody>
@@ -235,19 +227,22 @@ export function SortTable<T>({ vi, caption, rows, columns, id, note }: { vi: boo
   )
 }
 
-/** Khung chờ lần đầu, cùng hình với trang thật: đường đi của đơn rồi chi phí. */
+/** Khung chờ lần đầu, cùng hình với trang thật: dải chỉ số, đơn từng khâu, chi phí và kho. */
 export function ReportWaiting({ vi }: { vi: boolean }) {
   return (
     <div className="rp-body" role="status" aria-busy="true">
       <span className="sr-only">{vi ? 'Đang tải báo cáo' : 'Loading the report'}</span>
-      <div className="ov-card rp-section" aria-hidden>
-        <header><div><Skeleton className="h-7 w-80 max-w-full" /><Skeleton className="mt-2 w-60" /></div></header>
-        <div className="rp-line">{[0, 1, 2].map((i) => <div key={i}><div className="rp-belt" /><Skeleton className="mt-4 h-5 w-24" /><Skeleton className="mt-2 w-44" /><Skeleton className="mt-4 h-5 w-32" /></div>)}</div>
-        <div className="rp-foot"><Skeleton className="w-72" /></div>
+      <div className="rp-top" aria-hidden>
+        <div className="rp-keys">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton className="h-[20px] w-32 max-w-full" /><Skeleton className="mt-[6px] h-[30px] w-24" /></div>)}</div>
+        <div className="ov-card rp-section">
+          <header><div><Skeleton className="h-[28px] w-64 max-w-full" /></div></header>
+          <div className="rp-stages">
+            {[0, 1].map((i) => <div key={i} className="grid gap-[12px]">{[0, 1, 2, 3].map((j) => <Skeleton key={j} className="h-[22px] w-full" />)}</div>)}
+          </div>
+        </div>
       </div>
-      <div className="ov-card rp-section" aria-hidden>
-        <header><div><Skeleton className="h-7 w-64 max-w-full" /></div></header>
-        <div className="rp-costs">{[0, 1].map((i) => <div key={i}><Skeleton className="h-7 w-40" /><Skeleton className="mt-4 h-56 w-full" /></div>)}</div>
+      <div className="rp-duo" aria-hidden>
+        {[0, 1].map((i) => <div key={i} className="ov-card rp-section"><header><div><Skeleton className="h-[28px] w-56 max-w-full" /></div></header><Skeleton className="mt-4 h-[320px] w-full" /></div>)}
       </div>
     </div>
   )
