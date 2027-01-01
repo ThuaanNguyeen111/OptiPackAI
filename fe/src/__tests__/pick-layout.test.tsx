@@ -79,15 +79,16 @@ describe('Nhóm chờ lấy', () => {
   ]
   it('giữ đúng thứ tự, bấm thì mở đúng nhóm', () => {
     const onOpen = vi.fn()
-    render(<PickQueue vi rows={rows} onOpen={onOpen} />)
+    render(<PickQueue vi rows={rows} selectedId="a" onOpen={onOpen} />)
     const buttons = within(screen.getByRole('region', { name: 'Nhóm chờ lấy' })).getAllByRole('button')
     expect(buttons.map((button) => button.textContent)).toEqual(['NG-1AURELLE, 1 đơnHỏa tốc', 'NG-2Chợ Phiên, 2 đơn'])
+    expect(buttons.map((button) => button.getAttribute('aria-current'))).toEqual(['true', null])
     fireEvent.click(buttons[1]!)
     expect(onOpen).toHaveBeenCalledExactlyOnceWith('b')
   })
   it('hết nhóm thì nói rõ, có tiếng Anh', () => {
-    render(<PickQueue vi={false} rows={[]} onOpen={() => {}} />)
-    expect(screen.getByRole('region', { name: 'Groups waiting' }).textContent).toContain('No other groups in this tab')
+    render(<PickQueue vi={false} rows={[]} selectedId="" onOpen={() => {}} />)
+    expect(screen.getByRole('region', { name: 'Groups waiting' }).textContent).toContain('No groups in this tab')
   })
   it('thu rồi thì nút còn ghi số nhóm và số hỏa tốc', () => {
     render(<QueueToggle vi rows={rows} open={false} onToggle={() => {}} />)

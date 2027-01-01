@@ -1,4 +1,5 @@
 import { binDisplayCode, STORAGE_BIN_CODE } from '../lib/bin-occupancy'
+import { parseBinPlace } from '../lib/shelf-map'
 import type { OldestLot, OtherBin, PickedBin, PickPlanStep } from '../types/warehouse-admin'
 
 /** Phần dòng lấy hàng cần để chia số theo ô (21/12/2026). */
@@ -48,6 +49,17 @@ export function lastPickedBin(before: PickPlanLine, now: PickPlanLine): string {
   const taken = (bin: PickedBin): number =>
     bin.quantity - (before.picked_bins.find((row) => row.bin_location_id === bin.bin_location_id)?.quantity ?? 0)
   return now.picked_bins.findLast((bin) => taken(bin) > 0)?.bin_code || before.bin_code
+}
+
+/**
+ * Món đã lấy đủ thì mọi chỗ hiện ô ĐÃ lấy. Lấy cạn một ô xong, máy chủ trả `bin_code` là nơi còn hàng (thường là Khu
+ * lưu trữ); hiện mã đó thì sai nơi đã lấy và trang mất luôn hình kệ. Lấy ở nhiều ô thì ưu tiên ô có trên kệ.
+ */
+export function atPickedBin<T extends PickPlanLine & { quantity: number; qtyPicked: number; zone_code: string }>(line: T): T {
+  if (line.qtyPicked < line.quantity || line.picked_bins.length === 0) return line
+  const bin = line.picked_bins.findLast((row) => parseBinPlace(row.bin_code)) ?? line.picked_bins.at(-1)!
+  if (bin.bin_code === line.bin_code) return line
+  return { ...heldBinLine(line, line, bin.bin_code), zone_code: parseBinPlace(bin.bin_code)?.zone ?? '' }
 }
 
 /**

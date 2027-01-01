@@ -124,7 +124,7 @@ import { displayRef } from '../utils/displayRef'
 import { formatDimsCm, formatKg } from '../utils/units'
 import { newClientEventId } from '../utils/client-event-id'
 import { createPickEventIds, matchPickScan } from '../utils/pick-scan'
-import { applyPickToLine, binStockChanges, extraStockWhenShort, formatPickPlan, heldBinLine, lastPickedBin, partialPickMessage, type MovedToBin, type PickPlanLine } from '../utils/pick-plan'
+import { applyPickToLine, atPickedBin, binStockChanges, extraStockWhenShort, formatPickPlan, heldBinLine, lastPickedBin, partialPickMessage, type MovedToBin, type PickPlanLine } from '../utils/pick-plan'
 import { setVisibleInterval } from '../utils/visible-interval'
 import { listenGroupEvents } from '../lib/group-events'
 import { platformName } from '../lib/platforms'
@@ -2026,7 +2026,9 @@ export function WarehousePage() {
   const finished = pickFinished || handoff
 
   const canScan = canPickItems(status)
-  const binUnassigned = !activeLine?.bin_location_id || !isBinAssigned(activeLine.bin_code)
+  const shownLines = lines.map(atPickedBin)
+  const shownActive = activeLine && atPickedBin(activeLine)
+  const binUnassigned = !shownActive?.bin_location_id || !isBinAssigned(shownActive.bin_code)
   const waitingToStart = Boolean(group && status === 'awaiting_packaging' && hasPackableOrders(group))
   const shelfBins = useWarehouseBins(tab === 'returns' ? '' : warehouseId)
   const frame = useRef<HTMLDivElement>(null)
@@ -2037,14 +2039,13 @@ export function WarehousePage() {
   const shownItems = waiting || failed ? Math.max(1, upcoming?.products?.length ?? 4) : lines.length
   const shownTrays = waiting || failed ? Math.max(1, upcoming?.activeOrderCount ?? 1) : trays.length
   const mapped = shelfBins.length === 0 || shelfBins.some((bin) => parseBinPlace(bin.binCode))
-  const nextGroups = tabGroups.filter((row) => row.id !== selectedId)
   // Giữ tới hết nhóm: lấy xong một ô thì kế hoạch ngắn lại, chỗ chừa vẫn phải còn.
   const [longItemGroup, setLongItemGroup] = useState('')
   if (!waiting && selectedId && longItemGroup !== selectedId && lines.some((line) => line.pick_plan.length > 1 || line.pick_plan_shortfall > 0 || line.short_allowed_quantity > 0)) setLongItemGroup(selectedId)
   const itemNames = waiting || failed
     ? (upcoming?.products ?? []).map((row) => `${row.name} ${row.variation ?? ''}`.length)
     : lines.map((line) => `${pickLineName(line)} ${line.variation ?? ''}`.length)
-  const layout = usePickLayout(frame, { names: itemNames, longItem: longItemGroup === selectedId && selectedId !== '', plain: !waiting && lines.length > 0 && !lines.some((line) => parseBinPlace(line.bin_code)) })
+  const layout = usePickLayout(frame, { names: itemNames, longItem: longItemGroup === selectedId && selectedId !== '', plain: !waiting && lines.length > 0 && !shownLines.some((line) => parseBinPlace(line.bin_code)) })
   // Nhóm chờ: chưa bấm Bắt đầu thì mở, đang lấy dở thì thu. Bấm tay thì giữ tới lần Bắt đầu, Hoàn tất kế tiếp.
   const [railOpen, setRailOpen] = useState<boolean | null>(null)
   const [railDrawer, setRailDrawer] = useState(false)
@@ -2054,7 +2055,7 @@ export function WarehousePage() {
     setGroupPickerOpen(false)
     setGroupSearch('')
   }
-  const queueRows: QueueRow[] = nextGroups.map((row) => ({ id: row.id, code: displayRef(row.groupCode), platform: row.platform, orders: row.activeOrderCount, express: row.orderPriority === 'express' }))
+  const queueRows: QueueRow[] = tabGroups.map((row) => ({ id: row.id, code: displayRef(row.groupCode), platform: row.platform, orders: row.activeOrderCount, express: row.orderPriority === 'express' }))
 
   // Con trỏ luôn sẵn trong ô quét để bắn súng liền tay: khi mở nhóm, sau khi ghi, đổi món, đóng hộp thoại.
   // Máy cảm ứng thì không, để bàn phím ảo khỏi bật lên che màn.
@@ -2113,7 +2114,7 @@ export function WarehousePage() {
     : finished
       ? [...new Set([activeLine, ...lines].flatMap(pickedFrom))].map(doneStep)
     : activeHeld || remainingForActive <= 0
-      ? [doneStep(activeHeld ? justPicked.bin || activeLine.bin_code : activeLine.bin_code)]
+      ? [doneStep(activeHeld ? justPicked.bin || activeLine.bin_code : (shownActive ?? activeLine).bin_code)]
       : [
           { binCode: activeLine.bin_code, text: picksText(Math.min(currentQty, stepHere?.quantity ?? currentQty)), short: String(Math.min(currentQty, stepHere?.quantity ?? currentQty)), state: 'now' },
           ...activeLine.pick_plan
@@ -2122,8 +2123,11 @@ export function WarehousePage() {
         ]
   // Lượt vừa lấy cho hình kệ: ô nào, còn bao nhiêu, tới đâu tiếp.
   // Dòng "Lấy lần lượt", tồn ô và số lô giữ nguyên của ô vừa lấy trong giờ giữ: ngắn đi một hàng là cả sơ đồ kệ nhích xuống.
-  const planLine = (activeHeld && justPicked.before) || activeLine
+  const planLine = (activeHeld && justPicked.before) || shownActive
   const heldBin = activeHeld ? justPicked.bin || activeLine.bin_code : ''
+  // Lấy xong: món đang xem không có trên kệ thì vẽ kệ của ô đã lấy khác trong nhóm, để màn lấy xong luôn cùng một kiểu.
+  const ownBin = heldBin || shownActive?.bin_code || ''
+  const placeBin = finished && !parseBinPlace(ownBin) ? (placeSteps.find((step) => parseBinPlace(step.binCode))?.binCode ?? ownBin) : ownBin
   const stockLine = planLine && activeLine && heldBin ? heldBinLine(planLine, activeLine, heldBin) : planLine
   const sameBinLeft = activeHeld && activeLine.bin_code === heldBin ? (stepHere?.quantity ?? remainingForActive) : 0
   const pickedRun: PickedRun | null = activeHeld
@@ -2244,7 +2248,8 @@ export function WarehousePage() {
         Object.fromEntries(activeLine.order_allocations.map((row) => [row.order_id, trayCounts[trayCountKey(activeLine, row.order_id)] ?? 0])),
       )
     : 0
-  const listRows: PickListRow[] = lines.map((line) => {
+  const listRows: PickListRow[] = lines.map((line, i) => {
+    const shown = shownLines[i] ?? line
     const done = line.qtyPicked >= line.quantity
     const lineDamages = (damageEvents[line.group_id] ?? []).filter((event) => event.sku === line.sku)
     const damagedTotal = lineDamages.reduce((sum, event) => sum + event.quantity, 0)
@@ -2261,10 +2266,10 @@ export function WarehousePage() {
     const lineGroup = pickGroups.find((row) => row.id === line.group_id)
     const missing =
       lineGroup?.fulfillmentStatus === 'partial_needs_review' && lineGroup.missingReport?.sku === line.sku ? lineGroup.missingReport : null
-    if (damagedQty <= 0 && !missing) return { line, issue: null }
+    if (damagedQty <= 0 && !missing) return { line: shown, issue: null }
     const waitingCustomer = isWaitingExpressCustomer(lineGroup?.customerConfirmation) || Boolean(missing && lineGroup?.customerConfirmation)
     return {
-      line,
+      line: shown,
       issue: {
         kind: missing ? 'missing' : 'damaged',
         quantity: missing ? missing.quantity : damagedQty,
@@ -2548,7 +2553,7 @@ export function WarehousePage() {
         <div className="pk-body">
         {layout.wide && tab !== 'returns' ? (
           <QueueRail open={railOpen}>
-            <PickQueue vi={vi} rows={queueRows} onOpen={openGroup} />
+            <PickQueue vi={vi} rows={queueRows} selectedId={selectedId} onOpen={openGroup} />
           </QueueRail>
         ) : null}
         <div className="pk-main">
@@ -2762,7 +2767,7 @@ export function WarehousePage() {
               key={selectedId}
               run={pickedRun}
               vi={vi}
-              binCode={binUnassigned ? UNASSIGNED_BIN : binDisplayCode(heldBin || activeLine.bin_code)}
+              binCode={binUnassigned ? UNASSIGNED_BIN : binDisplayCode(placeBin)}
               title={binUnassigned ? (vi ? 'Liên hệ Admin để gán ô cho mã này' : 'Ask an admin to assign a bin') : activeLine.zone_code ? `${vi ? 'Khu' : 'Zone'} ${activeLine.zone_code}` : ''}
               unassigned={binUnassigned}
               steps={placeSteps}
@@ -2990,7 +2995,7 @@ export function WarehousePage() {
       {layout.wide ? null : (
         <Drawer open={railDrawer} onClose={() => setRailDrawer(false)} title={vi ? `Nhóm chờ lấy (${String(queueRows.length)})` : `Groups waiting (${String(queueRows.length)})`}>
           <div className="pk pk-in-drawer">
-            <PickQueue vi={vi} rows={queueRows} onOpen={(id) => { setRailDrawer(false); openGroup(id) }} />
+            <PickQueue vi={vi} rows={queueRows} selectedId={selectedId} onOpen={(id) => { setRailDrawer(false); openGroup(id) }} />
           </div>
         </Drawer>
       )}

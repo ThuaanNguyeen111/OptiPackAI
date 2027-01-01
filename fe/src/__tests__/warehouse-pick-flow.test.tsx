@@ -13,7 +13,7 @@ import { UserRole } from '../types/auth'
 
 const GROUP = 'aaaaaaaaaaaaaaaaaaaaaaaa'
 const KHO = 'bbbbbbbbbbbbbbbbbbbbbbbb'
-const store = vi.hoisted(() => ({ picked: [0, 0], pick: null as null | ReturnType<typeof vi.fn>, lists: 0, status: 'picking', staff: null as null | string, hold: null as null | Promise<void>, split: false, dresses: 1, more: 0, others: [] as string[], onGroup: null as null | ((id: string) => void) }))
+const store = vi.hoisted(() => ({ picked: [0, 0], pick: null as null | ReturnType<typeof vi.fn>, lists: 0, status: 'picking', staff: null as null | string, hold: null as null | Promise<void>, split: false, emptied: false, dresses: 1, more: 0, others: [] as string[], onGroup: null as null | ((id: string) => void) }))
 vi.mock('../lib/group-events', () => ({ listenGroupEvents: (fn: (id: string) => void) => ((store.onGroup = fn), () => {}) }))
 vi.mock('../api/order-groups.api', async (importOriginal) => {
   const real = await importOriginal<typeof import('../api/order-groups.api')>()
@@ -39,12 +39,13 @@ vi.mock('../api/warehouse.api', async (importOriginal) => {
     const total = split.reduce((sum, row) => sum + row[1], 0)
     const two = store.split && sku === 'AO'
     const moved = two && picked > 0
-    const bin = moved ? SECOND : first
+    const gone = store.emptied && sku === 'VAY' && picked >= total
+    const bin = gone ? 'LUU-TRU' : moved ? SECOND : first
     return {
-      sku, name, variation: 'Đen, M', quantity: total, picked_quantity: picked, bin_code: bin, bin_location_id: `id-${bin}`, zone_code: 'KA',
+      sku, name, variation: 'Đen, M', quantity: total, picked_quantity: picked, bin_code: bin, bin_location_id: `id-${bin}`, zone_code: gone ? 'LUU-TRU' : 'KA',
       oldest_lot: lot(moved ? 'LO-2' : 'LO-1'),
       other_bins: two && !moved ? [{ bin_location_id: `id-${SECOND}`, bin_code: SECOND, zone_type: 'pick', quantity_on_hand: 9, oldest_lot: lot('LO-2') }] : [],
-      picked_bins: moved ? [{ bin_location_id: `id-${first}`, bin_code: first, quantity: 1, stock_before: 1, stock_after: 0 }] : [],
+      picked_bins: gone ? [{ bin_location_id: `id-${first}`, bin_code: first, quantity: total, stock_before: total, stock_after: 0 }] : moved ? [{ bin_location_id: `id-${first}`, bin_code: first, quantity: 1, stock_before: 1, stock_after: 0 }] : [],
       order_allocations: split.map(([order_id, quantity]) => ({ order_id, platform_order_id: order_id, recipient_name: '', quantity })),
       pick_plan_shortfall: 0,
       pick_plan: two ? [...(moved ? [] : [step(first, 1, 1)]), step(SECOND, 2, 9)] : [step(first, total - picked, 9 - picked)],
@@ -67,6 +68,7 @@ beforeEach(() => {
   store.staff = 'nv1'
   store.hold = null
   store.split = false
+  store.emptied = false
   store.dresses = 1
   store.more = 0
   store.others = []
@@ -368,12 +370,23 @@ it('điện thoại lấy hết ô: dấu đã lấy, tồn và lô vẫn của 
 const toggle = (): HTMLElement => screen.getByRole('button', { name: /danh sách nhóm chờ lấy/ })
 const railOpen = (): boolean => toggle().getAttribute('aria-expanded') === 'true'
 
+it('lấy cạn ô rồi máy chủ chỉ sang Khu lưu trữ: vẫn hiện ô đã lấy và vẫn có hình kệ', async () => {
+  store.emptied = true
+  store.picked = [3, 1]
+  await open()
+  const list = region('Danh sách lấy hàng')
+  expect(list.textContent).toContain('KA-D2-P04-T02-1')
+  expect(document.body.textContent).not.toContain('LUU-TRU')
+  fireEvent.click(within(list).getByRole('button', { name: /Váy midi/ }))
+  expect(region('Các ô đã lấy').hasAttribute('data-mapped')).toBe(true)
+})
+
 it('nhóm chờ: đang lấy dở thì thu sẵn, bấm tay thì giữ, con trỏ vẫn ở ô quét', async () => {
   store.others = ['cccccccccccccccccccccccc', 'dddddddddddddddddddddddd']
   await open()
   await focused()
   expect(railOpen()).toBe(false)
-  expect(toggle().textContent).toContain('2')
+  expect(toggle().textContent).toContain('3')
   // Bấm chuột thật: nhấn xuống trước rồi mới click, trang phải giữ con trỏ ở lần nhấn.
   const press = (): void => {
     expect(fireEvent.mouseDown(toggle())).toBe(false)
@@ -381,7 +394,10 @@ it('nhóm chờ: đang lấy dở thì thu sẵn, bấm tay thì giữ, con tr�
   }
   press()
   expect(railOpen()).toBe(true)
-  expect(within(region('Nhóm chờ lấy')).getAllByRole('button')).toHaveLength(2)
+  expect(within(region('Nhóm chờ lấy')).getAllByRole('button')).toHaveLength(3)
+  // Nhóm đang mở vẫn nằm trong danh sách, đúng chỗ cũ, và là dòng duy nhất sáng lên.
+  expect(document.querySelectorAll('.pk-queue [aria-current]')).toHaveLength(1)
+  expect(document.querySelector('.pk-queue [aria-current]')?.textContent).toContain('NG-TEST-1')
   await focused()
   // Lấy một món xong vẫn giữ như đã bấm.
   await take('KA-D2-T03-T01-1')
