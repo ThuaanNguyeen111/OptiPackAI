@@ -1,29 +1,28 @@
 import JSZip from 'jszip';
-import type { ReportChart, ReportTable } from './report-tables';
+import { cellText, type ReportChart, type ReportTable } from './report-tables';
 
 /**
  * 28/12/2026 — Biểu đồ trong file xuất. Số lấy thẳng từ ô của bảng cùng mục nên hình và bảng không thể lệch nhau.
  * Excel: biểu đồ thật trỏ vào ô, sửa ô thì hình đổi theo. ExcelJS không ghi được biểu đồ nên ghép thẳng vào file .xlsx.
  */
 
-export interface ChartSeries { name: string; column: number; color: string; values: number[] }
-export interface ChartData { chart: ReportChart; labels: string[]; series: ChartSeries[]; money: boolean }
+export interface ChartData { chart: ReportChart; labels: string[]; /** Ngày "2026-12-20" khi bảng theo ngày, không thì null. */ days: string[] | null; name: string; values: number[] }
 
-/** Biểu đồ dưới 2 dòng hoặc toàn số 0 thì không vẽ. */
+/** Biểu đồ dưới 2 cột hoặc toàn số 0 thì không vẽ. */
 export function chartData(chart: ReportChart, tables: readonly ReportTable[]): ChartData | null {
   const table = tables.find((t) => t.slug === chart.table);
   if (!table) return null;
-  const rows = table.rows.slice(0, chart.top ?? table.rows.length);
-  const series = chart.series.map(({ column, color }): ChartSeries => ({
-    name: (table.columns[column] ?? '').replace(/ \(.+\)$/, ''), column, color,
-    values: rows.map((r) => { const value = r[column]?.value; return typeof value === 'number' ? value : 0; }),
-  }));
-  if (rows.length < 2 || series.every((s) => s.values.every((v) => v === 0))) return null;
+  const values = table.rows.map((r) => { const value = r[chart.column]?.value; return typeof value === 'number' ? value : 0; });
+  if (values.length < 2 || values.every((v) => v === 0)) return null;
+  const cells = table.rows.map((r) => r[chart.label] ?? { kind: 'text' as const, value: '' });
   return {
-    chart, series, money: rows[0]?.[chart.series[0]?.column ?? 0]?.kind === 'vnd',
-    labels: rows.map((r) => shortDate(String(r[chart.label]?.value ?? ''))),
+    chart, values, name: (table.columns[chart.column] ?? '').replace(/ \(.+\)$/, ''), labels: cells.map((c) => shortDate(cellText(c))),
+    days: cells.every((c) => c.kind === 'date') ? cells.map((c) => String(c.value)) : null,
   };
 }
+
+/** Số ngày của Excel, đếm từ 30/12/1899. */
+const serial = (day: string): number => Date.parse(`${day}T00:00:00Z`) / 86_400_000 + 25_569;
 
 /** "01/12/2026", "01/12 đến 07/12" thành "01/12" cho vừa trục; chữ khác giữ nguyên. */
 const shortDate = (label: string): string => label.replace(/^(\d\d\/\d\d)(\/\d{4}| đến .+)$/, '$1');
@@ -46,7 +45,7 @@ export interface PlacedChart {
 }
 export interface SheetCharts { sheetName: string; charts: PlacedChart[] }
 
-export const XLSX_CHART = { width: 470, height: 280, gap: 20, rows: 15 } as const;
+export const XLSX_CHART = { width: 560, height: 260 } as const;
 const EMU = 9_525; // một điểm ảnh
 const NS = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -59,25 +58,23 @@ const words = (size: number, color: string, bold = false): string => `<a:defRPr 
 const textStyle = (size: number, color: string): string => `<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr>${words(size, color)}</a:pPr><a:endParaRPr lang="vi-VN"/></a:p></c:txPr>`;
 
 function chartXml({ data, firstRow }: PlacedChart, sheetName: string): string {
-  const { chart, labels, series } = data;
-  const bar = chart.kind === 'bar';
+  const { chart, labels, days, name, values } = data;
   const cell = (column: number, row: number): string => `'${sheetName.replace(/'/g, "''")}'!$${columnName(column)}$${String(row)}`;
   const range = (column: number): string => `${cell(column, firstRow)}:$${columnName(column)}$${String(firstRow + labels.length - 1)}`;
-  const names = `<c:ptCount val="${String(labels.length)}"/>${labels.map((l, i) => `<c:pt idx="${String(i)}"><c:v>${escape(l)}</c:v></c:pt>`).join('')}`;
-  const category = `<c:strRef><c:f>${escape(range(chart.label))}</c:f><c:strCache>${names}</c:strCache></c:strRef>`;
-  // Trục ngày ghi khoảng 6 nhãn cho khỏi chồng chữ.
-  const skip = bar ? '' : `<c:tickLblSkip val="${String(Math.ceil(labels.length / 6))}"/>`;
-  const body = series.map((s, i) => `<c:ser><c:idx val="${String(i)}"/><c:order val="${String(i)}"/><c:tx><c:v>${escape(s.name)}</c:v></c:tx><c:spPr>${paint(s.color)}</c:spPr><c:invertIfNegative val="0"/>`
-    + (bar ? `<c:dLbls>${textStyle(800, '#14282d')}<c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>` : '')
-    + `<c:cat>${category}</c:cat><c:val><c:numRef><c:f>${escape(range(s.column))}</c:f><c:numCache><c:formatCode>#,##0</c:formatCode><c:ptCount val="${String(s.values.length)}"/>`
-    + `${s.values.map((v, k) => `<c:pt idx="${String(k)}"><c:v>${String(v)}</c:v></c:pt>`).join('')}</c:numCache></c:numRef></c:val></c:ser>`).join('');
+  const points = (list: readonly (string | number)[]): string => `<c:ptCount val="${String(list.length)}"/>${list.map((v, i) => `<c:pt idx="${String(i)}"><c:v>${escape(String(v))}</c:v></c:pt>`).join('')}`;
+  const names = escape(range(chart.label));
+  const category = days ? `<c:numRef><c:f>${names}</c:f><c:numCache><c:formatCode>dd/mm</c:formatCode>${points(days.map(serial))}</c:numCache></c:numRef>` : `<c:strRef><c:f>${names}</c:f><c:strCache>${points(labels)}</c:strCache></c:strRef>`;
+  // Trục ngày ghi khoảng 8 nhãn cho khỏi chồng chữ.
+  const skip = `<c:tickLblSkip val="${String(Math.ceil(labels.length / 8))}"/>`;
+  const body = `<c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>${escape(name)}</c:v></c:tx><c:spPr>${paint(chart.color)}</c:spPr><c:invertIfNegative val="0"/><c:cat>${category}</c:cat>`
+    + `<c:val><c:numRef><c:f>${escape(range(chart.column))}</c:f><c:numCache><c:formatCode>#,##0</c:formatCode>${points(values)}</c:numCache></c:numRef></c:val></c:ser>`;
   return `${HEAD}<c:chartSpace ${NS}><c:roundedCorners val="0"/><c:chart>`
-    + `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr>${words(1100, '#14282d', true)}</a:pPr><a:r><a:rPr lang="vi-VN" sz="1100" b="1">${paint('#14282d')}</a:rPr><a:t>${escape(chart.title + (data.money ? ' (₫)' : ''))}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
-    + `<c:autoTitleDeleted val="0"/><c:plotArea><c:layout/><c:barChart><c:barDir val="${bar ? 'bar' : 'col'}"/><c:grouping val="clustered"/><c:varyColors val="0"/>${body}`
-    + `<c:gapWidth val="${bar ? '60' : '40'}"/><c:axId val="111"/><c:axId val="112"/></c:barChart>`
-    + `<c:catAx><c:axId val="111"/><c:scaling><c:orientation val="${bar ? 'maxMin' : 'minMax'}"/></c:scaling><c:delete val="0"/><c:axPos val="${bar ? 'l' : 'b'}"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln w="9525">${paint('#c9d5d1')}</a:ln></c:spPr>${textStyle(800, '#14282d')}<c:crossAx val="112"/><c:crosses val="autoZero"/><c:auto val="0"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>${skip}<c:noMultiLvlLbl val="1"/></c:catAx>`
-    + `<c:valAx><c:axId val="112"/><c:scaling><c:orientation val="minMax"/><c:min val="0"/></c:scaling><c:delete val="${bar ? '1' : '0'}"/><c:axPos val="${bar ? 't' : 'l'}"/>${bar ? '' : `<c:majorGridlines><c:spPr><a:ln w="6350">${paint('#dfe7e4')}</a:ln></c:spPr></c:majorGridlines>`}<c:numFmt formatCode="#,##0" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>${textStyle(800, '#5b6b70')}<c:crossAx val="111"/><c:crosses val="autoZero"/></c:valAx></c:plotArea>`
-    + `${series.length > 1 ? `<c:legend><c:legendPos val="b"/><c:overlay val="0"/>${textStyle(800, '#14282d')}</c:legend>` : ''}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr>${paint('#ffffff')}<a:ln w="9525">${paint('#c9d5d1')}</a:ln></c:spPr></c:chartSpace>`;
+    + `<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr>${words(1100, '#14282d', true)}</a:pPr><a:r><a:rPr lang="vi-VN" sz="1100" b="1">${paint('#14282d')}</a:rPr><a:t>${escape(`${chart.title} (₫)`)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`
+    + `<c:autoTitleDeleted val="0"/><c:plotArea><c:layout/><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>${body}`
+    + `<c:gapWidth val="40"/><c:axId val="111"/><c:axId val="112"/></c:barChart>`
+    + `<c:catAx><c:axId val="111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:numFmt formatCode="${days ? 'dd/mm' : 'General'}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln w="9525">${paint('#c9d5d1')}</a:ln></c:spPr>${textStyle(800, '#14282d')}<c:crossAx val="112"/><c:crosses val="autoZero"/><c:auto val="0"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>${skip}<c:noMultiLvlLbl val="1"/></c:catAx>`
+    + `<c:valAx><c:axId val="112"/><c:scaling><c:orientation val="minMax"/><c:min val="0"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln w="6350">${paint('#dfe7e4')}</a:ln></c:spPr></c:majorGridlines><c:numFmt formatCode="#,##0" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>${textStyle(800, '#5b6b70')}<c:crossAx val="111"/><c:crosses val="autoZero"/></c:valAx></c:plotArea>`
+    + `<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr>${paint('#ffffff')}<a:ln w="9525">${paint('#c9d5d1')}</a:ln></c:spPr></c:chartSpace>`;
 }
 
 function drawingXml(charts: readonly PlacedChart[]): string {
@@ -90,7 +87,7 @@ function drawingXml(charts: readonly PlacedChart[]): string {
 const relations = (rows: readonly { type: string; target: string }[]): string =>
   `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rows.map((r, i) => `<Relationship Id="rId${String(i + 1)}" Type="${RELS}/${r.type}" Target="${r.target}"/>`).join('')}</Relationships>`;
 
-/** `sheets[i]` là trang tính thứ i+1 do ExcelJS vừa ghi (không có hình hay liên kết nên chưa có file quan hệ riêng). */
+/** `sheets[i]` là trang tính thứ i+1 do ExcelJS vừa ghi (trang có biểu đồ không có hình hay liên kết nên chưa có file quan hệ riêng; logo chỉ nằm ở trang Tóm tắt). */
 export async function addXlsxCharts(book: Buffer, sheets: readonly SheetCharts[]): Promise<Buffer> {
   if (sheets.every((s) => s.charts.length === 0)) return book;
   const zip = await JSZip.loadAsync(book);

@@ -16,6 +16,8 @@ import { InventoryMovement, InventoryMovementSchema } from '../warehouse/schemas
 import { PackagingBag, PackagingBagSchema } from '../packaging/schemas/packaging-bag.schema';
 import { PackagingMovement, PackagingMovementSchema } from '../packaging-materials/schemas/packaging-movement.schema';
 import { StorefrontOrder, StorefrontOrderSchema } from '../storefront/schemas/storefront.schema';
+import { ShippingSettings, ShippingSettingsSchema } from '../shipping/schemas/shipping-settings.schema';
+import { Warehouse, WarehouseSchema } from '../warehouse/schemas/warehouse.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { PackingModule } from '../packing/packing.module';
 import { DashboardController } from './dashboard.controller';
@@ -54,6 +56,9 @@ import { ShipmentsModule } from '../shipments/shipments.module';
       { name: ActivityLog.name, schema: ActivityLogSchema },
       { name: StorefrontOrder.name, schema: StorefrontOrderSchema },
       { name: User.name, schema: UserSchema },
+      // Đầu file xuất: tên, địa chỉ cửa hàng (ReportExportService)
+      { name: ShippingSettings.name, schema: ShippingSettingsSchema },
+      { name: Warehouse.name, schema: WarehouseSchema },
     ]),
     PackingModule,
     ShipmentsModule, // 25/12/2026 — ReturnCostService: tiền lỗ từng phiếu trả
