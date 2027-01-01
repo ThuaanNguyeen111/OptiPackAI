@@ -1,74 +1,74 @@
-// Bố cục màn rộng của trang Lấy hàng: không tràn khung, danh sách luôn bên trái, mã vạch luôn đủ bề ngang.
+// Bố cục trang Lấy hàng: dải món phía trên, số kệ không đổi khi thu, mở nhóm chờ, khung chờ cùng chỗ với trang thật.
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PickQueue } from '../components/warehouse/pick/PickQueue'
+import { PickQueue, QueueToggle } from '../components/warehouse/pick/PickQueue'
 import { PickWaiting } from '../components/warehouse/pick/PickWaiting'
-import { layoutProps, pickLayout, type PickLayoutInput } from '../hooks/usePickLayout'
+import { PEEK, stopFit, stopStart } from '../components/warehouse/pick/use-stops'
+import { shelfFit } from '../components/warehouse/pick/shelf-fit'
+import { pickLayout } from '../hooks/usePickLayout'
 
 afterEach(cleanup)
 
 const names = (n: number): number[] => Array.from({ length: n }, () => 20)
-const group = (over: Partial<PickLayoutInput> = {}): PickLayoutInput => ({ items: 3, trays: 1, tiers: 4, plain: false, issues: 0, longItem: false, names: names(over.items ?? 3), ...over })
-// Khung của trang trên màn 1920, 1610, 1366 và máy đặt chữ 20 px.
-const FRAMES = [
-  { width: 1680, height: 830, rem: 16 },
-  { width: 1370, height: 830, rem: 16 },
-  { width: 1126, height: 620, rem: 16 },
-  { width: 1615, height: 760, rem: 20 },
-]
+// Khung của trang: máy chữ 20 px, màn 1920, 1610, 1366.
+const FRAMES = [1584, 1680, 1370, 1126]
+const group = { names: names(3), longItem: false, plain: false }
 
 describe('chia khung', () => {
   it('khung hẹp giữ một cột như máy tính bảng', () => {
-    const layout = pickLayout({ width: 768, height: 900, rem: 16 }, group())
-    expect(layout.wide).toBe(false)
-    expect(layout.queue).toBe(false)
-    expect(layoutProps(layout)).toEqual({ 'data-frame': '' })
+    expect(pickLayout(768, group)).toMatchObject({ wide: false, list: 'strip', placeBase: 768 })
+    expect(pickLayout(768, { ...group, plain: true }).list).toBe('strip')
   })
 
-  it.each(FRAMES)('khung $width x $height, chữ $rem: phần món, mã vạch, ô quét, nút nằm trọn trong khung', (frame) => {
-    for (const trays of [1, 2, 5, 8]) for (const tiers of [2, 4]) for (const items of [1, 3, 10, 25]) {
-      const layout = pickLayout(frame, group({ trays, tiers, items }))
-      const used = 8.7 + layout.faceHeight + layout.itemHeight + 4 + 2.125 + 6.625 + layout.gap * 4
-      expect(used).toBeLessThanOrEqual(frame.height / frame.rem + 0.01)
-      expect(layout.gap).toBeGreaterThanOrEqual(0.75)
-      expect(layout.gap).toBeLessThanOrEqual(2.25)
-      expect(layout.faceHeight).toBeLessThanOrEqual(13)
-      expect(frame.width / frame.rem - layout.listWidth).toBeGreaterThanOrEqual(36.75)
+  it.each(FRAMES)('khung %i: màn rộng, số kệ tính theo lúc nhóm chờ đang mở', (width) => {
+    const layout = pickLayout(width, group)
+    expect(layout).toMatchObject({ wide: true, list: 'strip', placeBase: width - 248 })
+  })
+
+  it('bao nhiêu món thì bố cục vẫn vậy, nhóm toàn mã ô kiểu cũ mới đưa danh sách xuống dưới', () => {
+    for (const width of FRAMES) {
+      for (const n of [1, 3, 10, 25]) expect(pickLayout(width, { ...group, names: names(n) })).toEqual(pickLayout(width, group))
+      expect(pickLayout(width, { ...group, plain: true }).list).toBe('below')
     }
   })
 
-  it('đổi sang món mã ô kiểu cũ trong cùng nhóm: khoảng cách và bề ngang danh sách không đổi', () => {
-    for (const frame of FRAMES) {
-      const shelf = pickLayout(frame, group({ trays: 2 }))
-      const plain = pickLayout(frame, group({ trays: 2, plain: true }))
-      expect(plain.mapped).toBe(false)
-      expect([plain.gap, plain.listWidth, plain.work === 'cols']).toEqual([shelf.gap, shelf.listWidth, shelf.work === 'cols'])
+  it('chừa chỗ theo tên dài nhất của nhóm, tối đa 3 dòng', () => {
+    const height = (longest: number): number => pickLayout(1126, { ...group, names: [20, longest] }).itemHeight
+    expect(height(20)).toBe(64)
+    expect(height(90)).toBeGreaterThan(height(20))
+    expect(height(400)).toBe(112)
+    expect(pickLayout(1126, { ...group, longItem: true }).itemHeight).toBe(104)
+  })
+
+  it('số kệ vẽ luôn từ 1 tới 5, kệ nhiều ô thì vẽ ít kệ hơn', () => {
+    for (const base of [320, 514, 788, 940]) for (const cells of [1, 2, 3, 9]) for (const racks of [1, 4, 12]) {
+      const n = shelfFit(cells, racks, base)
+      expect(n).toBeGreaterThanOrEqual(1)
+      expect(n).toBeLessThanOrEqual(Math.min(5, racks))
+      expect(n).toBeLessThanOrEqual(shelfFit(1, racks, base))
+    }
+  })
+})
+
+describe('dải món', () => {
+  it('mép dải luôn trùng mép một món, món kế chỉ ló ra', () => {
+    for (let width = 300; width <= 1700; width += 7) for (const count of [1, 3, 8, 12, 25]) {
+      const { shown, stop } = stopFit(width, count)
+      if (shown === count) expect(shown * stop).toBeLessThanOrEqual(width + 0.001)
+      else {
+        expect(shown * stop + PEEK).toBeCloseTo(width)
+        if (shown > 1) expect(stop).toBeGreaterThanOrEqual(180)
+      }
     }
   })
 
-  it.each(FRAMES)('khung $width x $height, chữ $rem: lấy đủ thì giữ khoảng cách và danh sách, khay và món vẫn đủ chỗ', (frame) => {
-    for (const [trays, items] of [[1, 3], [2, 4], [5, 10], [8, 25]] as const) for (const plain of [false, true]) {
-      const input = group({ trays, items, plain, tiers: plain ? 0 : 4 })
-      const picking = pickLayout(frame, input)
-      const done = pickLayout(frame, { ...input, done: true })
-      expect(done.work).toBe('done')
-      expect([done.gap, done.listWidth, done.mapped]).toEqual([picking.gap, picking.listWidth, picking.mapped])
-      const top = done.mapped ? 8.7 + done.faceHeight : 9.125
-      const trayRows = Math.ceil(trays / done.trayCols) * (done.trayHeight + 0.375) + 2.125
-      expect(top + trayRows + 4.25 + 2.125 + 3 + done.gap * 3).toBeLessThanOrEqual(frame.height / frame.rem + 0.01)
+  it('món đang lấy luôn nằm trọn trong dải; đã thấy rồi thì dải đứng yên', () => {
+    for (const shown of [1, 3, 6]) for (let start = 0; start <= 25 - shown; start++) for (let at = 0; at < 25; at++) {
+      const next = stopStart(start, at, shown, 25)
+      expect(at).toBeGreaterThanOrEqual(next)
+      expect(at).toBeLessThan(next + shown)
+      if (at >= start && at < start + shown) expect(next).toBe(start)
     }
-  })
-
-  it('không quét được thì chỉ chừa chỗ cho tên món đang xem', () => {
-    const frame = { width: 1126, height: 568, rem: 16 }
-    const long = group({ trays: 5, items: 10, names: [...names(9), 90] })
-    expect(pickLayout(frame, long).minHeight).toBeGreaterThan(35.5)
-    expect(pickLayout(frame, { ...long, viewing: 20 }).minHeight).toBeLessThanOrEqual(35.5)
-  })
-
-  it('nhiều món hết chỗ thì cất danh sách nhóm chờ', () => {
-    expect(pickLayout(FRAMES[1]!, group({ items: 3 })).queue).toBe(true)
-    expect(pickLayout(FRAMES[1]!, group({ items: 25 })).queue).toBe(false)
   })
 })
 
@@ -81,7 +81,7 @@ describe('Nhóm chờ lấy', () => {
     const onOpen = vi.fn()
     render(<PickQueue vi rows={rows} onOpen={onOpen} />)
     const buttons = within(screen.getByRole('region', { name: 'Nhóm chờ lấy' })).getAllByRole('button')
-    expect(buttons.map((button) => button.textContent)).toEqual(['NG-1Hỏa tốcAURELLE, 1 đơn', 'NG-2Chợ Phiên, 2 đơn'])
+    expect(buttons.map((button) => button.textContent)).toEqual(['NG-1AURELLE, 1 đơnHỏa tốc', 'NG-2Chợ Phiên, 2 đơn'])
     fireEvent.click(buttons[1]!)
     expect(onOpen).toHaveBeenCalledExactlyOnceWith('b')
   })
@@ -89,19 +89,25 @@ describe('Nhóm chờ lấy', () => {
     render(<PickQueue vi={false} rows={[]} onOpen={() => {}} />)
     expect(screen.getByRole('region', { name: 'Groups waiting' }).textContent).toContain('No other groups in this tab')
   })
+  it('thu rồi thì nút còn ghi số nhóm và số hỏa tốc', () => {
+    render(<QueueToggle vi rows={rows} open={false} onToggle={() => {}} />)
+    const button = screen.getByRole('button', { name: 'Mở danh sách nhóm chờ lấy, 2 nhóm, 1 hỏa tốc' })
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(button.textContent).toContain('1 hỏa tốc')
+  })
 })
 
 describe('khung chờ', () => {
-  const layout = pickLayout(FRAMES[1]!, group())
+  const layout = pickLayout(1370, group)
   it('đang tải: khóa ô quét, không cho bấm', () => {
-    render(<PickWaiting vi layout={layout} code="NG-1" items={3} trays={1} error={null} onRetry={() => {}} />)
+    render(<PickWaiting vi layout={layout} code="NG-1" items={3} trays={1} mapped error={null} onRetry={() => {}} />)
     expect(screen.getByRole('status').textContent).toContain('NG-1')
     expect(screen.getByRole('textbox')).toHaveProperty('disabled', true)
     expect(screen.getByRole('button', { name: 'Đang tải' })).toHaveProperty('disabled', true)
   })
   it('lỗi: báo trong khung, bấm Thử lại', () => {
     const onRetry = vi.fn()
-    render(<PickWaiting vi layout={layout} code="NG-1" items={3} trays={1} error="Mất mạng" onRetry={onRetry} />)
+    render(<PickWaiting vi layout={layout} code="NG-1" items={3} trays={1} mapped error="Mất mạng" onRetry={onRetry} />)
     expect(screen.getByText('Mất mạng')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }))
     expect(onRetry).toHaveBeenCalledTimes(1)
