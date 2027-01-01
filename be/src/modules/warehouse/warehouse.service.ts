@@ -38,9 +38,10 @@ import { UpdateZoneDto } from './dto/update-zone.dto';
 import { MoveAssignmentDto, TransferStockDto } from './dto/stock-operations.dto';
 import { InventoryMovement, InventoryMovementDocument, MovementType, StockAdjustReason } from './schemas/inventory-movement.schema';
 import { CreateRackDto, PurgeRackQueryDto } from './dto/create-rack.dto';
+import { AddRackCellsDto, RackRequestDto } from './dto/add-rack-cells.dto';
 import { UpdateBinDto } from './dto/update-bin.dto';
 import { CategoriesService } from '../categories/categories.service';
-import { ZONE_CODE_V2_REGEX, buildBinCodeV2, computePickSequence } from './warehouse-layout';
+import { LAYOUT_LIMITS, ZONE_CODE_V2_REGEX, buildBinCodeV2, computePickSequence } from './warehouse-layout';
 import { LotAllocation, LotUnitCost, PickedLots, StockLot, StockLotDocument } from './schemas/stock-lot.schema';
 import { RejectedReceiptLine, StockReceipt, StockReceiptDocument, StockReceiptLine } from './schemas/stock-receipt.schema';
 import type { RejectStockReceiptDto } from './dto/receipt-actions.dto';
@@ -97,6 +98,8 @@ export const STORAGE_BIN_CODE = 'LUU-TRU';
 const RECEIVED_AT_FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 // 07/12/2026 (10.3) — ngày nhập lùi tối đa 30 ngày (tính theo ngày lịch giờ VN, UTC+7); Admin kèm lý do được lùi hơn.
 const RECEIVED_AT_MAX_AGE_DAYS = 30;
+/** 02/01/2027 — cùng khu + cùng loại hàng chỉ báo Admin "hết ô" 1 lần trong khoảng này. */
+const RACK_REQUEST_COOLDOWN_MS = 30 * 60 * 1000;
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 /** 00:00 giờ VN của (hôm nay − 30 ngày). VD now = 07/12 12:00 VN → 07/11 00:00 VN. */
 export function earliestReceivedAt(now: Date): Date {
@@ -326,6 +329,7 @@ export interface PickPlanStep {
 @Injectable()
 export class WarehouseService {
   private readonly logger = new Logger(WarehouseService.name);
+  private readonly rackRequestedAt = new Map<string, number>();
 
   constructor(
     @InjectModel(Warehouse.name)
@@ -1984,6 +1988,110 @@ export class WarehouseService {
       throw error;
     }
     return this.binModel.find({ zone_id: zone._id, aisle: dto.aisle, side: dto.side, rack: dto.bay, layout_version: 2 }).sort({ pick_sequence: 1 });
+  }
+
+  /**
+   * 02/01/2027 — thêm ô vào 1 tầng của kệ đã có. VD tầng 1 đang có ô 1..3, thêm 2 → ô 4, 5. Ô cũ không đổi.
+   * Khu Áo không nhận ô khai loại Quần: loại phải cùng nhóm cha với các ô khác trong khu.
+   */
+  async addRackCells(zoneId: string, dto: AddRackCellsDto): Promise<BinLocationDocument[]> {
+    const zone = await this.assertZoneExists(zoneId);
+    if (zone.is_active === false) {
+      throw new AppException(WAREHOUSE_ERROR_CODES.ZONE_INACTIVE, `Khu "${zone.zone_code}" đã bị vô hiệu hóa.`, HttpStatus.CONFLICT, { zoneId });
+    }
+    await this.assertWarehouseActive(zone.warehouse_id.toString());
+    this.assertNotStorageZone(zone);
+    if (zone.zone_type === 'reserve') this.assertNotReserveZoneType('reserve');
+    this.assertBinCapacityLimit(zone, dto.capacity_per_cell);
+    const category = await this.categoriesService.getActiveLevel2(dto.category_code);
+    const badSizes = dto.cells.flatMap((c) => (c.size !== undefined && !category.size_scale.includes(c.size) ? [c.size] : []));
+    if (badSizes.length > 0) {
+      this.layoutFail(WAREHOUSE_ERROR_CODES.SIZE_NOT_IN_SCALE, `Size ${badSizes.join(', ')} không thuộc thang size của "${category.code}" (${category.size_scale.join(', ')}).`, { badSizes, sizeScale: category.size_scale });
+    }
+    const rackCode = `${dto.aisle}-${dto.side}${String(dto.bay).padStart(2, '0')}`;
+    // Tính cả ô đã tắt: mã ô của chúng vẫn còn, không được tạo trùng.
+    const rack = await this.binModel
+      .find({ zone_id: zone._id, aisle: dto.aisle, side: dto.side, rack: dto.bay, layout_version: 2 })
+      .select('level cell')
+      .lean();
+    if (rack.length === 0) {
+      throw new AppException(WAREHOUSE_ERROR_CODES.RACK_NOT_FOUND, `Chưa có kệ ${rackCode} trong khu "${zone.zone_code}" — hãy tạo kệ trước.`, HttpStatus.NOT_FOUND, { zoneId });
+    }
+    const last = Math.max(0, ...rack.filter((b) => b.level === dto.tier).map((b) => b.cell ?? 0));
+    const free = LAYOUT_LIMITS.MAX_CELL - last;
+    if (dto.cells.length > free) {
+      throw new AppException(
+        WAREHOUSE_ERROR_CODES.TIER_FULL,
+        `Tầng ${String(dto.tier)} của kệ ${rackCode} chỉ thêm được ${String(free)} ô (mỗi tầng tối đa ${String(LAYOUT_LIMITS.MAX_CELL)} ô).`,
+        HttpStatus.CONFLICT,
+        { tier: dto.tier, free, requested: dto.cells.length },
+      );
+    }
+    const docs = dto.cells.map((c, i) => {
+      const pos = { zoneCode: zone.zone_code, aisle: dto.aisle, side: dto.side, bay: dto.bay, tier: dto.tier, cell: last + 1 + i };
+      return {
+        warehouse_id: zone.warehouse_id, zone_id: zone._id, bin_code: buildBinCodeV2(pos), aisle: dto.aisle, rack: dto.bay, level: dto.tier,
+        layout_version: 2 as const, side: dto.side, cell: pos.cell, capacity: dto.capacity_per_cell,
+        designated: { category_code: category.code, size: c.size ?? null, color_code: c.color_code ?? null },
+        pick_sequence: computePickSequence(pos), is_active: true,
+      };
+    });
+    await this.assertCategoryFitsZone(zone, category.code);
+    try {
+      await this.runInTransaction(async (session) => {
+        await this.binModel.insertMany(docs, { session });
+      });
+    } catch (error: unknown) {
+      if (this.isDuplicateKeyError(error)) {
+        throw new AppException(WAREHOUSE_ERROR_CODES.TIER_FULL, 'Vừa có người thêm ô vào tầng này. Tải lại rồi thử lại.', HttpStatus.CONFLICT, { zoneId });
+      }
+      throw error;
+    }
+    return this.binModel.find({ zone_id: zone._id, bin_code: { $in: docs.map((d) => d.bin_code) } }).sort({ pick_sequence: 1 });
+  }
+
+  /** Loại hàng của ô mới phải cùng nhóm cha (Áo, Quần…) với các ô đang có trong khu. */
+  private async assertCategoryFitsZone(zone: { _id: Types.ObjectId; zone_code: string }, categoryCode: string): Promise<void> {
+    const inZone = (await this.binModel.distinct('designated.category_code', { zone_id: zone._id, ...ACTIVE_ONLY })).filter((c): c is string => typeof c === 'string');
+    if (inZone.length === 0 || inZone.includes(categoryCode)) return;
+    const info = await this.categoriesService.describe([categoryCode, ...inZone]);
+    const groupOf = (code: string): string => info.get(code)?.parentCode ?? code;
+    if (inZone.some((c) => groupOf(c) === groupOf(categoryCode))) return;
+    const nameOf = (code: string): string => info.get(code)?.name ?? code;
+    throw new AppException(
+      WAREHOUSE_ERROR_CODES.BIN_WRONG_CATEGORY,
+      `Không cho phép: khu "${zone.zone_code}" chỉ để ${inZone.map(nameOf).join(', ')}, không tạo ô cho ${nameOf(categoryCode)}.`,
+      HttpStatus.CONFLICT,
+      { zoneCode: zone.zone_code, allowedCategories: inZone, incomingCategory: categoryCode },
+    );
+  }
+
+  /**
+   * 02/01/2027 — nhân viên kho báo Admin khu hết ô cho 1 loại hàng. Cùng khu + loại chỉ báo 1 lần trong 30 phút;
+   * trong lúc đó trả `sent: false` để màn hình ghi "đã báo rồi".
+   * shortcut: mốc giờ giữ trong bộ nhớ; chạy nhiều máy BE thì mỗi máy có thể báo 1 lần.
+   */
+  async requestRack(warehouseId: string, dto: RackRequestDto, requestedBy: string): Promise<{ sent: boolean }> {
+    const zone = await this.assertZoneExists(dto.zone_id);
+    if (zone.warehouse_id.toString() !== warehouseId) {
+      throw new AppException(WAREHOUSE_ERROR_CODES.ZONE_NOT_FOUND, 'Khu này không thuộc kho đang chọn.', HttpStatus.NOT_FOUND, { zoneId: dto.zone_id });
+    }
+    const category = await this.categoriesService.getActiveLevel2(dto.category_code);
+    const key = `${dto.zone_id}:${category.code}`;
+    const now = Date.now();
+    if (now - (this.rackRequestedAt.get(key) ?? 0) < RACK_REQUEST_COOLDOWN_MS) return { sent: false };
+    if (!this.notificationsService) return { sent: false };
+    await this.notificationsService.notify({
+      recipientRole: UserRole.ADMIN,
+      type: NotificationType.RACK_NEEDED,
+      severity: 'warning',
+      title: `Khu ${zone.zone_name} hết ô cho ${category.name}`,
+      message: `${requestedBy} cần ô trống để xếp ${category.name} vào khu ${zone.zone_code}. Thêm ô hoặc thêm kệ mới ở Cấu hình kho.`,
+      relatedEntityType: 'warehouse_zone',
+      relatedEntityId: dto.zone_id,
+    });
+    this.rackRequestedAt.set(key, now);
+    return { sent: true };
   }
 
   /** Sửa sức chứa + thuộc tính đăng ký của 1 ô (thiếu chức năng Sửa kệ từ K1). */

@@ -1938,3 +1938,12 @@ Kho nhận kiện (`POST /shipments/:id/receive-return`) → **mỗi kiện mộ
 - Thông báo mới `parcel_waiting_decision` cho Admin và Chủ cửa hàng; link mở đúng phiếu (`?slip=<id>`).
 - Mô phỏng ở trang Giao hàng: Giao thất bại chọn được lý do, `reason_code` gửi kèm như hãng thật.
 - Vận đơn không có hãng (shop tự giao) và phiếu cũ giữ luồng cũ: kho nhận xong thì kiểm luôn.
+
+## 02/01/2027 — Khu hết ô (AOFP-918)
+
+| Phương thức | Đường dẫn | Vai trò | Ghi chú |
+|---|---|---|---|
+| 🆕 POST | `/warehouse/zones/:zoneId/racks/cells` | Admin | Thêm ô vào 1 tầng của kệ đã có. Body `{ aisle, side, bay, tier, category_code, cells: [{ size?, color_code? }], capacity_per_cell }`. Ô mới nối sau ô cuối, trả các ô vừa tạo. Lỗi `WH_RACK_NOT_FOUND`, `WH_TIER_FULL`, `WH_BIN_WRONG_CATEGORY`, `WH_SIZE_NOT_IN_SCALE` |
+| 🆕 POST | `/warehouse/warehouses/:warehouseId/rack-requests` | Admin, Warehouse | Báo Admin khu hết ô. Body `{ zone_id, category_code }`, trả `{ sent }`; cùng khu + loại trong 30 phút thì `sent: false` |
+
+- Thông báo mới `rack_needed` cho Admin, link `/app/admin/warehouse?area=warehouse&warehouse=layout&zone=<id khu>`.

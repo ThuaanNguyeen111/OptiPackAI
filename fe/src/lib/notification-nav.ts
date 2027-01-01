@@ -55,6 +55,11 @@ export function resolveNotificationPath(
     if (owner) return '/app/inventory?view=lots'
     return entityId ? `/app/inventory?assignment=${entityId}` : '/app/inventory'
   }
+  // Khu hết ô: mở đúng khu ở tab Kệ để Admin thêm.
+  if (type === 'rack_needed') {
+    if (role !== UserRole.ADMIN) return '/app'
+    return `/app/admin/warehouse?area=warehouse&warehouse=layout${entityId ? `&zone=${entityId}` : ''}`
+  }
   // Giá nhập đổi: mở đúng phiếu; đổi lúc gán ô thì mở dòng tồn.
   if (type === 'unit_cost_changed') {
     if (notif.relatedEntityType === 'stock_receipt') {

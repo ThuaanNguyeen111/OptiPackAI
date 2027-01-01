@@ -524,6 +524,41 @@ export async function reactivateBin(binId: string): Promise<BinLocationRecord> {
   return updated
 }
 
+export type AddRackCellsInput = {
+  aisle: string
+  side: 'T' | 'P'
+  bay: number
+  tier: number
+  category_code: string
+  /** Mỗi phần tử là một ô mới, nối tiếp sau ô cuối của tầng. */
+  cells: Array<{ size?: string; color_code?: string }>
+  capacity_per_cell: number
+}
+
+/** Thêm ô vào một tầng của kệ đã có. Chỉ Admin. */
+export async function addRackCells(zoneId: string, input: AddRackCellsInput): Promise<BinLocationRecord[]> {
+  const res = await apiRequest<unknown>(`/warehouse/zones/${zoneId}/racks/cells`, {
+    method: 'POST',
+    body: input,
+    auth: true,
+  })
+  if (!Array.isArray(res)) return []
+  return res.map(mapBin).filter((row): row is BinLocationRecord => row !== null)
+}
+
+/** Nhân viên kho báo Admin khu hết ô. `false` = vừa báo trong 30 phút qua, không gửi lại. */
+export async function requestRack(
+  warehouseId: string,
+  input: { zone_id: string; category_code: string },
+): Promise<boolean> {
+  const res = await apiRequest<{ sent?: boolean }>(`/warehouse/warehouses/${warehouseId}/rack-requests`, {
+    method: 'POST',
+    body: input,
+    auth: true,
+  })
+  return res.sent === true
+}
+
 export async function listBinLocations(
   zoneId: string,
   options?: { includeInactive?: boolean },

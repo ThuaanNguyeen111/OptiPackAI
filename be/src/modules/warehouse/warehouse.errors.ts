@@ -63,6 +63,8 @@ export const WAREHOUSE_ERROR_CODES = {
   // 06/12/2026 — hàng mềm xếp vượt sức chứa ô quá 30% (force cũng không qua)
   BIN_OVER_CAPACITY_LIMIT: 'WH_BIN_OVER_CAPACITY_LIMIT', // 409
   // 02/01/2027 — hàng khác loại với ô (ô đã khai loại) hoặc khác khu (ô chưa khai loại); không có xác nhận để bỏ qua
+  RACK_NOT_FOUND: 'WH_RACK_NOT_FOUND', // 404 — thêm ô vào kệ chưa có
+  TIER_FULL: 'WH_TIER_FULL', // 409 — tầng không còn chỗ cho số ô muốn thêm
   BIN_WRONG_CATEGORY: 'WH_BIN_WRONG_CATEGORY', // 409
   // 06/12/2026 — mỗi lúc chỉ 1 kho hoạt động: bật kho khi kho khác đang bật
   ANOTHER_WAREHOUSE_ACTIVE: 'WH_ANOTHER_WAREHOUSE_ACTIVE', // 409

@@ -89,4 +89,6 @@ export enum NotificationType {
   RESTOCK_NEEDED = 'restock_needed',
   // Giá nhập khác lần trước đã được xác nhận và lưu: chỉ báo Admin, Chủ cửa hàng vì nội dung có giá nhập.
   UNIT_COST_CHANGED = 'unit_cost_changed',
+  // 02/01/2027 — nhân viên kho báo khu hết ô cho 1 loại hàng — báo Admin thêm ô / kệ.
+  RACK_NEEDED = 'rack_needed',
 }
