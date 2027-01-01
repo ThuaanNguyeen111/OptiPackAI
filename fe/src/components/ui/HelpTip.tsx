@@ -6,7 +6,7 @@ export type HelpContent = {
   text: string
   /** Bỏ trống khi thiếu số để làm ví dụ. */
   example?: string
-  /** Có thì hiện từng phần kèm nhãn đậm (Ý nghĩa, Cách tính, Cần lưu ý khi) thay cho `text` và `example`. */
+  /** Có thì hiện từng phần kèm nhãn đậm (Ý nghĩa, Cách tính, Ví dụ, Cần lưu ý) thay cho `text` và `example`. */
   parts?: readonly { name: string; text: string }[]
 }
 
@@ -19,7 +19,7 @@ const EDGE = 8
 /** Mỗi lúc chỉ một bảng: bảng mới mở thì bảng cũ đóng. */
 let current: { id: string; close: () => void } | null = null
 
-type Place = { left: number; top: number; arrow: number; below: boolean }
+type Place = { left: number; top: number; /** null: bảng nằm bên cạnh, không có mũi tên. */ arrow: number | null; below: boolean; /** Chỗ trống phía mở ra: bảng dài hơn thì phần nội dung cuộn, không tràn khỏi màn hình. */ room: number }
 
 /**
  * Biểu tượng "?" giải thích một dòng số. Rê chuột, chạm hoặc Tab tới là hiện; Esc hay chạm ra ngoài thì tắt.
@@ -75,10 +75,23 @@ export function HelpTip({ help, label = 'Giải thích' }: { help: HelpContent; 
       const center = at.left + at.width / 2
       const width = document.documentElement.clientWidth
       const left = Math.min(width - box.width - EDGE, Math.max(EDGE, center - box.width / 2))
-      const below = at.top - box.height - GAP < EDGE && window.innerHeight - at.bottom > at.top
+      // Chiều cao thật của bảng, kể cả phần đang phải cuộn.
+      const body = panel.current?.querySelector('dl')
+      const hidden = body ? body.scrollHeight - body.clientHeight : 0
+      const below = at.top - box.height - hidden - GAP < EDGE && window.innerHeight - at.bottom > at.top
+      const full = box.height + hidden
+      const beside = [center + at.width / 2 + GAP, center - at.width / 2 - GAP - box.width].find((x) => x >= EDGE && x + box.width <= width - EDGE)
+      // Trên lẫn dưới đều không đủ chỗ thì đặt bên cạnh để đọc trọn bảng, không phải cuộn.
+      if (beside !== undefined && full > Math.max(at.top, window.innerHeight - at.bottom) - GAP - EDGE) {
+        setPlace({ left: beside, top: Math.max(EDGE, Math.min(at.top, window.innerHeight - full - EDGE)), arrow: null, below, room: window.innerHeight - 2 * EDGE })
+        return
+      }
+      const room = (below ? window.innerHeight - at.bottom : at.top) - GAP - EDGE
+      const height = Math.min(full, room)
       setPlace({
         left,
-        top: below ? at.bottom + GAP : at.top - box.height - GAP,
+        top: below ? at.bottom + GAP : at.top - height - GAP,
+        room,
         arrow: Math.min(box.width - 14, Math.max(14, center - left)),
         below,
       })
@@ -156,11 +169,12 @@ export function HelpTip({ help, label = 'Giải thích' }: { help: HelpContent; 
               role="tooltip"
               className="help-tip-panel"
               data-below={place?.below || undefined}
+              data-beside={place?.arrow === null || undefined}
               data-parts={help.parts ? true : undefined}
               // Hộp thoại đang mở tắt chuột ở ngoài hộp: bật lại, nếu không chạm vào bảng là đóng hộp.
               style={
                 place
-                  ? ({ left: place.left, top: place.top, pointerEvents: 'auto', '--help-arrow': `${place.arrow}px` } as React.CSSProperties)
+                  ? ({ left: place.left, top: place.top, maxHeight: help.parts ? place.room : undefined, pointerEvents: 'auto', '--help-arrow': `${place.arrow ?? 0}px` } as React.CSSProperties)
                   : { left: 0, top: 0, visibility: 'hidden' }
               }
               onPointerEnter={() => clearTimeout(timer.current)}
@@ -169,7 +183,7 @@ export function HelpTip({ help, label = 'Giải thích' }: { help: HelpContent; 
               <strong>{help.title}</strong>
               {help.parts ? (
                 <dl>
-                  {help.parts.map((part) => <div key={part.name}><dt>{part.name}</dt><dd>{part.text}</dd></div>)}
+                  {help.parts.map((part) => <div key={part.name}><dt>{part.name}</dt><dd>{part.text.split('\n').map((line) => <p key={line}>{line}</p>)}</dd></div>)}
                 </dl>
               ) : (
                 <>

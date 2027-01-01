@@ -285,7 +285,7 @@ describe('trang Báo cáo vận hành', () => {
     expect((await tables('Chi phí giao hàng', null)).textContent).toContain('80.000 ₫')
   })
 
-  it('mọi dấu "?" bấm là mở, đủ ba phần và phần nào cũng có nội dung', async () => {
+  it('mọi dấu "?" bấm là mở, có Ý nghĩa, Cách tính, Cần lưu ý, thêm Ví dụ khi có số', async () => {
     operations = { ...OPERATIONS, backlog: BACKLOG }
     await open()
     const names = new Set<string>()
@@ -295,11 +295,21 @@ describe('trang Báo cáo vận hành', () => {
       names.add(name)
       fireEvent.click(tip)
       const box = screen.getByRole('tooltip')
-      expect([...box.querySelectorAll('dt')].map((node) => node.textContent), name).toEqual(['Ý nghĩa', 'Cách tính', 'Cần lưu ý khi'])
+      expect([...box.querySelectorAll('dt')].map((node) => node.textContent).filter((part) => part !== 'Ví dụ với số đang xem'), name).toEqual(['Ý nghĩa', 'Cách tính', 'Cần lưu ý'])
       for (const part of box.querySelectorAll('dd')) expect((part.textContent ?? '').length, name).toBeGreaterThan(20)
       expect(box.textContent, name).not.toMatch(/undefined|NaN|null/)
     }
     expect(names.size).toBeGreaterThan(14)
+  })
+
+  it('ví dụ năng suất dùng đúng số của bảng: phép chia, rồi hơn kém trung bình kho', async () => {
+    await open()
+    fireEvent.click(within(section('Kho')).getByRole('button', { name: 'Giải thích: Năng suất lấy hàng' }))
+    const box = screen.getByRole('tooltip').textContent
+    // Cả kho 30 món trong 3 ngày làm; Thanh Trúc 20 món trong 2 ngày.
+    expect(box).toContain('Thanh Trúc: 20 món ÷ 2 ngày = 10 món mỗi ngày.')
+    expect(box).toContain('Trung bình kho cũng là 10, nên người này bằng mức chung.')
+    expect(box).toContain('Chỉ tính các đơn đã đóng xong')
   })
 
   it('nhiều vật liệu thì nêu 7 loại tốn nhất, phần còn lại gom một dòng và cộng lại đúng tổng', async () => {
