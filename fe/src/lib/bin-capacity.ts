@@ -1,5 +1,8 @@
 import { allowsOverCapacity, sizeKindForGroup } from './category-size'
 
+/** Sức chứa tối đa một ô lấy hàng (BE `PICK_BIN_MAX_CAPACITY`). */
+export const PICK_BIN_MAX_CAPACITY = 30
+
 /** BE `SOFT_OVER_CAPACITY_RATIO` — hàng mềm được xếp vượt sức chứa tới +30% (phải xác nhận). */
 export const SOFT_OVER_CAPACITY_RATIO = 0.3
 

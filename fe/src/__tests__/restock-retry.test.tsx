@@ -118,7 +118,7 @@ it('sửa số sau khi mất phản hồi thì hỏi trước; bị từ chối 
 it('Chuyển ô: vượt sức chứa rồi mất phản hồi, bấm lại vẫn một mã; ô nguồn không giảm thì nói rõ; chuyển tiếp có mã mới', async () => {
   fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chuyển ô' }), { button: 0 })
   fireEvent.click(await screen.findByRole('button', { name: 'Ô đích' }))
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /KA-01-02/ }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /, KA-01-02,/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }))
   const moveNow = () => fireEvent.click(screen.getByRole('button', { name: 'Chuyển' }))
   const moveId = (n: number) => (transferStock.mock.calls[n]?.[1] as { client_event_id: string }).client_event_id
@@ -142,7 +142,7 @@ it('Chuyển ô: vượt sức chứa rồi mất phản hồi, bấm lại vẫ
 it('Chuyển ô: sửa số sau khi mất phản hồi thì hỏi trước', async () => {
   fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chuyển ô' }), { button: 0 })
   fireEvent.click(await screen.findByRole('button', { name: 'Ô đích' }))
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /KA-01-02/ }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /, KA-01-02,/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }))
   transferStock.mockRejectedValueOnce(new ApiError(504, ['Hết giờ']))
   fireEvent.click(screen.getByRole('button', { name: 'Chuyển' }))

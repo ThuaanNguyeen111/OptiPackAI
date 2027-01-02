@@ -1,7 +1,7 @@
 import { uploadProofPhotos } from '../../api/proof-photos.api'
 import { useDraft } from '../../lib/draft-store'
 import { ProofPhotoPicker } from '../proof/ProofPhotoPicker'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Alert } from '../ui/Alert'
 import { Badge } from '../ui/Badge'
 import { Button } from '../ui/Button'
@@ -9,7 +9,8 @@ import { Card } from '../ui/Card'
 import { Checkbox, Radio } from '../ui/Choice'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { CountInput, Input } from '../ui/Input'
-import { BinGridPicker, type BinGridOption } from '../ui/BinGridPicker'
+import { SkuBinPicker } from './bin-picker/SkuBinPicker'
+import { usePickCatalog, useRefreshOnReturn } from './bin-picker/use-bin-pick'
 import { Select } from '../ui/Select'
 import { LoadingSkeleton } from '../ui/Spinner'
 import { ResultDialog } from '../ui/ResultDialog'
@@ -36,7 +37,6 @@ import {
   preferredReturnedPackaging,
   type ReturnedPackagingHint,
 } from '../../lib/return-inspect-defaults'
-import { toBinGridOptions } from '../../lib/bin-grid-options'
 import { formatApiError, getApiErrorCode, getApiErrorDetailList } from '../../lib/api'
 import { describeBinPlacementBlock } from '../../lib/bin-placement'
 import type {
@@ -83,6 +83,7 @@ function otherBinMessage(err: unknown, vi: boolean): string | null {
 }
 
 const NO_INSPECT_PHOTOS: File[] = []
+const NO_BINS: BinLocationRecord[] = []
 
 export function WarehouseReturnsPanel({
   vi,
@@ -90,12 +91,15 @@ export function WarehouseReturnsPanel({
   warehouseId,
   refreshToken,
   onCounts,
+  isAdmin = false,
 }: {
   vi: boolean
   warehouses: WarehouseRecord[]
   warehouseId: string
   refreshToken: number
   onCounts: (count: number) => void
+  /** Admin thêm được ô ngay khi hết chỗ, người khác chỉ báo Admin. */
+  isAdmin?: boolean
 }) {
   const [mode, setMode] = useState<QueueMode>('awaiting_receipt')
   const [receiptSlips, setReceiptSlips] = useState<ReturnRequest[]>([])
@@ -210,15 +214,22 @@ export function WarehouseReturnsPanel({
     }
   }, [warehouseId])
 
+  // Admin vừa thêm ô ở thẻ khác: tải lại ô, phần đang kiểm giữ nguyên.
+  const refreshOnReturn = useRefreshOnReturn(() => {
+    if (!warehouseId) return
+    Promise.all([listWarehouseBinLocations(warehouseId), listWarehouseZones(warehouseId)])
+      .then(([binRows, zoneRows]) => {
+        setBins(binRows.filter((row) => row.isActive))
+        setZones(zoneRows.filter((row) => row.isActive))
+      })
+      .catch(() => undefined)
+  })
+
   const slips = mode === 'received' ? receivedSlips : receiptSlips
   const selected = slips.find((row) => row.id === selectedId) ?? null
   const inspectGroupId = mode === 'received' ? selected?.orderGroupId : undefined
   const packagingHint =
     inspectGroupId && fetchedHint?.groupId === inspectGroupId ? fetchedHint.hint : null
-  const binOptions = useMemo(
-    () => (warehouseId ? toBinGridOptions(bins, zones, assignments) : []),
-    [warehouseId, bins, zones, assignments],
-  )
 
   useEffect(() => {
     if (!inspectGroupId) return
@@ -517,7 +528,11 @@ export function WarehouseReturnsPanel({
                   vi={vi}
                   items={selected.items}
                   refundable={selected.type === 'return_refund'}
-                  bins={binOptions}
+                  warehouseId={warehouseId}
+                  isAdmin={isAdmin}
+                  bins={warehouseId ? bins : NO_BINS}
+                  zones={zones}
+                  onLeave={refreshOnReturn}
                   assignments={assignments}
                   packagingHint={packagingHint}
                   singleUseCodes={singleUseCodes}
@@ -596,7 +611,11 @@ function InspectForm({
   vi,
   items,
   refundable,
+  warehouseId,
+  isAdmin,
   bins,
+  zones,
+  onLeave,
   assignments,
   packagingHint,
   singleUseCodes,
@@ -611,7 +630,11 @@ function InspectForm({
   items: ReturnRequest['items']
   /** Phiếu có hoàn tiền cho khách: báo rõ món loại bỏ có được hoàn không. */
   refundable: boolean
-  bins: BinGridOption[]
+  warehouseId: string
+  isAdmin: boolean
+  bins: BinLocationRecord[]
+  zones: WarehouseZoneRecord[]
+  onLeave: () => void
   assignments: SkuBinAssignmentRecord[]
   packagingHint: ReturnedPackagingHint | null
   singleUseCodes: ReadonlySet<string>
@@ -622,6 +645,7 @@ function InspectForm({
   onPackagingEdit: () => void
   onSubmit: (drafts: InspectDraft[], packaging?: PackagingInspectInput[], boxState?: ReturnBoxState) => Promise<void>
 }) {
+  const catalog = usePickCatalog()
   // Lỗi kiểm tra ngay trên form (chưa gửi lên máy chủ) cũng hiện trong khối thùng / vật tư, cạnh chỗ thao tác.
   const [localPackagingError, setLocalPackagingError] = useState<string | null>(null)
   const editPackaging = (): void => {
@@ -722,15 +746,15 @@ function InspectForm({
                   <span className="text-sm font-medium text-ink">
                     {vi ? 'Ô nhập lại' : 'Restock bin'}
                   </span>
-                  <BinGridPicker
+                  <SkuBinPicker
                     aria-label={`${vi ? 'Ô nhập lại' : 'Restock bin'} ${line.sellerSku}`}
-                    placeholder={vi ? 'Chọn ô' : 'Bin'}
-                    title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
-                    confirmLabel={vi ? 'Xác nhận' : 'Confirm'}
-                    searchPlaceholder={vi ? 'Tìm mã kệ hoặc SKU' : 'Search bin code or SKU'}
-                    emptyText={vi ? 'Không có ô khớp.' : 'No matching bin.'}
-                    closeLabel={vi ? 'Đóng' : 'Close'}
                     vi={vi}
+                    warehouseId={warehouseId}
+                    isAdmin={isAdmin}
+                    item={{ sellerSku: line.sellerSku, name: item?.name }}
+                    catalog={catalog}
+                    mode="return"
+                    qty={line.quantity}
                     value={line.binLocationId}
                     onChange={(value) =>
                       setDrafts((current) =>
@@ -740,12 +764,15 @@ function InspectForm({
                       )
                     }
                     bins={bins}
+                    zones={zones}
+                    assignments={assignments}
+                    onLeave={onLeave}
                   />
                   <p className="text-xs text-ink-muted">
                     {line.binLocationId
                       ? vi
-                        ? 'Ô đang chứa SKU này — ô đầy thì phần dư tự vào Khu lưu trữ.'
-                        : 'Home bin for this SKU — overflow goes to storage if the bin is full.'
+                        ? 'Ô đầy thì phần dư tự vào Khu lưu trữ.'
+                        : 'Overflow goes to storage if the bin is full.'
                       : vi
                         ? 'SKU chưa gán ô — chọn ô trống hoặc ô đúng mã.'
                         : 'No home bin — pick an empty or matching bin.'}

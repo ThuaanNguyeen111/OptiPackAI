@@ -32,9 +32,9 @@ import { CountInput, Input } from '../components/ui/Input'
 import { BottomSheet } from '../components/ui/Modal'
 import { HelpLabel, HelpTip } from '../components/ui/HelpTip'
 import { warehouseHelp } from '../components/warehouse/warehouse-help'
-import { BinGridPicker } from '../components/ui/BinGridPicker'
+import { SkuBinPicker } from '../components/warehouse/bin-picker/SkuBinPicker'
+import { usePickCatalog, useRefreshOnReturn } from '../components/warehouse/bin-picker/use-bin-pick'
 import { Select } from '../components/ui/Select'
-import { toBinGridOptions } from '../lib/bin-grid-options'
 import { Pagination } from '../components/ui/Pagination'
 import { Spinner } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
@@ -213,6 +213,14 @@ export function WarehouseInventoryPage() {
       cancelled = true
     }
   }, [dataKey, activeWarehouseId, readOnlyOwner])
+
+  // Admin vừa thêm ô ở thẻ khác: quay lại là thấy ô mới, việc đang làm dở giữ nguyên.
+  const refreshOnReturn = useRefreshOnReturn(() => {
+    if (!dataKey || readOnlyOwner) return
+    Promise.all([listWarehouseZones(activeWarehouseId), listWarehouseBinLocations(activeWarehouseId), listSkuBinAssignments(activeWarehouseId)])
+      .then(([zones, bins, assignments]) => setData((now) => (now?.key === dataKey ? { key: dataKey, zones, bins, assignments } : now)))
+      .catch(() => undefined)
+  })
 
   const [binCosts, setBinCosts] = useState<{ warehouseId: string; byAssignment: Map<string, BinCostRecord> | null } | null>(null)
   // Chủ cửa hàng không có tab Ô kệ, nhân viên kho không được xem giá: chỉ Admin cần gọi.
@@ -677,6 +685,8 @@ export function WarehouseInventoryPage() {
                   <ActionPanel
                     initialAction={panelAction}
                     canReceive={canReceive}
+                    isAdmin={isAdmin}
+                    onLeave={refreshOnReturn}
                     onNewReceipt={(rowId) => {
                       setNotice(null)
                       setReceiptDraft({ rowId })
@@ -735,6 +745,8 @@ function ActionPanel({
   onDone,
   initialAction,
   canReceive,
+  isAdmin,
+  onLeave,
   onNewReceipt,
 }: {
   vi: boolean
@@ -747,8 +759,12 @@ function ActionPanel({
   onDone: (message: string) => void
   initialAction: ActionId
   canReceive: boolean
+  isAdmin: boolean
+  /** Vừa mở Cấu hình kho ở thẻ mới để thêm ô. */
+  onLeave: () => void
   onNewReceipt: (rowId: string) => void
 }) {
+  const catalog = usePickCatalog()
   const [action, setAction] = useState<ActionId>(initialAction)
   // Mỗi loại thao tác giữ một mã tới khi thành công: bấm lại sau lỗi mạng sẽ không ghi trùng.
   const eventIds = useRef<Partial<Record<'move', string>>>({})
@@ -945,22 +961,22 @@ function ActionPanel({
           <>
             <div className="space-y-1">
               <p className="text-sm font-medium text-ink">{vi ? 'Ô đích' : 'Destination bin'}</p>
-              <BinGridPicker
+              <SkuBinPicker
                 aria-label={vi ? 'Ô đích' : 'Destination bin'}
-                placeholder={vi ? 'Chọn ô' : 'Choose bin'}
-                title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
-                confirmLabel={vi ? 'Xác nhận' : 'Confirm'}
-                searchPlaceholder={vi ? 'Tìm mã kệ hoặc SKU' : 'Search bin code or SKU'}
-                emptyText={vi ? 'Không có ô khớp.' : 'No matching bin.'}
-                closeLabel={vi ? 'Đóng' : 'Close'}
                 vi={vi}
+                warehouseId={warehouseId}
+                isAdmin={isAdmin}
+                item={{ platform: row.platform, shopId: row.shopId, sellerSku: row.sellerSku, masterSku: row.masterSku, name: row.productName }}
+                catalog={catalog}
+                mode="move"
+                qty={moveQty}
+                sourceBinId={row.binLocationId}
                 value={targetBin}
                 onChange={setTargetBin}
-                bins={toBinGridOptions(
-                  bins.filter((bin) => bin.id !== row.binLocationId && bin.isActive),
-                  zones,
-                  assignments,
-                )}
+                bins={bins}
+                zones={zones}
+                assignments={assignments}
+                onLeave={onLeave}
               />
             </div>
             <CountInput

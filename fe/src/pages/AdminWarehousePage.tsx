@@ -79,8 +79,11 @@ import { OCCUPANCY_LABEL, occupancyTone, resolveBinOccupancy } from '../lib/bin-
 import { Alert } from '../components/ui/Alert'
 import { Checkbox, Switch } from '../components/ui/Choice'
 import { EmptyState } from '../components/ui/EmptyState'
-import { BinGridPicker } from '../components/ui/BinGridPicker'
-import { toBinGridOptions } from '../lib/bin-grid-options'
+import { SkuBinPicker } from '../components/warehouse/bin-picker/SkuBinPicker'
+import { FULL_TIER_CELLS, type BinPickSku, type SpaceAdvice } from '../components/warehouse/bin-picker/bin-rules'
+import { clearSpaceParams, readSpaceParams, spaceParams, type SpaceDraft } from '../components/warehouse/bin-picker/space-link'
+import { usePickCatalog } from '../components/warehouse/bin-picker/use-bin-pick'
+import { AddCellsForm } from './admin-warehouse/AddCellsForm'
 import { Select } from '../components/ui/Select'
 import { LoadingSkeleton } from '../components/ui/Spinner'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
@@ -100,7 +103,7 @@ import { EMPTY_REASON, NO_PHOTO_REASONS, isReasonComplete, reasonNote, type Reas
 import { ReasonField } from '../components/ui/ReasonField'
 import { platformName } from '../lib/platforms'
 import { movementLabel } from '../lib/movement-labels'
-import { binFillMessage, checkBinFill, hardCategoryCodes } from '../lib/bin-capacity'
+import { PICK_BIN_MAX_CAPACITY, binFillMessage, checkBinFill, hardCategoryCodes } from '../lib/bin-capacity'
 import { useActionError } from '../hooks/useActionError'
 import {
   allowsOverCapacity,
@@ -171,6 +174,9 @@ function isWarehouseTab(value: string | null): value is WarehouseTabId {
   return WAREHOUSE_TAB_IDS.some((id) => id === value)
 }
 
+/** Nơi đang làm dở khi phải sang tab Khu & kệ thêm ô. */
+type SpaceFrom = { tab: 'assign' } | { tab: 'stock'; rowId: string; action: 'move' | 'retarget'; qty: number }
+
 export function AdminWarehousePage() {
   const { locale } = usePortal()
   const vi = locale === 'vi'
@@ -184,6 +190,22 @@ export function AdminWarehousePage() {
   const warehouseTab: WarehouseTabId = isWarehouseTab(warehouseParam) ? warehouseParam : 'layout'
   const { toast } = useToast()
   const [pickedBinId, setPickedBinId] = useState('')
+  // Mã đang gán giữ ở trang, để sang tab Khu & kệ thêm ô rồi quay lại vẫn còn.
+  const [pickedSku, setPickedSku] = useState<UnassignedSku | null>(null)
+  /** Màn đang làm dở lúc hết ô. */
+  const [spaceFrom, setSpaceFrom] = useState<SpaceFrom | null>(null)
+  const [reopenPicker, setReopenPicker] = useState(false)
+  // Hết ô khi đang gán: địa chỉ mang theo khu, kệ, tầng cần thêm. Thông báo hết ô chỉ mang theo khu.
+  const spaceDraft = useMemo(() => readSpaceParams(searchParams), [searchParams])
+  const zoneParam = warehouseTab === 'layout' ? searchParams.get('zone') : null
+  const [seenZone, setSeenZone] = useState('')
+  const zoneVisit = zoneParam ? `${zoneParam}|${searchParams.get('add') ?? ''}|${searchParams.get('aisle') ?? ''}` : ''
+  if (zoneVisit !== seenZone && (!zoneParam || api.zones.some((zone) => zone.id === zoneParam))) {
+    setSeenZone(zoneVisit)
+    if (zoneParam) api.selectZone(zoneParam)
+  }
+  /** Kệ vừa mở có phải kệ cần thêm chỗ không. Chưa có khu thì nhận khu vừa tạo. */
+  const draftHere = spaceDraft && (!spaceDraft.zoneId || spaceDraft.zoneId === api.selectedZone?.id) ? spaceDraft : null
   const [linkRefreshKey, setLinkRefreshKey] = useState(0)
 
   function showToast(message: string, tone?: NoticeTone) {
@@ -198,7 +220,10 @@ export function AdminWarehousePage() {
     const nextArea = next.area ?? area
     const nextCatalog = next.catalog ?? catalogTab
     const nextWarehouse = next.warehouse ?? warehouseTab
-    const params = new URLSearchParams(searchParams)
+    setReopenPicker(false)
+    setSpaceFrom(null)
+    // Rời tab Khu & kệ thì việc thêm chỗ đang dở cũng thôi.
+    const params = nextArea === 'warehouse' && nextWarehouse === 'layout' ? new URLSearchParams(searchParams) : clearSpaceParams(searchParams)
     if (nextArea === 'warehouse') params.set('area', 'warehouse')
     else params.delete('area')
     if (nextCatalog === 'categories') params.delete('catalog')
@@ -206,6 +231,26 @@ export function AdminWarehousePage() {
     if (nextWarehouse === 'layout') params.delete('warehouse')
     else params.set('warehouse', nextWarehouse)
     setSearchParams(params, { replace: true })
+  }
+
+  function openAddSpace(advice: SpaceAdvice, sku: BinPickSku | null, from: SpaceFrom) {
+    setSpaceFrom(from)
+    setSearchParams(spaceParams(advice, sku, searchParams), { replace: true })
+  }
+
+  /** Thêm chỗ xong (hoặc thôi): về lại đúng mã đang làm, mở sẵn khung chọn ô khi vừa có ô mới. */
+  function backToWork(reopen: boolean) {
+    const params = clearSpaceParams(searchParams)
+    params.set('warehouse', spaceFrom?.tab ?? 'assign')
+    setReopenPicker(reopen)
+    setSearchParams(params, { replace: true })
+  }
+
+  function spaceAdded(message: string) {
+    showToast(spaceDraft && !spaceFrom ? `${message} ${vi ? 'Quay lại trang trước để chọn ô.' : 'Go back to the previous page to choose a bin.'}` : message, 'success')
+    if (!spaceDraft) return
+    if (spaceFrom) backToWork(true)
+    else setSearchParams(clearSpaceParams(searchParams), { replace: true })
   }
 
   function openCatalog(next: CatalogTabId) {
@@ -362,11 +407,26 @@ export function AdminWarehousePage() {
                   <div className="p-4">
                       {warehouseTab === 'layout' ? (
                         <div className="space-y-6">
+                          {spaceDraft ? (
+                            <Alert
+                              tone="info"
+                              actions={spaceFrom ? (
+                                <Button variant="secondary" size="sm" onClick={() => backToWork(false)}>
+                                  {vi ? 'Quay lại' : 'Back'}
+                                </Button>
+                              ) : undefined}
+                            >
+                              {vi
+                                ? `Đang thêm chỗ cho mã ${spaceDraft.sku}. ${spaceFrom ? 'Tạo xong, trang tự quay lại mã này.' : 'Tạo xong, quay lại trang trước để chọn ô.'}`
+                                : `Adding space for ${spaceDraft.sku}. ${spaceFrom ? 'You return to it when this is done.' : 'When done, go back to the previous page to choose a bin.'}`}
+                            </Alert>
+                          ) : null}
                           <PanelSection title={vi ? 'Khu và kệ' : 'Zones and racks'}>
                             <ZonesTab
                               vi={vi}
                               api={api}
                               onNotice={showToast}
+                              focusZoneId={zoneParam}
                               onCreated={() => showToast(vi ? 'Đã tạo khu.' : 'Zone created.', 'success')}
                               expanded={
                                 api.selectedZone ? (
@@ -375,14 +435,13 @@ export function AdminWarehousePage() {
                                       {vi ? `Kệ trong khu ${api.selectedZone.zoneCode}` : `Racks in zone ${api.selectedZone.zoneCode}`}
                                     </h3>
                                     <BinsTab
-                                      key={api.selectedZone.id}
+                                      key={`${api.selectedZone.id}|${draftHere ? zoneVisit || draftHere.sku : ''}`}
+                                      draft={draftHere}
                                       vi={vi}
                                       api={api}
                                       onNotice={showToast}
                                       onOpenCategories={() => openCatalog('categories')}
-                                      onGenerated={(created) =>
-                                        showToast(vi ? `Đã tạo ${created} ô mới.` : `Created ${created} new bins.`, 'success')
-                                      }
+                                      onGenerated={(created) => spaceAdded(vi ? `Đã tạo ${created} ô mới.` : `Created ${created} new bins.`)}
                                     />
                                   </div>
                                 ) : null
@@ -397,6 +456,11 @@ export function AdminWarehousePage() {
                         api={api}
                         binId={pickedBinId}
                         onBinIdChange={setPickedBinId}
+                        sku={pickedSku}
+                        onSkuChange={setPickedSku}
+                        openPicker={reopenPicker}
+                        onPickerClosed={() => setReopenPicker(false)}
+                        onAddSpace={(advice, sku) => openAddSpace(advice, sku, { tab: 'assign' })}
                         onAssigned={() =>
                             showToast(vi ? 'Đã gán SKU vào ô.' : 'SKU assigned to bin.')
                         }
@@ -404,6 +468,10 @@ export function AdminWarehousePage() {
                     ) : null}
                       {warehouseTab === 'stock' ? (
                       <StockTab
+                        resume={spaceFrom?.tab === 'stock' ? spaceFrom : null}
+                        openPicker={reopenPicker}
+                        onPickerClosed={() => setReopenPicker(false)}
+                        onAddSpace={openAddSpace}
                         vi={vi}
                         api={api}
                         onNotice={showToast}
@@ -797,7 +865,6 @@ function WarehouseListPanel({
 const RACK_AISLES = ['D1', 'D2', 'D3', 'D4', 'D5']
 const RACK_BAYS = [1, 2, 3, 4, 5]
 /** Khớp BE `PICK_BIN_MAX_CAPACITY` / `RESERVE_BIN_MAX_CAPACITY` / `PICK_REFILL_BELOW` (warehouse.service.ts). */
-const PICK_BIN_MAX_CAPACITY = 30
 const RESERVE_BIN_MAX_CAPACITY = 500
 const PICK_REFILL_BELOW = 5
 
@@ -820,6 +887,7 @@ function ZonesTab({
   onCreated,
   onNotice,
   expanded,
+  focusZoneId,
 }: {
   vi: boolean
   api: Api
@@ -827,6 +895,8 @@ function ZonesTab({
   onNotice: (message: string, tone?: NoticeTone) => void
   /** Nội dung mở ra ngay dưới dòng khu đang chọn (kệ của khu đó). */
   expanded?: ReactNode
+  /** Khu được mở từ địa chỉ: lật tới đúng trang có khu đó. */
+  focusZoneId?: string | null
 }) {
   const { confirm, confirmDialog } = useConfirm()
   const [code, setCode] = useState('')
@@ -851,6 +921,12 @@ function ZonesTab({
     }
     return list
   }, [api.zones, ghosts])
+  const [seenFocus, setSeenFocus] = useState('')
+  const focusAt = focusZoneId ? allRows.findIndex((zone) => zone.id === focusZoneId) : -1
+  if (focusZoneId && focusAt >= 0 && focusZoneId !== seenFocus) {
+    setSeenFocus(focusZoneId)
+    setZonePage(Math.floor(focusAt / zonePageSize) + 1)
+  }
   const zonePaged = pageSlice(allRows, zonePage, zonePageSize)
   const rows = zonePaged.rows
 
@@ -1623,24 +1699,32 @@ function BinsTab({
   onGenerated,
   onNotice,
   onOpenCategories,
+  draft,
 }: {
   vi: boolean
   api: Api
+  /** Cần thêm chỗ ở khu này: điền sẵn form, Admin chỉ kiểm lại rồi bấm tạo. */
+  draft: SpaceDraft | null
   onGenerated: (created: number) => void
   onNotice: (message: string, tone?: NoticeTone) => void
   onOpenCategories: () => void
 }) {
   const { confirm, confirmDialog } = useConfirm()
   const [categories, setCategories] = useState<CategoryRecord[]>([])
-  const [rackAisle, setRackAisle] = useState('D1')
-  const [rackSide, setRackSide] = useState<'T' | 'P'>('P')
-  const [rackBay, setRackBay] = useState(1)
-  const [rackCells, setRackCells] = useState(3)
-  const [rackCapacity, setRackCapacity] = useState('')
-  const [rackCategory, setRackCategory] = useState('')
-  const [tierSizes, setTierSizes] = useState<string[]>([''])
+  const [rackAisle, setRackAisle] = useState(draft?.aisle && RACK_AISLES.includes(draft.aisle) ? draft.aisle : 'D1')
+  const [rackSide, setRackSide] = useState<'T' | 'P'>(draft ? (draft.side ?? 'T') : 'P')
+  const [rackBay, setRackBay] = useState(draft?.bay ?? 1)
+  const [rackCells, setRackCells] = useState(draft ? FULL_TIER_CELLS : 3)
+  // Kệ mới cùng khu thường cùng sức chứa: lấy mức của các ô cùng loại đang có.
+  const [rackCapacity, setRackCapacity] = useState(() => {
+    const like = draft ? api.bins.find((bin) => bin.capacity !== null && bin.designated?.categoryCode === draft.category) : undefined
+    return like?.capacity && like.capacity <= PICK_BIN_MAX_CAPACITY ? String(like.capacity) : ''
+  })
+  const [rackCategory, setRackCategory] = useState(draft?.category ?? '')
+  const [tierSizes, setTierSizes] = useState<string[]>([draft?.size ?? ''])
+  const [formKind, setFormKind] = useState<'rack' | 'cells'>(draft?.kind === 'cells' ? 'cells' : 'rack')
   const [colors, setColors] = useState<ColorRecord[]>([])
-  const [cellColors, setCellColors] = useState<string[]>(['', '', ''])
+  const [cellColors, setCellColors] = useState<string[]>(() => Array.from({ length: draft ? FULL_TIER_CELLS : 3 }, () => ''))
   const [binGhosts, setBinGhosts] = useState<
     Array<{ bin: BinLocationRecord; index: number }>
   >([])
@@ -1834,8 +1918,27 @@ function BinsTab({
           {vi ? 'Chọn một khu ở bảng trên để tạo kệ.' : 'Pick a zone above to create racks.'}
         </p>
       ) : (
+      <div className={cn(formCardClass, 'space-y-4')}>
+      <Tabs value={formKind} onValueChange={(next) => setFormKind(next === 'cells' ? 'cells' : 'rack')}>
+        <TabsList variant="segmented" aria-label={vi ? 'Cách thêm ô' : 'How to add bins'}>
+          <TabsTrigger value="rack">{vi ? 'Tạo kệ mới' : 'New rack'}</TabsTrigger>
+          <TabsTrigger value="cells">{vi ? 'Thêm ô vào kệ' : 'Add bins to a rack'}</TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {formKind === 'cells' ? (
+        <AddCellsForm
+          vi={vi}
+          zoneCode={api.selectedZone.zoneCode}
+          bins={api.bins}
+          categories={level2Categories}
+          colors={colors}
+          draft={draft}
+          busy={api.mutating}
+          onSubmit={(input) => api.addRackCells(input).then(onGenerated, () => undefined)}
+        />
+      ) : (
       <form
-        className={cn(formCardClass, 'space-y-4')}
+        className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
           const cellCount = Math.trunc(rackCells)
@@ -1861,10 +1964,6 @@ function BinsTab({
             })
         }}
       >
-        <p className="text-xs font-medium text-ink">
-          {vi ? 'Tạo kệ mới' : 'New rack'}
-        </p>
-
         <div className="grid gap-2 sm:grid-cols-[90px_130px_90px_minmax(0,1fr)]">
         <Select
             label={vi ? 'Dãy' : 'Aisle'}
@@ -2056,6 +2155,8 @@ label={vi ? 'Sức chứa mỗi ô' : 'Capacity per cell'}
         </Button>
         </div>
       </form>
+      )}
+      </div>
       )}
 
       {rackGroups.racks.length > 0 ? (
@@ -2458,16 +2559,27 @@ function AssignTab({
   api,
   binId,
   onBinIdChange,
+  sku,
+  onSkuChange: setSku,
+  openPicker,
+  onPickerClosed,
+  onAddSpace,
   onAssigned,
 }: {
   vi: boolean
   api: Api
   binId: string
   onBinIdChange: (id: string) => void
+  sku: UnassignedSku | null
+  onSkuChange: (sku: UnassignedSku | null) => void
+  /** Vừa thêm ô xong: mở sẵn khung chọn ô để gán tiếp. */
+  openPicker: boolean
+  onPickerClosed: () => void
+  onAddSpace: (advice: SpaceAdvice, sku: BinPickSku | null) => void
   onAssigned: () => void
 }) {
   const { confirm, confirmDialog } = useConfirm()
-  const [sku, setSku] = useState<UnassignedSku | null>(null)
+  const catalog = usePickCatalog()
   const [skuQuery, setSkuQuery] = useState('')
   const [suggestCategory, setSuggestCategory] = useState('')
   const [suggestSize, setSuggestSize] = useState('')
@@ -2476,7 +2588,6 @@ function AssignTab({
     Array<{ binId: string; binCode: string; match: string }>
   >([])
   const [suggestError, setSuggestError] = useState<string | null>(null)
-  const [emptyOnly, setEmptyOnly] = useState(false)
   const { reloadUnassigned } = api
 
   // SKU mới thêm ở trang khác (website, đồng bộ sàn) phải hiện mà không cần bấm Tải lại.
@@ -2504,24 +2615,6 @@ function AssignTab({
     })
   }, [api.unassigned, skuQuery])
 
-  const binsByZone = useMemo(() => {
-    const qtyAt = (binId: string) =>
-      api.assignments
-        .filter((row) => row.binLocationId === binId)
-        .reduce((sum, row) => sum + row.quantityOnHand, 0)
-    const assignedBinIds = new Set(api.assignments.map((row) => row.binLocationId))
-    // "Ô trống" ở đây = chưa gán SKU nào, kể cả SKU đã gán mà tồn 0.
-    const keep = (bin: BinLocationRecord) =>
-      !emptyOnly || (!assignedBinIds.has(bin.id) && (bin.assignedSkuCount ?? 0) === 0)
-    const grouped = api.zones.map((zone) => ({
-      zone,
-      bins: api.allBins.filter((bin) => bin.zoneId === zone.id && keep(bin)),
-    }))
-    const knownZoneIds = new Set(api.zones.map((zone) => zone.id))
-    const leftover = api.allBins.filter((bin) => !knownZoneIds.has(bin.zoneId) && keep(bin))
-    return { grouped, leftover, qtyAt }
-  }, [api.zones, api.allBins, api.assignments, emptyOnly])
-
   async function submit(force = false, confirmOtherBin = false) {
     if (!sku || !binId) return
     try {
@@ -2537,7 +2630,6 @@ function AssignTab({
       onAssigned()
     } catch (err: unknown) {
       if (reportPlacementBlock(err, vi, api.setError)) {
-        if (getApiErrorCode(err) === 'WH_BIN_HAS_OTHER_SKU') setEmptyOnly(true)
         return
       }
       if (!force && getApiErrorCode(err) === 'WH_BIN_OVER_CAPACITY') {
@@ -2752,32 +2844,23 @@ function AssignTab({
             </p>
           ) : null}
           {api.allBins.length > 0 ? (
-            <BinGridPicker
-              filters={
-                <Checkbox
-                  label={vi ? 'Chỉ hiện ô trống' : 'Empty bins only'}
-                  checked={emptyOnly}
-                  onChange={(e) => setEmptyOnly(e.target.checked)}
-                />
-              }
+            <SkuBinPicker
               aria-label={vi ? 'Kệ để gán' : 'Bin to assign'}
               placeholder={vi ? 'Chọn kệ…' : 'Choose bin…'}
-              title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
-              confirmLabel={vi ? 'Xác nhận' : 'Confirm'}
-              searchPlaceholder={vi ? 'Tìm mã kệ hoặc SKU' : 'Search bin code or SKU'}
-              emptyText={vi ? 'Không có ô khớp.' : 'No matching bin.'}
-              closeLabel={vi ? 'Đóng' : 'Close'}
               vi={vi}
+              warehouseId={api.selectedWarehouse?.id ?? ''}
+              isAdmin
+              item={sku ? { platform: sku.platform, shopId: sku.shop_id, sellerSku: sku.seller_sku } : null}
+              catalog={catalog}
+              mode="assign"
               value={binId}
               onChange={onBinIdChange}
-              bins={toBinGridOptions(
-                [
-                  ...binsByZone.grouped.flatMap(({ bins }) => bins),
-                  ...binsByZone.leftover,
-                ],
-                api.zones,
-                api.assignments,
-              )}
+              bins={api.allBins}
+              zones={api.zones}
+              assignments={api.assignments}
+              defaultOpen={openPicker}
+              onClosed={onPickerClosed}
+              onAddSpace={onAddSpace}
             />
           ) : (
             <p className="rounded-md border border-dashed border-line px-3 py-2 text-xs text-ink-muted">
@@ -2854,45 +2937,6 @@ function formatMovementTime(iso: string, vi: boolean): string {
   }).format(date)
 }
 
-function BinPick({
-  vi,
-  bins,
-  zones,
-  assignments,
-  value,
-  emptyLabel,
-  onChange,
-}: {
-  vi: boolean
-  bins: BinLocationRecord[]
-  zones: WarehouseZoneRecord[]
-  assignments: ReadonlyArray<{
-    binLocationId: string
-    sellerSku: string
-    quantityOnHand: number
-  }>
-  value: string
-  emptyLabel: string
-  onChange: (binId: string) => void
-}) {
-  return (
-    <BinGridPicker
-      aria-label={emptyLabel}
-      placeholder={emptyLabel}
-      title={vi ? 'Chọn ô kệ' : 'Choose a bin'}
-      confirmLabel={vi ? 'Xác nhận' : 'Confirm'}
-      searchPlaceholder={vi ? 'Tìm mã kệ hoặc SKU' : 'Search bin code or SKU'}
-      emptyText={vi ? 'Không có ô khớp.' : 'No matching bin.'}
-      closeLabel={vi ? 'Đóng' : 'Close'}
-      vi={vi}
-      className="min-w-[16rem] flex-1"
-      value={value}
-      onChange={onChange}
-      bins={toBinGridOptions(bins, zones, assignments)}
-    />
-  )
-}
-
 function capacityInRange(raw: string, max: number): boolean {
   const value = Number(raw)
   return raw.trim() !== '' && Number.isInteger(value) && value >= 1 && value <= max
@@ -2911,9 +2955,18 @@ function StockTab({
   vi,
   api,
   onNotice,
+  resume,
+  openPicker,
+  onPickerClosed,
+  onAddSpace,
 }: {
   vi: boolean
   api: Api
+  /** Vừa thêm ô xong: mở lại đúng dòng, đúng thao tác đang làm dở. */
+  resume: Extract<SpaceFrom, { tab: 'stock' }> | null
+  openPicker: boolean
+  onPickerClosed: () => void
+  onAddSpace: (advice: SpaceAdvice, sku: BinPickSku | null, from: SpaceFrom) => void
   onNotice: (message: string, tone?: NoticeTone) => void
 }) {
   const { confirm, confirmDialog } = useConfirm()
@@ -2921,20 +2974,21 @@ function StockTab({
   const help = warehouseHelp(vi)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<StockFilterId>('all')
-  const [page, setPage] = useState(1)
-  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [page, setPage] = useState(() => (resume ? Math.floor(Math.max(0, api.assignments.findIndex((row) => row.id === resume.rowId)) / STOCK_PAGE_SIZE) + 1 : 1))
+  const [expandedId, setExpandedId] = useState<string | null>(resume?.rowId ?? null)
   const [qtyById, setQtyById] = useState<Record<string, number>>({})
   const [unitCostById, setUnitCostById] = useState<Record<string, number | undefined>>({})
   const [receivedAtById, setReceivedAtById] = useState<Record<string, string>>({})
   const [lotCodeById, setLotCodeById] = useState<Record<string, string>>({})
   const [noPhotoReasonById, setNoPhotoReasonById] = useState<Record<string, ReasonValue>>({})
   const [transferBinById, setTransferBinById] = useState<Record<string, string>>({})
-  const [transferQtyById, setTransferQtyById] = useState<Record<string, number>>({})
+  const [transferQtyById, setTransferQtyById] = useState<Record<string, number>>(() => (resume?.action === 'move' ? { [resume.rowId]: resume.qty } : {}))
   const [moveBinById, setMoveBinById] = useState<Record<string, string>>({})
-  const [actionById, setActionById] = useState<Record<string, StockActionId>>({})
+  const [actionById, setActionById] = useState<Record<string, StockActionId>>(() => (resume ? { [resume.rowId]: resume.action } : {}))
   const [ledgerLoadingId, setLedgerLoadingId] = useState<string | null>(null)
   const [movementsById, setMovementsById] = useState<Record<string, InventoryMovementRecord[]>>({})
   const [hardCategories, setHardCategories] = useState<Set<string>>(() => new Set())
+  const catalog = usePickCatalog()
   const [eventIds] = useState(() => createPickEventIds(() => newClientEventId('restock')))
   /** Dòng tồn (nhập thêm, chuyển ô) có lần bấm mất phản hồi, chưa rõ đã lưu chưa → nội dung của lần đó. */
   const [unsureKeys] = useState(() => new Map<string, string>())
@@ -3466,16 +3520,28 @@ function StockTab({
                               </p>
                             ) : (
                               <div className="flex flex-wrap items-end gap-2.5">
-                                <BinPick
+                                <SkuBinPicker
+                                  className="min-w-[16rem] flex-1"
+                                  aria-label={vi ? 'Ô đích' : 'Destination bin'}
+                                  placeholder={vi ? 'Ô đích' : 'Destination bin'}
                                   vi={vi}
-                                  bins={destinations}
-                                  zones={api.zones}
-                                  assignments={api.assignments}
+                                  warehouseId={api.selectedWarehouse?.id ?? ''}
+                                  isAdmin
+                                  item={{ platform: row.platform, shopId: row.shopId, sellerSku: row.sellerSku, masterSku: row.masterSku, name: row.productName }}
+                                  catalog={catalog}
+                                  mode="move"
+                                  qty={transferQtyById[row.id] ?? 1}
+                                  sourceBinId={row.binLocationId}
                                   value={transferBinById[row.id] ?? ''}
-                                  emptyLabel={vi ? 'Ô đích' : 'Destination bin'}
                                   onChange={(binId) =>
                                     setTransferBinById((prev) => ({ ...prev, [row.id]: binId }))
                                   }
+                                  bins={api.allBins}
+                                  zones={api.zones}
+                                  assignments={api.assignments}
+                                  onClosed={onPickerClosed}
+                                  defaultOpen={openPicker && resume?.rowId === row.id && resume.action === 'move'}
+                                  onAddSpace={(advice, sku) => onAddSpace(advice, sku, { tab: 'stock', rowId: row.id, action: 'move', qty: transferQtyById[row.id] ?? 1 })}
                                 />
                                 <CountInput
                                   wrapperClassName="w-28"
@@ -3506,16 +3572,28 @@ function StockTab({
                               </p>
                             ) : (
                               <div className="flex flex-wrap items-end gap-2.5">
-                                <BinPick
+                                <SkuBinPicker
+                                  className="min-w-[16rem] flex-1"
+                                  aria-label={vi ? 'Ô đúng' : 'Correct bin'}
+                                  placeholder={vi ? 'Ô đúng' : 'Correct bin'}
                                   vi={vi}
-                                  bins={destinations}
-                                  zones={api.zones}
-                                  assignments={api.assignments}
+                                  warehouseId={api.selectedWarehouse?.id ?? ''}
+                                  isAdmin
+                                  item={{ platform: row.platform, shopId: row.shopId, sellerSku: row.sellerSku, masterSku: row.masterSku, name: row.productName }}
+                                  catalog={catalog}
+                                  mode={row.quantityOnHand > 0 ? 'move' : 'assign'}
+                                  qty={row.quantityOnHand}
+                                  sourceBinId={row.binLocationId}
                                   value={moveBinById[row.id] ?? ''}
-                                  emptyLabel={vi ? 'Ô đúng' : 'Correct bin'}
                                   onChange={(binId) =>
                                     setMoveBinById((prev) => ({ ...prev, [row.id]: binId }))
                                   }
+                                  bins={api.allBins}
+                                  zones={api.zones}
+                                  assignments={api.assignments}
+                                  onClosed={onPickerClosed}
+                                  defaultOpen={openPicker && resume?.rowId === row.id && resume.action === 'retarget'}
+                                  onAddSpace={(advice, sku) => onAddSpace(advice, sku, { tab: 'stock', rowId: row.id, action: 'retarget', qty: row.quantityOnHand })}
                                 />
                                 <Button
                                   variant="secondary"
