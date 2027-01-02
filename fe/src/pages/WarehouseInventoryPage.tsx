@@ -964,6 +964,7 @@ function ActionPanel({
               <SkuBinPicker
                 aria-label={vi ? 'Ô đích' : 'Destination bin'}
                 vi={vi}
+                nextStep={vi ? 'Đã chọn ô. Bấm Chuyển ô để lưu.' : 'Bin chosen. Press Move to save.'}
                 warehouseId={warehouseId}
                 isAdmin={isAdmin}
                 item={{ platform: row.platform, shopId: row.shopId, sellerSku: row.sellerSku, masterSku: row.masterSku, name: row.productName }}

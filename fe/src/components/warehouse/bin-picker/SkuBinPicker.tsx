@@ -34,6 +34,7 @@ export type SkuBinPickerProps = {
   onAddSpace?: (advice: SpaceAdvice, sku: BinPickSku | null) => void
   /** Vừa mở thẻ mới để thêm chỗ: trang cần tải lại ô khi người dùng quay lại. */
   onLeave?: () => void
+  nextStep?: string
 }
 
 /** Khung chọn ô kệ cho một mã hàng, dùng ở mọi màn gán, chuyển, nhập lại. */

@@ -2845,6 +2845,7 @@ function AssignTab({
           ) : null}
           {api.allBins.length > 0 ? (
             <SkuBinPicker
+              nextStep={vi ? 'Đã chọn ô. Bấm Gán vào kệ để lưu.' : 'Bin chosen. Press Assign to bin to save.'}
               aria-label={vi ? 'Kệ để gán' : 'Bin to assign'}
               placeholder={vi ? 'Chọn kệ…' : 'Choose bin…'}
               vi={vi}
@@ -3523,6 +3524,7 @@ function StockTab({
                                 <SkuBinPicker
                                   className="min-w-[16rem] flex-1"
                                   aria-label={vi ? 'Ô đích' : 'Destination bin'}
+                                  nextStep={vi ? 'Đã chọn ô. Bấm Chuyển để lưu.' : 'Bin chosen. Press Move to save.'}
                                   placeholder={vi ? 'Ô đích' : 'Destination bin'}
                                   vi={vi}
                                   warehouseId={api.selectedWarehouse?.id ?? ''}
@@ -3575,6 +3577,7 @@ function StockTab({
                                 <SkuBinPicker
                                   className="min-w-[16rem] flex-1"
                                   aria-label={vi ? 'Ô đúng' : 'Correct bin'}
+                                  nextStep={vi ? 'Đã chọn ô. Bấm Chuyển cả dòng để lưu.' : 'Bin chosen. Press Move all to save.'}
                                   placeholder={vi ? 'Ô đúng' : 'Correct bin'}
                                   vi={vi}
                                   warehouseId={api.selectedWarehouse?.id ?? ''}

@@ -43,6 +43,8 @@ export type BinPickerProps = {
   addSpaceInNewTab?: boolean
   /** Nhân viên kho: báo Admin. `false`: đã báo trong 30 phút qua. */
   onRequestSpace?: (zoneId: string, categoryCode: string) => Promise<boolean>
+  /** Việc phải làm tiếp sau khi chọn ô, hiện dưới nút: chọn ô chưa phải là lưu. */
+  nextStep?: string
   className?: string
   'aria-label'?: string
   defaultOpen?: boolean
@@ -107,6 +109,7 @@ export function BinPicker(props: BinPickerProps) {
         {cell ? <span><b>{cell.isSystem ? placeText(cell, vi) : cell.bin.binCode}</b>{cell.isSystem ? null : <small>{placeText(cell, vi)}</small>}</span> : <span data-empty>{placeholder}</span>}
       </button>
       {note ? <Note tone={note.tone}>{note.text}</Note> : null}
+      {cell && sku && props.nextStep && note?.tone !== 'danger' ? <Note tone="info">{props.nextStep}</Note> : null}
       <Modal open={open} onClose={close} size="full" title={title} closeLabel={vi ? 'Đóng' : 'Close'}>
         {open ? <Panel key={sku?.masterSku ?? ''} {...props} model={model} onDone={(id) => { props.onChange(id); close() }} onCancel={close} {...(props.onAddSpace ? { onAddSpace: (advice: SpaceAdvice) => { if (!props.addSpaceInNewTab) close(); props.onAddSpace?.(advice) } } : {})} /> : null}
       </Modal>
@@ -131,9 +134,9 @@ function Panel(p: BinPickerProps & { model: Model; onDone: (id: string) => void;
   const [zoneId, setZoneId] = useState<string | null>(first?.bin.zoneId ?? home?.id ?? zones[0]?.id ?? null)
   const [rackKey, setRackKey] = useState<string | null>(first && !first.isSystem ? first.rackKey : (spaceRack?.key ?? null))
   const [pinned, setPinned] = useState(Boolean(value))
-  const [draftId, setDraftId] = useState<string | null>(value || null)
+  const [draftId, setDraftId] = useState<string | null>(sku && value ? value : null)
   const [hoverId, setHoverId] = useState<string | null>(null)
-  const [spotId, setSpotId] = useState<string | null>(null)
+  const [spotId, setSpotId] = useState<string | null>(!sku && value ? value : null)
   const [emptyOnly, setEmptyOnly] = useState(false)
   const [pane, setPane] = useState<'map' | 'rack'>((first && !first.isSystem) || spaceRack ? 'rack' : 'map')
 
@@ -158,11 +161,13 @@ function Panel(p: BinPickerProps & { model: Model; onDone: (id: string) => void;
   const pick = useCallback((id: string) => {
     const cell = byId.get(id)
     if (!cell) return
-    setDraftId(id); setSpotId(null); goto(cell)
+    // Chưa có mã hàng thì chỉ xem ô, không đánh dấu đã chọn.
+    if (sku) { setDraftId(id); setSpotId(null) } else setSpotId(id)
+    goto(cell)
     if (!cell.isSystem) requestAnimationFrame(() => document.getElementById(`bp-${id}`)?.scrollIntoView?.({ block: 'nearest' }))
-  }, [byId, goto])
+  }, [byId, goto, sku])
   const { onDone } = p
-  const confirm = useCallback((id: string) => { if (fits.get(id)?.ok) onDone(id) }, [fits, onDone])
+  const confirm = useCallback((id: string) => { if (sku && fits.get(id)?.ok) onDone(id) }, [sku, fits, onDone])
   const pickRack = useCallback((key: string) => { setRackKey(key); setPinned(true); setHoverId(null); setSpotId(null); setPane('rack') }, [])
   const preview = useCallback((key: string) => { if (!pinned) setRackKey(key) }, [pinned])
 
@@ -182,7 +187,7 @@ function Panel(p: BinPickerProps & { model: Model; onDone: (id: string) => void;
   if (!zone) return <Blank vi={vi}><Grid2x2 aria-hidden /><h3>{vi ? 'Kho chưa có kệ' : 'This warehouse has no racks'}</h3><p>{vi ? 'Admin cần tạo khu và kệ ở Cấu hình kho trước khi chọn ô.' : 'An admin needs to create zones and racks in Warehouse setup first.'}</p></Blank>
 
   const guide = !sku
-    ? <p className="bp-plain bp-mouse">{vi ? 'Chưa chọn mã hàng. Chọn mã trước để thấy ô hợp.' : 'No SKU selected. Pick a SKU first to see matching bins.'}</p>
+    ? <p className="bp-plain bp-mouse">{vi ? 'Đang xem kho. Chọn mã hàng trước để thấy ô hợp và chọn ô.' : 'Viewing only. Pick a SKU first to see matching bins and choose one.'}</p>
     : advice ? <NoSpace advice={advice} type={names.category(sku.categoryCode)} vi={vi} onAdd={p.onAddSpace} onRequest={p.onRequestSpace} newTab={p.addSpaceInNewTab} category={sku.categoryCode!} />
     : <Suggest list={suggestions} active={draftId} vi={vi} onPick={pick} />
   const unlinked = !linked ? <Note tone="info">{vi ? 'Chưa rõ SKU nội bộ của mã này nên chưa biết loại hàng.' : 'The internal SKU of this item is unknown, so its product type is unknown too.'}</Note> : null
@@ -243,8 +248,8 @@ function Panel(p: BinPickerProps & { model: Model; onDone: (id: string) => void;
 
       <div className="bp-foot" data-note={message || near ? true : undefined}>
         <div className="bp-chosen" aria-live="polite">
-          {draft ? <b>{draft.isSystem ? placeText(draft, vi) : draft.bin.binCode}</b> : <b data-empty>{vi ? 'Chưa chọn ô' : 'No bin selected'}</b>}
-          {message ? <Note tone={message.tone}>{message.text}</Note> : draft?.isSystem ? null : <p>{draft ? placeText(draft, vi) : vi ? <>Bấm vào ô để chọn.<span className="bp-mouse"> Bấm đúp để chọn ngay.</span></> : <>Select a bin.<span className="bp-mouse"> Double-click to use it right away.</span></>}</p>}
+          {draft ? <b>{draft.isSystem ? placeText(draft, vi) : draft.bin.binCode}</b> : <b data-empty>{sku ? (vi ? 'Chưa chọn ô' : 'No bin selected') : vi ? 'Chưa chọn mã hàng' : 'No SKU selected'}</b>}
+          {message ? <Note tone={message.tone}>{message.text}</Note> : draft?.isSystem ? null : <p>{draft ? placeText(draft, vi) : !sku ? (vi ? 'Đóng khung, chọn mã hàng rồi mở lại để chọn ô.' : 'Close this, pick a SKU, then open it again to choose a bin.') : vi ? <>Bấm vào ô để chọn.<span className="bp-mouse"> Bấm đúp để chọn ngay.</span></> : <>Select a bin.<span className="bp-mouse"> Double-click to use it right away.</span></>}</p>}
         </div>
         {near ? <Button size="sm" variant="secondary" onClick={() => { goto(near); setDraftId(near.bin.id) }}>{vi ? 'Tới ô hợp gần nhất' : 'Go to nearest match'}</Button> : null}
         <div className="bp-actions">
