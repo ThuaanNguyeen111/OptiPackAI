@@ -15,7 +15,7 @@ import { warehouseHelp } from '../warehouse-help'
 import { BinMap } from './BinMap'
 import { BinShelf, Dot } from './BinShelf'
 import { lookOf } from './bin-look'
-import { adviseSpace, buildCells, buildRacks, checkFit, isGoodFit, nearestFit, suggestBins, zoneForCategory, type BinPickMode, type BinPickSku, type Cell, type Fit, type FitContext, type SpaceAdvice } from './bin-rules'
+import { adviseSpace, buildCells, buildRacks, checkFit, isFree, isGoodFit, nearestFit, suggestBins, zoneForCategory, type BinPickMode, type BinPickSku, type Cell, type Fit, type FitContext, type SpaceAdvice } from './bin-rules'
 import { adviceText, fitMessage, fmt, placeText, rackTitle, reasonText, type Names } from './bin-text'
 
 export type BinPickerProps = {
@@ -175,7 +175,7 @@ function Panel(p: BinPickerProps & { model: Model; onDone: (id: string) => void;
     const out = new Map<string, { good: number; empty: number }>()
     for (const cell of cells) {
       const row = out.get(cell.bin.zoneId) ?? { good: 0, empty: 0 }
-      if (!cell.isSystem && cell.stock === 0) row.empty += 1
+      if (!cell.isSystem && isFree(cell)) row.empty += 1
       if (shownFits && isGoodFit(shownFits.get(cell.bin.id), cell)) row.good += 1
       out.set(cell.bin.zoneId, row)
     }
@@ -193,7 +193,7 @@ function Panel(p: BinPickerProps & { model: Model; onDone: (id: string) => void;
   const unlinked = !linked ? <Note tone="info">{vi ? 'Chưa rõ SKU nội bộ của mã này nên chưa biết loại hàng.' : 'The internal SKU of this item is unknown, so its product type is unknown too.'}</Note> : null
   const message = draft ? fitMessage(draftFit, draft, { sku, mode, qty }, names, vi) : null
   const near = draft && draftFit && !draftFit.ok ? nearestFit(draft, cells, fits) : null
-  const detail = <Detail cell={shown} model={model} vi={vi} />
+  const detail = <Detail cell={shown} picked={shown !== undefined && shown === draft} model={model} vi={vi} />
 
   return (
     <div className="bp" data-pane={pane}>
@@ -262,7 +262,7 @@ function Panel(p: BinPickerProps & { model: Model; onDone: (id: string) => void;
 }
 
 function rackSummary(list: Cell[], fits: Map<string, Fit> | null, vi: boolean): string {
-  const empty = list.filter((cell) => cell.stock === 0).length
+  const empty = list.filter(isFree).length
   const good = fits ? list.filter((cell) => isGoodFit(fits.get(cell.bin.id), cell)).length : 0
   return [vi ? `${list.length} ô` : `${list.length} bins`, vi ? `${empty} trống` : `${empty} empty`, fits ? (vi ? `${good} ô hợp` : `${good} match`) : ''].filter(Boolean).join(', ')
 }
@@ -271,11 +271,11 @@ function Blank({ children }: { children: ReactNode; vi: boolean }) {
   return <div className="bp bp-blank">{children}</div>
 }
 
-function Swatch({ kind }: { kind: 'empty' | 'part' | 'full' | 'over' | 'good' }) {
+function Swatch({ kind }: { kind: 'empty' | 'waiting' | 'part' | 'full' | 'over' | 'good' }) {
   return (
     <svg viewBox="0 0 10 10" aria-hidden data-kind={kind}>
       <path className="k-back" d="M.5.5h9v9h-9z" />
-      <path className="k-fill" d={kind === 'part' ? 'M.5 5h9v4.5h-9z' : 'M.5.5h9v9h-9z'} />
+      {kind === 'waiting' ? null : <path className="k-fill" d={kind === 'part' ? 'M.5 5h9v4.5h-9z' : 'M.5.5h9v9h-9z'} />}
       {kind === 'over' ? <path className="k-top" d="M.5.5h9v2.6h-9z" /> : null}
     </svg>
   )
@@ -286,6 +286,7 @@ function Legend({ vi, withFit }: { vi: boolean; withFit: boolean }) {
     <ul className="bp-legend">
       {withFit ? <li><Swatch kind="good" /><span><HelpLabel help={warehouseHelp(vi).binFit}>{vi ? 'Ô hợp' : 'Match'}</HelpLabel></span></li> : null}
       <li><Swatch kind="empty" />{vi ? 'Trống' : 'Empty'}</li>
+      <li><Swatch kind="waiting" /><span><HelpLabel help={warehouseHelp(vi).binWaiting}>{vi ? 'Đã gán' : 'Assigned'}</HelpLabel></span></li>
       <li><Swatch kind="part" />{vi ? 'Có hàng' : 'In use'}</li>
       <li><Swatch kind="full" /><span><HelpLabel help={warehouseHelp(vi).binStatus}>{vi ? 'Đầy' : 'Full'}</HelpLabel></span></li>
       <li><Swatch kind="over" /><span><HelpLabel help={warehouseHelp(vi).binOver}>{vi ? 'Vượt sức chứa' : 'Over capacity'}</HelpLabel></span></li>
@@ -325,21 +326,21 @@ function NoSpace({ advice, type, category, vi, onAdd, onRequest, newTab }: { new
 }
 
 /** Thông tin đủ của ô đang rê hoặc đang chọn. Chỗ cố định nên rê chuột không làm khung đổi kích thước. */
-function Detail({ cell, model, vi }: { cell: Cell | undefined; model: Model; vi: boolean }) {
+function Detail({ cell, picked, model, vi }: { cell: Cell | undefined; picked: boolean; model: Model; vi: boolean }) {
   if (!cell || cell.isSystem) return <div className="bp-detail"><p className="bp-plain">{vi ? 'Rê chuột vào một ô để xem đủ thông tin.' : 'Point at a bin to see its full details.'}</p></div>
   const look = lookOf(cell, model.colorMap, model.names)
   const live = cell.rows.filter((row) => row.quantityOnHand > 0)
-  const left = cell.stock === 0 ? cell.rows[0] : undefined
   const capacity = cell.bin.capacity
   return (
     <div className="bp-detail">
       <div className="bp-detail-name">
+        <span className="bp-viewing">{picked ? (vi ? 'Ô đang chọn' : 'Selected bin') : vi ? 'Đang xem, chưa chọn' : 'Viewing, not selected'}</span>
         <strong>{look.plannedOnly ? (vi ? 'Ô trống' : 'Empty bin') : (look.name ?? (vi ? 'Chưa có tên sản phẩm' : 'No product name'))}</strong>
-        {look.plannedOnly ? <p>{left ? (vi ? `Còn gắn mã ${left.masterSku ?? left.sellerSku}, hiện hết hàng` : `Still tagged ${left.masterSku ?? left.sellerSku}, out of stock`) : look.type ? (vi ? `Dành cho ${look.type}` : `For ${look.type}`) : vi ? 'Chưa khai loại hàng' : 'No product type set'}</p> : <p className="bp-mono">{look.code}</p>}
+        {look.plannedOnly ? <p>{look.type ? (vi ? `Dành cho ${look.type}` : `For ${look.type}`) : vi ? 'Chưa khai loại hàng' : 'No product type set'}</p> : <p className="bp-mono">{look.code}</p>}
       </div>
       <dl>
         <div><dt>{look.plannedOnly ? <HelpLabel help={warehouseHelp(vi).binPlan}>{vi ? 'Màu, size dự kiến' : 'Planned variant'}</HelpLabel> : vi ? 'Màu, size' : 'Color, size'}</dt><dd>{look.color || look.size ? <><Dot hex={look.hex} />{[look.color, look.size].filter(Boolean).join(', ')}</> : vi ? 'Chưa khai' : 'Not set'}</dd></div>
-        <div><dt>{vi ? 'Số lượng' : 'Quantity'}</dt><dd data-over={capacity !== null && cell.stock > capacity ? true : undefined}>{fmt(cell.stock, vi)}/{capacity === null ? (vi ? 'chưa khai sức chứa' : 'no capacity set') : fmt(capacity, vi)}{capacity !== null && cell.stock > capacity ? (vi ? `, vượt ${fmt(cell.stock - capacity, vi)}` : `, ${fmt(cell.stock - capacity, vi)} over`) : ''}</dd></div>
+        <div><dt>{vi ? 'Số lượng' : 'Quantity'}</dt><dd data-over={capacity !== null && cell.stock > capacity ? true : undefined}>{fmt(cell.stock, vi)}/{capacity === null ? (vi ? 'chưa khai sức chứa' : 'no capacity set') : fmt(capacity, vi)}{capacity !== null && cell.stock > capacity ? (vi ? `, vượt ${fmt(cell.stock - capacity, vi)}` : `, ${fmt(cell.stock - capacity, vi)} over`) : ''}{look.waiting ? <small>{vi ? 'Chưa có hàng' : 'No stock'}</small> : null}</dd></div>
         <div><dt>{vi ? 'Vị trí' : 'Location'}</dt><dd>{placeText(cell, vi)}<small>{cell.bin.binCode}</small></dd></div>
       </dl>
       {live.length > 1 ? <ul className="bp-many">{live.slice(1).map((row) => <li key={row.id}>{row.masterSku ?? row.sellerSku} <b>{fmt(row.quantityOnHand, vi)}</b></li>)}</ul> : null}

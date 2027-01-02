@@ -42,7 +42,12 @@ export function fitMessage(fit: Fit | undefined, cell: Cell, ctx: { sku: BinPick
     }
   }
   const d = cell.bin.designated
+  if (fit.tagged) {
+    const over = fit.note === 'over' || fit.note === 'overflow' ? fitMessage({ ...fit, tagged: undefined }, cell, ctx, names, vi)?.text : undefined
+    return { tone: 'warning', text: [vi ? `Ô này đã gán cho ${fit.tagged}, đang không có hàng. Nên chọn ô khác.` : `This bin is assigned to ${fit.tagged} and holds no stock. Choose another bin if you can.`, over].filter(Boolean).join(' ') }
+  }
   switch (fit.note) {
+    case 'home': return { tone: 'info', text: vi ? 'Ô này đã gán cho đúng mã này, đang không có hàng.' : 'This bin is already assigned to this SKU and holds no stock.' }
     case 'over': return { tone: 'warning', text: vi ? `Sau khi chuyển, ô có ${n(cell.stock + qty)} sản phẩm, vượt sức chứa ${n(cell.bin.capacity ?? 0)}.` : `After the move this bin holds ${n(cell.stock + qty)}, above its capacity of ${n(cell.bin.capacity ?? 0)}.` }
     case 'overflow': return { tone: 'warning', text: fit.room === 0
       ? (vi ? `Ô đã đầy. Cả ${n(fit.extra)} sản phẩm sẽ vào Khu lưu trữ.` : `This bin is full. All ${n(fit.extra)} items go to the storage area.`)
@@ -56,19 +61,17 @@ export function fitMessage(fit: Fit | undefined, cell: Cell, ctx: { sku: BinPick
       : (vi ? `Ô đang chứa đúng mã này, còn chỗ cho ${n(fit.room)} sản phẩm.` : `This bin already holds this SKU and has room for ${n(fit.room)} more.`) }
     default: break
   }
-  const left = cell.stock === 0 && !cell.isSystem ? cell.rows[0] : undefined
-  if (left) return { tone: 'info', text: vi ? `Ô đang gắn mã ${left.masterSku ?? left.sellerSku}, hiện hết hàng.` : `This bin is still tagged ${left.masterSku ?? left.sellerSku}, now out of stock.` }
   return null
 }
 
 export function reasonText(reason: SuggestReason, vi: boolean): string {
   const text: Record<SuggestReason, [string, string]> = {
     sameSku: ['Đang chứa đúng mã này, còn chỗ', 'Holds this SKU, has room'],
+    home: ['Đã gán cho mã này, chưa có hàng', 'This SKU, no stock yet'],
     nextSameColor: ['Cạnh ô cùng sản phẩm, cùng màu', 'Next to same product, color'],
     sameRack: ['Cùng kệ với sản phẩm này', 'Same rack as this product'],
     planned: ['Đúng size và màu dự kiến', 'Planned for this size and color'],
     sameType: ['Ô trống cùng loại hàng', 'Empty bin for this type'],
-    leftover: ['Còn gắn mã cũ, đã hết hàng', 'Old SKU tag, out of stock'],
     empty: ['Ô trống', 'Empty bin'],
   }
   return text[reason][vi ? 0 : 1]

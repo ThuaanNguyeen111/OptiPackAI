@@ -69,6 +69,18 @@ describe('khung chọn ô kệ', () => {
     expect(screen.queryByText(nextStep)).toBeNull()
   })
 
+  it('ô đã gán cho mã khác mà chưa có hàng: không tính là trống, không gợi ý, chọn thì cảnh báo', () => {
+    const { dialog } = setup({ bins: [bin('KA-D1-T01-T01-1', { plan: 'AOTHUN' }), bin('KA-D1-T01-T01-2', { plan: 'AOTHUN' })], assignments: [row('KA-D1-T01-T01-1', 'AOTHUN-070-DEN-M', 0)] })
+    expect(dialog.textContent).toContain('2 ô, 1 trống, 1 ô hợp')
+    expect(cell('KA-D1-T01-T01-1').dataset.good).toBeUndefined()
+    expect(cell('KA-D1-T01-T01-1').getAttribute('aria-label')).toContain('Đã gán, chưa có hàng')
+    expect(screen.getByText('Đang xem, chưa chọn')).toBeTruthy()
+    fireEvent.click(cell('KA-D1-T01-T01-1'))
+    expect(dialog.textContent).toContain('Ô này đã gán cho AOTHUN-070-DEN-M, đang không có hàng. Nên chọn ô khác.')
+    expect(screen.getByText('Ô đang chọn')).toBeTruthy()
+    expect(confirm().disabled).toBe(false)
+  })
+
   it('tìm theo tên không dấu thì tới đúng ô; không có thì nói rõ', async () => {
     setup()
     const box = screen.getByRole('combobox', { name: 'Tìm ô' })

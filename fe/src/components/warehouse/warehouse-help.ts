@@ -18,6 +18,7 @@ type WarehouseHelpKey =
   | 'followsSourceLot'
   | 'binStatus'
   | 'binFit'
+  | 'binWaiting'
   | 'binSuggest'
   | 'binQuantity'
   | 'binOver'
@@ -107,13 +108,18 @@ const VI: Record<WarehouseHelpKey, HelpContent> = {
   },
   binStatus: {
     title: 'Tình trạng ô',
-    text: 'Ô trống là ô không còn sản phẩm nào. Phần tô cao tới đâu thì ô có hàng tới đó, ô đầy được tô kín.',
+    text: 'Ô trống là ô chưa có hàng và chưa gán cho mã nào. Phần tô cao tới đâu thì ô có hàng tới đó, ô đầy được tô kín.',
     example: 'Ví dụ: ô chứa tối đa 20, đang có 10 thì được tô một nửa.',
   },
   binFit: {
     title: 'Ô hợp',
-    text: 'Ô trống dành cho đúng loại hàng, hoặc ô đang chứa đúng mã này và còn chỗ. Ô khác vẫn bấm được để xem lý do không dùng được.',
+    text: 'Ô trống dành cho đúng loại hàng, hoặc ô của đúng mã này còn chỗ. Ô khác vẫn bấm được để xem lý do không dùng được.',
     example: 'Ví dụ: đang gán Áo thun thì ô trống dành cho Đầm không phải ô hợp.',
+  },
+  binWaiting: {
+    title: 'Đã gán, chưa có hàng',
+    text: 'Ô đã dành cho một mã nhưng chưa nhập hàng, hoặc đã bán hết. Nên để dành cho mã đó, vì ô chỉ chứa được một mã.',
+    example: 'Ví dụ: ô đã gán cho áo A. Gán thêm áo B rồi nhập áo A trước thì áo B không nhập vào ô này được.',
   },
   binSuggest: {
     title: 'Ô gợi ý',
@@ -225,13 +231,18 @@ const EN: Record<WarehouseHelpKey, HelpContent> = {
   },
   binStatus: {
     title: 'Bin status',
-    text: 'An empty bin holds no items. The fill rises with the stock, and a full bin is filled completely.',
+    text: 'An empty bin holds no items and is not assigned to any SKU. The fill rises with the stock, and a full bin is filled completely.',
     example: 'Example: a bin that takes 20 and holds 10 is half filled.',
   },
   binFit: {
     title: 'Matching bin',
     text: 'An empty bin reserved for this product type, or a bin that already holds this SKU and has room. Other bins can still be clicked to see why they cannot be used.',
     example: 'Example: when assigning T-shirts, an empty bin reserved for dresses is not a match.',
+  },
+  binWaiting: {
+    title: 'Assigned, no stock',
+    text: 'The bin is reserved for a SKU that has not arrived yet or has sold out. Keep it for that SKU, because a bin holds only one.',
+    example: 'Example: a bin is assigned to shirt A. Assign shirt B too, receive shirt A first, and shirt B can no longer go in.',
   },
   binSuggest: {
     title: 'Suggested bins',

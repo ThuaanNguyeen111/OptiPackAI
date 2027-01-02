@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adviseSpace, buildCells, buildRacks, checkFit, nearestFit, suggestBins, zoneForCategory, type BinPickSku, type FitContext } from './bin-rules'
+import { adviseSpace, buildCells, buildRacks, checkFit, isFree, isGoodFit, nearestFit, suggestBins, zoneForCategory, type BinPickSku, type FitContext } from './bin-rules'
 import { clearSpaceParams, readSpaceParams, spaceParams } from './space-link'
 import { bin, categories, row, zones } from './test-data'
 
@@ -16,10 +16,14 @@ describe('luật chọn ô', () => {
     expect(checkFit(one(0, { designated: null, zoneId: 'z-KC' }), ctx())).toEqual({ ok: false, why: 'zone' })
     expect(checkFit(one(0, { binCode: 'LUU-TRU', designated: null, capacity: null, zoneId: 'z-KC' }), ctx()).ok).toBe(true)
   })
-  it('mỗi ô một mã: mã khác còn hàng thì chặn, mã khác đã hết hàng thì dùng được', () => {
+  it('mỗi ô một mã: mã khác còn hàng thì chặn, mã khác đã gán mà không có hàng thì vẫn dùng được nhưng có cảnh báo', () => {
     expect(checkFit(one(5, {}, 'AOTHUN-066-DEN-S'), ctx())).toMatchObject({ ok: false, why: 'otherSku', sku: 'AOTHUN-066-DEN-S' })
     const left = buildCells([bin('KA-D1-P01-T01-1', { plan: 'AOTHUN' })], zones, [row('KA-D1-P01-T01-1', 'AOTHUN-066-DEN-S', 0)])[0]!
-    expect(checkFit(left, ctx()).ok).toBe(true)
+    expect(checkFit(left, ctx())).toMatchObject({ ok: true, tagged: 'AOTHUN-066-DEN-S' })
+    expect(isGoodFit(checkFit(left, ctx()), left)).toBe(false)
+    expect(isFree(left)).toBe(false)
+    const home = buildCells([bin('KA-D1-P01-T01-1', { plan: 'AOTHUN' })], zones, [row('KA-D1-P01-T01-1', sku.masterSku!, 0)])[0]!
+    expect(checkFit(home, ctx())).toEqual({ ok: true, note: 'home' })
   })
   it('sức chứa khi chuyển: hàng mềm vượt tới 30%, hàng cứng không vượt, ô chưa khai sức chứa thì chặn', () => {
     expect(checkFit(one(8), ctx({ qty: 12 }))).toMatchObject({ ok: true, note: 'room' })
@@ -43,9 +47,9 @@ describe('gợi ý', () => {
   const cells = buildCells(bins, zones, [row('KA-D1-P01-T01-1', sku.masterSku!, 6), row('KA-D1-P01-T01-2', 'AOTHUN-065-VANG-L', 20), row('KA-D1-P02-T01-1', 'AOTHUN-099-DEN-S', 0)])
   const racks = buildRacks(cells)
   const fits = new Map(cells.map((cell) => [cell.bin.id, checkFit(cell, ctx())]))
-  it('đúng mã còn chỗ đứng đầu, rồi ô cạnh cùng sản phẩm cùng màu; ô còn gắn mã cũ đứng cuối', () => {
+  it('đúng mã còn chỗ đứng đầu, rồi ô cạnh cùng sản phẩm cùng màu; ô đã gán cho mã khác không được gợi ý', () => {
     expect(suggestBins(racks, fits, ctx(), 9).map((item) => [item.cell.bin.binCode.slice(6), item.reason])).toEqual([
-      ['P01-T01-1', 'sameSku'], ['P01-T01-3', 'nextSameColor'], ['P01-T02-1', 'nextSameColor'], ['P02-T01-1', 'leftover'],
+      ['P01-T01-1', 'sameSku'], ['P01-T01-3', 'nextSameColor'], ['P01-T02-1', 'nextSameColor'],
     ])
   })
   it('tầng 1 vẽ dưới cùng; ô hợp gần nhất nằm cùng kệ', () => {

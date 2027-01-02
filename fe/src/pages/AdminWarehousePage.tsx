@@ -2627,6 +2627,8 @@ function AssignTab({
         confirm_other_bin: confirmOtherBin || undefined,
       })
       setSku(null)
+      // Giữ ô cũ thì mã kế tiếp dễ bị gán trùng vào ô vừa rồi.
+      onBinIdChange('')
       onAssigned()
     } catch (err: unknown) {
       if (reportPlacementBlock(err, vi, api.setError)) {
