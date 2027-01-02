@@ -36,7 +36,7 @@ export type Cell = {
 }
 
 export type Fit =
-  | { ok: true; note?: 'room' | 'sameFull' | 'over' | 'overflow' | 'otherPlan' | 'storage'; room?: number; max?: number; extra?: number }
+  | { ok: true; note?: 'room' | 'sameFull' | 'over' | 'overflow' | 'otherPlan' | 'storage' | 'home'; room?: number; max?: number; extra?: number; /** Ô đã gán cho mã khác, đang không có hàng. */ tagged?: string }
   | { ok: false; why: 'inactive' | 'source' | 'category' | 'zone' | 'otherSku' | 'noCapacity' | 'hardFull' | 'overLimit' | 'storageLimit'; room?: number; max?: number; category?: string; sku?: string }
 
 export type FitContext = {
@@ -56,6 +56,15 @@ const norm = (value: string | null | undefined): string => (value ?? '').trim().
 export function isSameSku(row: SkuBinAssignmentRecord, sku: BinPickSku): boolean {
   if (sku.masterSku && row.masterSku) return norm(row.masterSku) === norm(sku.masterSku)
   return row.platform === sku.platform && row.shopId === sku.shopId && norm(row.sellerSku) !== '' && norm(row.sellerSku) === norm(sku.sellerSku)
+}
+
+/** Ô trống thật: không có hàng và chưa gán cho mã nào. Ô đã gán mà chưa nhập hàng thì không tính. */
+export const isFree = (cell: Cell): boolean => cell.stock === 0 && cell.rows.length === 0
+
+/** Mã khác đang được gán ở ô không có hàng. Máy chủ vẫn cho xếp, nhưng ô sẽ dính hai mã. */
+function taggedBy(cell: Cell, sku: BinPickSku): { tagged?: string } {
+  const row = cell.stock === 0 && !cell.rows.some((line) => isSameSku(line, sku)) ? cell.rows[0] : undefined
+  return row ? { tagged: row.masterSku ?? row.sellerSku } : {}
 }
 
 function categoryProblem(cell: Cell, ctx: FitContext): Fit | null {
@@ -86,31 +95,33 @@ export function checkFit(cell: Cell, ctx: FitContext): Fit {
   if (wrong) return wrong
   const other = cell.rows.find((row) => row.quantityOnHand > 0 && !isSameSku(row, sku))
   if (other) return { ok: false, why: 'otherSku', sku: other.masterSku ?? other.sellerSku }
+  const tag = taggedBy(cell, sku)
   const capacity = cell.bin.capacity
   const room = capacity === null ? Infinity : Math.max(0, capacity - cell.stock)
   if (mode === 'return') {
-    return capacity !== null && ctx.qty > room ? { ok: true, note: 'overflow', room, extra: ctx.qty - room } : { ok: true, ...plan(cell, sku) }
+    return capacity !== null && ctx.qty > room ? { ok: true, note: 'overflow', room, extra: ctx.qty - room, ...tag } : { ok: true, ...plan(cell, sku), ...tag }
   }
   if (mode === 'assign' || ctx.qty <= 0) {
     if (cell.stock > 0) return { ok: true, note: room > 0 ? 'room' : 'sameFull', room }
-    return { ok: true, ...plan(cell, sku) }
+    return { ok: true, ...plan(cell, sku), ...tag }
   }
   if (capacity === null) return { ok: false, why: 'noCapacity' }
-  if (ctx.qty <= room) return { ok: true, ...(cell.stock > 0 ? { note: 'room' as const, room } : plan(cell, sku)) }
+  if (ctx.qty <= room) return { ok: true, ...(cell.stock > 0 ? { note: 'room' as const, room } : plan(cell, sku)), ...tag }
   if (ctx.hard) return { ok: false, why: 'hardFull', room }
   const max = Math.floor(capacity * (1 + SOFT_OVER_CAPACITY_RATIO))
-  return cell.stock + ctx.qty > max ? { ok: false, why: 'overLimit', room: Math.max(0, max - cell.stock), max } : { ok: true, note: 'over', room, max }
+  return cell.stock + ctx.qty > max ? { ok: false, why: 'overLimit', room: Math.max(0, max - cell.stock), max } : { ok: true, note: 'over', room, max, ...tag }
 }
 
-function plan(cell: Cell, sku: BinPickSku): { note?: 'otherPlan' } {
+function plan(cell: Cell, sku: BinPickSku): { note?: 'otherPlan' | 'home' } {
+  if (cell.stock === 0 && cell.rows.some((row) => isSameSku(row, sku))) return { note: 'home' }
   const d = cell.bin.designated
   const differs = (d?.size && sku.size && norm(d.size) !== norm(sku.size)) || (d?.colorCode && sku.colorCode && norm(d.colorCode) !== norm(sku.colorCode))
   return differs ? { note: 'otherPlan' } : {}
 }
 
-/** Ô đáng nổi lên: xếp được và còn chỗ. Ô đầy đúng mã vẫn bấm được nhưng không tính. */
+/** Ô đáng nổi lên: xếp được, còn chỗ và chưa gán cho mã khác. Ô đầy đúng mã vẫn bấm được nhưng không tính. */
 export function isGoodFit(fit: Fit | undefined, cell: Cell): boolean {
-  return fit?.ok === true && !cell.isSystem && fit.note !== 'sameFull' && fit.note !== 'over' && !(fit.note === 'overflow' && fit.room === 0)
+  return fit?.ok === true && !cell.isSystem && !fit.tagged && fit.note !== 'sameFull' && fit.note !== 'over' && !(fit.note === 'overflow' && fit.room === 0)
 }
 
 /* ——— Kệ ——— */
@@ -166,13 +177,13 @@ export function buildRacks(cells: Cell[]): Rack[] {
 
 /* ——— Gợi ý ——— */
 
-export type SuggestReason = 'sameSku' | 'nextSameColor' | 'sameRack' | 'planned' | 'sameType' | 'leftover' | 'empty'
+export type SuggestReason = 'sameSku' | 'home' | 'nextSameColor' | 'sameRack' | 'planned' | 'sameType' | 'empty'
 export type Suggestion = { cell: Cell; reason: SuggestReason }
 
 const productOf = (sku: string | null | undefined): string => (sku ?? '').split('-').slice(0, 2).join('-')
 const colorOf = (sku: string | null | undefined): string => (sku ?? '').split('-')[2] ?? ''
 
-/** Tối đa 3 ô, xếp từ hợp nhất. Ô khai size, màu khác mã đang làm thì lùi sau; ô còn gắn mã đã hết hàng đứng cuối. */
+/** Tối đa 3 ô, xếp từ hợp nhất. Ô khai size, màu khác mã đang làm thì lùi sau; ô đã gán cho mã khác thì không gợi ý. */
 export function suggestBins(racks: Rack[], fits: Map<string, Fit>, ctx: FitContext, limit = 3): Suggestion[] {
   const sku = ctx.sku
   if (!sku) return []
@@ -186,11 +197,11 @@ export function suggestBins(racks: Rack[], fits: Map<string, Fit>, ctx: FitConte
       order += 1
       const fit = fits.get(cell.bin.id)
       if (!isGoodFit(fit, cell)) continue
-      const stale = cell.stock === 0 && cell.rows.some((row) => !isSameSku(row, sku))
       const d = cell.bin.designated
       let reason: SuggestReason = d?.categoryCode && d.categoryCode === sku.categoryCode ? 'sameType' : 'empty'
       let score = 5
       if (cell.stock > 0) { reason = 'sameSku'; score = 0 }
+      else if (fit?.ok && fit.note === 'home') { reason = 'home'; score = 0.5 }
       else if (inRack) {
         const near = rack.cells.filter((other) => (other.tier === cell.tier && Math.abs(other.no - cell.no) === 1) || (other.no === cell.no && Math.abs(other.tier - cell.tier) === 1))
         const beside = near.some((other) => other.rows.some((row) => productOf(row.masterSku) === product && colorOf(row.masterSku) === color))
@@ -198,7 +209,6 @@ export function suggestBins(racks: Rack[], fits: Map<string, Fit>, ctx: FitConte
         score = beside ? 1 : 2
       } else if (d?.size && norm(d.size) === norm(sku.size) && norm(d.colorCode) === color) { reason = 'planned'; score = 3 }
       if (fit?.ok && fit.note === 'otherPlan') score += 0.5
-      if (stale) { score += 10; reason = 'leftover' }
       out.push({ cell, reason, score, order })
     }
   }

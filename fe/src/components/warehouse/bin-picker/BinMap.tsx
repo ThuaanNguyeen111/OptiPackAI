@@ -1,6 +1,6 @@
 import { memo, useMemo, useRef } from 'react'
 import { aisleNo, bayNo, rackTitle, sideName } from './bin-text'
-import { isGoodFit, type Cell, type Fit, type Rack } from './bin-rules'
+import { isFree, isGoodFit, type Cell, type Fit, type Rack } from './bin-rules'
 
 /** Dừng chuột ngần này mới xem trước, để đi ngang các kệ khác không làm đổi kệ. */
 const DWELL_MS = 160
@@ -16,9 +16,9 @@ function shapesOf(rack: Rack, fits: Map<string, Fit> | null, emptyOnly: boolean)
       const x = (cell.no - 1) * 10 + 0.9
       const y = line * 10 + 1
       const good = fits !== null && isGoodFit(fits.get(cell.bin.id), cell)
-      if (cell.stock === 0) s.counts.empty += 1
+      if (isFree(cell)) s.counts.empty += 1
       if (good) { s.counts.good += 1; s.good += box(x, y, 8.2, 8); continue }
-      if (cell.stock === 0) { s.empty += box(x, y, 8.2, 8) + box(x + 1.3, y + 1.3, 5.6, 5.4); continue }
+      if (isFree(cell)) { s.empty += box(x, y, 8.2, 8) + box(x + 1.3, y + 1.3, 5.6, 5.4); continue }
       if (emptyOnly) { s.frame += box(x, y, 8.2, 8); continue }
       const rate = cell.bin.capacity ? Math.min(1, cell.stock / cell.bin.capacity) : 0.5
       if (rate >= 1) s.full += box(x, y, 8.2, 8)

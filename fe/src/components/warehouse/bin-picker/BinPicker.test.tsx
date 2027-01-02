@@ -50,6 +50,37 @@ describe('khung chọn ô kệ', () => {
     expect(confirm().disabled).toBe(false)
   })
 
+  it('chưa có mã hàng: chỉ xem được, không xác nhận và không bấm đúp để chọn', () => {
+    const { onChange, dialog } = setup({ item: null, value: 'KA-D1-T01-T01-1' })
+    fireEvent.doubleClick(cell('KA-D1-T01-T01-2'))
+    fireEvent.click(cell('KA-D1-T01-T01-2'))
+    expect(confirm().disabled).toBe(true)
+    expect(cell('KA-D1-T01-T01-2').getAttribute('aria-pressed')).toBe('false')
+    expect(dialog.textContent).toContain('Đóng khung, chọn mã hàng rồi mở lại để chọn ô.')
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('chọn ô xong thì nhắc bước lưu; ô không dùng được thì chỉ báo lý do', () => {
+    const nextStep = 'Đã chọn ô. Bấm Gán vào kệ để lưu.'
+    const { view } = setup({ nextStep, value: 'KA-D1-T01-T01-2' })
+    expect(screen.getByText(nextStep)).toBeTruthy()
+    view.unmount()
+    setup({ nextStep, value: 'KA-D1-P01-T01-2' })
+    expect(screen.queryByText(nextStep)).toBeNull()
+  })
+
+  it('ô đã gán cho mã khác mà chưa có hàng: không tính là trống, không gợi ý, chọn thì cảnh báo', () => {
+    const { dialog } = setup({ bins: [bin('KA-D1-T01-T01-1', { plan: 'AOTHUN' }), bin('KA-D1-T01-T01-2', { plan: 'AOTHUN' })], assignments: [row('KA-D1-T01-T01-1', 'AOTHUN-070-DEN-M', 0)] })
+    expect(dialog.textContent).toContain('2 ô, 1 trống, 1 ô hợp')
+    expect(cell('KA-D1-T01-T01-1').dataset.good).toBeUndefined()
+    expect(cell('KA-D1-T01-T01-1').getAttribute('aria-label')).toContain('Đã gán, chưa có hàng')
+    expect(screen.getByText('Đang xem, chưa chọn')).toBeTruthy()
+    fireEvent.click(cell('KA-D1-T01-T01-1'))
+    expect(dialog.textContent).toContain('Ô này đã gán cho AOTHUN-070-DEN-M, đang không có hàng. Nên chọn ô khác.')
+    expect(screen.getByText('Ô đang chọn')).toBeTruthy()
+    expect(confirm().disabled).toBe(false)
+  })
+
   it('tìm theo tên không dấu thì tới đúng ô; không có thì nói rõ', async () => {
     setup()
     const box = screen.getByRole('combobox', { name: 'Tìm ô' })
