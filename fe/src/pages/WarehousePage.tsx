@@ -2720,6 +2720,7 @@ export function WarehousePage() {
               vi={vi}
               warehouses={warehouses}
               warehouseId={warehouseId}
+              isAdmin={session?.role === UserRole.ADMIN}
               refreshToken={returnsRefresh}
               onCounts={setReturnQueueCount}
             />

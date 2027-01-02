@@ -16,6 +16,14 @@ type WarehouseHelpKey =
   | 'leftOverReceived'
   | 'lotSource'
   | 'followsSourceLot'
+  | 'binStatus'
+  | 'binFit'
+  | 'binSuggest'
+  | 'binQuantity'
+  | 'binOver'
+  | 'binPlan'
+  | 'binStorage'
+  | 'binSpace'
 
 /*
  * Lời giải thích ở các màn nhập kho. Mỗi mục: số này là gì, tính thế nào, một ví dụ bằng số, tối đa 3 câu.
@@ -97,6 +105,46 @@ const VI: Record<WarehouseHelpKey, HelpContent> = {
     text: 'Lô này lấy giá từ một lô khác. Sửa giá lô kia thì lô này tự đổi theo.',
     example: 'Ví dụ: lô gốc sửa từ 90.000 đ thành 95.000 đ thì lô này cũng thành 95.000 đ.',
   },
+  binStatus: {
+    title: 'Tình trạng ô',
+    text: 'Ô trống là ô không còn sản phẩm nào. Phần tô cao tới đâu thì ô có hàng tới đó, ô đầy được tô kín.',
+    example: 'Ví dụ: ô chứa tối đa 20, đang có 10 thì được tô một nửa.',
+  },
+  binFit: {
+    title: 'Ô hợp',
+    text: 'Ô trống dành cho đúng loại hàng, hoặc ô đang chứa đúng mã này và còn chỗ. Ô khác vẫn bấm được để xem lý do không dùng được.',
+    example: 'Ví dụ: đang gán Áo thun thì ô trống dành cho Đầm không phải ô hợp.',
+  },
+  binSuggest: {
+    title: 'Ô gợi ý',
+    text: 'Tối đa 3 ô hợp nên dùng trước, ưu tiên ô nằm cạnh cùng sản phẩm, cùng màu để dễ tìm khi lấy hàng. Bạn vẫn chọn được ô khác.',
+    example: 'Ví dụ: size M màu vàng được gợi ý ô cạnh size S màu vàng.',
+  },
+  binQuantity: {
+    title: 'Số lượng trên sức chứa',
+    text: 'Số đứng trước là sản phẩm đang có, số đứng sau là mức ô chứa được.',
+    example: 'Ví dụ: 15/20 là ô đang có 15 sản phẩm, chứa tối đa 20.',
+  },
+  binOver: {
+    title: 'Vượt sức chứa',
+    text: 'Hàng mềm như quần áo, túi Tote, túi Hobo được xếp vượt tối đa 30%. Giày dép và nhóm phụ kiện, gồm cả túi xách, không được vượt.',
+    example: 'Ví dụ: ô chứa 20 áo thun được xếp tới 26.',
+  },
+  binPlan: {
+    title: 'Size, màu dự kiến',
+    text: 'Size và màu Admin định sẵn cho ô khi tạo kệ. Đây là gợi ý để xếp cho gọn, bạn vẫn để size hoặc màu khác được.',
+    example: 'Ví dụ: ô dự kiến cho Đen, M vẫn nhận Trắng, L cùng loại.',
+  },
+  binStorage: {
+    title: 'Khu lưu trữ',
+    text: 'Nơi để phần hàng chưa xếp lên kệ. Khu này chứa mọi mã, mỗi mã tối đa 500 sản phẩm.',
+    example: 'Ví dụ: nhập 120 áo, ô trên kệ chứa 20 thì 100 áo còn lại nằm ở đây.',
+  },
+  binSpace: {
+    title: 'Thêm ô, thêm kệ hay mở lối',
+    text: 'Thêm ô vào tầng còn chỗ là nhanh nhất, mỗi tầng nên đủ 8 ô. Khi các tầng đã đủ thì dựng kệ mới, mỗi bên tối đa 5 kệ, sau đó mới mở lối đi mới.',
+    example: 'Ví dụ: tầng đang có 3 ô thì thêm 5 ô trước khi dựng kệ.',
+  },
 }
 
 const EN: Record<WarehouseHelpKey, HelpContent> = {
@@ -174,6 +222,46 @@ const EN: Record<WarehouseHelpKey, HelpContent> = {
     title: 'Changed with the source lot',
     text: 'This lot takes its price from another lot. Editing that lot updates this one.',
     example: 'Example: the source goes from 90.000 đ to 95.000 đ, so this lot does too.',
+  },
+  binStatus: {
+    title: 'Bin status',
+    text: 'An empty bin holds no items. The fill rises with the stock, and a full bin is filled completely.',
+    example: 'Example: a bin that takes 20 and holds 10 is half filled.',
+  },
+  binFit: {
+    title: 'Matching bin',
+    text: 'An empty bin reserved for this product type, or a bin that already holds this SKU and has room. Other bins can still be clicked to see why they cannot be used.',
+    example: 'Example: when assigning T-shirts, an empty bin reserved for dresses is not a match.',
+  },
+  binSuggest: {
+    title: 'Suggested bins',
+    text: 'Up to 3 matching bins to use first, closest to the same product and color so picking stays easy. You can choose any other bin.',
+    example: 'Example: yellow size M is suggested next to yellow size S.',
+  },
+  binQuantity: {
+    title: 'Stock / capacity',
+    text: 'The first number is what the bin holds now, the second is how many it can take.',
+    example: 'Example: 15/20 means 15 items in a bin that takes 20.',
+  },
+  binOver: {
+    title: 'Over capacity',
+    text: 'Soft goods such as clothing, tote bags and hobo bags may exceed capacity by up to 30%. Footwear and accessories, including handbags, may not.',
+    example: 'Example: a bin for 20 T-shirts can take up to 26.',
+  },
+  binPlan: {
+    title: 'Planned size and color',
+    text: 'The size and color an admin set for the bin when the rack was created. It is a guide for tidy shelves, not a rule.',
+    example: 'Example: a bin planned for Black, M still takes White, L of the same type.',
+  },
+  binStorage: {
+    title: 'Storage area',
+    text: 'Where stock waits before it goes onto the racks. It takes every SKU, up to 500 items each.',
+    example: 'Example: receive 120 shirts, 20 fit the rack bin and the other 100 stay here.',
+  },
+  binSpace: {
+    title: 'Add bins, a rack or an aisle',
+    text: 'Adding bins to a tier with room is fastest, and each tier should reach 8 bins. Once tiers are complete, add a rack, up to 5 per side, and only then open a new aisle.',
+    example: 'Example: a tier with 3 bins gets 5 more before a new rack is built.',
   },
 }
 

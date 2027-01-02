@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useActionError } from './useActionError'
 import {
   assignSkuToBin,
+  addRackCells,
   createRack,
   createWarehouse,
   createWarehouseZone,
@@ -28,6 +29,7 @@ import {
   updateBin,
   updateWarehouse,
   updateWarehouseZone,
+  type AddRackCellsInput,
 } from '../api/warehouse.api'
 import type { RestockExtra, UpdateBinInput } from '../api/warehouse.api'
 import { listAllProductMaster, listMasterSkus, listSkuMappings } from '../api/catalog.api'
@@ -580,6 +582,24 @@ export function useAdminWarehouse() {
     }
   }
 
+  async function handleAddRackCells(input: AddRackCellsInput): Promise<number> {
+    if (!selectedZoneId) throw new Error('Chưa chọn khu.')
+    setMutating(true)
+    setError(null)
+    try {
+      const created = await addRackCells(selectedZoneId, input)
+      if (selectedWarehouseId) {
+        setAllBins(await reloadBins(selectedWarehouseId, zones.map((row) => row.id), showInactive))
+      }
+      return created.length
+    } catch (err: unknown) {
+      setError(formatApiError(err))
+      throw err
+    } finally {
+      setMutating(false)
+    }
+  }
+
   async function handleSetBinActive(binId: string, active: boolean): Promise<void> {
     setMutating(true)
     setError(null)
@@ -786,6 +806,7 @@ export function useAdminWarehouse() {
     updateZone: handleUpdateZone,
     setZoneActive: handleSetZoneActive,
     createRack: handleCreateRack,
+    addRackCells: handleAddRackCells,
     setBinActive: handleSetBinActive,
     assignSku: handleAssignSku,
     restock: handleRestock,

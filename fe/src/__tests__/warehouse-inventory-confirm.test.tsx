@@ -24,7 +24,7 @@ vi.mock('../api/warehouse.api', async (importOriginal) => ({
   }))),
   listWarehouseZones: (warehouseId: string) => listZones(warehouseId),
   listWarehouseBinLocations: () =>
-    Promise.resolve(['A-1', 'A-2'].map((code, i) => ({ id: `b${i}`, zoneId: 'z', binCode: code, capacity: 5, pickSequence: i, isActive: true }))),
+    Promise.resolve(['A-1', 'A-2'].map((code, i) => ({ id: `b${i}`, zoneId: 'z', binCode: code, aisle: '01', rack: 1, level: i + 1, side: null, cell: null, designated: null, layoutVersion: 1, capacity: 5, pickSequence: i, isActive: true }))),
   listSkuBinAssignments: () =>
     Promise.resolve([{ id: 'a1', binLocationId: 'b0', sellerSku: 'AO-M', masterSku: null, platform: 'aurelle', shopId: 's', quantityOnHand: 3 }]),
   listAssignmentLots: () => Promise.resolve([]),
@@ -61,7 +61,7 @@ it('tải tồn kho của kho vừa chọn từ thanh trên', async () => {
 async function chooseDestination(code: string) {
   fireEvent.click(await screen.findByRole('button', { name: 'Ô đích' }))
   const picker = await screen.findByRole('dialog', { name: 'Chọn ô kệ' })
-  fireEvent.click(within(picker).getByRole('button', { name: code }))
+  fireEvent.click(within(picker).getByRole('button', { name: new RegExp(code) }))
   fireEvent.click(within(picker).getByRole('button', { name: 'Xác nhận' }))
 }
 

@@ -4,7 +4,7 @@ import { X } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { Button } from './Button'
 
-const SIZES = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-3xl', xl: 'max-w-5xl' } as const
+const SIZES = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-3xl', xl: 'max-w-5xl', full: 'op-modal-full' } as const
 
 type OverlayProps = {
   open: boolean
@@ -82,13 +82,13 @@ function Overlay({
             const target = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>('[data-autofocus]')
             if (!target) return
             event.preventDefault()
-            target.focus()
+            target.focus({ preventScroll: size === 'full' })
           }}
           onCloseAutoFocus={(event) => {
             const target = returnFocusTo ? document.getElementById(returnFocusTo) : null
             if (!target) return
             event.preventDefault()
-            target.focus()
+            target.focus({ preventScroll: size === 'full' })
           }}
           {...(description ? {} : { 'aria-describedby': undefined })}
           className={cn(

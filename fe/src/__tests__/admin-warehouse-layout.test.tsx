@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import { useState } from 'react'
@@ -67,6 +67,7 @@ const allBins = [
 
 const createZone = vi.fn()
 const createRack = vi.fn()
+const addRackCells = vi.fn()
 
 vi.mock('../components/portal/PortalTopBar', () => ({ PortalTopBar: () => null }))
 vi.mock('../hooks/useAdminWarehouse', () => ({
@@ -101,10 +102,11 @@ vi.mock('../hooks/useAdminWarehouse', () => ({
       bins: selectedZoneId ? allBins.filter((row) => row.zoneId === selectedZoneId) : allBins,
       allBins,
       assignments: [],
-      unassigned: [],
+      unassigned: [{ platform: 'aurelle', shop_id: 's', seller_sku: 'GIAY-001-DEN-38', product_name: 'Giày' }],
       selectZone: setSelectedZoneId,
       createZone: reporting(createZone),
       createRack: reporting(createRack),
+      addRackCells: reporting(addRackCells),
       reload: () => Promise.resolve(),
       reloadUnassigned: () => Promise.resolve(),
     }
@@ -146,16 +148,18 @@ afterEach(() => {
   cleanup()
   createZone.mockReset()
   createRack.mockReset()
+  addRackCells.mockReset()
 })
 
 beforeEach(() => {
   createZone.mockResolvedValue(undefined)
   createRack.mockResolvedValue(2)
+  addRackCells.mockResolvedValue(7)
 })
 
-function renderLayout() {
+function renderLayout(path = '/') {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <PortalProvider>
         <ToastProvider>
           <AdminWarehousePage />
@@ -204,6 +208,18 @@ describe('Cấu hình kho — Khu và kệ', () => {
       expect(binCodes()).toEqual(['KA-D1-P02-T01-1'])
     })
     expect(binCodes()).not.toContain('KB-D1-P01-T01-1')
+  })
+
+  it('mở từ màn khác khi hết ô: đúng khu, form thêm ô điền sẵn, Admin bấm mới thêm', async () => {
+    renderLayout('/?area=warehouse&add=cells&zone=z-ka&aisle=D1&side=P&bay=1&tier=1&room=2&category=AO&size=M&forSku=AO-001-DEN-M')
+    const form = await screen.findByRole('form', { name: 'Thêm ô vào kệ có sẵn' })
+    expect(screen.getByText(/Đang thêm chỗ cho mã AO-001-DEN-M/)).toBeTruthy()
+    expect(addRackCells).not.toHaveBeenCalled()
+    await waitFor(() => expect(within(form).getByRole<HTMLButtonElement>('button', { name: 'Thêm ô' }).disabled).toBe(false))
+    fireEvent.click(within(form).getByRole('button', { name: 'Thêm ô' }))
+    expect(await screen.findByText(/Đã tạo 7 ô mới\. Quay lại trang trước/)).toBeTruthy()
+    expect(addRackCells).toHaveBeenCalledWith({ aisle: 'D1', side: 'P', bay: 1, tier: 1, category_code: 'AO', capacity_per_cell: 10, cells: [{ size: 'M' }, {}] })
+    await waitFor(() => expect(screen.queryByText(/Đang thêm chỗ/)).toBeNull())
   })
 
   it('tạo kệ thành công và thất bại đều hiện toast', async () => {
